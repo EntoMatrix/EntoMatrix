@@ -1298,8 +1298,13 @@ drawn as a fixed-layout SVG flow diagram (`tw_sync_tab.flow_diagram_svg`), with 
 Total ─┬─ Not eligible ── Leaked
        └─ Eligible ─┬─ Not uploaded
                     └─ Uploaded ─┬─ Synced
-                                 └─ Diverged
+                                 ├─ Diverged
+                                 └─ Not fully checked   (only when non-zero)
 ```
+
+The Uploaded boxes count by `tw_divergence.build_divergence_report` (`docs/taxonworks.md`
+§5c, "The compare report"), each specimen in exactly one of them. *Not fully checked* is red
+and re-runs the Check on click.
 
 - **Box size never encodes the count.** Every box is `_FLOW_BOX_H` tall whatever its number;
   only the label carries the value. A proportional diagram would render a single leaked
@@ -1327,3 +1332,41 @@ Pure function of its inputs: no NiceGUI or Vue beyond the literal markup, so it 
 on its own. Note the Vue-directive constraint that shapes how it is mounted — `ui.element`
 silently drops the `add_slot` directive, so the SVG rides inside a one-row headerless
 `ui.table` (the one mechanism verified to work here).
+
+## TaxonWorks tab — the compare report (layout B)
+
+Below the flow diagram, a Check renders **one grouped list of the specimens that need
+attention on TaxonWorks** (`app/ui/tw_divergence_view.py`, drawing a
+`tw_divergence.DivergenceReport`; spec `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md`).
+Top to bottom:
+
+1. **State badges** (`_status_badge`): leaked / diverged / not fully checked ("— re-run
+   Check") in `negative`, synced in `positive`, each only when non-zero. A specimen is counted
+   once.
+2. **One red line per sub-check that could not run** ("Associations could not be checked:
+   … — run Check again."), never repeated per specimen. No toast states it as well.
+3. **One heading per kind, most urgent first**: Duplicate catalog numbers on TaxonWorks ·
+   Leaked · Field differs · Associations · Tags and data attributes · Media · Not fully
+   checked — re-run the Check · Confirmed with notes. A `section-label` with the
+   `sync_problem` icon, red; only *Confirmed with notes* is muted (`hourglass_empty`, grey).
+   Headings are open, not expansions: the list is the point of the report. Each heading has a
+   **Show in Explore** button for its specimens.
+4. Under a heading, each specimen is **the shared specimen row** (`record_summary.specimen_html`
+   fed by `record_sheet._co_summary`, all rows loaded in one session) with a **3px left bar**
+   (`var(--q-negative)`; `var(--tp-base-border)` under the muted heading), an **Open in
+   TaxonWorks** link at its right (per record for a duplicate), and one `.text-xs` line per
+   difference under it. A specimen with two kinds of problem is under both headings. Leaked
+   rows also show the specimen's field differences and, for a privacy leak, the `lock_open`
+   icon. Media rows keep **Prepare files** (stage the files for drag-and-drop).
+5. **One muted line** naming the kinds with nothing to report ("Tags and data attributes ·
+   Media — no differences"; a kind that failed is never named there), then the report's
+   muted notes (unverified terms, ambiguous catalog numbers, what was not compared).
+
+**Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
+surface where 600 falls under ~3:1. Bars and icons use Quasar `negative`.
+
+Below the list, a **Names** block appears only when something is wrong with names: names
+blocking export (without the all-clear line the Export step shows), the amber OTU-provenance
+warning with **Reconcile OTU ids by name** (the button comes only with the warning), and the
+stored OTU ids that could not be vouched for. Not yet uploaded, orphans, moved specimens and
+namespace mismatches are not rendered (the last three wait for #178).

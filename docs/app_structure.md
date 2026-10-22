@@ -96,6 +96,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `annotation_export.py` | `TW:Tag` / `TW:DataAttribute` columns for the DwC export, plus the term pre-flight that blocks the download. |
 | `tw_annotation_compare.py` | Compare for annotations (TaxonWorks tab). |
 | `tw_association_compare.py` | Read-only association compare (#149): TaxonWorks associations per specimen (`/basic` + plain, joined), host OTU → taxon name, matching and divergence groups, association tags / data attributes |
+| `tw_divergence.py` | The per-specimen divergence report (#149): `build_divergence_report` merges a Check's four results into one state per specimen (leaked / diverged / not fully checked / synced) and its problems by kind. Pure; the single owner of a checked specimen's state (`docs/taxonworks.md` §5c). |
 | `biological.py` | Biological-association CRUD plus the biological-relationship vocabulary: `relationship_vocab`, `create_` / `rename_` / `merge_relationships` (merge refuses a linked absorbed entry). The launch sync is removed; linking and verifying live in `tw_links.py`. |
 
 ### UI modules for annotations (`app/ui/`)
@@ -106,6 +107,13 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `annotation_chips.py` | Annotation chips on record sheets (see design.md "Annotation chips"). |
 | `tw_vocab_section.py` | The two Controlled Vocabularies sub-tabs (Tags & data attributes, Biological relationships). |
 | `merge_target_list.py` | Shared merge-target picker. |
+
+### UI modules for the TaxonWorks tab (`app/ui/`)
+
+| Module | Role |
+|--------|------|
+| `tw_sync_tab.py` | The tab: Collections (flow diagram, Check), Export, What cannot be exported. |
+| `tw_divergence_view.py` | Renders a Check's divergence report as one grouped specimen list (design.md "TaxonWorks tab — the compare report"). |
 
 ### Data safety (crash recovery + unsaved-changes guard) — decided
 

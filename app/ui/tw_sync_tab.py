@@ -85,7 +85,6 @@ reuses the existing taxon-search widget (`taxon_search.py::build_taxon_search`,
 """
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -94,6 +93,7 @@ from nicegui import ui
 from sqlalchemy.orm import selectinload
 
 import app.services.identifiers as id_svc
+import app.ui.tw_divergence_view as tw_divergence_view
 import app.services.tw_annotation_compare as tw_annotation_compare
 import app.services.tw_association_compare as tw_association_compare
 import app.services.repositories as repo_svc
@@ -579,12 +579,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
             "key": tuple(catalog_numbers), "tag": "TaxonWorks sync",
         }]}])
 
-    def _render_blocking_names(checks) -> None:
+    def _render_blocking_names(checks, *, show_ok: bool = True) -> None:
         """Shared by the Export step's pre-flight and the Collections step's per-collection
         compare — both ask "which names does TaxonWorks not (yet) agree with", just for a
-        different specimen set, so the rendering is written once."""
+        different specimen set, so the rendering is written once. `show_ok=False` (the
+        Collections step's Names block, shown only when something is wrong) drops the
+        all-clear line."""
         blocking = [c for c in checks if c.blocks_export]
         if not blocking:
+            if not show_ok:
+                return
             ui.label("No names block the export.").classes("text-sm mt-3") \
                 .style("color:var(--tp-base-soft)")
             return
@@ -615,263 +619,6 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         new_tab=True,
                     ).classes("text-xs")
 
-    _ANN_CATEGORY = {
-        "missing_on_tw": "Missing on TaxonWorks — add it there by hand (an export cannot "
-                         "update a record already uploaded)",
-        "only_on_tw": "Only on TaxonWorks",
-        "value_differs": "Value differs",
-        "unlinked_on_tw": "On TaxonWorks under a term not linked here",
-    }
-
-    def _render_annotation_results(ann_result) -> None:
-        """Spec "Compare": diagnostic only — annotation divergence cannot be repaired by
-        exporting again (CREATE-ONLY)."""
-        if ann_result is None:
-            ui.label("Annotations were not checked.").classes("text-xs mt-2") \
-                .style("color:var(--tp-base-soft)")
-            return
-        ui.label("Annotations").classes("text-sm font-semibold mt-3")
-        if not ann_result.findings:
-            ui.label(f"No differences across {ann_result.checked_count} specimen(s) on "
-                     f"TaxonWorks.").classes("text-xs").style("color:var(--tp-base-soft)")
-        for category, title in _ANN_CATEGORY.items():
-            rows = [f for f in ann_result.findings if f.category == category]
-            if not rows:
-                continue
-            with ui.expansion(f"{title} ({len(rows)})").classes("w-full"):
-                for f in rows:
-                    vals = " · ".join(x for x in (
-                        f"here: {f.local_value}" if f.local_value else "",
-                        f"TaxonWorks: {f.tw_value}" if f.tw_value else "") if x)
-                    with ui.row().classes("items-center gap-2"):
-                        ui.label(f"{id_svc.catalog_label(f.catalog_number)} · {f.target} · "
-                                 f"{f.name}" + (f" — {vals}" if vals else "")) \
-                            .classes("text-xs")
-                        # Both ends, like `diverged` rows (spec "Compare"): the local record
-                        # via the same Explore hand-off the other result groups use, and
-                        # the TW object in its comprehensive editor.
-                        ui.button("show here", icon="open_in_new",
-                                  on_click=lambda _, c=f.catalog_number: _open_catalog_numbers(
-                                      [c], f"Annotation difference — {c}")) \
-                            .props("flat dense no-caps size=sm")
-                        ui.link("open in TaxonWorks", tw_compare.edit_url(f.tw_object_id),
-                                new_tab=True).classes("text-xs")
-        if ann_result.unverified_terms:
-            ui.label("Not compared — link not verified on this instance: "
-                     + ", ".join(ann_result.unverified_terms)).classes("text-xs mt-1") \
-                .style("color:var(--tp-base-soft)")
-        if ann_result.ambiguous_catalog_numbers:
-            ui.label("Not compared — catalog number held by more than one TaxonWorks "
-                     "record: " + ", ".join(ann_result.ambiguous_catalog_numbers)) \
-                .classes("text-xs mt-1").style("color:var(--tp-base-soft)")
-
-    def _render_association_results(assoc_result, error: str | None) -> None:
-        """Spec 2026-10-17 (association compare): diagnostic only — associations are
-        entered on TaxonWorks by hand; Compare again after adding them."""
-        soft = "color:var(--tp-base-soft)"
-        if assoc_result is None:
-            ui.label("Biological associations were not checked"
-                     + (f": {error}" if error else ".")).classes("text-xs mt-2").style(soft)
-            return
-        ui.label("Biological associations").classes("text-sm font-semibold mt-3")
-        if assoc_result.checked_specimens == 0:
-            ui.label("No specimens on TaxonWorks yet — nothing to compare associations "
-                     "against.").classes("text-xs").style(soft)
-        else:
-            ui.label(f"{assoc_result.confirmed_count} association(s) confirmed on TaxonWorks "
-                     f"across {assoc_result.checked_specimens} specimen(s).") \
-                .classes("text-xs").style(soft)
-        for title, rows in (("To add on TaxonWorks", assoc_result.to_add),
-                            ("Only on TaxonWorks", assoc_result.only_on_tw),
-                            ("Host differs", assoc_result.host_differs),
-                            ("Can't compare", assoc_result.cant_compare),
-                            ("Confirmed with notes", assoc_result.confirmed_with_notes)):
-            if not rows:
-                continue
-            with ui.expansion(f"{title} ({len(rows)})").classes("w-full"):
-                for r in rows:
-                    text = (f"{id_svc.catalog_label(r.catalog_number)} · {r.relationship} → "
-                            f"{r.host} ({r.host_kind})")
-                    if r.tw_host:
-                        text += f" — TaxonWorks: {r.tw_host}"
-                    if r.reason:
-                        text += f" — {r.reason}"
-                    with ui.row().classes("items-center gap-2"):
-                        ui.label(text).classes("text-xs")
-                        ui.button("show here", icon="open_in_new",
-                                  on_click=lambda _, c=r.catalog_number: _open_catalog_numbers(
-                                      [c], f"Associations — {c}")) \
-                            .props("flat dense no-caps size=sm")
-                        ui.link("open in TaxonWorks", tw_compare.edit_url(r.tw_specimen_id),
-                                new_tab=True).classes("text-xs")
-                    for line in r.notes + r.annotations:
-                        ui.label(line).classes("text-xs ml-6").style(soft)
-        if assoc_result.annotation_findings:
-            n = len(assoc_result.annotation_findings)
-            with ui.expansion(f"Tags and data attributes on matched associations ({n})") \
-                    .classes("w-full"):
-                for af in assoc_result.annotation_findings:
-                    f = af.finding
-                    vals = " · ".join(x for x in (
-                        f"here: {f.local_value}" if f.local_value else "",
-                        f"TaxonWorks: {f.tw_value}" if f.tw_value else "") if x)
-                    with ui.row().classes("items-center gap-2"):
-                        ui.label(f"{id_svc.catalog_label(af.catalog_number)} · {af.association}"
-                                 f" · {_ANN_CATEGORY[f.category]}: {f.name}"
-                                 + (f" — {vals}" if vals else "")).classes("text-xs")
-                        ui.link("open in TaxonWorks", tw_compare.edit_url(af.tw_specimen_id),
-                                new_tab=True).classes("text-xs")
-        for count, what in (
-                (assoc_result.not_on_tw_count,
-                 "association(s) on specimens not on TaxonWorks yet — export them first"),
-                (assoc_result.numberless_count,
-                 "association(s) on specimens without a catalog number — never exported"),
-                (assoc_result.taxon_subject_count,
-                 "association(s) with a taxon as subject — not compared")):
-            if count:
-                ui.label(f"Not compared: {count} {what}.").classes("text-xs mt-1").style(soft)
-        if assoc_result.ambiguous_catalog_numbers:
-            ui.label("Not compared — catalog number held by more than one TaxonWorks "
-                     "record: " + ", ".join(assoc_result.ambiguous_catalog_numbers)) \
-                .classes("text-xs mt-1").style(soft)
-        if assoc_result.unverified_terms:
-            ui.label("Association tags/data attributes not compared — link not verified on "
-                     "this instance: " + ", ".join(assoc_result.unverified_terms)) \
-                .classes("text-xs mt-1").style(soft)
-
-    def _render_media_results(media_result) -> None:
-        """#149 step 1.6. Diagnostic only — TaxonWorks has no import path for media at
-        all (module docstring, `tw_media_compare.py`), so the only actions offered are
-        a deep link to TaxonWorks' own upload UI and staging the exact files locally so
-        drag-and-drop is fast; nothing here ever pushes bytes anywhere itself."""
-        if media_result is None:
-            ui.label("Associated media was not checked.").classes("text-xs mt-2") \
-                .style("color:var(--tp-base-soft)")
-            return
-        if media_result.checked_count == 0:
-            # #166 — distinct from "checked and found nothing missing": no specimen in
-            # this repository is confirmed on TaxonWorks yet, so there was nothing to
-            # compare media against at all. The two must not share one message, or
-            # "0 confirmed, nothing missing" reads as a positive result.
-            ui.label(
-                "No specimens in this collection are confirmed on TaxonWorks yet — "
-                "nothing to compare media against."
-            ).classes("text-xs mt-2").style("color:var(--tp-base-soft)")
-            return
-        if (not media_result.gaps and not media_result.tw_only_count
-                and not media_result.ambiguous_catalog_numbers):
-            ui.label(
-                f"Associated media: {media_result.matched_count} file(s) confirmed on "
-                f"TaxonWorks, nothing missing."
-            ).classes("text-xs mt-2").style("color:var(--tp-base-soft)")
-            return
-        with ui.column().classes("w-full gap-1 mt-2"):
-            if media_result.ambiguous_catalog_numbers:
-                # #157 — the identifier index reports these under more than one
-                # TaxonWorks record (a cross-namespace duplicate); which one is this
-                # specimen's Depictions cannot be guessed, so they were excluded from
-                # the media compare rather than silently attached to the wrong record.
-                # Same icon as the occurrence compare's own "duplicate" badge above —
-                # same underlying fact — but warning, not negative: here it only means
-                # the specimen was skipped, not that identity itself is compromised.
-                _status_line(
-                    _ICON_DUPLICATE, "warning",
-                    f"{len(media_result.ambiguous_catalog_numbers)} specimen(s) skipped "
-                    f"— duplicate catalog number on TaxonWorks (see the duplicates list "
-                    f"above), so media could not be matched unambiguously: "
-                    + ", ".join(media_result.ambiguous_catalog_numbers),
-                    classes="text-xs font-semibold",
-                )
-            # #165 — a file missing on disk (the store lost bytes outside the app) is a
-            # different problem than "not yet uploaded", and calls for different action
-            # (investigate the store, not drag-and-drop into TaxonWorks). Surfaced
-            # immediately here rather than only on-demand via "Prepare files" (#159).
-            missing_on_disk = [
-                (gap.catalog_number, m)
-                for gap in media_result.gaps for m in gap.local_only
-                if m.missing_on_disk
-            ]
-            if missing_on_disk:
-                names = ", ".join(
-                    f"{cat}: {m.original_filename or f'file {m.media_id}'}"
-                    for cat, m in missing_on_disk
-                )
-                _status_line(
-                    _ICON_BROKEN_FILE, "negative",
-                    f"{len(missing_on_disk)} file(s) recorded but missing on disk — "
-                    f"the media store may have lost bytes outside the app: {names}",
-                    classes="text-xs font-semibold",
-                )
-            uploadable_gaps = [
-                (gap, tuple(m for m in gap.local_only if not m.missing_on_disk))
-                for gap in media_result.gaps
-            ]
-            uploadable_gaps = [(g, ms) for g, ms in uploadable_gaps if ms]
-            if uploadable_gaps:
-                n_files = sum(len(ms) for _g, ms in uploadable_gaps)
-                # Same icon as "not yet uploaded" occurrences above — same underlying
-                # fact (local has it, TaxonWorks doesn't yet), just for media.
-                _status_line(
-                    _ICON_NOT_UPLOADED, "warning",
-                    f"Local media not yet on TaxonWorks ({n_files} file(s) across "
-                    f"{len(uploadable_gaps)} specimen(s)) — TaxonWorks has no import "
-                    f"path for media, so this is uploaded by hand.",
-                    classes="text-xs font-semibold",
-                )
-                for gap, local_only in uploadable_gaps:
-                    with ui.row().classes("items-center gap-2 flex-wrap"):
-                        names = ", ".join(
-                            m.original_filename or f"file {m.media_id}"
-                            for m in local_only
-                        )
-                        ui.label(f"{gap.catalog_number}: {names}").classes("text-xs")
-                        ui.link("Open in TaxonWorks", gap.edit_url, new_tab=True) \
-                            .classes("text-xs")
-
-                        async def _prepare(gap=gap) -> None:
-                            # #164 — stage_for_upload() copies files with shutil.copy2,
-                            # real blocking disk I/O; off the event loop the same way
-                            # ensure_md5's disk reads were (#155), or a specimen with
-                            # several large media files freezes the UI for every
-                            # connected client while "Prepare files" runs.
-                            try:
-                                folder, skipped = await asyncio.to_thread(
-                                    tw_media_compare.stage_for_upload, gap)
-                            except OSError as exc:
-                                ui.notify(f"Could not stage the files: {exc}",
-                                         type="negative")
-                                return
-                            tw_media_compare.open_folder(folder)
-                            if skipped:
-                                # #159 — a gap file whose on-disk bytes are missing is a
-                                # real integrity problem; never fold it into a success
-                                # notice (CLAUDE.md "never skip silently").
-                                names = ", ".join(
-                                    m.original_filename or f"file {m.media_id}"
-                                    for m in skipped
-                                )
-                                ui.notify(
-                                    f"Copied to {folder}, but {len(skipped)} file(s) "
-                                    f"could not be found on disk and were skipped: "
-                                    f"{names}",
-                                    type="warning", multi_line=True, timeout=8000,
-                                )
-                            else:
-                                ui.notify(
-                                    f"Files copied to {folder} — opening the folder so "
-                                    f"you can drag them into TaxonWorks.",
-                                    type="positive", multi_line=True,
-                                )
-                        ui.button("Prepare files", icon="folder_open",
-                                 on_click=_prepare).props("flat dense no-caps size=sm")
-            if media_result.tw_only_count:
-                with ui.row().classes("items-center gap-1 mt-1"):
-                    ui.icon(_ICON_REMOTE_ONLY).props("color=grey size=16px")
-                    ui.label(
-                        f"{media_result.tw_only_count} file(s) on TaxonWorks with no "
-                        f"local match — informational only, nothing to do here."
-                    ).classes("text-xs").style("color:var(--tp-base-soft)")
-
     # ── Step navigation — one card visible at a time (NiceGUI tabs, see module docstring
     # for why this is not the Digitize `.tp-stepper-bar` chip bar) ─────────────────────
     with ui.row().classes("w-full max-w-5xl mx-auto items-center gap-2 mb-2 flex-nowrap"):
@@ -897,153 +644,154 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
         # ── Step 1 — Collections (per-collection #149 "Step 1: Compare") ───────────────
         with ui.tab_panel("collections").classes("p-0"):
             with ui.card().classes("w-full max-w-5xl mx-auto shadow-sm"):
-                with ui.row().classes("w-full items-center justify-between"):
-                    ui.label("Collections").classes("section-label")
-                    # Inline with the title (design pass, live review) rather than its
-                    # own row below — saves vertical space; flow view is the default,
-                    # the switch is the escape hatch back to the plain table.
-                    flow_switch = ui.switch("Flow diagram", value=True) \
-                        .props("color=secondary dense") \
-                        .tooltip("Off shows the plain table")
-                cfg = get_config()
-                host = urlsplit(cfg.tw_base).netloc or "(not configured)"
-                ui.label(f"Connected to {host}.").classes("text-sm") \
-                    .style("color:var(--tp-base-soft)")
-                ui.label(
-                    "TaxonWorks allows only one collection (namespace) per upload. "
-                    "Select a collection to work on:"
-                ).classes("text-sm").style("color:var(--tp-base-soft)")
-
-                # ── Working collection — first, not last: everything below (the
-                # report, a per-row Check, the Export step) is scoped by or acts on
-                # one collection, so picking it is the first decision, not something
-                # found at the bottom after already having looked at everything.
-                with ui.row().classes("items-center gap-2 mt-2"):
-                    wc_label = ui.label().classes("text-sm font-medium")
-                    wc_change_btn = ui.button("Change", icon="swap_horiz") \
-                        .props("flat dense no-caps size=sm")
-                wc_select = ui.select(
-                    options={}, label="Working collection",
-                    with_input=True,
-                ).classes("w-full").style("display:none")
-
-                def _sync_wc_label() -> None:
-                    if state["repo_id"] is None:
-                        wc_label.set_text(
-                            "⚠ No default collection set — choose one below, or set "
-                            "one in Settings."
-                        )
-                        wc_select.style("display:block")
-                    else:
-                        wc_label.set_text(f"Working collection: {state['repo_code']}")
-
-                def _toggle_wc_change() -> None:
-                    state["wc_open"] = not state.get("wc_open", False)
-                    wc_select.style(
-                        "display:block" if state["wc_open"] else "display:none")
-                    if state["wc_open"]:
-                        with session_factory() as s:
-                            wc_select.set_options(_repo_options(s))
-
-                wc_change_btn.on_click(_toggle_wc_change)
-
-                def _on_wc_change(e) -> None:
-                    if not e.value:
-                        return
-                    with session_factory() as s:
-                        r = s.get(repo_svc.Repository, e.value)
-                    if r is None:
-                        return
-                    state["repo_id"] = r.id
-                    state["repo_code"] = repo_svc.display_label(r)
-                    # The previous check ran against a different collection — stale
-                    # results would let Download hand out a file that no longer
-                    # matches what is shown.
-                    state["result"] = None
-                    state["checks"] = None
-                    state["term_checks"] = None
-                    _sync_wc_label()
-                    wc_select.style("display:none")
-                    _render_report()
-                    _render_results()
-                    _sync_download_enabled()
-                    _sync_card2_wc_line()
-
-                wc_select.on_value_change(_on_wc_change)
-                _sync_wc_label()
-
-                # ── Taxon scope (optional) — beside the working collection ──────────
-                # Both answer "what am I working on", so they belong together; it used
-                # to sit on the Export card, where it read as an export-time argument
-                # rather than a standing choice. Remembered across restarts in
-                # `AppConfig.tw_scope_taxon_id` (see the field's comment for why config
-                # rather than a table, and what the dangling-reference guard is for).
-                _scope_seed_id = get_config().tw_scope_taxon_id
-                _scope_seed_label = ""
-                _scope_was_stale = False
-                if _scope_seed_id is not None:
-                    with session_factory() as _s:
-                        _seed = _s.get(Taxon, _scope_seed_id)
-                        if _seed is None:
-                            # The remembered taxon is gone (deleted, or merged away).
-                            # Keeping it would silently scope every export to nothing —
-                            # the silent wrong value of §2 — so it is dropped and said.
-                            _scope_was_stale = True
-                            _scope_seed_id = None
-                            _cfg = get_config()
-                            _cfg.tw_scope_taxon_id = None
-                            save_config(_cfg)
-                        else:
-                            _scope_seed_label = taxa_svc.compose_scientific_name(
-                                _s, _seed)
-
-                ui.label("Restrict to a taxon (optional)").classes(
-                    "text-sm font-semibold mt-3")
-                ui.label(
-                    "Only specimens currently determined within this taxon (and its "
-                    "descendants) are in scope — e.g. Curculionoidea only. Leave "
-                    "empty for the whole collection. Applies to both the export file "
-                    "and the Collections report above (design pass, live review: "
-                    "restricting to a taxon used to leave that report unscoped, which "
-                    "read as a bug once the two disagreed)."
-                ).classes("text-xs").style("color:var(--tp-base-soft)")
-                if _scope_was_stale:
-                    ui.label(
-                        "The remembered taxon no longer exists and was cleared — "
-                        "every specimen in the collection is in scope again."
-                    ).classes("text-xs text-amber-700")
-
-                def _remember_scope(taxon_id: int | None) -> None:
+                # Header block, condensed (D9): one gap-1 column instead of each
+                # line carrying its own top margin.
+                with ui.column().classes("w-full gap-1"):
+                    with ui.row().classes("w-full items-center justify-between"):
+                        ui.label("Collections").classes("section-label")
+                        # Inline with the title (design pass, live review) rather than its
+                        # own row below — saves vertical space; flow view is the default,
+                        # the switch is the escape hatch back to the plain table.
+                        flow_switch = ui.switch("Flow diagram", value=True) \
+                            .props("color=secondary dense") \
+                            .tooltip("Off shows the plain table")
                     cfg = get_config()
-                    cfg.tw_scope_taxon_id = taxon_id
-                    save_config(cfg)
-                    _sync_scope_line()
-                    # The Collections diagram/table reads this same config value
-                    # (`_load_report`'s `scope_id`) — without an explicit refresh here
-                    # it kept showing whatever subset was in scope at the last page
-                    # load or Check, including after the restriction was cleared back
-                    # to "the whole collection" (live review).
-                    _render_report()
+                    host = urlsplit(cfg.tw_base).netloc or "(not configured)"
+                    ui.label(f"Connected to {host}.").classes("text-sm") \
+                        .style("color:var(--tp-base-soft)")
+                    ui.label(
+                        "TaxonWorks allows only one collection (namespace) per upload. "
+                        "Select a collection to work on:"
+                    ).classes("text-sm").style("color:var(--tp-base-soft)")
 
-                with ui.row().classes("w-full items-center gap-2 mt-1"):
-                    scope_state = build_taxon_search(
-                        session_factory, sources=("local",),
-                        placeholder="e.g. Curculionoidea — leave empty for the whole "
-                                    "collection",
-                        initial_taxon_id=_scope_seed_id,
-                        initial_label=_scope_seed_label,
-                        on_select=_remember_scope,
-                    )
+                    # ── Working collection — first, not last: everything below (the
+                    # report, a per-row Check, the Export step) is scoped by or acts on
+                    # one collection, so picking it is the first decision, not something
+                    # found at the bottom after already having looked at everything.
+                    with ui.row().classes("items-center gap-2 mt-1"):
+                        wc_label = ui.label().classes("text-sm font-medium")
+                        wc_change_btn = ui.button("Change", icon="swap_horiz") \
+                            .props("flat dense no-caps size=sm")
+                    wc_select = ui.select(
+                        options={}, label="Working collection",
+                        with_input=True,
+                    ).classes("w-full").style("display:none")
 
-                    def _clear_scope() -> None:
-                        # An explicit control, because the widget's own clear does not
-                        # fire `on_select` — without this the remembered value could be
-                        # emptied on screen while config.json still held it.
-                        scope_state["clear"]()
-                        _remember_scope(None)
+                    def _sync_wc_label() -> None:
+                        if state["repo_id"] is None:
+                            wc_label.set_text(
+                                "⚠ No default collection set — choose one below, or set "
+                                "one in Settings."
+                            )
+                            wc_select.style("display:block")
+                        else:
+                            wc_label.set_text(f"Working collection: {state['repo_code']}")
 
-                    ui.button("Clear", icon="close", on_click=_clear_scope) \
-                        .props("flat dense no-caps size=sm")
+                    def _toggle_wc_change() -> None:
+                        state["wc_open"] = not state.get("wc_open", False)
+                        wc_select.style(
+                            "display:block" if state["wc_open"] else "display:none")
+                        if state["wc_open"]:
+                            with session_factory() as s:
+                                wc_select.set_options(_repo_options(s))
+
+                    wc_change_btn.on_click(_toggle_wc_change)
+
+                    def _on_wc_change(e) -> None:
+                        if not e.value:
+                            return
+                        with session_factory() as s:
+                            r = s.get(repo_svc.Repository, e.value)
+                        if r is None:
+                            return
+                        state["repo_id"] = r.id
+                        state["repo_code"] = repo_svc.display_label(r)
+                        # The previous check ran against a different collection — stale
+                        # results would let Download hand out a file that no longer
+                        # matches what is shown.
+                        state["result"] = None
+                        state["checks"] = None
+                        state["term_checks"] = None
+                        _sync_wc_label()
+                        wc_select.style("display:none")
+                        _render_report()
+                        _render_results()
+                        _sync_download_enabled()
+                        _sync_card2_wc_line()
+
+                    wc_select.on_value_change(_on_wc_change)
+                    _sync_wc_label()
+
+                    # ── Taxon scope (optional) — beside the working collection ──────────
+                    # Both answer "what am I working on", so they belong together; it used
+                    # to sit on the Export card, where it read as an export-time argument
+                    # rather than a standing choice. Remembered across restarts in
+                    # `AppConfig.tw_scope_taxon_id` (see the field's comment for why config
+                    # rather than a table, and what the dangling-reference guard is for).
+                    _scope_seed_id = get_config().tw_scope_taxon_id
+                    _scope_seed_label = ""
+                    _scope_was_stale = False
+                    if _scope_seed_id is not None:
+                        with session_factory() as _s:
+                            _seed = _s.get(Taxon, _scope_seed_id)
+                            if _seed is None:
+                                # The remembered taxon is gone (deleted, or merged away).
+                                # Keeping it would silently scope every export to nothing —
+                                # the silent wrong value of §2 — so it is dropped and said.
+                                _scope_was_stale = True
+                                _scope_seed_id = None
+                                _cfg = get_config()
+                                _cfg.tw_scope_taxon_id = None
+                                save_config(_cfg)
+                            else:
+                                _scope_seed_label = taxa_svc.compose_scientific_name(
+                                    _s, _seed)
+
+                    ui.label("Restrict to a taxon (optional)").classes(
+                        "text-sm font-semibold mt-1")
+                    ui.label(
+                        "Only specimens currently determined within this taxon (and its "
+                        "descendants) are in scope — e.g. Curculionoidea only. Leave "
+                        "empty for the whole collection. Applies to the export file and "
+                        "to the report above."
+                    ).classes("text-xs").style("color:var(--tp-base-soft)")
+                    if _scope_was_stale:
+                        ui.label(
+                            "The remembered taxon no longer exists and was cleared — "
+                            "every specimen in the collection is in scope again."
+                        ).classes("text-xs text-amber-700")
+
+                    def _remember_scope(taxon_id: int | None) -> None:
+                        cfg = get_config()
+                        cfg.tw_scope_taxon_id = taxon_id
+                        save_config(cfg)
+                        _sync_scope_line()
+                        # The Collections diagram/table reads this same config value
+                        # (`_load_report`'s `scope_id`) — without an explicit refresh here
+                        # it kept showing whatever subset was in scope at the last page
+                        # load or Check, including after the restriction was cleared back
+                        # to "the whole collection" (live review).
+                        _render_report()
+
+                    with ui.row().classes("w-full items-center gap-2 mt-1"):
+                        scope_state = build_taxon_search(
+                            session_factory, sources=("local",),
+                            placeholder="e.g. Curculionoidea — leave empty for the whole "
+                                        "collection",
+                            initial_taxon_id=_scope_seed_id,
+                            initial_label=_scope_seed_label,
+                            on_select=_remember_scope,
+                        )
+
+                        def _clear_scope() -> None:
+                            # An explicit control, because the widget's own clear does not
+                            # fire `on_select` — without this the remembered value could be
+                            # emptied on screen while config.json still held it.
+                            scope_state["clear"]()
+                            _remember_scope(None)
+
+                        ui.button("Clear", icon="close", on_click=_clear_scope) \
+                            .props("flat dense no-caps size=sm")
 
                 # Consent policy — read-only here (Settings owns it), but the eligible/
                 # not-eligible split depends on it, so it must be visible without a
@@ -1279,12 +1027,12 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                              "field": "synced", "align": "right"},
                             {"name": "diverged", "label": "Diverged",
                              "field": "diverged", "align": "right"},
+                            {"name": "not_fully_checked", "label": "Not fully checked",
+                             "field": "not_fully_checked", "align": "right"},
                             # #170 follow-up: the plain-table view is a fallback for
                             # the flow diagram, not a lesser one — it must offer the
                             # same visibility into a live privacy breach (a specimen
                             # confidential here that TaxonWorks still holds).
-                            {"name": "not_fully_checked", "label": "Not fully checked",
-                             "field": "not_fully_checked", "align": "right"},
                             {"name": "leaked", "label": "Leaked",
                              "field": "leaked", "align": "right"},
                             {"name": "actions", "label": "",
@@ -1597,52 +1345,33 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     data = state["compare"].get(repo_id)
                     if data is None:
                         return
-                    result: tw_compare.CompareResult = data["result"]
                     checks = data["checks"]
                     with compare_results:
                         ui.separator().classes("my-2")
-                        # The counts themselves already live in the report table above
-                        # (updated in place after this check) — repeating them here as
-                        # a second row of badges was redundant. Only what the table has
-                        # no column for gets a badge: duplicates / withheld-but-on-TW
-                        # are rare enough that a silent "0" column would be wasted
-                        # space, so they surface here instead, only when non-zero.
-                        # A privacy breach and a curation tidy-up are both "on TaxonWorks
-                        # but withheld here", and both are shown — but never under one
-                        # count, and never in one colour. Only the privacy half is red.
-                        leaked_privacy = result.leaked_privacy
-                        leaked_curation = result.leaked_curation
-                        if (result.duplicates or result.leaked or result.orphaned):
-                            with ui.row().classes("gap-3 items-center flex-wrap"):
-                                if result.duplicates:
-                                    _status_badge(
-                                        _ICON_DUPLICATE, "negative",
-                                        f"{len(result.duplicates)} duplicate catalog "
-                                        f"number(s) on TaxonWorks",
-                                    )
-                                if leaked_privacy:
-                                    _status_badge(
-                                        _ICON_PRIVACY, "negative",
-                                        f"{len(leaked_privacy)} on TaxonWorks but "
-                                        f"confidential here",
-                                    )
-                                if leaked_curation:
-                                    _status_badge(
-                                        _ICON_CURATION, "warning",
-                                        f"{len(leaked_curation)} on TaxonWorks but no "
-                                        f"longer eligible",
-                                    )
-                                if result.orphaned:
-                                    _status_badge(
-                                        _ICON_ORPHANED, "negative",
-                                        f"{len(result.orphaned)} on TaxonWorks but "
-                                        f"not in the local database",
-                                    )
+                        # One grouped list of the specimens that need attention on
+                        # TaxonWorks (spec 2026-10-22, layout B). What diverges and why is
+                        # `tw_divergence.build_divergence_report`'s alone; the view only
+                        # draws it. "Not yet uploaded" is the diagram's and the Export
+                        # step's (D6); orphans / moved / namespace mismatch wait for #178
+                        # (D7) — `tw_compare` still computes them.
+                        tw_divergence_view.render_divergence_report(
+                            data["report"], session_factory=session_factory,
+                            on_open_catalog_numbers=_open_catalog_numbers,
+                            label=data["label"])
 
-                        # OTU-id provenance — shown only here, contextually, as a fact
-                        # about this check rather than a standing warning banner.
+                        # ── Names (D8): names are not specimens, so they sit in their
+                        # own small block below the list — shown only when something is
+                        # wrong there.
                         current_host, recorded_host, trusted = \
                             tw_sync.otu_instance_state()
+                        if not (any(c.blocks_export for c in checks) or not trusted
+                                or state["unvouched"]):
+                            return
+                        ui.label("Names").classes("section-label mt-3")
+                        _render_blocking_names(checks, show_ok=False)
+                        # OTU-id provenance — shown only here, contextually, as a fact
+                        # about this check rather than a standing warning banner. The
+                        # Reconcile button comes only with its warning.
                         if not trusted:
                             # Two distinct untrusted states, and saying "an unknown
                             # instance" for both misdescribes the commoner one: no
@@ -1659,227 +1388,27 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                  f"entity here — or nothing at all. Reconcile to "
                                  f"establish it.")
                             ).classes("text-sm text-amber-700 mt-2")
-                        # Reconcile now computes its own scope (every taxon carrying an
-                        # id, DB-wide), so it no longer depends on this collection's
-                        # compare having produced names — gating it on `checks` would
-                        # disable the one action that repairs the ancestor rows.
-                        with session_factory() as _s:
-                            stored_n = len(tw_sync.taxa_with_stored_otu_ids(_s))
-                        with ui.element("div").classes("inline-flex mt-1"):
-                            rec_btn = ui.button(
-                                "Reconcile OTU ids by name", icon="sync") \
-                                .props("no-caps color=secondary")
-                            rec_btn.set_enabled(bool(stored_n or checks))
-                            if stored_n:
-                                ui.tooltip(
-                                    f"Checks all {stored_n} taxon(s) that carry a "
-                                    f"TaxonWorks OTU id, not just this export's names"
-                                )
-                            elif not checks:
-                                ui.tooltip("No taxon carries a TaxonWorks OTU id yet")
-                        rec_btn.on_click(lambda: _reconcile_for(repo_id))
+                            # Reconcile now computes its own scope (every taxon carrying an
+                            # id, DB-wide), so it no longer depends on this collection's
+                            # compare having produced names — gating it on `checks` would
+                            # disable the one action that repairs the ancestor rows.
+                            with session_factory() as _s:
+                                stored_n = len(tw_sync.taxa_with_stored_otu_ids(_s))
+                            with ui.element("div").classes("inline-flex mt-1"):
+                                rec_btn = ui.button(
+                                    "Reconcile OTU ids by name", icon="sync") \
+                                    .props("no-caps color=secondary")
+                                rec_btn.set_enabled(bool(stored_n or checks))
+                                if stored_n:
+                                    ui.tooltip(
+                                        f"Checks all {stored_n} taxon(s) that carry a "
+                                        f"TaxonWorks OTU id, not just this export's names"
+                                    )
+                                elif not checks:
+                                    ui.tooltip("No taxon carries a TaxonWorks OTU id yet")
+                            rec_btn.on_click(lambda: _reconcile_for(repo_id))
 
                         _render_unvouched(repo_id)
-
-                        if result.not_on_tw:
-                            with ui.expansion(
-                                    f"Not yet uploaded ({len(result.not_on_tw)})",
-                                    icon=_ICON_NOT_UPLOADED) \
-                                    .classes("w-full mt-2"):
-                                for cat in result.not_on_tw:
-                                    ui.label(cat).classes("text-xs")
-
-                        if result.diverged:
-                            with ui.expansion(f"Diverged ({len(result.diverged)})",
-                                               icon=_ICON_DIVERGED) \
-                                    .classes("w-full mt-2"):
-                                for d in result.diverged:
-                                    ui.label(d.catalog_number).classes(
-                                        "text-xs font-medium mt-1")
-                                    for fd in d.field_diffs:
-                                        ui.label(f"· {fd}").classes("text-xs") \
-                                            .style("color:var(--tp-base-soft)")
-                                    ui.link(
-                                        "Open in TaxonWorks",
-                                        tw_compare.edit_url(d.tw_object_id),
-                                        new_tab=True,
-                                    ).classes("text-xs")
-
-                        if result.duplicates:
-                            with ui.expansion(
-                                    f"Duplicate catalog numbers on TaxonWorks "
-                                    f"({len(result.duplicates)})",
-                                    icon=_ICON_DUPLICATE) \
-                                    .classes("w-full mt-2"):
-                                for dup in result.duplicates:
-                                    ui.label(
-                                        f"{dup.catalog_number} — appears "
-                                        f"{len(dup.tw_object_ids)}×"
-                                    ).classes("text-xs font-medium mt-1")
-                                    for tid, code in zip(
-                                            dup.tw_object_ids, dup.institution_codes):
-                                        ui.link(
-                                            f"{code or '(no institutionCode)'} — "
-                                            f"open in TaxonWorks",
-                                            tw_compare.edit_url(tid), new_tab=True,
-                                        ).classes("text-xs")
-
-                        def _leaked_section(rows, title: str, note: str, icon: str) -> None:
-                            if not rows:
-                                return
-                            with ui.expansion(f"{title} ({len(rows)})", icon=icon) \
-                                    .classes("w-full mt-2"):
-                                ui.label(note).classes("text-xs mb-1") \
-                                    .style("color:var(--tp-base-soft)")
-                                for lk in rows:
-                                    ui.label(
-                                        f"{lk.catalog_number} — {'; '.join(lk.reasons)}"
-                                    ).classes("text-xs font-medium mt-1")
-                                    # What ELSE differs from what's on TaxonWorks (live
-                                    # review, #170 follow-up — "JJPC-00010 slipped
-                                    # through because the collector's name was added
-                                    # later"): the leak itself already says this record
-                                    # needs fixing there; showing the field diffs beside
-                                    # it means one trip to TaxonWorks covers both, not a
-                                    # second discovery pass through "Diverged" below.
-                                    for fd in lk.field_diffs:
-                                        ui.label(f"· {fd}").classes("text-xs") \
-                                            .style("color:var(--tp-base-soft)")
-                                    ui.link(
-                                        "Open in TaxonWorks",
-                                        tw_compare.edit_url(lk.tw_object_id),
-                                        new_tab=True,
-                                    ).classes("text-xs")
-
-                        _leaked_section(
-                            leaked_privacy, "On TaxonWorks but confidential here",
-                            "A confidential specimen, event or collector that the "
-                            "public mirror still carries. TaxonWorks' v1 API has no "
-                            "delete, so correcting this means editing it there.",
-                            icon=_ICON_PRIVACY,
-                        )
-                        _leaked_section(
-                            leaked_curation, "On TaxonWorks but no longer eligible",
-                            "Uploaded earlier, but this collection would no longer "
-                            "export it — the identification is not certain enough "
-                            "(qualified, or not to species). Nothing is exposed; it is "
-                            "a curation tidy-up, done in TaxonWorks.",
-                            icon=_ICON_CURATION,
-                        )
-
-                        if result.on_tw_not_compared:
-                            with ui.expansion(
-                                    f"On TaxonWorks, fields not compared "
-                                    f"({len(result.on_tw_not_compared)})",
-                                    icon=_ICON_PENDING) \
-                                    .classes("w-full mt-2"):
-                                ui.label(
-                                    "TaxonWorks holds these catalog numbers, but its "
-                                    "dwc_occurrences projection has no row for them "
-                                    "yet — it is generated and cached, so it lags a "
-                                    "fresh import. They are deliberately not counted "
-                                    "as \"not yet uploaded\" (that would upload them "
-                                    "a second time) and not as \"in sync\" either — "
-                                    "nothing was compared. Re-run the check later."
-                                ).classes("text-xs mb-1") \
-                                    .style("color:var(--tp-base-soft)")
-                                for cat in result.on_tw_not_compared:
-                                    ui.label(cat).classes("text-xs")
-
-                        if result.orphaned:
-                            with ui.expansion(
-                                    f"On TaxonWorks, not in the local database "
-                                    f"({len(result.orphaned)})",
-                                    icon=_ICON_ORPHANED) \
-                                    .classes("w-full mt-2"):
-                                ui.label(
-                                    "Filed on TaxonWorks under this collection's "
-                                    "namespace, but no specimen anywhere in the local "
-                                    "database carries that catalog number — deleted "
-                                    "locally, or uploaded from somewhere else. "
-                                    "TaxonWorks' v1 API has no delete, so this is a "
-                                    "manual correction there."
-                                ).classes("text-xs mb-1") \
-                                    .style("color:var(--tp-base-soft)")
-                                for orp in result.orphaned:
-                                    with ui.row().classes("items-center gap-2"):
-                                        ui.label(orp.catalog_number).classes(
-                                            "text-xs font-medium")
-                                        ui.link(
-                                            "open in TaxonWorks",
-                                            tw_compare.edit_url(orp.tw_object_id),
-                                            new_tab=True,
-                                        ).classes("text-xs")
-
-                        if result.moved:
-                            with ui.expansion(
-                                    f"Held in another local collection "
-                                    f"({len(result.moved)})",
-                                    icon=_ICON_MOVED) \
-                                    .classes("w-full mt-2"):
-                                ui.label(
-                                    "TaxonWorks files these under this collection's "
-                                    "namespace, but locally they now belong to another "
-                                    "collection — a re-home keeps the catalog number "
-                                    "and only moves the collection. Nothing is wrong "
-                                    "locally; TaxonWorks' copy is simply in the old "
-                                    "namespace."
-                                ).classes("text-xs mb-1") \
-                                    .style("color:var(--tp-base-soft)")
-                                for mv in result.moved:
-                                    with ui.row().classes("items-center gap-2"):
-                                        ui.label(
-                                            f"{mv.catalog_number} — now in "
-                                            f"{mv.local_collection}"
-                                        ).classes("text-xs font-medium")
-                                        ui.link(
-                                            "open in TaxonWorks",
-                                            tw_compare.edit_url(mv.tw_object_id),
-                                            new_tab=True,
-                                        ).classes("text-xs")
-
-                        if result.collection_mismatch:
-                            with ui.expansion(
-                                    f"Filed under another TaxonWorks namespace "
-                                    f"({len(result.collection_mismatch)})",
-                                    icon=_ICON_MOVED) \
-                                    .classes("w-full mt-2"):
-                                ui.label(
-                                    "Held here locally, but TaxonWorks has them under "
-                                    "a different namespace — usually the other half of "
-                                    "a re-home. Reported only: the v1 API cannot move "
-                                    "them."
-                                ).classes("text-xs mb-1") \
-                                    .style("color:var(--tp-base-soft)")
-                                for mm in result.collection_mismatch:
-                                    with ui.row().classes("items-center gap-2"):
-                                        ui.label(
-                                            f"{mm.catalog_number} — here "
-                                            f"{mm.local_collection}, on TaxonWorks "
-                                            f"{mm.tw_namespace}"
-                                        ).classes("text-xs font-medium")
-                                        ui.link(
-                                            "open in TaxonWorks",
-                                            tw_compare.edit_url(mm.tw_object_id),
-                                            new_tab=True,
-                                        ).classes("text-xs")
-
-                        if result.orphans_not_compared:
-                            ui.label(
-                                "Records that are on TaxonWorks but not held here were "
-                                "not looked for — this collection has no collection "
-                                "code, so there is no namespace to scope the sweep to, "
-                                "and every other collection in the project would count "
-                                "as its orphan."
-                            ).classes("text-xs mt-2") \
-                                .style("color:var(--tp-base-soft)")
-
-                        _render_media_results(data.get("media"))
-                        _render_annotation_results(data.get("annotations"))
-                        _render_association_results(data.get("associations"),
-                                                    data.get("associations_error"))
-
-                        _render_blocking_names(checks)
 
                 async def _on_check_repo(
                     row: dict, status_setter: Callable[[str], None] | None = None,
@@ -1982,12 +1511,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                 # re-hashes from disk on the next Check (#154).
                                 s.commit()
                         except tw_svc.TaxonWorksUnreachable as media_exc:
+                            # Stated once, as the report's red banner (D10).
                             media_error = str(media_exc)
-                            ui.notify(
-                                f"Media comparison failed ({media_exc}) — the "
-                                f"occurrence and name results below are unaffected.",
-                                type="warning", multi_line=True, timeout=8000,
-                            )
 
                         _status(f"Checking {row['collection']} — comparing annotations…")
                         ann_result = None
@@ -1997,12 +1522,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                 ann_result = await tw_annotation_compare.run_annotation_compare(
                                     s, repository_id=repo_id, index=index)
                         except tw_svc.TaxonWorksUnreachable as ann_exc:
+                            # Stated once, as the report's red banner (D10).
                             ann_error = str(ann_exc)
-                            ui.notify(
-                                f"Annotation comparison failed ({ann_exc}) — the occurrence, "
-                                f"name and media results below are unaffected.",
-                                type="warning", multi_line=True, timeout=8000,
-                            )
 
                         _status(f"Checking {row['collection']} — comparing biological "
                                 f"associations…")

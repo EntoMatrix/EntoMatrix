@@ -178,6 +178,7 @@ cited ones.
     the writer and the specimen-row badges. Three absolute grounds, no setting: privacy,
     certainty (any qualifier, a rank above species, or no current determination), and identity
     (no catalog number — rule 6).
+  - `tw_divergence.build_divergence_report` is the single owner of a checked specimen's state.
   - **Nothing is exported until the name pre-flight passes** (`tw_sync.check_names`; only
     `match` is exportable). A false "missing" is worse than no check.
   - **OTU ids are per-instance**, verified in reverse and never compared; the provenance stamp

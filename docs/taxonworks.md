@@ -298,6 +298,30 @@ association its other unmatched ones are Can't compare too. Tags and data attrib
 matched associations are compared like a specimen's, and listed with every row to add.
 Any lookup failure fails the whole section.
 
+### The compare report: diverged, synced, not fully checked (decided 2026-10-22)
+
+A Check's four results (occurrence, annotation, association and media compare) are merged
+per specimen by `tw_divergence.build_divergence_report`. It is the single owner of a checked
+specimen's state; the flow diagram, the plain table, the click-throughs and the report list
+all read it. Design: `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md`.
+
+- **Diverged = anything differs** for a specimen on TaxonWorks (D1): a compared DwC field, an
+  association (missing on TaxonWorks / only on TaxonWorks / host differs), a tag or data
+  attribute (on the specimen, its event or one of its associations), media missing on
+  TaxonWorks, or a duplicate catalog number. **Synced** means nothing at all differs *and*
+  every comparison could be made.
+- **One state per specimen, by urgency** (D11): leaked > diverged > not fully checked >
+  synced, so the boxes under Uploaded add up to Uploaded. In the list a specimen still
+  appears under every kind of problem it has.
+- **Not fully checked** holds per-specimen gaps only: TaxonWorks has the catalog number but
+  returned no field values (the fact, not a lag claim — §9), and associations that could not
+  be compared from our side.
+- **A failed sub-check is not a per-specimen state** (D10): it is reported once, and while
+  any kind failed no specimen counts as synced; those with no difference elsewhere are Not
+  fully checked.
+- "Confirmed with notes" associations count as matched; a term not verified on this server
+  and an ambiguous catalog number are report-level notes, not per-specimen gaps.
+
 ### Verified API facts (probed 2026-07-25; do not re-derive)
 
 Parameters cross-checked three ways: the OpenAPI specs (the user's reference clone at
