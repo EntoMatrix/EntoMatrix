@@ -54,11 +54,14 @@ _LINES_UNDER = {"leaked": ("leaked", "field")}
 _STATE_BADGE = (
     ("leaked", "negative", "{n} leaked"),
     ("diverged", "negative", "{n} diverged"),
-    ("not_fully_checked", "negative", "{n} not fully checked — re-run Check"),
+    ("not_fully_checked", "negative", "{n} not fully checked — re-run the Check"),
     ("synced", "positive", "{n} synced"),
 )
 
 _SOFT = "color:var(--tp-base-soft)"
+# #166 — nothing on TaxonWorks is not the same as "nothing differs"; the two must never
+# share one message, or an empty compare reads as a positive result.
+EMPTY_TEXT = "No specimens of this collection are on TaxonWorks yet — nothing was compared."
 # Red text: the tab's own `text-red-600`, lifted to red-400 on the dark surface where 600
 # falls under ~3:1 contrast (the app's `dark:` variant pattern). Bars and icons use the
 # Quasar `negative` colour, as everywhere in this tab.
@@ -75,6 +78,8 @@ def quiet_line(report: DivergenceReport) -> str:
 
     A kind that could not be checked (`report.failed`) is left out: it has no specimens
     under it, but "no differences" would be a false claim — the red banner states it."""
+    if not report.specimens:          # nothing compared: no "no differences" claim (#166)
+        return ""
     failed = {name for name, _cause in report.failed}
     empty = [_KIND_NAME[k] for k in KINDS
              if k in RED_KINDS and not report.under(k) and _KIND_NAME[k] not in failed]
@@ -210,6 +215,8 @@ def render_divergence_report(
             for spec in rows:
                 _render_row(spec, kind, summaries.get(spec.collection_object_id), report)
 
+    if not report.specimens:
+        ui.label(EMPTY_TEXT).classes("text-xs mt-3").style(_SOFT)
     quiet = quiet_line(report)
     if quiet:
         ui.label(quiet).classes("text-xs mt-3").style(_SOFT)

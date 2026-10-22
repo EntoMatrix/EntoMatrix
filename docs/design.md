@@ -1341,7 +1341,7 @@ attention on TaxonWorks** (`app/ui/tw_divergence_view.py`, drawing a
 Top to bottom:
 
 1. **State badges** (`_status_badge`): leaked / diverged / not fully checked ("— re-run
-   Check") in `negative`, synced in `positive`, each only when non-zero. A specimen is counted
+   the Check") in `negative`, synced in `positive`, each only when non-zero. A specimen is counted
    once.
 2. **One red line per sub-check that could not run** ("Associations could not be checked:
    … — run Check again."), never repeated per specimen. No toast states it as well.
@@ -1361,6 +1361,9 @@ Top to bottom:
 5. **One muted line** naming the kinds with nothing to report ("Tags and data attributes ·
    Media — no differences"; a kind that failed is never named there), then the report's
    muted notes (unverified terms, ambiguous catalog numbers, what was not compared).
+   When no specimen of the collection is on TaxonWorks, that line is replaced by "No
+   specimens of this collection are on TaxonWorks yet — nothing was compared." — an empty
+   compare must not read as "no differences" (#166).
 
 **Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
 surface where 600 falls under ~3:1. Bars and icons use Quasar `negative`.

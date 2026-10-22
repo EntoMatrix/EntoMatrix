@@ -753,7 +753,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         "Only specimens currently determined within this taxon (and its "
                         "descendants) are in scope — e.g. Curculionoidea only. Leave "
                         "empty for the whole collection. Applies to the export file and "
-                        "to the report above."
+                        "to the report below."
                     ).classes("text-xs").style("color:var(--tp-base-soft)")
                     if _scope_was_stale:
                         ui.label(

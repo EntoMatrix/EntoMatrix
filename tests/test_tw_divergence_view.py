@@ -76,3 +76,23 @@ def test_render_builds_every_heading_and_banner(engine):
         assert heading_text(k, 1) in texts
     assert "X-2 — no longer in the local database" in texts
     assert "a note" in texts
+
+
+def test_quiet_line_is_empty_when_nothing_was_compared():
+    # #166: nothing on TaxonWorks must not read as "no differences".
+    assert quiet_line(_report()) == ""
+
+
+def test_empty_report_states_nothing_was_compared(engine):
+    from nicegui import ui
+    from sqlalchemy.orm import sessionmaker
+    from app.ui.tw_divergence_view import EMPTY_TEXT, render_divergence_report
+
+    assert EMPTY_TEXT == ("No specimens of this collection are on TaxonWorks yet — "
+                          "nothing was compared.")
+    with ui.card() as card:
+        render_divergence_report(_report(), session_factory=sessionmaker(engine),
+                                 on_open_catalog_numbers=lambda c, l: None, label="Coll")
+    texts = [getattr(e, "text", "") for e in card.descendants()]
+    assert EMPTY_TEXT in texts
+    assert not any("no differences" in t for t in texts)
