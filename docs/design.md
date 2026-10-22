@@ -1304,7 +1304,8 @@ Total ─┬─ Not eligible ── Leaked
 
 The Uploaded boxes count by `tw_divergence.build_divergence_report` (`docs/taxonworks.md`
 §5c, "The compare report"), each specimen in exactly one of them. *Not fully checked* is red
-and re-runs the Check on click.
+and re-runs the Check on click. *Leaked* counts by the same report and holds both causes
+(confidential here, or no longer eligible), so it matches the report's Leaked heading.
 
 - **Box size never encodes the count.** Every box is `_FLOW_BOX_H` tall whatever its number;
   only the label carries the value. A proportional diagram would render a single leaked
@@ -1313,7 +1314,7 @@ and re-runs the Check on click.
   light and a dark page background; the theme vars flip meaning between the two. This is the
   exception to the usual rule, and it applies only to the diagram — the icons and badges
   around it sit on a plain surface and use the vars normally.
-- **Red means "needs attention now"**: `Diverged` and `Leaked` share it. Everything else is
+- **Red means "needs attention now"**: `Diverged`, `Leaked` and `Not fully checked` share it. Everything else is
   its own hue with no severity ordering implied.
 - **A column of children straddles its own parent's midpoint**, not the canvas centre — only
   the first column may use the centre, since every later parent is itself off-centre whenever
@@ -1342,7 +1343,8 @@ Top to bottom:
 
 1. **State badges** (`_status_badge`): leaked / diverged / not fully checked ("— re-run
    the Check") in `negative`, synced in `positive`, each only when non-zero. A specimen is counted
-   once.
+   once. Leaked counts both causes and names the confidential subset when non-zero
+   ("3 leaked — 1 confidential"); so does its heading ("Leaked (3) — 1 confidential").
 2. **One red line per sub-check that could not run** ("Associations could not be checked:
    … — run Check again."), never repeated per specimen. No toast states it as well.
 3. **One heading per kind, most urgent first**: Duplicate catalog numbers on TaxonWorks ·
@@ -1356,14 +1358,14 @@ Top to bottom:
    (`var(--q-negative)`; `var(--tp-base-border)` under the muted heading), an **Open in
    TaxonWorks** link at its right (per record for a duplicate), and one `.text-xs` line per
    difference under it. A specimen with two kinds of problem is under both headings. Leaked
-   rows also show the specimen's field differences and, for a privacy leak, the `lock_open`
-   icon. Media rows keep **Prepare files** (stage the files for drag-and-drop).
+   rows (privacy first) state their cause, also show the specimen's field differences and,
+   for a privacy leak, the `lock_open` icon. Media rows keep **Prepare files** (stage the files for drag-and-drop).
 5. **One muted line** naming the kinds with nothing to report ("Tags and data attributes ·
    Media — no differences"; a kind that failed is never named there), then the report's
    muted notes (unverified terms, ambiguous catalog numbers, what was not compared).
-   When no specimen of the collection is on TaxonWorks, that line is replaced by "No
-   specimens of this collection are on TaxonWorks yet — nothing was compared." — an empty
-   compare must not read as "no differences" (#166).
+   When no specimen in scope is on TaxonWorks, that line is replaced by "No specimens in
+   scope are on TaxonWorks yet — nothing was compared." — an empty compare must not read as
+   "no differences" (#166).
 
 **Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
 surface where 600 falls under ~3:1. Bars and icons use Quasar `negative`.

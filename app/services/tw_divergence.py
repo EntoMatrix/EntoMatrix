@@ -13,7 +13,8 @@ leaked > diverged > not_fully_checked > synced. In the *list* a specimen still a
 every kind it has a problem of (`under`).
 
 D10 — a whole kind that could not be checked is reported once (`failed`), never per
-specimen, and no specimen is synced while any kind failed.
+specimen, and no specimen is synced while any kind failed. A missing (None) result is
+legal only for a kind in `failed`: otherwise it would silently read as "nothing differs".
 """
 from __future__ import annotations
 
@@ -52,7 +53,10 @@ class Problem:
 @dataclass(frozen=True)
 class SpecimenDivergence:
     catalog_number: str
-    collection_object_id: int
+    # None when the compare saw a catalog number the Check's first local read did not
+    # (created while TaxonWorks was being queried): rendered as "no longer in the local
+    # database", never dropped.
+    collection_object_id: int | None
     tw_object_id: int | None  # None only for a duplicate (several records)
     state: str                # one of STATES
     problems: tuple[Problem, ...]
@@ -106,6 +110,11 @@ def build_divergence_report(
     media: MediaCompareResult | None,
     failed: Mapping[str, str],
 ) -> DivergenceReport:
+    for kind, res in (("annotation", annotations), ("association", associations),
+                      ("media", media)):
+        if res is None and kind not in failed:
+            raise ValueError(f"no {kind} compare result and no {kind} failure — "
+                             f"its specimens would read as synced")
     leaked_by = {lk.catalog_number: lk for lk in compare.leaked}
     population = (set(compare.synced) | {d.catalog_number for d in compare.diverged}
                   | set(compare.on_tw_not_compared) | set(leaked_by)
@@ -124,7 +133,9 @@ def build_divergence_report(
                 tw_url=edit_url(tid)))
     for lk in compare.leaked:
         fallback_tw[lk.catalog_number] = lk.tw_object_id
-        add(lk.catalog_number, Problem("leaked", "; ".join(lk.reasons), privacy=lk.privacy))
+        cause = "confidential here" if lk.privacy else "no longer eligible"
+        add(lk.catalog_number, Problem("leaked", f"{cause} — {'; '.join(lk.reasons)}",
+                                       privacy=lk.privacy))
         for d in lk.field_diffs:
             add(lk.catalog_number, Problem("field", _field_text(d)))
     for d in compare.diverged:
@@ -145,6 +156,11 @@ def build_divergence_report(
             for r in rows:
                 add(r.catalog_number, Problem("association", fmt(r),
                                               tw_url=edit_url(r.tw_specimen_id)))
+                # The row's own tags / data attributes and notes, listed with it.
+                for line in r.annotations:
+                    add(r.catalog_number, Problem("association", "  with " + line))
+                for note in r.notes:
+                    add(r.catalog_number, Problem("association", "  note: " + note))
         for r in associations.cant_compare:
             add(r.catalog_number, Problem(
                 "not_checked",
@@ -191,7 +207,7 @@ def build_divergence_report(
         else:
             state = "synced"
         tw_id = None if "duplicate" in kinds else tw_ids.get(cn, fallback_tw.get(cn))
-        specimens.append(SpecimenDivergence(cn, local_ids[cn], tw_id, state, ps))
+        specimens.append(SpecimenDivergence(cn, local_ids.get(cn), tw_id, state, ps))
 
     notes: list[str] = []
     terms: list[str] = []
@@ -201,9 +217,10 @@ def build_divergence_report(
                 terms.append(t)
     if terms:
         notes.append("Not compared — link not verified on this instance: " + ", ".join(terms))
+    # These counts come from the sub-checks' collection-wide passes, not the taxon scope.
     if media is not None and media.tw_only_count:
         notes.append(f"{media.tw_only_count} file(s) on TaxonWorks have no matching local file "
-                     f"— nothing to act on here.")
+                     f"— nothing to act on here (whole collection).")
     if associations is not None:
         for count, what in (
                 (associations.not_on_tw_count,
@@ -213,9 +230,9 @@ def build_divergence_report(
                 (associations.taxon_subject_count,
                  "association(s) with a taxon as subject — not compared")):
             if count:
-                notes.append(f"Not compared: {count} {what}.")
+                notes.append(f"Not compared: {count} {what} (whole collection).")
 
-    order = list(KIND_LABEL)                  # KeyError on an unknown kind: loud, not dropped
+    order = list(KIND_LABEL)        # ValueError (order.index) on an unknown kind: loud
     amb = sorted({c for res in (annotations, associations, media) if res is not None
                   for c in res.ambiguous_catalog_numbers} & set(probs))
     if amb:

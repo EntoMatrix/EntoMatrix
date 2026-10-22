@@ -61,16 +61,23 @@ _STATE_BADGE = (
 _SOFT = "color:var(--tp-base-soft)"
 # #166 — nothing on TaxonWorks is not the same as "nothing differs"; the two must never
 # share one message, or an empty compare reads as a positive result.
-EMPTY_TEXT = "No specimens of this collection are on TaxonWorks yet — nothing was compared."
+EMPTY_TEXT = "No specimens in scope are on TaxonWorks yet — nothing was compared."
 # Red text: the tab's own `text-red-600`, lifted to red-400 on the dark surface where 600
 # falls under ~3:1 contrast (the app's `dark:` variant pattern). Bars and icons use the
 # Quasar `negative` colour, as everywhere in this tab.
 _RED_TEXT = "text-red-600 dark:text-red-400"
 
 
-def heading_text(kind: str, n: int) -> str:
-    """The heading over one kind's specimens, with its count."""
-    return f"{_KIND_NAME[kind]} ({n}){_HEADING_SUFFIX.get(kind, '')}"
+def heading_text(kind: str, n: int, *, confidential: int = 0) -> str:
+    """The heading over one kind's specimens, with its count. Leaked counts both causes
+    and names the confidential subset when there is one."""
+    extra = f" — {confidential} confidential" if kind == "leaked" and confidential else ""
+    return f"{_KIND_NAME[kind]} ({n}){extra}{_HEADING_SUFFIX.get(kind, '')}"
+
+
+def _confidential(rows) -> int:
+    """How many of `rows` leaked for a privacy reason (the rest: no longer eligible)."""
+    return sum(1 for s in rows if any(p.kind == "leaked" and p.privacy for p in s.problems))
 
 
 def quiet_line(report: DivergenceReport) -> str:
@@ -92,7 +99,8 @@ def _is_red(kind: str) -> bool:
 
 def _load_summaries(session_factory, report: DivergenceReport) -> dict[int, dict]:
     """Every listed specimen's row data, in ONE session for the whole report."""
-    ids = {s.collection_object_id for s in report.specimens if s.problems}
+    ids = {s.collection_object_id for s in report.specimens
+           if s.problems and s.collection_object_id is not None}
     if not ids:
         return {}
     out: dict[int, dict] = {}
@@ -183,6 +191,12 @@ def render_divergence_report(
     """Draw `report` into the current NiceGUI container."""
     present = [(st, color, text.format(n=report.count(st)))
                for st, color, text in _STATE_BADGE if report.count(st)]
+    # Leaked counts both causes (confidential / no longer eligible); the badge names the
+    # confidential subset, the most urgent part, when there is one.
+    n_conf = _confidential(report.under("leaked"))
+    if n_conf:
+        present = [(st, c, f"{t} — {n_conf} confidential" if st == "leaked" else t)
+                   for st, c, t in present]
     if present:
         with ui.row().classes("gap-3 items-center flex-wrap"):
             for st, color, text in present:
@@ -204,7 +218,8 @@ def render_divergence_report(
             ui.icon(tab._ICON_DIVERGED if red else tab._ICON_PENDING) \
                 .props(f"color={'negative' if red else 'grey'} size=18px")
             # `section-label` sets its own muted colour; `!` lets the red win on red kinds.
-            ui.label(heading_text(kind, len(rows))).classes(
+            ui.label(heading_text(kind, len(rows), confidential=_confidential(rows))) \
+                .classes(
                 "section-label" + (" !text-red-600 dark:!text-red-400" if red else ""))
             ui.space()
             ui.button("Show in Explore", icon="open_in_new",

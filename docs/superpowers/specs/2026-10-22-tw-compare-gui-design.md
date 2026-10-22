@@ -102,6 +102,9 @@ row and loudly marked, with exactly what differs and a link to fix it on TaxonWo
     "Not fully checked" heading.
     How the existing Leaked box (today privacy-only, `leaked_privacy`) relates to the merged
     Leaked heading is the builder's call, as long as the boxes under Uploaded partition it.
+    *Resolved (final review):* the box counts every leaked specimen, both causes
+    (`report.count("leaked")`), matching the heading; badge and heading name the
+    confidential subset.
 
 ## Non-goals / anti-goals
 

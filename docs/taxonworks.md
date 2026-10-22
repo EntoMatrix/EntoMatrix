@@ -295,7 +295,9 @@ by its OTU only (`/biological_associations/basic` gives `object_otu_id`; §5b). 
 on TaxonWorks / Only on TaxonWorks / Host differs (only for a single leftover pair) / Can't
 compare. **A false "to add" is worse than no answer**: on a specimen with any Can't-compare
 association its other unmatched ones are Can't compare too. Tags and data attributes on
-matched associations are compared like a specimen's, and listed with every row to add.
+matched associations are compared like a specimen's, and listed with every row to add;
+a row to add, only on TaxonWorks or with a differing host carries its own tags, data
+attributes and notes in the report.
 Any lookup failure fails the whole section.
 
 ### The compare report: diverged, synced, not fully checked (decided 2026-10-22)
@@ -320,7 +322,15 @@ all read it. Design: `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md
   any kind failed no specimen counts as synced; those with no difference elsewhere are Not
   fully checked.
 - "Confirmed with notes" associations count as matched; a term not verified on this server
-  and an ambiguous catalog number are report-level notes, not per-specimen gaps.
+  and an ambiguous catalog number are report-level notes, not per-specimen gaps. The
+  association and media counts of what was not compared are collection-wide (the sub-checks
+  do not take the taxon scope), and their notes say "(whole collection)".
+- **Leaked counts both causes** — confidential here, or no longer eligible — everywhere: the
+  diagram box, its click-through, the badge and the heading. Badge and heading name the
+  confidential subset when it is non-zero; privacy rows come first with the padlock.
+- A missing sub-check result is accepted only for a kind reported as failed (else the
+  builder refuses: it would read as Synced). Changing the taxon scope discards every cached
+  compare; the counts read Pending until the next Check.
 
 ### Verified API facts (probed 2026-07-25; do not re-derive)
 

@@ -223,9 +223,12 @@ def test_not_fully_checked_box_only_when_nonzero():
     assert "Uploaded 10" in svg
     assert "re-run the Check" in svg
     assert svg.count("#dc2626") >= 2
+    # The box re-runs the Check on click (final review #9).
+    assert "repo_id: 1, col: 'check'" in svg
     plain = flow_diagram_svg(1, 13, 2, 11, 1, 5, 3, not_fully_checked=0)
     assert plain.count("<rect") == 7
     assert "Not fully checked" not in plain
+    assert "col: 'check'" not in plain
     assert "✓ Synced" in flow_diagram_svg(1, 5, 0, 5, 0, 5, 0, not_fully_checked=0)
 
 

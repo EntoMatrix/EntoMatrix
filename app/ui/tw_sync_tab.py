@@ -123,7 +123,7 @@ _STEP_KEYS = [k for k, _ in _STEPS]
 # fact has more than one severity (e.g. a duplicate catalog number is a hard
 # occurrence-level problem but only a soft exclusion for media, #157), the icon
 # stays the same and only the colour changes — the same discipline already applied
-# by hand to `leaked_privacy` vs. `leaked_curation` below.
+# to the two causes of a leak (`_ICON_PRIVACY` vs. `_ICON_CURATION`).
 _ICON_SYNCED = "check_circle"        # matches TaxonWorks exactly
 _ICON_DIVERGED = "sync_problem"      # on TaxonWorks, at least one field differs
 _ICON_NOT_UPLOADED = "cloud_upload"  # eligible locally, not sent yet
@@ -350,11 +350,13 @@ def flow_diagram_svg(
     NiceGUI/Vue involved beyond the literal markup, so it's testable and reviewable
     on its own (`tests/test_tw_sync_flow_diagram.py`).
 
-    `leaked` (live review, #170 follow-up) is the confidential-but-already-on-
-    TaxonWorks subset of `not_eligible` (`CompareResult.leaked`, `.privacy` rows only)
-    — a live privacy breach, so it hangs its own single box off "Not eligible" rather
-    than living only in the page's separate issues list further down. Known only once
-    a Check has run (same as not_uploaded/synced/diverged), so it is 0 while pending."""
+    `leaked` (live review, #170 follow-up) is the already-on-TaxonWorks subset of
+    `not_eligible` — every leaked specimen, both causes (confidential here, or no longer
+    eligible on curatorial grounds), counted by the divergence report
+    (`report.count("leaked")`) so the box, its click-through and the report's Leaked
+    heading always agree. It hangs its own single box off "Not eligible". Known only
+    once a Check has run (same as not_uploaded/synced/diverged), so it is 0 while
+    pending."""
     if total <= 0:
         return f'<svg width="{_FLOW_W}" height="{_FLOW_H}" xmlns="http://www.w3.org/2000/svg"></svg>'
 
@@ -766,6 +768,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         cfg.tw_scope_taxon_id = taxon_id
                         save_config(cfg)
                         _sync_scope_line()
+                        # A compare is only valid for the scope it ran under (final
+                        # review): drop every cached result and its rendered list, so
+                        # the counts read "Pending" until the next Check.
+                        state["compare"].clear()
+                        compare_results.clear()
                         # The Collections diagram/table reads this same config value
                         # (`_load_report`'s `scope_id`) — without an explicit refresh here
                         # it kept showing whatever subset was in scope at the last page
@@ -872,13 +879,12 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                 if cached else pending),
                             "not_uploaded": (len(cached["result"].not_on_tw)
                                              if cached else pending),
-                            # #170 follow-up — a live privacy breach (confidential
-                            # locally, already on TaxonWorks), its own diagram box.
-                            # `leaked_privacy` excludes `leaked_curation` (on TW but
-                            # merely no longer eligible on curatorial grounds) — this
-                            # box is about confidentiality specifically, per the live
-                            # review request, not every reason a specimen can leak.
-                            "leaked": (len(cached["result"].leaked_privacy)
+                            # #170 follow-up — withheld here but already on
+                            # TaxonWorks, its own diagram box. Counts BOTH causes
+                            # (confidential, or no longer eligible), by the divergence
+                            # report, so it matches the report's Leaked heading and
+                            # badge (final review); those name the confidential subset.
+                            "leaked": (cached["report"].count("leaked")
                                        if cached else pending),
                         })
                         reasons_by_repo[r.id] = tw_compare.ineligible_specimens(
@@ -971,8 +977,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             f"{label} — {_suffix}")
                     elif col == "leaked":
                         _open_catalog_numbers(
-                            [lk.catalog_number for lk in result.leaked_privacy],
-                            f"{label} — on TaxonWorks but confidential")
+                            list(data["report"].catalog_numbers("leaked")),
+                            f"{label} — on TaxonWorks but withheld here")
 
                 def _render_report() -> None:
                     # No explicit consent-status sync needed here any more — each

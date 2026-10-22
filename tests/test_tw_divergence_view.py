@@ -72,8 +72,8 @@ def test_render_builds_every_heading_and_banner(engine):
                                  label="Coll")
     texts = [getattr(e, "text", "") for e in card.descendants()]
     assert "Media could not be checked: TaxonWorks did not answer — run Check again." in texts
-    for k in kinds:
-        assert heading_text(k, 1) in texts
+    for k in kinds:     # the one leaked row is a privacy leak
+        assert heading_text(k, 1, confidential=int(k == "leaked")) in texts
     assert "X-2 — no longer in the local database" in texts
     assert "a note" in texts
 
@@ -88,7 +88,7 @@ def test_empty_report_states_nothing_was_compared(engine):
     from sqlalchemy.orm import sessionmaker
     from app.ui.tw_divergence_view import EMPTY_TEXT, render_divergence_report
 
-    assert EMPTY_TEXT == ("No specimens of this collection are on TaxonWorks yet — "
+    assert EMPTY_TEXT == ("No specimens in scope are on TaxonWorks yet — "
                           "nothing was compared.")
     with ui.card() as card:
         render_divergence_report(_report(), session_factory=sessionmaker(engine),
@@ -96,3 +96,32 @@ def test_empty_report_states_nothing_was_compared(engine):
     texts = [getattr(e, "text", "") for e in card.descendants()]
     assert EMPTY_TEXT in texts
     assert not any("no differences" in t for t in texts)
+
+
+def test_leaked_heading_and_badge_count_both_causes(engine):
+    # Final review #1: Leaked counts every leaked specimen; the confidential subset is
+    # named only when non-zero.
+    from nicegui import ui
+    from sqlalchemy.orm import sessionmaker
+    from app.ui.tw_divergence_view import render_divergence_report
+
+    assert heading_text("leaked", 3, confidential=1) == "Leaked (3) — 1 confidential"
+    assert heading_text("leaked", 3, confidential=0) == "Leaked (3)"
+
+    def leak(cn, privacy):
+        return SpecimenDivergence(cn, None, 10, "leaked",
+                                  (Problem("leaked", "x", privacy=privacy),))
+    r = _report(leak("A", True), leak("B", False), leak("C", False))
+    with ui.card() as card:
+        render_divergence_report(r, session_factory=sessionmaker(engine),
+                                 on_open_catalog_numbers=lambda c, l: None, label="Coll")
+    texts = [getattr(e, "text", "") for e in card.descendants()]
+    assert "3 leaked — 1 confidential" in texts
+    assert "Leaked (3) — 1 confidential" in texts
+
+    r2 = _report(leak("B", False))
+    with ui.card() as card2:
+        render_divergence_report(r2, session_factory=sessionmaker(engine),
+                                 on_open_catalog_numbers=lambda c, l: None, label="Coll")
+    texts2 = [getattr(e, "text", "") for e in card2.descendants()]
+    assert "1 leaked" in texts2 and "Leaked (1)" in texts2

@@ -32,7 +32,18 @@ def _ids(*cns):
     return {c: i for i, c in enumerate(cns, 1)}
 
 
-def _build(cmp, ids, annotations=None, associations=None, media=None, failed=None):
+_UNSET = object()
+
+
+def _build(cmp, ids, annotations=_UNSET, associations=_UNSET, media=_UNSET, failed=None):
+    # Every sub-check ran and found nothing unless a test says otherwise (a None result
+    # is only legal for a kind in `failed`, final review #4).
+    if annotations is _UNSET:
+        annotations = AnnotationCompareResult(0, (), ())
+    if associations is _UNSET:
+        associations = _assoc()
+    if media is _UNSET:
+        media = MediaCompareResult(0, 0, 0, (), 0)
     return build_divergence_report(
         local_ids=ids, tw_ids={c: 1000 + i for c, i in ids.items()}, compare=cmp,
         annotations=annotations, associations=associations, media=media,
@@ -175,3 +186,69 @@ def test_notes_state_ambiguous_catalog_numbers():
                annotations=ann, associations=assoc, media=media)
     assert r.notes == ("Not compared — catalog number held by more than one TaxonWorks "
                        "record (tags, data attributes, associations and media): A, B",)
+
+
+def test_association_rows_carry_their_tags_and_notes():
+    # Final review #2: a to-add / only-on-TW / host-differs row's tags, data attributes
+    # and notes are listed with it, never dropped.
+    cmp = _cmp(synced=("A",))
+    assoc = _assoc(
+        to_add=(_row("A", annotations=("tag Reared",), notes=("subgenus only",)),),
+        only_on_tw=(_row("A", host="Q", annotations=("data attribute Count: 3",)),),
+        host_differs=(_row("A", host="P", tw_host="R", notes=("n2",)),))
+    r = _build(cmp, _ids("A"), associations=assoc)
+    texts = [p.text for p in r.specimens[0].problems if p.kind == "association"]
+    assert texts == [
+        "missing on TaxonWorks: collected from → Picea abies",
+        "  with tag Reared",
+        "  note: subgenus only",
+        "only on TaxonWorks: collected from → Q",
+        "  with data attribute Count: 3",
+        "host differs: collected from → here P, TaxonWorks R",
+        "  note: n2",
+    ]
+
+
+def test_collection_wide_notes_say_so():
+    # Final review #3: these counts are not restricted by the taxon scope.
+    assoc = _assoc(not_on_tw_count=2, numberless_count=1, taxon_subject_count=4)
+    media = MediaCompareResult(0, 0, 0, (), 3)
+    r = _build(_cmp(), {}, associations=assoc, media=media,
+               annotations=AnnotationCompareResult(0, (), ()))
+    assert len(r.notes) == 4
+    assert all(n.endswith("(whole collection).") for n in r.notes)
+
+
+def test_missing_result_without_failure_is_refused():
+    # Final review #4: a None result for a kind that did not fail would read as Synced.
+    import pytest
+    ann = AnnotationCompareResult(0, (), ())
+    assoc = _assoc()
+    media = MediaCompareResult(0, 0, 0, (), 0)
+    full = dict(annotations=ann, associations=assoc, media=media)
+    for kind in ("annotation", "association", "media"):
+        kw = dict(full, **{f"{kind}s" if kind != "media" else "media": None})
+        with pytest.raises(ValueError, match=kind):
+            build_divergence_report(local_ids=_ids("A"), tw_ids={}, compare=_cmp(synced=("A",)),
+                                    failed={}, **kw)
+        r = build_divergence_report(local_ids=_ids("A"), tw_ids={},
+                                    compare=_cmp(synced=("A",)), failed={kind: "down"}, **kw)
+        assert r.count("not_fully_checked") == 1
+
+
+def test_catalog_number_missing_from_local_ids_is_kept():
+    # Final review #6: a specimen the compare saw but the first session did not is
+    # rendered as "no longer in the local database" — never dropped, never a crash.
+    r = _build(_cmp(synced=("A", "B")), _ids("A"))
+    b = next(s for s in r.specimens if s.catalog_number == "B")
+    assert b.collection_object_id is None
+    assert [s.catalog_number for s in r.specimens] == ["A", "B"]
+
+
+def test_leaked_reason_line_names_its_cause():
+    cmp = _cmp(leaked=(LeakedRow("A", 1, ("uncertain",), privacy=False),
+                       LeakedRow("B", 2, ("confidential",), privacy=True)))
+    r = _build(cmp, _ids("A", "B"))
+    by = {s.catalog_number: s.problems[0].text for s in r.specimens}
+    assert by["A"].startswith("no longer eligible")
+    assert by["B"].startswith("confidential")
