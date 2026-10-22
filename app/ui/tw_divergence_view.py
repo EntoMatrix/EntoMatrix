@@ -11,7 +11,8 @@ Layout, top to bottom (spec `docs/superpowers/specs/2026-10-22-tw-compare-gui-de
 - one heading per kind of problem, most urgent first (`KINDS`), each specimen drawn as the
   shared specimen row (`record_summary.specimen_html`) with a 3px left bar and its problem
   lines under it (a specimen with two kinds sits under both headings, D2/D11);
-- one muted line naming the kinds with nothing to report, then the report-level notes.
+- a kind with nothing to report keeps its heading slot as one muted line ("no differences",
+  or "not checked" when its check failed), then the report-level notes.
 
 The icon/colour vocabulary is the TaxonWorks tab's own (`tw_sync_tab._ICON_*`,
 `_status_badge`, `_status_line`). The two modules import each other as *modules* (attribute
@@ -30,10 +31,10 @@ import app.services.tw_media_compare as tw_media_compare
 import app.ui.record_summary as rs
 import app.ui.tw_sync_tab as tab
 from app.models import CollectionObject
-from app.services.tw_divergence import KINDS, RED_KINDS, DivergenceReport, SpecimenDivergence
+from app.services.tw_divergence import KINDS, DivergenceReport, SpecimenDivergence
 from app.ui.record_sheet import _co_summary
 
-# Heading text per kind, without its count — the quiet line names kinds by this.
+# Heading text per kind, without its count (also the name `report.failed` uses).
 _KIND_NAME = {
     "duplicate": "Duplicate catalog numbers on TaxonWorks",
     "leaked": "Leaked",
@@ -80,17 +81,29 @@ def _confidential(rows) -> int:
     return sum(1 for s in rows if any(p.kind == "leaked" and p.privacy for p in s.problems))
 
 
-def quiet_line(report: DivergenceReport) -> str:
-    """The red kinds with nothing to report, in heading order, as one muted line.
+_SLOT_KINDS = ("duplicate", "leaked", "field", "association", "annotation", "media")
 
-    A kind that could not be checked (`report.failed`) is left out: it has no specimens
-    under it, but "no differences" would be a false claim — the red banner states it."""
+
+def slot_states(report: DivergenceReport) -> tuple[tuple[str, str], ...]:
+    """`(kind, "listed" | "clean" | "not_checked")` for the six slot kinds in KINDS order.
+
+    Every slot keeps its heading position so the order never changes. A kind whose check
+    failed (`report.failed`, named by its heading text) and has no specimens is
+    "not_checked" — "no differences" would be a false claim. Nothing compared: `()`."""
     if not report.specimens:          # nothing compared: no "no differences" claim (#166)
-        return ""
+        return ()
     failed = {name for name, _cause in report.failed}
-    empty = [_KIND_NAME[k] for k in KINDS
-             if k in RED_KINDS and not report.under(k) and _KIND_NAME[k] not in failed]
-    return " · ".join(empty) + " — no differences" if empty else ""
+    out = []
+    for k in KINDS:
+        if k not in _SLOT_KINDS:
+            continue
+        if report.under(k):
+            out.append((k, "listed"))
+        elif _KIND_NAME[k] in failed:
+            out.append((k, "not_checked"))
+        else:
+            out.append((k, "clean"))
+    return tuple(out)
 
 
 def _is_red(kind: str) -> bool:
@@ -209,9 +222,19 @@ def render_divergence_report(
                          classes=f"text-sm font-semibold {_RED_TEXT}")
 
     summaries = _load_summaries(session_factory, report)
+    states = dict(slot_states(report))
     for kind in KINDS:
         rows = report.under(kind)
         if not rows:
+            state = states.get(kind)
+            if state is not None:             # "clean" / "not_checked": keep the slot
+                clean = state == "clean"
+                with ui.row().classes("w-full items-center gap-2 mt-3 no-wrap"):
+                    ui.icon("check_circle" if clean else tab._ICON_PENDING) \
+                        .props(f"color={'positive' if clean else 'grey'} size=18px")
+                    ui.label(_KIND_NAME[kind]).classes("section-label").style(_SOFT)
+                    ui.label("no differences" if clean else "not checked") \
+                        .classes("text-xs").style(_SOFT)
             continue
         red = _is_red(kind)
         with ui.row().classes("w-full items-center gap-2 mt-3 no-wrap"):
@@ -232,8 +255,5 @@ def render_divergence_report(
 
     if not report.specimens:
         ui.label(EMPTY_TEXT).classes("text-xs mt-3").style(_SOFT)
-    quiet = quiet_line(report)
-    if quiet:
-        ui.label(quiet).classes("text-xs mt-3").style(_SOFT)
     for note in report.notes:
         ui.label(note).classes("text-xs mt-1").style(_SOFT)

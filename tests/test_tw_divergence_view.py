@@ -1,7 +1,7 @@
 """Pure helpers of the grouped TaxonWorks compare report (no DB, no NiceGUI page)."""
 from app.services.tw_divergence import (
     DivergenceReport, Problem, SpecimenDivergence)
-from app.ui.tw_divergence_view import heading_text, quiet_line
+from app.ui.tw_divergence_view import heading_text, slot_states
 
 
 def _spec(cn, *kinds, state="diverged"):
@@ -23,31 +23,23 @@ def test_heading_text():
     assert heading_text("confirmed_note", 8) == "Confirmed with notes (8)"
 
 
-def test_quiet_line_lists_empty_red_kinds():
-    r = _report(_spec("A", "duplicate"), _spec("B", "field", "association"))
-    assert quiet_line(r) == "Tags and data attributes · Media — no differences"
+def test_slot_states_curculionoidea():
+    r = _report(_spec("A", "field"), _spec("B", "association"))
+    assert slot_states(r) == (
+        ("duplicate", "clean"), ("leaked", "clean"), ("field", "listed"),
+        ("association", "listed"), ("annotation", "clean"), ("media", "clean"))
 
 
-def test_quiet_line_names_every_red_kind_when_nothing_differs():
-    r = _report(_spec("A", state="synced"))
-    assert quiet_line(r) == (
-        "Duplicate catalog numbers on TaxonWorks · Field differs · Associations · "
-        "Tags and data attributes · Media — no differences")
-
-
-def test_quiet_line_empty_when_every_red_kind_has_specimens():
-    r = _report(_spec("A", "duplicate", "field", "association", "annotation", "media"))
-    assert quiet_line(r) == ""
-
-
-def test_quiet_line_never_claims_no_differences_for_a_failed_kind():
-    # D10 / anti-goal: a kind that could not be checked has no specimens under it, but
-    # "no differences" would be a false claim — it is stated by the red banner instead.
+def test_slot_states_failed_kind_is_not_checked():
+    # D10 / anti-goal: a kind that could not be checked must never read "no differences".
     r = _report(_spec("A", "field"),
-                failed=(("Associations", "TaxonWorks did not answer"),
-                        ("Media", "TaxonWorks did not answer")))
-    assert quiet_line(r) == ("Duplicate catalog numbers on TaxonWorks · "
-                             "Tags and data attributes — no differences")
+                failed=(("Associations", "TaxonWorks did not answer"),))
+    assert dict(slot_states(r))["association"] == "not_checked"
+    assert dict(slot_states(r))["media"] == "clean"
+
+
+def test_slot_states_empty_report():
+    assert slot_states(_report()) == ()
 
 
 def test_render_builds_every_heading_and_banner(engine):
@@ -78,9 +70,21 @@ def test_render_builds_every_heading_and_banner(engine):
     assert "a note" in texts
 
 
-def test_quiet_line_is_empty_when_nothing_was_compared():
-    # #166: nothing on TaxonWorks must not read as "no differences".
-    assert quiet_line(_report()) == ""
+def test_render_one_line_per_slot_kind(engine):
+    from nicegui import ui
+    from sqlalchemy.orm import sessionmaker
+    from app.ui.tw_divergence_view import render_divergence_report
+
+    r = _report(_spec("A", "field"), failed=(("Media", "TaxonWorks did not answer"),))
+    with ui.card() as card:
+        render_divergence_report(r, session_factory=sessionmaker(engine),
+                                 on_open_catalog_numbers=lambda c, l: None, label="Coll")
+    texts = [getattr(e, "text", "") for e in card.descendants()]
+    assert texts.count("no differences") == 4     # duplicate, leaked, association, annotation
+    assert texts.count("not checked") == 1        # media
+    for name in ("Duplicate catalog numbers on TaxonWorks", "Leaked", "Associations",
+                 "Tags and data attributes", "Media"):
+        assert name in texts
 
 
 def test_empty_report_states_nothing_was_compared(engine):

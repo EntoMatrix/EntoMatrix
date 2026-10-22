@@ -1360,10 +1360,14 @@ Top to bottom:
    difference under it. A specimen with two kinds of problem is under both headings. Leaked
    rows (privacy first) state their cause, also show the specimen's field differences and,
    for a privacy leak, the `lock_open` icon. Media rows keep **Prepare files** (stage the files for drag-and-drop).
-5. **One muted line** naming the kinds with nothing to report ("Tags and data attributes ·
-   Media — no differences"; a kind that failed is never named there), then the report's
+5. **Every kind keeps its heading slot** (`slot_states`): a slot kind (duplicate, leaked,
+   field, association, annotation, media) with nothing to report is one muted line in its own
+   position: a `check_circle` (`positive`), the heading text in `section-label` style
+   (`var(--tp-base-soft)`) and a small "no differences"; if its check failed, the
+   `_ICON_PENDING` icon (grey) and "not checked" instead, never a false "no differences". No
+   rows, no Show in Explore. Then the report's
    muted notes (unverified terms, ambiguous catalog numbers, what was not compared).
-   When no specimen in scope is on TaxonWorks, that line is replaced by "No specimens in
+   When no specimen in scope is on TaxonWorks, these lines are replaced by "No specimens in
    scope are on TaxonWorks yet — nothing was compared." — an empty compare must not read as
    "no differences" (#166).
 
