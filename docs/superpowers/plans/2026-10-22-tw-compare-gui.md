@@ -154,19 +154,20 @@
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_tw_sync_flow_diagram.py`:
   - `test_not_fully_checked_box_only_when_nonzero`:
-    - `flow_diagram_svg(1, 10, 0, 10, 0, 5, 3, not_fully_checked=2)` is well-formed, has 8 `<rect`, and contains `"Not fully checked 2"` and `"Uploaded 10"`.
+    - `flow_diagram_svg(1, 10, 0, 10, 0, 5, 3, not_fully_checked=2)` is well-formed, has 8 `<rect`, and contains `"Not fully checked 2"`, `"Uploaded 10"`, `"re-run the Check"`, and a second `#dc2626` fill.
+    - Existing diagram tests pass unchanged (the drawing is otherwise the same).
     - The same call with `not_fully_checked=0` draws 7 rects, and the "✓ Synced" rule is unchanged.
   - `test_all_synced_label_needs_no_unchecked`: `synced=5, diverged=0, not_fully_checked=1` → no `"✓ Synced"`.
 - [ ] **Step 2: Run them and check they fail.**
 - [ ] **Step 3: Implement.**
-  - **Diagram:** Uploaded = synced + diverged + not_fully_checked. The Uploaded column draws Synced, Diverged, and (only when > 0) "Not fully checked", in colour `_FLOW_C_NOT_ELIGIBLE` (grey) with `col="not_fully_checked"`. `all_synced` also requires `not_fully_checked == 0`. Update the docstring diagram.
+  - **Diagram — no other change to the drawing (the user: "don't change the flow diagram"):** Uploaded = synced + diverged + not_fully_checked. The Uploaded column draws Synced, Diverged, and (only when > 0) "Not fully checked", in colour `_FLOW_C_DIVERGED` (**red**), `col="check"` (clicking re-runs the Check, as the pending "▶ Check now" box does), tooltip `"Some comparisons could not be made — re-run the Check (see 'Not fully checked' below for why)"`. `all_synced` also requires `not_fully_checked == 0`. Update the docstring diagram.
   - **Check wiring:** in `_on_check_repo`:
     - Keep the annotation and media `TaxonWorksUnreachable` messages in `annotations_error` / `media_error` (drop their `ui.notify`).
     - Build `local_ids` from the scoped `cos` already loaded there.
     - Build `tw_ids` = `{cat: entries[0].tw_object_id for cat in local_ids if len(entries := index.get(cat)) == 1}`.
     - Call `build_divergence_report` with `failed` holding the non-None errors (keys `"association"`, `"annotation"`, `"media"`), and store `"report"`.
-  - **Counts:** the rows read `report.count("synced"|"diverged"|"not_fully_checked")`. Add a `not_fully_checked` row key (`pending` when no Check has run). Add a table column "Not fully checked", with icon `_ICON_PENDING` and colour `grey`, and add it to `_CLICKABLE_COLS`.
-  - **Click-throughs:** `synced` / `diverged` / `not_fully_checked` open `report.catalog_numbers(state)`, with labels `"— matches TaxonWorks"`, `"— diverged"`, `"— not fully checked"`. `leaked` keeps `leaked_privacy` (the diagram's Leaked box stays privacy-only; that's the builder's call per D11, and it keeps the earlier live-review decision).
+  - **Counts:** the rows read `report.count("synced"|"diverged"|"not_fully_checked")`. Add a `not_fully_checked` row key (`pending` when no Check has run). Add a table column "Not fully checked", with icon `_ICON_DIVERGED` and colour `negative`, and add it to `_CLICKABLE_COLS`.
+  - **Click-throughs:** the diagram's Not fully checked box re-runs the Check (`col="check"` → `_on_check_repo`). In the table, `synced` / `diverged` / `not_fully_checked` open `report.catalog_numbers(state)`, with labels `"— matches TaxonWorks"`, `"— diverged"`, `"— not fully checked"`. `leaked` keeps `leaked_privacy` (the diagram's Leaked box stays privacy-only; that's the builder's call per D11, and it keeps the earlier live-review decision).
   - Pass `not_fully_checked` into `flow_diagram_svg`.
 - [ ] **Step 4: Run the tests, then the full suite.**
 - [ ] **Step 5: Commit:** `TaxonWorks compare: diagram, table and click-throughs count by the divergence report`.
@@ -193,17 +194,17 @@
     - `"Associations ({n})"`
     - `"Tags and data attributes ({n})"`
     - `"Media ({n})"`
-    - `"Not fully checked ({n})"`
+    - `"Not fully checked ({n}) — re-run the Check"`
     - `"Confirmed with notes ({n})"`
 
 - [ ] **Step 1: Write the failing test** `tests/test_tw_divergence_view.py::test_heading_text` with the exact strings above, plus `test_quiet_line_lists_empty_red_kinds`. `quiet_line(report) -> str` names every red kind with zero specimens, for example `"Tags and data attributes · Media — no differences"`, and returns `""` when none is empty.
 - [ ] **Step 2: Run it and check it fails.**
 - [ ] **Step 3: Implement the view** (layout B, per the mockup in the spec):
-  - A summary row: `_status_badge`-style icon + badge for each non-zero state (diverged `negative`, not fully checked `grey`, synced `positive`).
+  - A summary row: `_status_badge`-style icon + badge for each non-zero state (diverged `negative`, not fully checked `negative` with the text "— re-run Check", synced `positive`).
   - Then **one red line per `report.failed` entry**: `f"{label} could not be checked: {cause} — run Check again."`, with icon `_ICON_DIVERGED`, colour `negative`.
-  - Then, for each kind in `KINDS` with specimens, a `section-label` heading (red with `_ICON_DIVERGED` for red kinds and leaked; muted with `_ICON_PENDING` for `not_checked` and `confirmed_note`).
+  - Then, for each kind in `KINDS` with specimens, a `section-label` heading (red with `_ICON_DIVERGED` for red kinds, leaked and `not_checked`; muted with `_ICON_PENDING` for `confirmed_note` only).
   - Under each heading, each specimen is rendered as `rs.specimen_html(**_co_summary(...))`, minus the `co_id` key, inside a row with a 3px left border.
-    - The border is `var(--q-negative)` on red headings and `var(--tp-base-border)` on muted ones.
+    - The border is `var(--q-negative)` on red headings (including Not fully checked) and `var(--tp-base-border)` on the muted Confirmed-with-notes one.
     - The row has an "Open in TaxonWorks" link (`tw_compare.edit_url(tw_object_id)`; for duplicates, the per-problem links).
     - Under the row, one line per problem of that kind, in `.text-xs`, red or muted to match.
     - Leaked rows with `privacy` get the `_ICON_PRIVACY` icon.

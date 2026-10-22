@@ -54,7 +54,8 @@ row and loudly marked, with exactly what differs and a link to fix it on TaxonWo
       only on TW / value differs / on TW under an unlinked term.
    6. **Media** — local files missing on TW. Keeps today's per-specimen actions (stage the
       files for upload, link to TaxonWorks' upload page) and the missing-on-disk warning.
-   7. **Not fully checked** — **muted**, no red bar; the reason on each line. Holds only
+   7. **Not fully checked** — **red**, like its diagram box (*my call*, to match the box the
+      user asked to be red), with "re-run the Check" in the heading; the reason on each line. Holds only
       per-specimen gaps (see decision 10): TaxonWorks has the catalog number but returned
       no field values (today's `on_tw_not_compared` — *not* explained as "lag": the
       projection's lag behaviour is an open question, CLAUDE.md §9, so the line states only
@@ -76,7 +77,7 @@ row and loudly marked, with exactly what differs and a link to fix it on TaxonWo
    only together with its amber OTU-provenance warning.
 9. **Header (Collections step):** same content, condensed spacing (the user: "a lot of space
    between lines"). The **flow diagram stays** as it is ("splendid"), apart from the count
-   definition in 1 and the one extra box in 11.
+   definition in 1 and the one extra box in 11. No other change to the drawing.
 10. **A failed sub-check is not a per-specimen state.** When a whole kind could not be
     checked (an association, annotation or media compare raised — e.g. TaxonWorks did not
     answer; today `associations_error`, or a `None` annotation/media result after a notify),
@@ -91,8 +92,14 @@ row and loudly marked, with exactly what differs and a link to fix it on TaxonWo
     TaxonWorks, eligible or not (a leaked specimen is counted once, as Leaked). In the
     **list** a specimen still appears under **every** heading that applies (a leaked
     specimen with a missing association is under Leaked and under Associations).
-    **Not fully checked** is a new grey diagram box under Uploaded, drawn only when its count
-    is non-zero (so the diagram looks unchanged when everything was checked).
+    **Not fully checked** is a new diagram box under Uploaded, drawn only when its count is
+    non-zero, so the diagram is otherwise unchanged. (The user, 2026-10-22: "don't change the
+    flow diagram", then: add the box, "but it should be red and suggest to re-run".) It is
+    **red** (the Diverged colour) and suggests re-running: its tooltip reads "Some
+    comparisons could not be made — re-run the Check (see 'Not fully checked' below for
+    why)", and clicking it re-runs the Check like the pending "▶ Check now" box
+    (`col="check"`) — *my call*; the specimens themselves are listed under the report's
+    "Not fully checked" heading.
     How the existing Leaked box (today privacy-only, `leaked_privacy`) relates to the merged
     Leaked heading is the builder's call, as long as the boxes under Uploaded partition it.
 
