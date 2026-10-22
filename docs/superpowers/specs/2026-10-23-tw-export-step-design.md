@@ -37,21 +37,28 @@ Goals:
    not as plain text.
    - "Whole collection" is a chip too, when no scope is set.
    - A small "change in step 1" link switches to step 1.
-3. **Header, top to bottom:**
-   - the section label;
-   - the chips;
-   - "Checked HH:MM · Re-run Check";
-   - the four **"Before uploading in TaxonWorks"** notes, small and muted, with the
-     preparation list filled in by the Check;
-   - **Download spreadsheet (.tsv)** with its reason;
-   - "Open TaxonWorks → DwC-A Import".
+3. **Header: two columns, the action pinned top right** (the user: "top right", no
+   scrolling). Neither column wraps under the other.
+   - **Left, top to bottom:**
+     - the section label;
+     - the chips;
+     - "Checked HH:MM · Re-run Check";
+     - the four **"Before uploading in TaxonWorks"** notes, small and muted, with the
+       preparation list filled in by the Check.
+   - **Right, the action column, top-aligned and right-aligned:**
+     - **Before exporting:** the **"Export spreadsheet (.tsv)"** button. Never "download":
+       this is a local app (the user, 2026-10-23). Under it, when blocked, the reason in red,
+       e.g. "25 names block the export" or "1 value TaxonWorks would reject blocks the
+       export". Under that, "Open TaxonWorks → DwC-A Import".
+     - **After exporting**, in the same spot, the next step takes over:
+       - the button becomes **"Next: upload in TaxonWorks"**, which opens the DwC-A Import
+         page;
+       - under it, one quiet line: "✓ Exported HH:MM · n specimens · <file name>", where the
+         file name is a link (decision 10);
+       - under that: "Export again? Re-run the Check first."
 
-   Everything is visible without scrolling.
-   - Download is disabled while anything blocks the file. The reason is shown as text, not
-     only as a tooltip, e.g. "25 names block the export" or "1 value TaxonWorks would reject
-     blocks the export".
-   - **After a download, the button turns off** with "Downloaded HH:MM — re-run the Check
-     before exporting again", so the same file cannot be uploaded twice.
+       Exporting again is only possible after a fresh Check, so the same file cannot be
+       uploaded twice.
 4. **Summary badges** under the header, in the style of the Collections report: ready to
    export · already on TaxonWorks · withheld · names missing · values TaxonWorks would reject.
 5. **The Names block moves from step 1 to step 2.** Step 1 shows no names block any more. It
@@ -95,6 +102,24 @@ Goals:
 8. **Kept:** the redacted-collector note, below the badges, when it applies. The "Before
    uploading" notes moved into the header (decision 3).
 9. **Step 3 ("What cannot be exported")** is unchanged.
+10. **The app writes the file itself; nothing is downloaded.** "Export spreadsheet" saves the
+    `.tsv` into a **fixed folder, `data/taxonworks_exports/`**, created if missing.
+    - Not configurable (the user: "can be fixed").
+    - Same pattern as `data/printed_labels/`, minus the setting.
+    - It keeps every exported file, an archive of what was exported when.
+    - The file name stays `taxonworks_export_YYYYMMDD_HHMM.tsv`. A second export in the same
+      minute must not overwrite the first: refuse, or add a suffix.
+
+    **The file name is a link that reveals the file in the system's file manager, with the
+    file selected.** It must work on every platform (CLAUDE.md §3):
+    - Windows: `explorer /select,<path>`.
+    - macOS: `open -R <path>`.
+    - Linux: the freedesktop D-Bus call `org.freedesktop.FileManager1.ShowItems`, which
+      Dolphin, Nautilus, Nemo, Caja and recent Thunar support. If that fails, fall back to
+      opening the folder (`xdg-open`).
+    - Best-effort and never raising, in the same shape as `tw_media_compare.open_folder`. The
+      path is also shown as the link's tooltip, so the user can navigate by hand.
+    - Windows and macOS are untested here (Linux-only dev); say so in the code.
 
 ## How the one Check feeds the Export step
 
@@ -135,6 +160,7 @@ Goals:
 
   The button's state must come from the same data the preview shows.
 - Anti-goal: the preview and the file disagreeing about which specimens are in it.
+- No browser download for the export (`ui.download` is not used for it any more).
 
 ## Constraints
 
