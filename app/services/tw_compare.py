@@ -62,6 +62,7 @@ underscore-prefixed helpers, which stay private to it.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 
 import httpx
@@ -538,6 +539,17 @@ class CompareResult:
     def leaked_curation(self) -> tuple[LeakedRow, ...]:
         """The complement of `leaked_privacy` — see its docstring."""
         return tuple(lk for lk in self.leaked if not lk.privacy)
+
+
+_DIFF_RE = re.compile(r"^(?P<field>[^:]+): local='(?P<x>.*)' vs TW='(?P<y>.*)'$", re.DOTALL)
+
+
+def split_field_diff(diff: str) -> tuple[str, str, str] | None:
+    """Parse `_diff_one`'s line format ``"{field}: local='{x}' vs TW='{y}'"`` into
+    ``(field, x, y)``; None when the string is not in that format. Lives beside
+    `_diff_one` so the format has one owner."""
+    m = _DIFF_RE.match(diff)
+    return (m["field"], m["x"], m["y"]) if m else None
 
 
 def _diff_one(session: Session, co: CollectionObject, tw_row: dict) -> tuple[str, ...]:
