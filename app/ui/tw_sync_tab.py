@@ -99,6 +99,7 @@ import app.services.tw_association_compare as tw_association_compare
 import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
 import app.services.tw_compare as tw_compare
+import app.services.tw_divergence as tw_divergence
 import app.services.tw_media_compare as tw_media_compare
 from app.config import get_config, save_config
 from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
@@ -288,7 +289,7 @@ def _flow_label(x: float, y: float, text: str, *, size: int = 11, weight: int = 
 
 
 def _flow_column(x: float, parent_box: tuple[float, float] | None, repo_id: int,
-                  items: list[tuple[int, str, str | None, str]], *,
+                  items: list[tuple], *,
                   gap: float = _FLOW_GAP) -> tuple[list[str], dict]:
     """Stack the non-zero `items` (count, colour, `open_col` name-or-None, label) at
     `x`, connected by a line from `parent_box`'s vertical centre (skipped if there is
@@ -299,19 +300,20 @@ def _flow_column(x: float, parent_box: tuple[float, float] | None, repo_id: int,
     `gap` — see `_FLOW_C2_GAP`."""
     parts: list[str] = []
     boxes: dict[str, tuple[float, float]] = {}
-    visible = [(n, c, col, lb) for n, c, col, lb in items if n > 0]
+    visible = [it for it in items if it[0] > 0]
     # Centre this column's stack on the PARENT box's own vertical midpoint (live
     # review), not a fixed canvas centre — so the branch line always leaves the
     # parent at its exact centre, with the (up to two) children straddling that
     # height symmetrically. Only the first column (no parent) uses the canvas centre.
     center_y = (parent_box[0] + parent_box[1]) / 2 if parent_box is not None \
         else _FLOW_CENTER_Y
-    for (y0, y1), (n, color, col, label) in zip(
+    for (y0, y1), (n, color, col, label, *extra) in zip(
             _flow_stack(len(visible), center_y, gap=gap), visible):
         text_color = "#1f2937" if color == _FLOW_C_NOT_ELIGIBLE else "#fff"
         parts.append(_flow_box(x, y0, y1, _FLOW_BOX_W, color, f"{label} {n}",
                                 text_color=text_color,
-                                repo_id=repo_id if col else None, col=col))
+                                repo_id=repo_id if col else None, col=col,
+                                **({"tooltip": extra[0]} if extra else {})))
         if parent_box is not None:
             p0, p1 = parent_box
             parts.append(_flow_line(x - _FLOW_GAP_X, (p0 + p1) / 2, x, (y0 + y1) / 2,
@@ -326,7 +328,7 @@ def _flow_column(x: float, parent_box: tuple[float, float] | None, repo_id: int,
 def flow_diagram_svg(
     repo_id: int, total: int, not_eligible: int, eligible: int,
     not_uploaded: int, synced: int, diverged: int, *, pending: bool = False,
-    leaked: int = 0,
+    leaked: int = 0, not_fully_checked: int = 0,
 ) -> str:
     """One collection's classification, as a fixed-layout flow diagram — box size
     never encodes the count (design pass, live review):
@@ -334,9 +336,13 @@ def flow_diagram_svg(
         Total -> {Not eligible, Eligible}
         Not eligible -> {Leaked}
         Eligible -> {Not uploaded, Uploaded}
-        Uploaded -> {Synced, Diverged}
+        Uploaded -> {Synced, Diverged, Not fully checked}
 
-    "Uploaded" (synced + diverged) is a structural grouping node, not itself a
+    "Not fully checked" is drawn only when its count is > 0, in red, and clicking it
+    re-runs the Check (`col="check"`): some comparisons could not be made, so those
+    specimens are neither known to match nor known to differ.
+
+    "Uploaded" (synced + diverged + not fully checked) is a structural grouping node, not itself a
     catalog-number facet the rest of the app knows how to list — it has no
     `open_col` click target, unlike every leaf box, which all reuse the identical
     facets the plain table's numeric columns already opened. `pending=True` (Check
@@ -419,7 +425,7 @@ def flow_diagram_svg(
         ])
         parts += p_leak
 
-    uploaded = synced + diverged
+    uploaded = synced + diverged + not_fully_checked
     p3, boxes3 = _flow_column(_FLOW_C3_X, eligible_box, repo_id, [
         (not_uploaded, _FLOW_C_NOT_UPLOADED, "not_uploaded", "Not uploaded"),
         (uploaded, _FLOW_C_UPLOADED, None, "Uploaded"),
@@ -429,10 +435,14 @@ def flow_diagram_svg(
 
     # #4 (live review) — everything eligible already matches TaxonWorks: say so
     # plainly rather than leaving the reader to notice an empty "Diverged" slot.
-    all_synced = uploaded > 0 and not_uploaded == 0 and diverged == 0
+    all_synced = (uploaded > 0 and not_uploaded == 0 and diverged == 0
+                  and not_fully_checked == 0)
     p4, _boxes4 = _flow_column(_FLOW_C4_X, uploaded_box, repo_id, [
         (synced, _FLOW_C_SYNCED, "synced", "✓ Synced" if all_synced else "Synced"),
         (diverged, _FLOW_C_DIVERGED, "diverged", "Diverged"),
+        (not_fully_checked, _FLOW_C_DIVERGED, "check", "Not fully checked",
+         "Some comparisons could not be made — re-run the Check "
+         "(see 'Not fully checked' below for why)"),
     ])
     parts += p4
 
@@ -1102,10 +1112,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             "total": len(cos),
                             "eligible": eligible,
                             "not_eligible": len(cos) - eligible,
-                            "synced": (cached["result"].synced_count
+                            # Counted by the divergence report (the one source for
+                            # synced / diverged / not fully checked), not by the
+                            # occurrence compare alone.
+                            "synced": (cached["report"].count("synced")
                                        if cached else pending),
-                            "diverged": (len(cached["result"].diverged)
+                            "diverged": (cached["report"].count("diverged")
                                          if cached else pending),
+                            "not_fully_checked": (
+                                cached["report"].count("not_fully_checked")
+                                if cached else pending),
                             "not_uploaded": (len(cached["result"].not_on_tw)
                                              if cached else pending),
                             # #170 follow-up — a live privacy breach (confidential
@@ -1128,7 +1144,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                 # the column name IS the row dict's own key, so no per-column function.
                 _CLICKABLE_COLS = (
                     "total", "not_eligible", "eligible", "not_uploaded", "synced",
-                    "diverged", "leaked",
+                    "diverged", "not_fully_checked", "leaked",
                 )
                 # icon + Quasar colour-when-nonzero for the four columns that report a
                 # compare outcome (module-level icon vocabulary).
@@ -1136,6 +1152,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     "not_uploaded": (_ICON_NOT_UPLOADED, "primary"),
                     "synced": (_ICON_SYNCED, "positive"),
                     "diverged": (_ICON_DIVERGED, "negative"),
+                    "not_fully_checked": (_ICON_DIVERGED, "negative"),
                     "leaked": (_ICON_PRIVACY, "negative"),
                 }
 
@@ -1197,13 +1214,13 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     if col == "not_uploaded":
                         _open_catalog_numbers(
                             list(result.not_on_tw), f"{label} — not yet uploaded")
-                    elif col == "synced":
+                    elif col in ("synced", "diverged", "not_fully_checked"):
+                        _suffix = {"synced": "matches TaxonWorks",
+                                   "diverged": "diverged",
+                                   "not_fully_checked": "not fully checked"}[col]
                         _open_catalog_numbers(
-                            list(result.synced), f"{label} — matches TaxonWorks")
-                    elif col == "diverged":
-                        _open_catalog_numbers(
-                            [d.catalog_number for d in result.diverged],
-                            f"{label} — diverged")
+                            list(data["report"].catalog_numbers(col)),
+                            f"{label} — {_suffix}")
                     elif col == "leaked":
                         _open_catalog_numbers(
                             [lk.catalog_number for lk in result.leaked_privacy],
@@ -1266,6 +1283,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             # the flow diagram, not a lesser one — it must offer the
                             # same visibility into a live privacy breach (a specimen
                             # confidential here that TaxonWorks still holds).
+                            {"name": "not_fully_checked", "label": "Not fully checked",
+                             "field": "not_fully_checked", "align": "right"},
                             {"name": "leaked", "label": "Leaked",
                              "field": "leaked", "align": "right"},
                             {"name": "actions", "label": "",
@@ -1343,6 +1362,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             0 if pending else r["synced"],
                             0 if pending else r["diverged"],
                             pending=pending,
+                            not_fully_checked=0 if pending else r["not_fully_checked"],
                             leaked=0 if pending else r["leaked"],
                         )
                         with ui.card().classes("w-full mb-2 shadow-none") \
@@ -1886,6 +1906,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             cos = _scoped_cos(s, scope_id, repo_id=repo_id)
                             taxa_list = tw_sync.taxa_to_export(s, cos)
                             catalog_numbers = [co.catalog_number for co in cos]
+                            local_ids = {co.catalog_number: co.id for co in cos}
 
                         # Identity first, fields second — and in that order for a
                         # reason (CLAUDE.md §5c). `/identifiers` is the authoritative
@@ -1950,6 +1971,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             f"Checking {row['collection']} — comparing media…"
                         )
                         media_result = None
+                        media_error = None
                         try:
                             with session_factory() as s:
                                 media_result = await tw_media_compare.run_media_compare(
@@ -1960,6 +1982,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                 # re-hashes from disk on the next Check (#154).
                                 s.commit()
                         except tw_svc.TaxonWorksUnreachable as media_exc:
+                            media_error = str(media_exc)
                             ui.notify(
                                 f"Media comparison failed ({media_exc}) — the "
                                 f"occurrence and name results below are unaffected.",
@@ -1968,11 +1991,13 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
 
                         _status(f"Checking {row['collection']} — comparing annotations…")
                         ann_result = None
+                        ann_error = None
                         try:
                             with session_factory() as s:
                                 ann_result = await tw_annotation_compare.run_annotation_compare(
                                     s, repository_id=repo_id, index=index)
                         except tw_svc.TaxonWorksUnreachable as ann_exc:
+                            ann_error = str(ann_exc)
                             ui.notify(
                                 f"Annotation comparison failed ({ann_exc}) — the occurrence, "
                                 f"name and media results below are unaffected.",
@@ -1998,8 +2023,23 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     finally:
                         state["checking_repo"] = None
 
+                    # The one per-specimen divergence report. Specimens only on
+                    # one side of an ambiguous catalog number (not exactly one TW
+                    # entry) get no TW id here and are handled by the builder.
+                    tw_ids = {cat: entries[0].tw_object_id
+                              for cat in local_ids
+                              if len(entries := index.get(cat)) == 1}
+                    failed = {k: v for k, v in (
+                        ("association", assoc_error), ("annotation", ann_error),
+                        ("media", media_error)) if v is not None}
+                    report = tw_divergence.build_divergence_report(
+                        local_ids=local_ids, tw_ids=tw_ids, compare=cmp_result,
+                        annotations=ann_result, associations=assoc_result,
+                        media=media_result, failed=failed)
+
                     state["compare"][repo_id] = {
-                        "result": cmp_result, "checks": checks, "media": media_result,
+                        "result": cmp_result, "report": report,
+                        "annotations_error": ann_error, "media_error": media_error, "checks": checks, "media": media_result,
                         "annotations": ann_result,
                         "associations": assoc_result, "associations_error": assoc_error,
                         "label": row["collection"],

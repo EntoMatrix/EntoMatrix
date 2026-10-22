@@ -213,3 +213,22 @@ def test_small_collection_no_negative_or_nan_dimensions():
     for attr in ("x", "y", "width", "height"):
         for value in re.findall(rf'{attr}="(-?[\d.]+)"', svg):
             assert float(value) >= 0, f"{attr}={value} is negative in {svg!r}"
+
+
+def test_not_fully_checked_box_only_when_nonzero():
+    svg = flow_diagram_svg(1, 13, 2, 11, 1, 5, 3, not_fully_checked=2)
+    assert _well_formed(svg)
+    assert svg.count("<rect") == 8
+    assert "Not fully checked 2" in svg
+    assert "Uploaded 10" in svg
+    assert "re-run the Check" in svg
+    assert svg.count("#dc2626") >= 2
+    plain = flow_diagram_svg(1, 13, 2, 11, 1, 5, 3, not_fully_checked=0)
+    assert plain.count("<rect") == 7
+    assert "Not fully checked" not in plain
+    assert "✓ Synced" in flow_diagram_svg(1, 5, 0, 5, 0, 5, 0, not_fully_checked=0)
+
+
+def test_all_synced_label_needs_no_unchecked():
+    svg = flow_diagram_svg(1, 6, 0, 6, 0, 5, 0, not_fully_checked=1)
+    assert "✓ Synced" not in svg
