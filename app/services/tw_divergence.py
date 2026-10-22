@@ -216,6 +216,12 @@ def build_divergence_report(
                 notes.append(f"Not compared: {count} {what}.")
 
     order = list(KIND_LABEL)                  # KeyError on an unknown kind: loud, not dropped
+    amb = sorted({c for res in (annotations, associations, media) if res is not None
+                  for c in res.ambiguous_catalog_numbers} & set(probs))
+    if amb:
+        notes.append("Not compared — catalog number held by more than one TaxonWorks record "
+                     "(tags, data attributes, associations and media): " + ", ".join(amb))
+
     failed_t = tuple((KIND_LABEL[k], c) for k, c in sorted(
         failed.items(), key=lambda kc: order.index(kc[0])))
     return DivergenceReport(tuple(specimens), failed_t, tuple(notes), media_gaps)

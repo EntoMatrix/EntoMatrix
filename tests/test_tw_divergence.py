@@ -165,3 +165,13 @@ def test_notes_carry_not_compared_facts():
     assert "t1, t2, t3" in joined
     assert "3 file(s) on TaxonWorks" in joined
     assert "2 association(s) on specimens not on TaxonWorks yet" in joined
+
+
+def test_notes_state_ambiguous_catalog_numbers():
+    ann = AnnotationCompareResult(0, (), (), ("A", "OUT"))
+    assoc = _assoc(ambiguous_catalog_numbers=("A", "B"))
+    media = MediaCompareResult(0, 0, 0, (), 0, ("OUT",))
+    r = _build(_cmp(synced=("A", "B")), _ids("A", "B"),
+               annotations=ann, associations=assoc, media=media)
+    assert r.notes == ("Not compared — catalog number held by more than one TaxonWorks "
+                       "record (tags, data attributes, associations and media): A, B",)
