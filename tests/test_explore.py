@@ -654,3 +654,29 @@ def test_date_filter_finds_partial_dates_but_never_a_vaguer_one(session):
     # the collecting date behaves the same: a month-only eventDate lies in its year
     assert len(cats([facet("collected", "2019")])) == 8
     assert cats([facet("collected", "2019-07")]) == set()
+
+
+def test_specimen_rows_by_id_ignores_same_number_in_other_collection(session):
+    f = _fixture(session)
+    other = CollectionObject(catalog_number="A1", repository_id=ensure_repo(session, "Roe"),
+                             individual_count=1, collecting_event_id=f["at"].id,
+                             created_at=_utcnow(), updated_at=_utcnow())
+    session.add(other); session.flush()
+    mine = session.query(CollectionObject).filter_by(
+        catalog_number="A1", repository_id=ensure_repo(session, "Doe")).one()
+    rows = ex.specimen_rows_by_id(session, [mine.id])
+    assert list(rows) == [mine.id]
+    assert rows[mine.id].co_id == mine.id
+
+
+def test_specimen_rows_by_id_empty_and_numberless(session):
+    assert ex.specimen_rows_by_id(session, []) == {}
+
+
+def test_explore_row_html_matches_explore(session):
+    import app.ui.record_summary as rs
+    f = _fixture(session)
+    co = session.query(CollectionObject).filter_by(catalog_number="A1").one()
+    r = ex.specimen_rows_by_id(session, [co.id])[co.id]
+    html = rs.explore_row_html(r)
+    assert "A1" in html and "Watzmann" in html

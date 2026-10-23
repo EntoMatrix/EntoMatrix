@@ -9,7 +9,7 @@ Layout, top to bottom (spec `docs/superpowers/specs/2026-10-22-tw-compare-gui-de
 - one badge per non-zero state (each specimen counted once, D11);
 - one red line per sub-check that could not run (D10) — never repeated per specimen;
 - one heading per kind of problem, most urgent first (`KINDS`), each specimen drawn as the
-  shared specimen row (`record_summary.specimen_html`) with a 3px left bar and its problem
+  shared specimen row (`record_summary.explore_row_html`) with a 3px left bar and its problem
   lines under it (a specimen with two kinds sits under both headings, D2/D11);
 - a kind with nothing to report keeps its heading slot as one muted line ("no differences",
   or "not checked" when its check failed), then the report-level notes.
@@ -24,15 +24,13 @@ import asyncio
 from collections.abc import Callable
 
 from nicegui import ui
-from sqlalchemy.orm import selectinload
 
 import app.services.tw_compare as tw_compare
 import app.services.tw_media_compare as tw_media_compare
 import app.ui.record_summary as rs
 import app.ui.tw_sync_tab as tab
-from app.models import CollectionObject
 from app.services.tw_divergence import KINDS, DivergenceReport, SpecimenDivergence
-from app.ui.record_sheet import _co_summary
+from app.services.explore import SpecimenRow, specimen_rows_by_id
 
 # Heading text per kind, without its count (also the name `report.failed` uses).
 _KIND_NAME = {
@@ -110,23 +108,14 @@ def _is_red(kind: str) -> bool:
     return kind != "confirmed_note"
 
 
-def _load_summaries(session_factory, report: DivergenceReport) -> dict[int, dict]:
-    """Every listed specimen's row data, in ONE session for the whole report."""
+def _load_summaries(session_factory, report: DivergenceReport) -> dict[int, SpecimenRow]:
+    """Every listed specimen's full Explore row, in ONE session for the whole report."""
     ids = {s.collection_object_id for s in report.specimens
            if s.problems and s.collection_object_id is not None}
     if not ids:
         return {}
-    out: dict[int, dict] = {}
     with session_factory() as s:
-        cos = (s.query(CollectionObject)
-               .options(selectinload(CollectionObject.collecting_event),
-                        selectinload(CollectionObject.subject_associations))
-               .filter(CollectionObject.id.in_(ids)).all())
-        for co in cos:
-            d = _co_summary(s, co)
-            d.pop("co_id")
-            out[co.id] = d
-    return out
+        return specimen_rows_by_id(s, ids)
 
 
 def _prepare_button(gap) -> None:
@@ -164,7 +153,7 @@ def _prepare_button(gap) -> None:
         .props("flat dense no-caps size=sm")
 
 
-def _render_row(spec: SpecimenDivergence, kind: str, summary: dict | None,
+def _render_row(spec: SpecimenDivergence, kind: str, summary: SpecimenRow | None,
                 report: DivergenceReport) -> None:
     red = _is_red(kind)
     bar = "var(--q-negative)" if red else "var(--tp-base-border)"
@@ -176,7 +165,7 @@ def _render_row(spec: SpecimenDivergence, kind: str, summary: dict | None,
             .style(f"border-left:3px solid {bar}"):
         with ui.row().classes("w-full items-center gap-2 no-wrap"):
             if summary is not None:
-                ui.html(rs.specimen_html(**summary)).classes("flex-1 min-w-0")
+                ui.html(rs.explore_row_html(summary)).classes("flex-1 min-w-0")
             else:                         # vanished since the Check — say so, never drop it
                 ui.label(f"{spec.catalog_number} — no longer in the local database") \
                     .classes("flex-1 min-w-0 text-sm")

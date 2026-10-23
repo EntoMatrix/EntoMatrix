@@ -677,25 +677,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 .style("color:var(--tp-base-soft)")
             return
         for r in rows:
-            row = ui.html(rs.specimen_html(
-                catalog=r.catalog,
-                name=r.taxon_name or r.taxon_label,
-                rank=r.taxon_rank,
-                authorship=r.authorship,
-                qualifier=r.identification_qualifier,
-                hosts=r.hosts,
-                sex=r.sex,
-                count=r.count,
-                locality=r.locality_place,     # place only — date/collector/hosts shown separately
-                event_date=r.event_date,
-                recorded_by=r.recorded_by,
-                identified_by=r.identified_by,
-                date_identified=r.date_identified,
-                confidential=r.confidential,
-                event_confidential=r.event_confidential,
-                recorded_by_state=r.recorded_by_state,
-                determination_reasons=r.determination_reasons,
-            )).classes("ex-spec-row w-full")
+            row = ui.html(rs.explore_row_html(r)).classes("ex-spec-row w-full")
             row.on("click", lambda _, c=r.co_id: on_open_specimen(c))
 
     def _render_events(evs):

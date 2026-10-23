@@ -525,6 +525,24 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
     return q.filter(and_(*group_clauses))
 
 
+def specimen_rows_by_id(session: Session, co_ids) -> dict[int, SpecimenRow]:
+    """The full Explore row of each given specimen, keyed by ``co_id``.
+
+    One batched ``query_specimens`` call over the ids' catalog numbers, then filtered to
+    ``co_ids``: catalog numbers repeat across collections, so a same-numbered specimen of
+    another collection is dropped. A specimen without a catalog number is absent."""
+    ids = set(co_ids)
+    if not ids:
+        return {}
+    numbers = {n for (n,) in session.query(CollectionObject.catalog_number)
+               .filter(CollectionObject.id.in_(ids)) if n is not None}
+    if not numbers:
+        return {}
+    rows = query_specimens(session, [{"op": "and", "facets": [
+        {"kind": "catalog_numbers", "key": tuple(sorted(numbers))}]}])
+    return {r.co_id: r for r in rows if r.co_id in ids}
+
+
 def query_specimens(session: Session, filters: list[dict] | None = None,
                     *, combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
     """Specimens matching the facet filters, with display fields for list/map/CSV.
