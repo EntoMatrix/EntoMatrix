@@ -61,6 +61,14 @@ at module level, so the engine and DB are always ready when config is first acce
 Config is persisted to `data/config.json` (flat JSON, one key per field).
 It survives DB resets, which is intentional.
 
+**Loading screen ("Entering Weevilspace", `boot_screen.py`):** the server builds the page
+in ~0.5 s, but the browser then needs a moment to set up the ~1 MB page, during which the
+window would be blank. `index()` adds a body-HTML overlay placed before NiceGUI's `#app`,
+so it shows the moment the HTML arrives: weevils drift for 1.5 s, then jump to
+hyperspace. It uses the app tokens and weevil icons (theme correct from the first frame,
+via the flash-prevention script), stands still under "reduce motion", and fades out once
+`#app` has drawn its layout and at least 2.3 s have passed (so the jump is always seen).
+
 ### Data directory
 
 All mutable data lives in `data/` at the project root. This directory is never

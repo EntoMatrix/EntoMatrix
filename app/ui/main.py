@@ -40,6 +40,7 @@ from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
 import app.ui.record_summary as _record_summary
+import app.ui.boot_screen as _boot_screen
 from app.ui.confirm_dialog import confirm as confirm_dialog
 
 # ---------------------------------------------------------------------------
@@ -678,6 +679,9 @@ def index():
       });
     })();
     </script>""")
+
+    # ── loading screen while the browser sets up the page ("Entering Weevilspace") ──
+    ui.add_body_html(_boot_screen.HTML)
 
     # ── Leaflet + geocoder assets ────────────────────────────────────────
     add_map_assets()
