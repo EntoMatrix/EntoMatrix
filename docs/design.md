@@ -1383,7 +1383,8 @@ not rendered (the last three wait for #178).
 Step 2 previews **step 1's Check**; it has no check of its own (`tw_sync_tab.py` draws the
 header and action column, `app/ui/tw_export_view.py` the preview of a
 `tw_export_preview.ExportPreview`; spec `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`).
-Opening the step clears it and re-runs the Check (the same `_on_check_repo` call), showing
+Opening the step (or returning to the TaxonWorks tab with it selected) clears it and re-runs
+the Check (the same `_on_check_repo` call), showing
 its progress in the status line; if a Check is already running, it shows "Checking…" and
 renders when that Check ends — never a second Check, never an "already running" toast.
 
@@ -1402,6 +1403,7 @@ renders when that Check ends — never a second Check, never an "already running
      page in a new tab), "✓ Exported HH:MM · n specimens · *file name*" (the file name is a
      link that reveals the file in the file manager; tooltip = full path) and "Export again?
      Re-run the Check first." After a failed Check: a disabled button and "Check failed —
+     Re-run Check"; after a Check during which data changed, "Data changed during the Check —
      Re-run Check".
 2. **Summary badges** (`_status_badge`): `n ready to export` (primary), `n already on
    TaxonWorks` (grey), `n withheld` (grey), and only when non-zero `n names block the export`

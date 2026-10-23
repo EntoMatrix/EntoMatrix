@@ -342,9 +342,14 @@ Design: `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`.
   file), plus the term pre-flight (`annotation_export.check_terms`) — the one extra request.
   No second index fetch, no second name check: the export's names are the subset of the
   Check's `check_names` result for the taxa of the plan's specimens.
-- **Opening the Export step re-runs the Check;** a plan is never reused across visits. A
-  starting Check drops the previous plan, so a failed re-check leaves nothing exportable; a
-  save elsewhere in the app, a scope change and a working-collection change drop it too.
+- **Opening the Export step re-runs the Check** — switching to it, and returning to the
+  TaxonWorks tab while it is selected; a plan is never reused across visits. A starting
+  Check drops the previous plan, so a failed re-check leaves nothing exportable. A scope or
+  working-collection change drops it, and so does a save on the paths that call the
+  cross-tab refresh (`refreshers["twsync"]`: Digitize, Records, Import & Assign, Bulk import,
+  Settings) — not every write path calls it, which is why each visit re-checks. Any of
+  these during a running Check makes that Check store no plan ("Data changed during the
+  Check — Re-run Check").
 - **`tw_export_preview.build_export_preview` is the single owner** of what the preview lists
   and whether the export may run. **The whole export is blocked** by any blocking name of the
   plan, any value TaxonWorks would reject (`_validate_row`), a blocking or unchecked

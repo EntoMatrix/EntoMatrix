@@ -49,9 +49,19 @@ def heading_slots(preview: ExportPreview) -> tuple[tuple[str, int], ...]:
             ("rejected", len(preview.rejected)))
 
 
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
 def exported_line(at: datetime, n: int, filename: str) -> str:
     """The quiet line under "Next: upload in TaxonWorks" after an export."""
-    return f"✓ Exported {at:%H:%M} · {n} specimens · {filename}"
+    return f"✓ Exported {at:%H:%M} · {_count(n, 'specimen', 'specimens')} · {filename}"
+
+
+def plan_is_current(started_generation: int, current_generation: int) -> bool:
+    """Whether a finished Check's export plan may be stored: only if nothing that makes
+    it stale (scope or collection change, a save elsewhere) happened while it ran."""
+    return started_generation == current_generation
 
 
 def render_summary(preview: ExportPreview, result: ExportResult) -> None:
@@ -66,10 +76,12 @@ def render_summary(preview: ExportPreview, result: ExportResult) -> None:
         tab._status_badge("remove_circle_outline", "grey", f"{preview.withheld} withheld")
         if preview.blocking_names:
             tab._status_badge(tab._ICON_DIVERGED, "negative",
-                              f"{len(preview.blocking_names)} names block the export")
+                              _count(len(preview.blocking_names), "name blocks the export",
+                                     "names block the export"))
         if preview.rejected:
             tab._status_badge(tab._ICON_DIVERGED, "negative",
-                              f"{len(preview.rejected)} values TaxonWorks would reject")
+                              _count(len(preview.rejected), "value TaxonWorks would reject",
+                                     "values TaxonWorks would reject"))
     if result.redacted:
         ui.label(
             f"{len(result.redacted)} row(s) export with the collector's name removed."

@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from app.services.tw_export_preview import ExportPreview
-from app.ui.tw_export_view import exported_line, heading_slots
+from app.ui.tw_export_view import exported_line, heading_slots, plan_is_current
 
 
 def _preview(*, ready=(), name_blocked=(), rejected=()):
@@ -27,6 +27,14 @@ def test_exported_line():
     at = datetime(2026, 10, 23, 9, 5, 41)
     assert exported_line(at, 12, "taxonworks_export_20261023_0905.tsv") == \
         "✓ Exported 09:05 · 12 specimens · taxonworks_export_20261023_0905.tsv"
+    assert exported_line(at, 1, "f.tsv") == "✓ Exported 09:05 · 1 specimen · f.tsv"
+
+
+def test_plan_is_current_only_when_nothing_changed_during_the_check():
+    # A scope/collection change or a save during the Check bumps the generation; the
+    # finished Check's plan must then not arm the Export button.
+    assert plan_is_current(3, 3)
+    assert not plan_is_current(3, 4)
 
 
 def test_render_states_every_heading_and_a_vanished_row():
@@ -53,4 +61,5 @@ def test_render_states_every_heading_and_a_vanished_row():
     assert "missing on TaxonWorks" in texts and "sex: whitespace" in texts
     assert "C-1 — no longer in the local database" in texts
     assert "4 already on TaxonWorks" in texts and "2 withheld" in texts
-    assert "1 values TaxonWorks would reject" in texts
+    assert "1 value TaxonWorks would reject" in texts
+    assert not any(t.startswith("1 values") or t.startswith("1 names") for t in texts)

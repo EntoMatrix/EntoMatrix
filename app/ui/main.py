@@ -1247,6 +1247,7 @@ def index():
         # ================================================================
         # Built only when a connection is configured — same condition as the tab itself,
         # or the panel would exist with no tab able to reach it.
+        _twsync_handle = None
         if get_config().taxonworks_enabled:
             with ui.tab_panel("twsync"):
                 with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
@@ -1258,7 +1259,8 @@ def index():
                         _explore_handle["open_groups"](groups)
                         main_tabs.set_value("explore")
 
-                    build_tw_sync_tab(_sf, _refreshers, open_explore=_twsync_open_explore)
+                    _twsync_handle = build_tw_sync_tab(
+                        _sf, _refreshers, open_explore=_twsync_open_explore)
 
         # ================================================================
         # TAB: CONTROLLED VOCABULARIES
@@ -1285,6 +1287,9 @@ def index():
             refresh_persons = _refreshers.get("person_opts")
             if refresh_persons:
                 refresh_persons()
+        elif e.value == "twsync" and _twsync_handle is not None:
+            # Opening the TaxonWorks tab with its Export step selected re-runs the Check.
+            await _twsync_handle["on_shown"]()
         elif e.value == "labels":
             # Rebuild the print-queue preview now that the panel is visible, so the
             # autogrow label editors size to their content (they can't measure

@@ -463,13 +463,16 @@ def flow_diagram_svg(
 
 
 def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
-                       open_explore=None) -> None:
+                       open_explore=None) -> dict:
     """`open_explore(groups)` — hand a facet-group list (Explore's own `state["groups"]`
     shape) to Explore and switch the app to it, exactly the `on_open_specimen`/
     `on_open_event` "drill into another tab" pattern Explore itself already uses toward
     Records, just in the other direction (#149 follow-up: "let me examine these in
     Explore"). `None` when the caller hasn't wired it — every click site degrades to a
-    no-op rather than raising, so this file still renders standalone (e.g. in a test)."""
+    no-op rather than raising, so this file still renders standalone (e.g. in a test).
+
+    Returns the tab's handle: `{"on_shown": async callable}` for main.py to await when the
+    TaxonWorks main tab becomes active."""
     # Page-level, not embedded in the per-row SVG string (design pass, live review):
     # a `<style>` tag placed *inside* `flow_diagram_svg`'s output is silently stripped
     # when that string is compiled as a `q-td` slot's Vue template — verified live,
@@ -498,6 +501,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
     state: dict = {
         "repo_id": None, "repo_code": "",
         "compare": {}, "checking_repo": None,
+        # Bumped by anything that makes a running Check's export plan stale (scope or
+        # working-collection change, a save elsewhere): a Check that ends with another
+        # generation than it started with stores no export plan.
+        "generation": 0,
         # The last reconcile's `UnvouchedTaxon` rows — the names still holding an id
         # this instance would not vouch for, kept so the list stays on screen and can
         # be acted on, rather than vanishing with the toast that announced the count.
@@ -712,6 +719,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             return
                         state["repo_id"] = r.id
                         state["repo_code"] = repo_svc.display_label(r)
+                        state["generation"] += 1
                         _sync_wc_label()
                         wc_select.style("display:none")
                         _render_report()
@@ -770,6 +778,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         # A compare is only valid for the scope it ran under (final
                         # review): drop every cached result and its rendered list, so
                         # the counts read "Pending" until the next Check.
+                        state["generation"] += 1
                         state["compare"].clear()
                         compare_results.clear()
                         _clear_export()
@@ -1380,6 +1389,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         return
                     repo_id = row["repo_id"]
                     state["checking_repo"] = repo_id
+                    started_generation = state["generation"]
                     # A failed re-check must never leave the previous export plan
                     # standing: drop it now, a successful Check stores a fresh one.
                     (state["compare"].get(repo_id) or {}).pop("export", None)
@@ -1565,6 +1575,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         annotations=ann_result, associations=assoc_result,
                         media=media_result, failed=failed)
 
+                    # Data changed while the Check ran: its export plan describes the
+                    # old data (or the old scope) and must not arm the Export button.
+                    plan_current = tw_export_view.plan_is_current(
+                        started_generation, state["generation"])
                     state["compare"][repo_id] = {
                         "result": cmp_result, "report": report,
                         "annotations_error": ann_error, "media_error": media_error, "checks": checks, "media": media_result,
@@ -1573,14 +1587,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         "label": row["collection"],
                         # A new Check replaces the whole entry, so `exported` resets:
                         # exporting again needs a fresh Check (spec D3).
-                        "export": {
+                        "export_stale": not plan_current,
+                    }
+                    if plan_current:
+                        state["compare"][repo_id]["export"] = {
                             "result": export_result, "taxon_of": taxon_of,
                             "term_checks": term_checks, "terms_error": terms_error,
                             "already_on_tw": already_on_tw, "local_ids": local_ids,
                             "preview": export_preview, "exported": None,
                             "checked_at": datetime.now(),
-                        },
-                    }
+                        }
                     _status(f"Checked {row['collection']}.")
 
                     # Re-derive the whole report rather than patching individual
@@ -1826,9 +1842,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     export_body.clear()
                     if entry is None:
                         prep_line.set_text(_PREP_PENDING)
-                        export_status.set_text("Check failed —")
-                        _render_export_action(
-                            None, note="Check failed — Re-run Check")
+                        stale = (state["compare"].get(repo_id) or {}).get("export_stale")
+                        lead = "Data changed during the Check" if stale else "Check failed"
+                        export_status.set_text(f"{lead} —")
+                        _render_export_action(None, note=f"{lead} — Re-run Check")
                         return
                     preview, result = entry["preview"], entry["result"]
                     export_status.set_text(f"Checked {entry['checked_at']:%H:%M} ·")
@@ -1918,6 +1935,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     eligibility), makes a stored export plan stale: drop it, so the
                     Export button can never write a file from before the change."""
                     _render_report()
+                    state["generation"] += 1      # a running Check stores no plan
                     if state["checking_repo"] is not None:
                         return
                     dropped = [d.pop("export") for d in state["compare"].values()
@@ -1928,13 +1946,15 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                 refreshers["twsync"] = _on_data_changed
                 rerun_link.on("click", _start_export_check)
 
-                async def _on_step_change(e) -> None:
-                    if e.value != "export":
-                        return
+                async def _show_export_step() -> None:
                     _sync_export_header()
                     # Never show a preview from an earlier visit.
                     _clear_export()
                     await _start_export_check()
+
+                async def _on_step_change(e) -> None:
+                    if e.value == "export":
+                        await _show_export_step()
 
                 step_tabs.on_value_change(_on_step_change)
                 _sync_export_header()
@@ -1965,3 +1985,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     ):
                         ui.label(f"· {line}").classes("text-xs") \
                             .style("color:var(--tp-base-soft)")
+
+    async def _on_shown() -> None:
+        """The TaxonWorks main tab became active: every visit to the Export step re-runs
+        the Check (spec D1), also when step 2 was left selected."""
+        if step_tabs.value == "export":
+            await _show_export_step()
+
+    return {"on_shown": _on_shown}
