@@ -22,6 +22,8 @@ import csv
 import io
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -694,3 +696,25 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
         annotation_blocked=plan.blocked,
         annotation_local_only=plan.local_only,
     )
+
+
+def write_export_file(tsv: str, *, folder: Path, now: datetime) -> Path:
+    """Write the export bytes to `folder` and return the path.
+
+    The name is `taxonworks_export_YYYYMMDD_HHMM.tsv`; if taken, `_2`, `_3`, ... is appended.
+    Exclusive-create (`xb`) means an existing file is never overwritten. Bytes are written
+    as-is, so the file is exactly `tsv` in UTF-8 with no newline translation.
+    """
+    if not tsv:
+        raise ValueError("Refusing to write an empty export file.")
+    data = tsv.encode("utf-8")
+    stem = f"taxonworks_export_{now:%Y%m%d_%H%M}"
+    n = 1
+    while True:
+        path = folder / (f"{stem}.tsv" if n == 1 else f"{stem}_{n}.tsv")
+        try:
+            with open(path, "xb") as fh:
+                fh.write(data)
+            return path
+        except FileExistsError:
+            n += 1

@@ -162,6 +162,13 @@ def printed_pdf_dir() -> Path:
     return path
 
 
+def taxonworks_export_dir() -> Path:
+    """Fixed folder for TaxonWorks export files (created if missing; not configurable)."""
+    path = _DATA_DIR / "taxonworks_exports"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def media_dir() -> Path:
     """Resolved managed media store (created if missing). Files live content-addressed
     under here as <xx>/<sha256>.<ext>."""
