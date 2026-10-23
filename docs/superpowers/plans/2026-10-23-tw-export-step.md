@@ -383,3 +383,50 @@ Behaviour (spec D1–D10; build exactly, styling within the tokens is the builde
   "Next: upload in TaxonWorks"; re-entering the tab re-checks; entering during a running Check
   waits (RF5); light + dark.
 - [ ] **Step 6: Commit** — `TaxonWorks Export step: one Check, preview, export top right`.
+
+---
+
+## UI test checklist (built 2026-10-23, not yet driven in a browser)
+
+Restart the app first. Items 9 and 13–23 were added by the review fixes.
+
+1. TaxonWorks tab → step 2 "Export": status shows "Checking JJPC…" progress, then "Checked HH:MM · Re-run Check"; header shows collection chip + scope chip ("Whole collection" if none); action column top right, not wrapped below.
+2. "change in step 1" → switches to step 1.
+3. Blocked state (collection with a name missing on TW or a refused value): button disabled, hover the button area → tooltip with reasons; red reason lines under it; red badge "n names block the export"; Names block with "Name (rank) — missing on TaxonWorks" and the New taxon name link; heading "Name blocks export (n)" with red bar rows.
+4. Clean state: "Export spreadsheet (.tsv)" enabled → click → toast "Saved …"; file appears in `data/taxonworks_exports/`; button becomes "Next: upload in TaxonWorks" (opens DwC-A Import in a new browser tab); click the file name → file manager opens with the file selected; hover → full path.
+5. Export twice in the same minute: click Re-run Check, export again → second file gets `_2`.
+6. Leave to step 1 and back to step 2 → preview cleared and Check re-runs (exported state gone).
+7. Start a Check in step 1 (flow-diagram Check), switch to step 2 while running → "Checking…", no "already running" toast, preview appears when it ends.
+8. Disconnect network / wrong token → Re-run Check → "Check failed —" + Re-run Check, button disabled.
+9. On step 2 with an enabled button, save a specimen in Records, return → step 2 says "Records or settings changed since the Check —", button disabled.
+10. Change working collection or taxon scope in step 1 → step 2 cleared.
+11. Step 1 report no longer shows a Names block; Reconcile (if TW provenance untrusted) appears in step 2 and re-renders step 2 after running.
+12. Toggle dark mode: red lines, chips, amber warning readable.
+    working collection). When the Check ends, step 2 shows "Data changed during the Check —
+    Re-run Check" and the Export button is disabled (never enabled under the new scope's chips).
+14. Same, but during the Check save a specimen in Records (another browser tab of the app or quick
+    switch): result is the same "Data changed during the Check" state.
+15. With step 2 selected, switch to Explore (or any main tab) and back to TaxonWorks: step 2 clears
+    and the Check runs again. With step 1 selected, switching back runs nothing.
+16. Start a Check, switch main tabs away and back to TaxonWorks with step 2 selected while it is
+    still running: "Checking…", no "already running" toast, preview renders when it ends.
+17. Export a collection with exactly 1 ready specimen: line reads "· 1 specimen ·"; a single
+    blocking name/value reads "1 name blocks the export" / "1 value TaxonWorks would reject".
+
+18. Export a clean collection (file written). Leave step 2 and return (or Re-run Check): Export is
+    disabled with "n specimens already exported in taxonworks_export_….tsv (date time) and not yet
+    on TaxonWorks — upload that file"; a small "Export again anyway" appears.
+19. Click "Export again anyway" → dialog lists the file(s); Cancel closes it with nothing written;
+    "Export anyway" writes a new file (`_2` if same minute) and shows "Next: upload in TaxonWorks".
+20. Upload the file in TaxonWorks, then Re-run Check: those specimens count as "already on
+    TaxonWorks" and no earlier-file block remains.
+21. Put a broken file named like `taxonworks_export_20260101_0000.tsv` (e.g. "foo\tbar") into
+    data/taxonworks_exports/ → step 2 shows "Could not read the earlier export …" in red, Export
+    disabled, override available.
+22. Not-checked name: start Re-run Check, and while it is checking names change a ready specimen's
+    determination to a taxon used by no other scoped specimen (Records save also triggers the
+    "Data changed" path — use Batch tools / Taxonomy edit, which don't call the refresher) → after
+    the Check, that specimen is under "Name blocks export" with "not checked — re-run the Check", the
+    badge counts it, Export disabled.
+23. Two blocking problems on one specimen (e.g. two bad fields): badge says "2 values TaxonWorks
+    would reject", same as the red reason.
