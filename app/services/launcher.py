@@ -28,6 +28,7 @@ import subprocess
 import sys
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.services import notify as _notify
 
@@ -88,6 +89,21 @@ def _chromium_browser() -> list[str] | None:
         if found:
             return [found]
     return None
+
+
+def app_window_id(url: str) -> str:
+    """The Wayland app_id Chromium gives an ``--app=<url>`` window (default profile).
+
+    Chromium builds it from the address the window is OPENED with — host, ``_``, then the
+    path with ``/`` turned into ``_`` — and keeps it when the page later navigates
+    elsewhere. Measured on Chromium/KDE Wayland, 2026-10-23:
+    ``http://127.0.0.1:8080/`` → ``chrome-127.0.0.1__-Default`` (the port is not part of
+    it), and ``file:///tmp/…/splash.html`` → ``chrome-__tmp_…_splash.html-Default``, the
+    same after the splash switched to the app. ``--class`` does not override it.
+    Chromium/Chrome-specific (Brave/Edge would differ).
+    """
+    parts = urlsplit(url)
+    return f"chrome-{parts.netloc.split(':')[0]}_{parts.path.replace('/', '_')}-Default"
 
 
 def chromium_available() -> bool:

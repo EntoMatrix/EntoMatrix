@@ -84,6 +84,13 @@ class AppConfig:
     # next start, not live like digitize_layout.
     launch_mode: str = "tab"
 
+    # Light/dark theme: "auto" (follow the system), "dark" or "light". The browser keeps
+    # the live choice (localStorage 'tp-theme', so the page paints in the right theme
+    # before it connects); the app copies it here on every load and toggle, because the
+    # start-up splash is a local file that cannot read browser storage and is written
+    # with this value (app/ui/boot_screen.py).
+    theme: str = "auto"
+
     # Managed media store: every attached file is copied here, content-addressed by
     # SHA-256. Relative paths resolve against the project data/ dir; "" → data/media.
     media_dir: str = ""
@@ -160,6 +167,16 @@ def printed_pdf_dir() -> Path:
         path = _DATA_DIR / path
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def splash_path() -> Path:
+    """Where the launcher writes the start-up splash page (rewritten on every launch).
+
+    A fixed path on purpose: a Chromium app window takes its taskbar identity from the
+    address it opens with, and the app-menu entry names that identity
+    (desktop_entry.py), so the file must not move between launches.
+    """
+    return _DATA_DIR / "splash.html"
 
 
 def taxonworks_export_dir() -> Path:

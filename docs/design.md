@@ -61,13 +61,29 @@ at module level, so the engine and DB are always ready when config is first acce
 Config is persisted to `data/config.json` (flat JSON, one key per field).
 It survives DB resets, which is intentional.
 
-**Loading screen ("Entering Weevilspace", `boot_screen.py`):** the server builds the page
-in ~0.5 s, but the browser then needs a moment to set up the ~1 MB page, during which the
-window would be blank. `index()` adds a body-HTML overlay placed before NiceGUI's `#app`,
-so it shows the moment the HTML arrives: weevils drift for 1.5 s, then jump to
-hyperspace. It uses the app tokens and weevil icons (theme correct from the first frame,
-via the flash-prevention script), stands still under "reduce motion", and fades out once
-`#app` has drawn its layout and at least 2.3 s have passed (so the jump is always seen).
+**Loading screen ("Entering Weevilspace", `boot_screen.py`)** comes in two forms built
+from one source:
+
+- **Splash** — `run.py` writes `data/splash.html` and opens it as a local file *first*,
+  before NiceGUI or the service layer load (those imports stay light:
+  `app/services/__init__.py` re-exports lazily). It needs no server, shows only the slow
+  drift, and loads the app's image `/static/beetle_white.png` every 100 ms; once that
+  answers it switches to the app, handing over its start time and seed as
+  `#tp-boot=<ms>.<seed>`. After 60 s without an answer it says the app did not start (and
+  keeps checking). A file cannot read browser storage, so the theme comes from
+  `config.theme`, which the page copies from `localStorage` on every load and toggle.
+  Even when the server is already running the window opens on the splash, because a
+  Chromium app window keeps the taskbar identity of the address it opened with, and the
+  app-menu entry's `StartupWMClass` names the splash's (`launcher.app_window_id`, measured).
+  If the splash cannot be written, `run.py` waits for the port and opens the app directly.
+- **Overlay** — `index()` adds the same screen before NiceGUI's `#app`, so it shows the
+  moment the ~1 MB page's HTML arrives. It reads the handover (and strips it from the
+  address), draws the same weevils where the drift took them, plays the jump from 1.5 s or
+  on arrival, and fades out once `#app` has drawn its layout and the jump has run 0.8 s.
+  Opened without a handover (a reload) it plays the whole sequence.
+
+Both use the app's tokens (`theme_tokens.CSS`, shared with `main.py`) and weevil icons,
+and stand still under "reduce motion".
 
 ### Data directory
 
@@ -78,6 +94,7 @@ committed to git.
 |---|---|
 | `data/collection.db` | SQLite database (WAL mode) |
 | `data/config.json` | Application settings (TW token, default names, etc.) |
+| `data/splash.html` | Start-up splash page, rewritten on every launch (`boot_screen.py`) |
 
 Both paths are computed as absolute paths derived from `__file__` in their respective
 modules (`app/database.py`, `app/config.py`), so the app works correctly regardless of
