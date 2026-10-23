@@ -104,6 +104,7 @@ import app.services.tw_media_compare as tw_media_compare
 from app.config import get_config, save_config
 from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
 from app.services import annotation_export, dwc_export, taxa as taxa_svc, tw_sync
+from app.services.tw_export_preview import build_export_preview
 from app.services.batch_ops import descendant_taxon_ids
 from app.ui.taxon_search import build_taxon_search
 
@@ -495,6 +496,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
         # be acted on, rather than vanishing with the toast that announced the count.
         "unvouched": (),
     }
+    # Called with `repo_id` once step 1's Check has finished, whether it succeeded or
+    # failed, so a later step can re-render from `state["compare"][repo_id]`. Called
+    # plainly, one after another: a callback that raises surfaces as an error, it is
+    # not swallowed.
+    on_check_done: list[Callable[[int], None]] = []
 
     with session_factory() as _s:
         _default_repo = repo_svc.get_default(_s)
@@ -1495,6 +1501,45 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         # is evidence and it costs nothing to act on it.
                         tw_sync.invalidate_otu_provenance(checks)
 
+                        # The export plan, for the Export step: the scoped specimens
+                        # not on TaxonWorks, by the same rule as the Export step.
+                        # Existence is read from the `/identifiers` index fetched
+                        # above, never from `dwc_occurrences` (CLAUDE.md §5c): that
+                        # projection can lag a fresh import, and a false "not on
+                        # TaxonWorks" puts the specimen back into a CREATE-ONLY
+                        # importer's file. Local work only — and in its own session,
+                        # because `export_occurrences` lazy-loads off each specimen,
+                        # so no ORM row may cross an `await`.
+                        with session_factory() as s:
+                            cos_new = [co for co in _scoped_cos(s, scope_id,
+                                                                 repo_id=repo_id)
+                                       if not index.has(co.catalog_number)]
+                            export_result = dwc_export.export_occurrences(s, cos_new)
+                            taxon_of = tw_sync.eligible_taxon_ids(cos_new)
+                            already_on_tw = len(catalog_numbers) - len(cos_new)
+
+                        # The term pre-flight, gated exactly as the Export step gates
+                        # it. Its failure does not fail the Check: the terms count as
+                        # not checked, and the Export step says so.
+                        _status(f"Checking {row['collection']} — checking annotation "
+                                f"terms…")
+                        term_checks = None
+                        terms_error = None
+                        try:
+                            term_checks = (
+                                await annotation_export.check_terms(
+                                    export_result.annotation_columns)
+                                if export_result.annotation_columns
+                                and not export_result.annotation_blocked
+                                else [])
+                        except tw_svc.TaxonWorksUnreachable as terms_exc:
+                            terms_error = str(terms_exc)
+
+                        export_preview = build_export_preview(
+                            export_result, taxon_of=taxon_of, name_checks=checks,
+                            term_checks=term_checks, terms_error=terms_error,
+                            already_on_tw=already_on_tw)
+
                         # #149 step 1.6 — media. Reuses the SAME `index` already pulled
                         # above (no second `/identifiers` request) and runs in the same
                         # bulk shape as the occurrence compare: a couple of requests for
@@ -1546,9 +1591,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         ui.notify(str(exc), type="negative", multi_line=True,
                                   timeout=8000)
                         _status("Check failed.")
-                        return
+                        check_failed = True
+                    else:
+                        check_failed = False
                     finally:
                         state["checking_repo"] = None
+                    # After the `finally`, so a callback already sees no Check running.
+                    if check_failed:
+                        for done in on_check_done:
+                            done(repo_id)
+                        return
 
                     # The one per-specimen divergence report. Specimens only on
                     # one side of an ambiguous catalog number (not exactly one TW
@@ -1570,6 +1622,14 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         "annotations": ann_result,
                         "associations": assoc_result, "associations_error": assoc_error,
                         "label": row["collection"],
+                        # A new Check replaces the whole entry, so `exported` resets:
+                        # exporting again needs a fresh Check (spec D3).
+                        "export": {
+                            "result": export_result, "taxon_of": taxon_of,
+                            "term_checks": term_checks, "terms_error": terms_error,
+                            "already_on_tw": already_on_tw, "local_ids": local_ids,
+                            "preview": export_preview, "exported": None,
+                        },
                     }
                     _status(f"Checked {row['collection']}.")
 
@@ -1589,6 +1649,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     _render_report()
 
                     _render_compare_results(repo_id)
+                    for done in on_check_done:
+                        done(repo_id)
 
         # ── Step 2 — Export to TaxonWorks (#149 "Step 3: Emit the export spreadsheet") ──
         with ui.tab_panel("export").classes("p-0"):
