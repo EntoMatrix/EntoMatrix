@@ -109,16 +109,34 @@ _pdf_backend.ensure_chromium()
 
 import app.ui.main  # registers the @ui.page('/') route  # noqa: F401
 
-# Open the UI once the server is up. NiceGUI's own show= uses the same on_startup
-# hook, so it fires late enough that the page is being served. We do it here (not
-# in the shell launchers) because the tab-vs-app choice lives in config.json, which
-# only Python reads — one cross-platform owner. --no-browser opts a debug/headless
-# run out. show=False so NiceGUI doesn't also open a second tab.
+# Open the UI once the server accepts connections. on_startup alone is too early:
+# uvicorn runs the startup hooks BEFORE it binds the port (uvicorn/server.py: startup()
+# then create_server()), so an already-running browser got "connection refused". Like
+# NiceGUI's own show= (nicegui/helpers.py schedule_browser), wait in a thread until the
+# port is open. We do it here (not in the shell launchers) because the tab-vs-app
+# choice lives in config.json, which only Python reads — one cross-platform owner.
+# --no-browser opts a debug/headless run out. show=False so NiceGUI doesn't also open
+# a second tab.
 if not _cli.no_browser:
+    import threading
+    import time
+
     import app.services.launcher as _launcher
     from app.config import get_config as _get_config
 
-    ng_app.on_startup(lambda: _launcher.open_ui(_APP_URL, _get_config().launch_mode))
+    def _open_when_listening() -> None:
+        deadline = time.monotonic() + 60
+        while not _already_serving():
+            if time.monotonic() > deadline:
+                logging.getLogger(__name__).warning(
+                    "Server did not start listening on %s within 60 s; "
+                    "not opening a browser window.", _APP_URL)
+                return
+            time.sleep(0.1)
+        _launcher.open_ui(_APP_URL, _get_config().launch_mode)
+
+    ng_app.on_startup(lambda: threading.Thread(
+        target=_open_when_listening, daemon=True).start())
 
 # Close-to-quit (end-user front door only): when the last window closes, the server
 # shuts down with a desktop notification, so nothing lingers invisibly.
