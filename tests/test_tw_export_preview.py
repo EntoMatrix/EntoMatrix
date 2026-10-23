@@ -104,3 +104,74 @@ def test_plural_wording_and_withheld_count():
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert p.block_reasons == ("2 names block the export",)
     assert p.withheld == 1
+
+
+# ── Final review: unchecked names fail closed; earlier export files block ────────────
+from datetime import datetime  # noqa: E402
+
+
+def test_taxon_without_a_name_check_is_name_blocked_never_ready():
+    # A taxon the Check did not look up (e.g. a determination changed mid-Check) must
+    # never reach Ready.
+    p = build_export_preview(_result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 7},
+                             name_checks=[_nc(1, "match")], term_checks=[],
+                             terms_error=None, already_on_tw=0)
+    assert p.name_blocked == (("A2", "not checked — re-run the Check"),)
+    assert p.ready == ("A1",) and not p.can_export
+    assert p.unchecked_taxa == (7,)
+    assert p.n_blocking_names == 1
+    assert p.block_reasons == ("1 name blocks the export",)
+
+
+def test_unchecked_and_blocking_names_count_together():
+    p = build_export_preview(_result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 7},
+                             name_checks=[_nc(1, "missing")], term_checks=[],
+                             terms_error=None, already_on_tw=0)
+    assert p.block_reasons == ("2 names block the export",)
+
+
+def test_specimen_in_an_earlier_file_blocks_but_may_be_overridden():
+    at = datetime(2026, 10, 23, 9, 5)
+    p = build_export_preview(
+        _result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 1},
+        name_checks=[_nc(1, "match")], term_checks=[], terms_error=None, already_on_tw=0,
+        previously_exported={"A1": ("taxonworks_export_20261023_0905.tsv", at)})
+    assert not p.can_export and p.can_export_anyway
+    assert p.ready == ("A1", "A2")
+    assert p.exported_files == ("taxonworks_export_20261023_0905.tsv",)
+    assert p.block_reasons == (
+        "1 specimen already exported in taxonworks_export_20261023_0905.tsv "
+        "(2026-10-23 09:05) and not yet on TaxonWorks — upload that file",)
+
+
+def test_earlier_files_name_the_newest_and_count_the_rest():
+    old, new = datetime(2026, 10, 1, 8, 0), datetime(2026, 10, 23, 9, 5)
+    p = build_export_preview(
+        _result(written=("A1", "A2", "A3")), taxon_of={"A1": 1, "A2": 1, "A3": 1},
+        name_checks=[_nc(1, "match")], term_checks=[], terms_error=None, already_on_tw=0,
+        previously_exported={"A1": ("old.tsv", old), "A2": ("new.tsv", new),
+                             "A3": ("new.tsv", new)})
+    assert p.block_reasons == (
+        "3 specimens already exported in new.tsv (2026-10-23 09:05) and not yet on "
+        "TaxonWorks — upload that file (and 1 more file)",)
+    assert p.exported_files == ("new.tsv", "old.tsv")
+
+
+def test_hard_block_wins_over_override():
+    at = datetime(2026, 10, 23, 9, 5)
+    p = build_export_preview(
+        _result(written=("A1",)), taxon_of={"A1": 1}, name_checks=[_nc(1, "missing")],
+        term_checks=[], terms_error=None, already_on_tw=0,
+        previously_exported={"A1": ("f.tsv", at)})
+    assert not p.can_export and not p.can_export_anyway
+
+
+def test_unreadable_earlier_file_blocks_loudly():
+    p = build_export_preview(
+        _result(written=("A1",)), taxon_of={"A1": 1}, name_checks=[_nc(1, "match")],
+        term_checks=[], terms_error=None, already_on_tw=0,
+        archive_errors=(("bad.tsv", "no catalogNumber column"),))
+    assert not p.can_export and p.can_export_anyway
+    assert p.block_reasons == (
+        "Could not read the earlier export bad.tsv: no catalogNumber column — it may "
+        "already hold these specimens",)

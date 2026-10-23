@@ -1187,11 +1187,6 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                 flow_switch.on_value_change(_on_flow_switch)
 
                 _render_report()
-                # So a Settings save (e.g. the privacy-consent policy) can push a live
-                # refresh here without the user needing to leave this tab first — the
-                # same cross-tab refresh mechanism the taxonomy tree / print queue /
-                # Explore already use (main.py's `_refreshers`), not a bespoke one.
-                refreshers["twsync"] = _render_report
 
                 compare_status = ui.label("").classes("text-sm mt-1") \
                     .style("color:var(--tp-base-soft)")
@@ -1405,6 +1400,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             taxa_list = tw_sync.taxa_to_export(s, cos)
                             catalog_numbers = [co.catalog_number for co in cos]
                             local_ids = {co.catalog_number: co.id for co in cos}
+                            first_read_ids = {co.id for co in cos}
 
                         # Identity first, fields second — and in that order for a
                         # reason (CLAUDE.md §5c). `/identifiers` is the authoritative
@@ -1468,10 +1464,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         # importer's file. Local work only — and in its own session,
                         # because `export_occurrences` lazy-loads off each specimen,
                         # so no ORM row may cross an `await`.
+                        # Restricted to exactly the specimens read (and whose names were
+                        # checked) at the start: one added meanwhile never slips in. A
+                        # determination changed meanwhile can still bring a taxon the
+                        # name check never saw — `build_export_preview` blocks that one
+                        # as "not checked" (fail closed).
                         with session_factory() as s:
                             cos_new = [co for co in _scoped_cos(s, scope_id,
                                                                  repo_id=repo_id)
-                                       if not index.has(co.catalog_number)]
+                                       if co.id in first_read_ids
+                                       and not index.has(co.catalog_number)]
                             export_result = dwc_export.export_occurrences(s, cos_new)
                             taxon_of = tw_sync.eligible_taxon_ids(cos_new)
                             already_on_tw = len(catalog_numbers) - len(cos_new)
@@ -1494,10 +1496,24 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         except tw_svc.TaxonWorksUnreachable as terms_exc:
                             terms_error = str(terms_exc)
 
+                        # Earlier export files not yet uploaded: a specimen already in
+                        # one must not go into a second file (CREATE-ONLY importer).
+                        # Disk reads, so off the event loop.
+                        keys = dwc_export.export_keys(export_result.tsv)
+                        try:
+                            found, archive_errors = await asyncio.to_thread(
+                                lambda: dwc_export.previously_exported(
+                                    taxonworks_export_dir(), keys))
+                        except OSError as arch_exc:
+                            found, archive_errors = {}, (
+                                ("data/taxonworks_exports/", str(arch_exc)),)
+
                         export_preview = build_export_preview(
                             export_result, taxon_of=taxon_of, name_checks=checks,
                             term_checks=term_checks, terms_error=terms_error,
-                            already_on_tw=already_on_tw)
+                            already_on_tw=already_on_tw,
+                            previously_exported={keys[k]: v for k, v in found.items()},
+                            archive_errors=archive_errors)
 
                         # #149 step 1.6 — media. Reuses the SAME `index` already pulled
                         # above (no second `/identifiers` request) and runs in the same
@@ -1551,8 +1567,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                   timeout=8000)
                         _status("Check failed.")
                         check_failed = True
+                        state["check_failed_repo"] = repo_id
                     else:
                         check_failed = False
+                        state["check_failed_repo"] = None
                     finally:
                         state["checking_repo"] = None
                     # After the `finally`, so a callback already sees no Check running.
@@ -1740,7 +1758,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             return
                         if preview.can_export:
                             ui.button("Export spreadsheet (.tsv)", icon="save",
-                                      on_click=_export_click) \
+                                      on_click=lambda: _export_click()) \
                                 .props("no-caps color=secondary") \
                                 .tooltip("Save into data/taxonworks_exports/")
                         else:
@@ -1748,6 +1766,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         for reason in preview.block_reasons:
                             ui.label(reason).classes(
                                 f"text-xs {tw_divergence_view._RED_TEXT}")
+                        if preview.can_export_anyway:
+                            ui.button("Export again anyway",
+                                      on_click=lambda: _confirm_export_anyway(entry)) \
+                                .props("flat dense no-caps size=sm")
                         bad_terms = list(result.annotation_blocked) \
                             + list(preview.term_problems)
                         for name, why in bad_terms:
@@ -1759,15 +1781,43 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                 .classes(f"text-xs {tw_divergence_view._RED_TEXT}")
                         _dwca_link()
 
-                async def _export_click() -> None:
+                def _confirm_export_anyway(shown: dict) -> None:
+                    files = shown["preview"].exported_files
+                    with ui.dialog() as dlg, ui.card().classes("max-w-lg"):
+                        ui.label("Export again anyway?").classes("section-label")
+                        ui.label(
+                            "These specimens are already in an earlier export file that "
+                            "is not uploaded yet. TaxonWorks' importer only creates "
+                            "records: uploading both files creates every specimen twice, "
+                            "and the duplicates cannot be deleted through the API."
+                        ).classes("text-sm")
+                        for f in files:
+                            ui.label(f"· {f}").classes("text-xs") \
+                                .style("color:var(--tp-base-soft)")
+                        with ui.row().classes("w-full justify-end gap-2 mt-2"):
+                            ui.button("Cancel", on_click=dlg.close) \
+                                .props("flat no-caps")
+
+                            async def _go() -> None:
+                                dlg.close()
+                                await _export_click(override=True)
+                            ui.button("Export anyway", icon="save", on_click=_go) \
+                                .props("no-caps color=negative")
+                    dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+                    dlg.open()
+
+                async def _export_click(override: bool = False) -> None:
                     # Re-read everything at click time: the button may have been drawn
-                    # before a newer Check started or failed.
+                    # before a newer Check started or failed. `override` comes only from
+                    # the confirm dialog, and lifts only the earlier-file block.
                     entry = _export_entry()
                     if (entry is None or state["checking_repo"] is not None
                             or state.get("exporting")):
                         ui.notify("Run the Check first.", type="warning")
                         return
-                    if not entry["preview"].can_export or entry["exported"] is not None:
+                    preview = entry["preview"]
+                    allowed = preview.can_export or (override and preview.can_export_anyway)
+                    if not allowed or entry["exported"] is not None:
                         ui.notify("This Check cannot be exported (again) — re-run the "
                                   "Check.", type="warning")
                         return
@@ -1794,9 +1844,17 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     OTU-provenance warning with Reconcile, and the unvouched ids — shown
                     only when something is wrong there."""
                     current_host, recorded_host, trusted = tw_sync.otu_instance_state()
-                    if not (preview.blocking_names or not trusted or state["unvouched"]):
+                    if not (preview.n_blocking_names or not trusted
+                            or state["unvouched"]):
                         return
                     _render_blocking_names(preview.blocking_names)
+                    if preview.unchecked_taxa:
+                        n = len(preview.unchecked_taxa)
+                        ui.label(
+                            f"{n} name{'' if n == 1 else 's'} of this export "
+                            f"{'was' if n == 1 else 'were'} not checked against "
+                            f"TaxonWorks — re-run the Check."
+                        ).classes(f"text-sm mt-1 {tw_divergence_view._RED_TEXT}")
                     if not trusted:
                         # Two distinct untrusted states: provenance recorded for another
                         # host, or none recorded (never established, or retracted by
@@ -1843,7 +1901,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     if entry is None:
                         prep_line.set_text(_PREP_PENDING)
                         stale = (state["compare"].get(repo_id) or {}).get("export_stale")
-                        lead = "Data changed during the Check" if stale else "Check failed"
+                        lead = ("Data changed during the Check" if stale
+                                else "Check failed"
+                                if state.get("check_failed_repo") == repo_id
+                                else "No current Check")
                         export_status.set_text(f"{lead} —")
                         _render_export_action(None, note=f"{lead} — Re-run Check")
                         return
@@ -1931,8 +1992,9 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                 on_check_done.append(_on_export_check_done)
 
                 def _on_data_changed() -> None:
-                    """A save in another tab, or Settings (the consent policy decides
-                    eligibility), makes a stored export plan stale: drop it, so the
+                    """main.py's cross-tab refresh (`_refreshers`), called by the save
+                    paths and by Settings. Re-renders the Collections report (the consent
+                    policy decides eligibility) and drops any stored export plan, so the
                     Export button can never write a file from before the change."""
                     _render_report()
                     state["generation"] += 1      # a running Check stores no plan

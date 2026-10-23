@@ -356,14 +356,23 @@ Design: `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`.
   annotation term (a failed term check does not fail the Check; it blocks the export with
   "re-run the Check"), or nothing new to export. A partial file is never written.
 - **Names live in the Export step,** where they block something: only the plan's own
-  blocking names, each with its real `NameCheck.status` reason; the OTU-provenance warning,
+  blocking names, each with its real `NameCheck.status` reason. A plan taxon with no
+  `NameCheck` at all (a determination changed while the Check ran) **fails closed**: its
+  specimens are name-blocked "not checked — re-run the Check" and it counts as a blocking
+  name. The plan is built from exactly the specimens read when the names were collected; the OTU-provenance warning,
   Reconcile and the unvouched ids sit with them. A problem name used only by specimens
   already on TaxonWorks blocks nothing and is not shown.
 - **The file is written by the app,** never downloaded: `dwc_export.write_export_file` saves
   the stored `ExportResult.tsv` byte for byte into `data/taxonworks_exports/`
   (`taxonworks_export_YYYYMMDD_HHMM.tsv`, `_2`, `_3`… in the same minute; never overwritten).
-  One export per Check: exporting again needs a fresh Check, so one file cannot be uploaded
-  twice.
+  One export per Check. **An earlier file blocks the export:** the Check reads the archived
+  files (`dwc_export.previously_exported`, matched on institutionCode + collectionCode +
+  catalogNumber, so another collection's same number never matches); a ready specimen
+  already in a file and still not on TaxonWorks blocks with "n specimen(s) already exported
+  in <file> (<time>) and not yet on TaxonWorks — upload that file". A file that cannot be
+  read blocks too (it may hold them). Only these blocks can be lifted, by "Export again
+  anyway" and a confirm dialog naming the files — uploading both files would create every
+  such specimen twice.
 
 ### Verified API facts (probed 2026-07-25; do not re-derive)
 

@@ -74,13 +74,15 @@ def render_summary(preview: ExportPreview, result: ExportResult) -> None:
         # Withheld = left out by `export_decision` (privacy, certainty or identity) — not
         # a leak, so not the padlock-open icon.
         tab._status_badge("remove_circle_outline", "grey", f"{preview.withheld} withheld")
-        if preview.blocking_names:
+        if preview.n_blocking_names:
             tab._status_badge(tab._ICON_DIVERGED, "negative",
-                              _count(len(preview.blocking_names), "name blocks the export",
+                              _count(preview.n_blocking_names, "name blocks the export",
                                      "names block the export"))
-        if preview.rejected:
+        # Counts values (problems), like the block reason — a specimen may have several.
+        n_values = sum(len(msgs) for _cn, msgs in preview.rejected)
+        if n_values:
             tab._status_badge(tab._ICON_DIVERGED, "negative",
-                              _count(len(preview.rejected), "value TaxonWorks would reject",
+                              _count(n_values, "value TaxonWorks would reject",
                                      "values TaxonWorks would reject"))
     if result.redacted:
         ui.label(

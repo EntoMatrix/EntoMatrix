@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from app.services.annotation_export import TermCheck
 from app.services.dwc_export import ExportResult
@@ -19,6 +20,9 @@ NAME_REASON = {
     "rank_mismatch": "rank differs on TaxonWorks",
     "error": "lookup failed — re-run the Check",
 }
+# A taxon of the plan the Check did not look up at all (e.g. a determination changed while
+# it ran). Fails closed: such a specimen is name-blocked, never Ready.
+UNCHECKED_REASON = "not checked — re-run the Check"
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,15 @@ class ExportPreview:
     withheld: int
     can_export: bool
     block_reasons: tuple[str, ...]
+    unchecked_taxa: tuple[int, ...] = ()                     # plan taxa with no NameCheck
+    # Blocked only by earlier export files (or an unreadable one): the user may export
+    # anyway after confirming. Never True while any other reason blocks.
+    can_export_anyway: bool = False
+    exported_files: tuple[str, ...] = ()                     # earlier files, newest first
+
+    @property
+    def n_blocking_names(self) -> int:
+        return len(self.blocking_names) + len(self.unchecked_taxa)
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -47,11 +60,19 @@ def build_export_preview(
     term_checks: Sequence[TermCheck] | None,
     terms_error: str | None,
     already_on_tw: int,
+    previously_exported: Mapping[str, tuple[str, datetime]] | None = None,
+    archive_errors: Sequence[tuple[str, str]] = (),
 ) -> ExportPreview:
+    """`previously_exported`: catalog number -> (file name, time) of an earlier export file
+    holding that specimen (already matched on namespace by the caller); `archive_errors`:
+    earlier files that could not be read."""
     # Only names of this export's specimens count; a check for any other taxon is ignored.
     in_export = set(taxon_of.values())
     blocking = tuple(c for c in name_checks if c.blocks_export and c.taxon_id in in_export)
-    by_taxon = {c.taxon_id: c for c in blocking}
+    reason_of = {c.taxon_id: NAME_REASON[c.status] for c in blocking}
+    checked = {c.taxon_id for c in name_checks}
+    unchecked = tuple(sorted(t for t in in_export if t not in checked))
+    reason_of.update({t: UNCHECKED_REASON for t in unchecked})
 
     refused: dict[str, list[str]] = {}
     for p in result.refused:
@@ -59,8 +80,8 @@ def build_export_preview(
 
     eligible = list(result.written) + [cn for cn in refused if cn not in result.written]
     name_blocked = tuple(
-        (cn, NAME_REASON[by_taxon[taxon_of[cn]].status])
-        for cn in eligible if cn in taxon_of and taxon_of[cn] in by_taxon)
+        (cn, reason_of[taxon_of[cn]])
+        for cn in eligible if cn in taxon_of and taxon_of[cn] in reason_of)
     blocked_cns = {cn for cn, _ in name_blocked}
     ready = tuple(cn for cn in result.written if cn not in blocked_cns)
 
@@ -68,8 +89,9 @@ def build_export_preview(
     n_terms = len(result.annotation_blocked) + len(term_problems)
 
     reasons: list[str] = []
-    if blocking:
-        reasons.append(_count(len(blocking), "1 name blocks the export",
+    n_names = len(blocking) + len(unchecked)
+    if n_names:
+        reasons.append(_count(n_names, "1 name blocks the export",
                               "{n} names block the export"))
     if result.refused:
         reasons.append(_count(len(result.refused),
@@ -82,6 +104,23 @@ def build_export_preview(
     if not reasons and not ready:
         reasons.append("Nothing new to export")
 
+    # Earlier, not yet uploaded files: a second file would create a second record.
+    archive: list[str] = []
+    earlier = {cn: previously_exported[cn] for cn in ready
+               if previously_exported and cn in previously_exported}
+    files = sorted({f for f in earlier.values()}, key=lambda f: f[1], reverse=True)
+    if earlier:
+        newest, at = files[0]
+        more = len(files) - 1
+        archive.append(
+            _count(len(earlier), "1 specimen", "{n} specimens")
+            + f" already exported in {newest} ({at:%Y-%m-%d %H:%M}) and not yet on "
+            "TaxonWorks — upload that file"
+            + (f" (and {_count(more, '1 more file', '{n} more files')})" if more else ""))
+    for name, err in archive_errors:
+        archive.append(f"Could not read the earlier export {name}: {err} — it may "
+                       "already hold these specimens")
+
     return ExportPreview(
         ready=ready,
         name_blocked=name_blocked,
@@ -91,6 +130,9 @@ def build_export_preview(
         terms_error=terms_error,
         already_on_tw=already_on_tw,
         withheld=len(result.withheld),
-        can_export=not reasons,
-        block_reasons=tuple(reasons),
+        can_export=not reasons and not archive,
+        block_reasons=tuple(reasons + archive),
+        unchecked_taxa=unchecked,
+        can_export_anyway=not reasons and bool(archive),
+        exported_files=tuple(f for f, _ in files),
     )

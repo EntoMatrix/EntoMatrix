@@ -95,7 +95,9 @@ def test_reveal_windows_and_mac_argv(monkeypatch, tmp_path):
     calls = _Calls()
     calls.install(monkeypatch)
     file_manager.reveal(f)
-    assert calls.popen == [["explorer", f"/select,{f}"]]
+    # One string, path quoted: the list form breaks on a path with spaces (explorer
+    # parses its own command line).
+    assert calls.popen == [f'explorer /select,"{f}"']
     monkeypatch.setattr(file_manager.sys, "platform", "darwin")
     calls = _Calls()
     calls.install(monkeypatch)
@@ -108,3 +110,51 @@ def test_reveal_never_raises(monkeypatch, tmp_path, platform):
     monkeypatch.setattr(file_manager.sys, "platform", platform)
     _Calls(run_exc=OSError("x"), popen_exc=OSError("y")).install(monkeypatch)
     assert file_manager.reveal(tmp_path / "x.tsv") is None
+
+
+# ── Earlier export files (final review I2) ─────────────────────────────────────────
+from app.services.dwc_export import export_keys, previously_exported  # noqa: E402
+
+
+def _tsv(*rows, header=("catalogNumber", "institutionCode", "collectionCode", "x")):
+    return "\n".join(["\t".join(header)] + ["\t".join(r) for r in rows]) + "\n"
+
+
+def test_export_keys_reads_namespace_and_number():
+    assert export_keys(_tsv(("A1", "JJ", "PC", "y"))) == {("JJ", "PC", "A1"): "A1"}
+    assert export_keys("") == {}
+
+
+def test_previously_exported_matches_on_namespace_too(tmp_path):
+    (tmp_path / "taxonworks_export_20261023_0905.tsv").write_text(
+        _tsv(("A1", "JJ", "PC", "y"), ("A2", "OTHER", "X", "y")), encoding="utf-8")
+    found, errors = previously_exported(
+        tmp_path, [("JJ", "PC", "A1"), ("JJ", "PC", "A2")])
+    assert errors == ()
+    assert found == {("JJ", "PC", "A1"): ("taxonworks_export_20261023_0905.tsv",
+                                          datetime(2026, 10, 23, 9, 5))}
+
+
+def test_previously_exported_keeps_the_newest_file(tmp_path):
+    for name in ("taxonworks_export_20261001_0800.tsv",
+                 "taxonworks_export_20261023_0905_2.tsv"):
+        (tmp_path / name).write_text(_tsv(("A1", "JJ", "PC", "y")), encoding="utf-8")
+    found, _ = previously_exported(tmp_path, [("JJ", "PC", "A1")])
+    assert found[("JJ", "PC", "A1")] == ("taxonworks_export_20261023_0905_2.tsv",
+                                         datetime(2026, 10, 23, 9, 5))
+
+
+def test_previously_exported_reports_unreadable_files(tmp_path):
+    (tmp_path / "taxonworks_export_20261023_0905.tsv").write_text(
+        "foo\tbar\n1\t2\n", encoding="utf-8")
+    (tmp_path / "taxonworks_export_20261023_0906.tsv").write_bytes(b"\xff\xfe\x00bad")
+    found, errors = previously_exported(tmp_path, [("JJ", "PC", "A1")])
+    assert found == {}
+    assert [n for n, _ in errors] == ["taxonworks_export_20261023_0905.tsv",
+                                      "taxonworks_export_20261023_0906.tsv"]
+    assert "catalogNumber" in errors[0][1]
+
+
+def test_previously_exported_ignores_other_files(tmp_path):
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+    assert previously_exported(tmp_path, [("JJ", "PC", "A1")]) == ({}, ())

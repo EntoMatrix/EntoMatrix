@@ -1402,16 +1402,21 @@ renders when that Check ends — never a second Check, never an "already running
      After export the same spot shows **Next: upload in TaxonWorks** (opens the DwC-A Import
      page in a new tab), "✓ Exported HH:MM · n specimens · *file name*" (the file name is a
      link that reveals the file in the file manager; tooltip = full path) and "Export again?
-     Re-run the Check first." After a failed Check: a disabled button and "Check failed —
-     Re-run Check"; after a Check during which data changed, "Data changed during the Check —
-     Re-run Check".
+     Re-run the Check first." When the only block is an earlier, not yet uploaded export
+     file (or an unreadable one), a low-emphasis **Export again anyway** button sits under the
+     reasons; it opens a confirm dialog naming the files ("Export anyway", `negative`). After a
+     failed Check: a disabled button and "Check failed — Re-run Check"; after a Check during
+     which data changed, "Data changed during the Check — Re-run Check"; with no current plan
+     (e.g. after Reconcile once the plan was dropped), "No current Check — Re-run Check".
 2. **Summary badges** (`_status_badge`): `n ready to export` (primary), `n already on
    TaxonWorks` (grey), `n withheld` (grey), and only when non-zero `n names block the export`
-   and `n values TaxonWorks would reject` (negative). Then the redacted-collector note.
+   (blocking plus unchecked names) and `n values TaxonWorks would reject` (negative; counts
+   values, like the block reason, not specimens). Then the redacted-collector note.
 3. **Names block**, only when something is wrong there: a neutral `section-label` "Names
    blocking export (n)", one line per name of *this export* — "name (rank) — reason", the
    reason from `NAME_REASON`, never "missing" unless it is — with candidates, and for a missing
-   name "Open TaxonWorks → New taxon name"; then the amber OTU-provenance warning with
+   name "Open TaxonWorks → New taxon name"; a red line when names of the export were not
+   checked at all ("re-run the Check"); then the amber OTU-provenance warning with
    **Reconcile OTU ids by name** (the button comes only with the warning) and the stored OTU
    ids that could not be vouched for.
 4. **Three headings, always in their slot**: *Ready to export* (no bar), *Name blocks export*

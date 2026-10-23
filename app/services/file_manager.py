@@ -14,7 +14,9 @@ def reveal(path: Path) -> None:
     """
     try:
         if sys.platform == "win32":
-            subprocess.Popen(["explorer", f"/select,{path}"])
+            # One string with the path quoted: explorer parses its own command line, and
+            # the list form's quoting breaks `/select,` on a path with spaces.
+            subprocess.Popen(f'explorer /select,"{path}"')
         elif sys.platform == "darwin":
             subprocess.Popen(["open", "-R", str(path)])
         else:

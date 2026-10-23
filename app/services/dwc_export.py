@@ -19,6 +19,7 @@ blanked name is written as *no value at all*, never a placeholder (see AppConfig
 from __future__ import annotations
 
 import csv
+import re
 import io
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -718,3 +719,59 @@ def write_export_file(tsv: str, *, folder: Path, now: datetime) -> Path:
             return path
         except FileExistsError:
             n += 1
+
+
+# ── Earlier export files ────────────────────────────────────────────────────────────
+# The importer is CREATE-ONLY, so a specimen exported into a file that has not been
+# uploaded yet must not go into a second file: both uploads would create a record.
+# A specimen's identity in a file is its namespace + number, so another collection's
+# same catalog number never matches.
+ExportKey = tuple[str, str, str]          # (institutionCode, collectionCode, catalogNumber)
+_KEY_COLUMNS = ("institutionCode", "collectionCode", "catalogNumber")
+_EXPORT_NAME = re.compile(r"^taxonworks_export_(\d{8}_\d{4})(?:_\d+)?\.tsv$")
+
+
+def _rows(text: str) -> tuple[list[str], list[dict[str, str]]]:
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
+    return list(reader.fieldnames or ()), list(reader)
+
+
+def export_keys(tsv: str) -> dict[ExportKey, str]:
+    """Each row's `(institutionCode, collectionCode, catalogNumber)` -> catalogNumber."""
+    if not tsv:
+        return {}
+    _header, rows = _rows(tsv)
+    return {tuple(r[c] for c in _KEY_COLUMNS): r["catalogNumber"] for r in rows}
+
+
+def previously_exported(folder: Path, keys: Iterable[ExportKey]) \
+        -> tuple[dict[ExportKey, tuple[str, datetime]], tuple[tuple[str, str], ...]]:
+    """Which of `keys` already sit in an earlier export file in `folder`.
+
+    Returns `({key: (file name, exported at)}, ((file name, error), ...))`; the newest
+    file wins for a key. The time is the file name's stamp. A file that cannot be read,
+    or lacks a key column, is returned as an error — never skipped, since it may hold
+    these specimens. Files not named like an export are not export files and ignored.
+    """
+    wanted = set(keys)
+    found: dict[ExportKey, tuple[str, datetime]] = {}
+    errors: list[tuple[str, str]] = []
+    for path in sorted(folder.iterdir()):
+        m = _EXPORT_NAME.match(path.name)
+        if not m or not path.is_file():
+            continue
+        at = datetime.strptime(m.group(1), "%Y%m%d_%H%M")
+        try:
+            header, rows = _rows(path.read_bytes().decode("utf-8"))
+        except (OSError, UnicodeDecodeError, csv.Error) as exc:
+            errors.append((path.name, str(exc)))
+            continue
+        missing = [c for c in _KEY_COLUMNS if c not in header]
+        if missing:
+            errors.append((path.name, f"no {', '.join(missing)} column"))
+            continue
+        for r in rows:
+            key = tuple(r[c] or "" for c in _KEY_COLUMNS)
+            if key in wanted and (key not in found or found[key][1] <= at):
+                found[key] = (path.name, at)
+    return found, tuple(errors)
