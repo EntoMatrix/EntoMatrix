@@ -93,9 +93,11 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `batch_ops.py` | Batch tools (#78): `fetch_by_taxon` / `match_catalog_numbers` (both **scoped to a working `repository_id`**) + `apply_disposition` / `apply_repository`. **Cross-collection safety is structural** — `_load_in_scope` re-asserts every specimen belongs to the working collection before any write, so a bulk op can never touch a specimen held in another collection. `catalog_number` is never changed. |
 | `annotations.py` | Annotations: the local `annotation_term` vocabulary (tags and data attributes, allowed targets), colour and value validation, `set`/`add` annotations on specimens, events and associations, term merge rules. |
 | `tw_links.py` | The single owner of link / fetch / unlink / verify for TW keywords, data-attribute predicates and biological relationships. `tw_host` is stamped from the fetch, never assumed. The launch sync is gone; verification is explicit. |
-| `annotation_export.py` | `TW:Tag` / `TW:DataAttribute` columns for the DwC export, plus the term pre-flight that blocks the download. |
+| `annotation_export.py` | `TW:Tag` / `TW:DataAttribute` columns for the DwC export, plus the term pre-flight that blocks the export. |
 | `tw_annotation_compare.py` | Compare for annotations (TaxonWorks tab). |
 | `tw_association_compare.py` | Read-only association compare (#149): TaxonWorks associations per specimen (`/basic` + plain, joined), host OTU → taxon name, matching and divergence groups, association tags / data attributes |
+| `tw_export_preview.py` | The Export step's decision, pure (#149): `build_export_preview` sorts the Check's export plan into ready / name blocks / rejected, and says whether the export may run and why not (`docs/taxonworks.md` §5c). |
+| `file_manager.py` | `reveal(path)`: show a file selected in the OS file manager (best effort; Windows/macOS untested). |
 | `tw_divergence.py` | The per-specimen divergence report (#149): `build_divergence_report` merges a Check's four results into one state per specimen (leaked / diverged / not fully checked / synced) and its problems by kind. Pure; the single owner of a checked specimen's state (`docs/taxonworks.md` §5c). |
 | `biological.py` | Biological-association CRUD plus the biological-relationship vocabulary: `relationship_vocab`, `create_` / `rename_` / `merge_relationships` (merge refuses a linked absorbed entry). The launch sync is removed; linking and verifying live in `tw_links.py`. |
 
@@ -112,8 +114,9 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 
 | Module | Role |
 |--------|------|
-| `tw_sync_tab.py` | The tab: Collections (flow diagram, Check), Export, What cannot be exported. |
+| `tw_sync_tab.py` | The tab: Collections (flow diagram, the one Check), Export (header, action column, Names block), What cannot be exported. |
 | `tw_divergence_view.py` | Renders a Check's divergence report as one grouped specimen list (design.md "TaxonWorks tab — the compare report"). |
+| `tw_export_view.py` | Renders the Export step's preview: summary badges and the three specimen headings (design.md "TaxonWorks tab — the Export step"). |
 
 ### Data safety (crash recovery + unsaved-changes guard) — decided
 

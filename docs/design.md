@@ -1374,8 +1374,48 @@ Top to bottom:
 **Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
 surface where 600 falls under ~3:1. Bars and icons use Quasar `negative`.
 
-Below the list, a **Names** block appears only when something is wrong with names: names
-blocking export (without the all-clear line the Export step shows), the amber OTU-provenance
-warning with **Reconcile OTU ids by name** (the button comes only with the warning), and the
-stored OTU ids that could not be vouched for. Not yet uploaded, orphans, moved specimens and
-namespace mismatches are not rendered (the last three wait for #178).
+The report has no Names block: names block the export, not the compare, so they live in the
+Export step (below). Not yet uploaded, orphans, moved specimens and namespace mismatches are
+not rendered (the last three wait for #178).
+
+## TaxonWorks tab — the Export step
+
+Step 2 previews **step 1's Check**; it has no check of its own (`tw_sync_tab.py` draws the
+header and action column, `app/ui/tw_export_view.py` the preview of a
+`tw_export_preview.ExportPreview`; spec `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`).
+Opening the step clears it and re-runs the Check (the same `_on_check_repo` call), showing
+its progress in the status line; if a Check is already running, it shows "Checking…" and
+renders when that Check ends — never a second Check, never an "already running" toast.
+
+1. **Header, two columns that never wrap under each other** (`flex-nowrap`, left
+   `flex-1 min-w-0`).
+   - *Left:* the `section-label`; the working collection and the taxon scope (or "Whole
+     collection") as **chips** in `--tp-secondary` (outline, rounded) with a small "change in
+     step 1" link; "Checked HH:MM · **Re-run Check**"; the four "Before uploading in
+     TaxonWorks" notes, `text-xs` muted, item 2 listing the Check's preparations.
+   - *Right, top- and right-aligned (the action column):* before export, **Export spreadsheet
+     (.tsv)** (`no-caps color=secondary`, icon `save`), enabled only when the preview allows
+     it; a disabled button's tooltip sits on a wrapping div. Under it each block reason in red,
+     the blocking terms (muted) with the "Fix them in Controlled Vocabularies → Tags & data
+     attributes (Verify), then run Check again." hint, then "Open TaxonWorks → DwC-A Import".
+     After export the same spot shows **Next: upload in TaxonWorks** (opens the DwC-A Import
+     page in a new tab), "✓ Exported HH:MM · n specimens · *file name*" (the file name is a
+     link that reveals the file in the file manager; tooltip = full path) and "Export again?
+     Re-run the Check first." After a failed Check: a disabled button and "Check failed —
+     Re-run Check".
+2. **Summary badges** (`_status_badge`): `n ready to export` (primary), `n already on
+   TaxonWorks` (grey), `n withheld` (grey), and only when non-zero `n names block the export`
+   and `n values TaxonWorks would reject` (negative). Then the redacted-collector note.
+3. **Names block**, only when something is wrong there: a neutral `section-label` "Names
+   blocking export (n)", one line per name of *this export* — "name (rank) — reason", the
+   reason from `NAME_REASON`, never "missing" unless it is — with candidates, and for a missing
+   name "Open TaxonWorks → New taxon name"; then the amber OTU-provenance warning with
+   **Reconcile OTU ids by name** (the button comes only with the warning) and the stored OTU
+   ids that could not be vouched for.
+4. **Three headings, always in their slot**: *Ready to export* (no bar), *Name blocks export*
+   and *Value TaxonWorks would reject* (red heading, 3px `var(--q-negative)` left bar, the
+   reason or the `_validate_row` messages in red under each row). Rows are the shared full
+   Explore row (`record_summary.explore_row_html`), loaded by specimen id. An empty heading is
+   one line: green `check_circle`, the heading muted, "none". Withheld and
+   already-on-TaxonWorks specimens are counts only. Advisory name notes, the annotation
+   columns and local-only annotations follow as muted information.
