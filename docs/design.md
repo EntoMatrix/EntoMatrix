@@ -66,21 +66,30 @@ from one source:
 
 - **Splash** — `run.py` writes `data/splash.html` and opens it as a local file *first*,
   before NiceGUI or the service layer load (those imports stay light:
-  `app/services/__init__.py` re-exports lazily). It needs no server, shows only the slow
-  drift, and loads the app's image `/static/beetle_white.png` every 100 ms; once that
-  answers it switches to the app, handing over its start time and seed as
-  `#tp-boot=<ms>.<seed>`. After 60 s without an answer it says the app did not start (and
-  keeps checking). A file cannot read browser storage, so the theme comes from
+  `app/services/__init__.py` re-exports lazily). It needs no server: the weevils drift
+  while it loads the app's image `/static/beetle_white.png` every 100 ms. Once that
+  answers, the weevils fade out (0.38 s), leaving badge and title, and it switches to the
+  app with `#tp-boot=<start ms>`. After 60 s without an answer it says the app did not
+  start (and keeps checking). A file cannot read browser storage, so the theme comes from
   `config.theme`, which the page copies from `localStorage` on every load and toggle.
   Even when the server is already running the window opens on the splash, because a
   Chromium app window keeps the taskbar identity of the address it opened with, and the
   app-menu entry's `StartupWMClass` names the splash's (`launcher.app_window_id`, measured).
   If the splash cannot be written, `run.py` waits for the port and opens the app directly.
-- **Overlay** — `index()` adds the same screen before NiceGUI's `#app`, so it shows the
-  moment the ~1 MB page's HTML arrives. It reads the handover (and strips it from the
-  address), draws the same weevils where the drift took them, plays the jump from 1.5 s or
-  on arrival, and fades out once `#app` has drawn its layout and the jump has run 0.8 s.
-  Opened without a handover (a reload) it plays the whole sequence.
+- **Overlay** — `index()` adds the same screen before NiceGUI's `#app`. Arriving from the
+  splash it starts on that same still picture (and strips the marker from the address),
+  waits until `#app` has drawn its layout and the browser is idle, then plays the jump
+  (weevils burst back in, cubic acceleration) and fades out 0.8 s into it. Opened without
+  the marker (a reload) it drifts for at least 1.5 s first.
+- **Why the switch is a still picture:** while the browser swaps the splash for the ~1 MB
+  app page it shows a frozen frame (Firefox) or a blank one (Chromium), then is busy
+  setting the page up (measured: a 338 ms block). Motion at that moment breaks visibly; a
+  still picture does not. For the same reason nothing in that picture loads: the badge is
+  inline SVG merged into one path (with 87 paths the browser painted mid-markup, before
+  the title, and the badge jumped), the title uses system fonts (Roboto is a web font),
+  and font size / line height are pinned (Quasar's page styles shifted the card ~2 px).
+  Measured in Chromium (video, frame by frame): the card is pixel-identical across the
+  switch.
 
 Both use the app's tokens (`theme_tokens.CSS`, shared with `main.py`) and weevil icons,
 and stand still under "reduce motion".

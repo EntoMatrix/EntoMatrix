@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize("theme", ["dark", "light", "auto"])
 def test_splash_is_self_contained(theme):
     doc = boot_screen.splash_document(theme)
-    assert "__STATIC__" not in doc and "__OPTIONS__" not in doc
+    assert "__OPTIONS__" not in doc and "__BADGE__" not in doc
     assert theme_tokens.CSS in doc                     # the app's own colours
     assert boot_screen.PROBE_URL in doc and boot_screen.APP_URL in doc
     assert '"mode": "splash"' in doc
@@ -30,7 +30,9 @@ def test_splash_is_self_contained(theme):
     for name in ("beetle_white.png", "beetle_blue.svg", "beetle_blue_dark.svg",
                  "collection_icon.png"):
         assert (REPO / "app" / "static" / name).is_file()
-    assert static + "/beetle_white.png" in doc and static + "/collection_icon.png" in doc
+    assert static + "/beetle_blue.svg" not in doc       # chosen by theme at run time
+    assert '"staticBase": "' + static + '"' in doc
+    assert static + "/collection_icon.png" in doc
 
 
 def test_splash_theme_is_written_in():
@@ -53,12 +55,19 @@ def test_write_splash(tmp_path):
 
 def test_overlay_uses_the_server_and_reads_the_handover():
     html = boot_screen.HTML
-    assert "__STATIC__" not in html and "__OPTIONS__" not in html
-    assert "url('/static/beetle_white.png')" in html
-    assert '"mode": "overlay"' in html
-    assert "#tp-boot=(\\d+)\\.(\\d+)$" in html          # what the splash hands over
+    assert "__OPTIONS__" not in html and "__BADGE__" not in html
+    assert '"staticBase": "/static"' in html and '"mode": "overlay"' in html
+    assert "#tp-boot=(\\d+)$" in html                   # what the splash hands over
     # The splash hands over in exactly that form.
-    assert "'#tp-boot=' + start + '.' + seed" in boot_screen.splash_document("auto")
+    assert "'#tp-boot=' + start" in boot_screen.splash_document("auto")
+
+
+def test_switch_happens_on_a_still_picture():
+    """Nothing in the first frame may need loading, or it blinks at the switch."""
+    for doc in (boot_screen.HTML, boot_screen.splash_document("dark")):
+        assert '<div class="tp-boot-badge"><svg' in doc   # inline, not an image
+        assert "Roboto" not in doc                        # no web font
+        assert "url(" not in doc.split("<script>")[0].split("<style>", 1)[-1]
 
 
 def test_probe_is_a_static_file_the_server_serves():

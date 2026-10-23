@@ -3,17 +3,24 @@
 1. **The splash** (`splash_document`): a stand-alone HTML file the launcher writes to
    `data/splash.html` and opens *before* the server is even importing NiceGUI, so a window
    shows at once instead of a blank tab or "connection refused". It is a local file, so it
-   needs no server; it only shows the slow drift and checks every 100 ms whether the app
-   answers (by loading one of its images). Once it does, it switches to the app.
+   needs no server. The weevils drift while it checks every 100 ms whether the app answers
+   (by loading one of its images). Once it does, the weevils fade out, leaving only the
+   badge and title, and it switches to the app.
 2. **The overlay** (`HTML`): the same screen inside the app page, placed before NiceGUI's
-   `#app` mount point, so it shows as soon as the page's HTML arrives and covers the time
-   the browser needs to set up the ~1 MB page. It plays the jump to hyperspace and fades
-   out once the app has drawn its layout.
+   `#app` mount point. Arriving from the splash it starts with that same still picture,
+   waits until the app has drawn its layout and the browser is free, then plays the jump
+   to hyperspace and fades into the app.
 
-The splash hands its start time and random seed to the overlay in the address
-(`#tp-boot=<start ms>.<seed>`), so the overlay draws the same weevils at the same places
-and the two read as one sequence. The overlay strips that from the address at once.
-Opened without it (a reload, a second tab), the overlay plays the whole sequence itself.
+Why the switch happens on a still picture: while the browser swaps the splash for the
+~1 MB app page it shows a frozen frame (Firefox) or a blank one (Chromium) until the new
+page draws, and then it is busy setting the page up. Any motion at that moment visibly
+breaks. A still picture looks the same frozen or not, so nothing breaks. For the same
+reason the badge is inline SVG and the title uses system fonts (no Roboto web font): both
+draw in the very first frame, with nothing to load.
+
+The splash marks the switch in the address (`#tp-boot=<start ms>`); the overlay strips
+it at once. Opened without it (a reload), the overlay plays the whole sequence itself:
+drift for at least 1.5 s, jump once the app is drawn.
 
 A page opened from a file cannot read the app's browser storage, so the splash takes the
 theme from `config.theme` (which the app keeps in step with its theme toggle) and has it
@@ -23,6 +30,7 @@ motion" the weevils stay still.
 from __future__ import annotations
 
 import html
+import re
 import json
 from pathlib import Path
 
@@ -40,6 +48,29 @@ SPLASH_TIMEOUT_MS = 60_000
 
 _STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
+def _single_path_svg(svg: str) -> str:
+    """The same drawing with its many <path>s merged into one.
+
+    The browser may paint part-way through reading the page, and every element is a
+    point where it can stop: with the weevil's 87 paths it painted the badge before the
+    title existed, so the card sat lower for a frame. One path keeps the whole
+    loading-screen markup a handful of elements. Same picture: this is traced artwork
+    (potrace), where each path holds a shape and its holes, and under SVG's default
+    nonzero fill rule the merged shapes fill exactly as the separate ones did.
+    """
+    ds = re.findall(r'<path\s+d="([^"]*)"\s*/>', svg)
+    if not ds or len(ds) != svg.count("<path"):
+        raise ValueError("unexpected SVG structure: expected only <path d=\"…\"/> elements")
+    first = svg.index("<path")
+    last = svg.rindex("/>", 0, svg.rindex("</g>")) + 2
+    merged = '<path d="' + " ".join(" ".join(d.split()) for d in ds) + '"/>'
+    return svg[:first] + merged + svg[last:]
+
+
+# The badge weevil, inline so it draws in the first frame (an image would load later).
+_BADGE_SVG = _single_path_svg(
+    (_STATIC_DIR / "beetle_white.svg").read_text(encoding="utf-8").strip())
+
 _STYLE = """
 <style>
   #tp-boot {
@@ -47,7 +78,15 @@ _STYLE = """
     background: radial-gradient(ellipse at center,
       color-mix(in srgb, var(--tp-secondary) 9%, var(--tp-base-background)) 0%,
       var(--tp-base-background) 70%);
-    font-family: Roboto, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    /* System fonts only: a web font would draw late and make the title blink at the
+       switch from the splash. */
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial,
+      sans-serif;
+    /* Pinned, not inherited: the app page's own styles (Quasar) change these, which
+       moved the badge and title by a few pixels at the switch. */
+    font-size: 16px; line-height: 1.25; font-weight: 400; letter-spacing: normal;
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+    box-sizing: border-box;
     transition: opacity .45s ease, transform .45s ease;
   }
   #tp-boot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -62,13 +101,10 @@ _STYLE = """
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--tp-secondary) 40%, transparent),
                 0 10px 40px color-mix(in srgb, var(--tp-secondary) 35%, transparent);
   }
-  #tp-boot .tp-boot-badge span {
-    width: 58px; height: 58px;
-    background: url('__STATIC__/beetle_white.png') center/contain no-repeat;
-  }
-  #tp-boot .tp-boot-title { font-size: 1.6rem; font-weight: 600; letter-spacing: .02em; }
+  #tp-boot .tp-boot-badge svg { width: 58px; height: 58px; display: block; }
+  #tp-boot .tp-boot-title { font-size: 25.6px; font-weight: 600; letter-spacing: .02em; }
   #tp-boot .tp-boot-note {
-    display: none; max-width: 30rem; margin-top: 6px; font-size: .95rem; line-height: 1.45;
+    display: none; max-width: 480px; margin-top: 6px; font-size: 15px; line-height: 1.45;
     padding: 10px 14px; border-radius: 10px; pointer-events: auto;
     background: var(--tp-base-foreground); border: 1px solid var(--tp-base-border);
   }
@@ -81,14 +117,14 @@ _MARKUP = """
 <div id="tp-boot" role="status" aria-label="Entering Weevilspace">
   <canvas></canvas>
   <div class="tp-boot-card">
-    <div class="tp-boot-badge"><span></span></div>
+    <div class="tp-boot-badge">__BADGE__</div>
     <div class="tp-boot-title">Entering Weevilspace</div>
     <div class="tp-boot-note">The app has not started after a minute. Close this window and
       start it again. If it keeps failing, start it from a terminal (start.sh, or
       Start-Collection.bat on Windows) to see the error.</div>
   </div>
 </div>
-"""
+""".replace("__BADGE__", _BADGE_SVG)
 
 # The animation, shared by both forms. `O` is filled in per form (see _script).
 _ENGINE = """
@@ -98,22 +134,14 @@ _ENGINE = """
   const root = document.getElementById('tp-boot');
   if (!root) return;
 
-  // Start time and seed: handed over by the splash in the address, or fresh.
-  let start = Date.now(), seed = Math.floor(Math.random() * 2147483647);
+  // Arrived from the splash? Then start on its still picture (no weevils).
+  let start = Date.now(), handed = false;
   if (O.mode === 'overlay') {
-    const m = /^#tp-boot=(\\d+)\\.(\\d+)$/.exec(location.hash);
-    if (m && Date.now() - Number(m[1]) < 10 * 60 * 1000) {
-      start = Number(m[1]); seed = Number(m[2]);
+    const m = /^#tp-boot=(\\d+)$/.exec(location.hash);
+    if (m) {
+      handed = Date.now() - Number(m[1]) < 10 * 60 * 1000;
+      history.replaceState(null, '', location.pathname + location.search);
     }
-    if (m) history.replaceState(null, '', location.pathname + location.search);
-  }
-  // Seeded random numbers, so splash and overlay lay out the same weevils.
-  let s = seed >>> 0;
-  function rnd() {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
   const cv = root.querySelector('canvas'), ctx = cv.getContext('2d');
@@ -126,28 +154,22 @@ _ENGINE = """
   const DRIFT = 0.008;
   const weevils = [];
   let W = 0, H = 0, running = true;
+  // vis: how visible the weevils are (0..1), easing toward visTarget.
+  let vis = handed ? 0 : 1, visTarget = vis, visRate = 1 / 0.3;
+  let jumpStart = null;            // performance.now() when the jump began
   function size() {
     const dpr = window.devicePixelRatio || 1;
     W = innerWidth; H = innerHeight;
     cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   function spawn(w, fresh) {
-    const a = rnd() * Math.PI * 2, r = 0.05 + rnd() * 0.95;
+    const a = Math.random() * Math.PI * 2, r = 0.05 + Math.random() * 0.95;
     w.x = Math.cos(a) * r; w.y = Math.sin(a) * r;
-    w.z = fresh ? 0.25 + rnd() * 0.75 : 1; w.pz = w.z;
+    w.z = fresh ? 0.25 + Math.random() * 0.75 : 1; w.pz = w.z;
     w.fade = fresh ? 1 : 0;   // a respawned weevil fades in instead of popping up
     return w;
   }
-  // Seconds since the sequence started (on the splash, if there was one).
-  const arrived = reduce ? 0 : Math.max(0, (Date.now() - start) / 1000);
-  for (let i = 0; i < 70; i++) {
-    const w = spawn({}, true);
-    w.z = Math.max(0.03, w.z - DRIFT * arrived); w.pz = w.z;   // where the drift took it
-    weevils.push(w);
-  }
-  // Barely moving for 1.5 s, then an explosive (cubic) jump to full speed in ~0.6 s.
-  // The splash only drifts; the jump plays in the app, from 1.5 s or on arrival.
-  const jumpAt = O.mode === 'splash' ? Infinity : Math.max(1.5, arrived);
+  for (let i = 0; i < 70; i++) weevils.push(spawn({}, true));
   function project(w, z) {
     const f = Math.min(W, H) * 0.6 / Math.max(z, 0.02);
     return [W / 2 + w.x * f, H / 2 + w.y * f];
@@ -155,20 +177,24 @@ _ENGINE = """
   let last = performance.now();
   function frame(now) {
     if (!running) return;
-    const t = (Date.now() - start) / 1000;
     // Move by elapsed time, not per frame, so dropped frames don't make the speed jump.
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    const speed = reduce ? 0
-      : (t < jumpAt ? DRIFT : Math.min(3.5, DRIFT + Math.pow(t - jumpAt, 3) * 14));
+    // Barely moving until the jump, then an explosive (cubic) rise to full speed in ~0.6 s.
+    const speed = reduce ? 0 : (jumpStart === null ? DRIFT
+      : Math.min(3.5, DRIFT + Math.pow((now - jumpStart) / 1000, 3) * 14));
+    vis = visTarget > vis ? Math.min(visTarget, vis + dt * visRate)
+                          : Math.max(visTarget, vis - dt * visRate);
     ctx.clearRect(0, 0, W, H);
     for (const w of weevils) {
       w.pz = w.z; w.z -= speed * dt; w.fade = Math.min(1, w.fade + dt * 2);
       if (w.z <= 0.02) { spawn(w, false); continue; }
+      if (vis <= 0) continue;
       const [x, y] = project(w, w.z), [px, py] = project(w, w.pz + speed * 0.025);
       const near = 1 - w.z;
       // Keep the title readable: weevils fade in only outside a clear zone round it.
       const d = Math.hypot((x - W / 2) / 1.7, y - H / 2);
-      const alpha = (0.45 + 0.55 * near) * w.fade * Math.min(1, Math.max(0, (d - 95) / 40));
+      const alpha = vis * (0.45 + 0.55 * near) * w.fade
+        * Math.min(1, Math.max(0, (d - 95) / 40));
       ctx.globalAlpha = alpha * 0.35; ctx.strokeStyle = streak;
       ctx.lineWidth = 0.5 + near * 1.1; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
@@ -193,26 +219,40 @@ _ENGINE = """
       p.onload = function () {
         if (leaving) return;
         leaving = true; clearInterval(probe);
-        location.replace(O.appUrl + '#tp-boot=' + start + '.' + seed);
+        root.classList.remove('tp-boot-late');
+        // Fade the weevils out first, so the switch happens on a still picture.
+        visTarget = 0;
+        setTimeout(function () {
+          location.replace(O.appUrl + '#tp-boot=' + start);
+        }, reduce ? 0 : 380);
       };
       p.src = O.probeUrl + '?' + Date.now();
     }, 100);
     return;
   }
 
-  // Overlay: fade out once the app has drawn its layout (NiceGUI mounts it into #app)
-  // and the jump has played, whichever comes later.
+  // Overlay: jump once the app has drawn its layout (NiceGUI mounts it into #app) and
+  // the browser is free again, so the jump runs smoothly; without the splash, also not
+  // before 1.5 s of drift. Fade out 0.8 s into the jump.
+  function idle(fn) {
+    if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: 400 });
+    else setTimeout(fn, 50);
+  }
   const poll = setInterval(function () {
-    if ((Date.now() - start) / 1000 < jumpAt + 0.8) return;
+    if (!handed && Date.now() - start < 1500) return;
     if (!document.querySelector('#app .q-layout, #app .nicegui-content')) return;
     clearInterval(poll);
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        root.classList.add('tp-boot-done');
-        setTimeout(function () {
-          running = false; removeEventListener('resize', size); root.remove();
-        }, 500);
-      });
+    idle(function () {
+      jumpStart = performance.now();
+      visTarget = 1; visRate = 1 / 0.25;      // weevils burst back in as the jump starts
+      setTimeout(function () {
+        requestAnimationFrame(function () {
+          root.classList.add('tp-boot-done');
+          setTimeout(function () {
+            running = false; removeEventListener('resize', size); root.remove();
+          }, 500);
+        });
+      }, reduce ? 0 : 800);
     });
   }, 100);
 })();
@@ -226,8 +266,7 @@ def _script(options: dict) -> str:
 
 # The overlay inside the app page: images from the server, theme already set on <html>
 # by main.py's flash-prevention script, tokens from the page's own stylesheet.
-HTML = (_STYLE.replace("__STATIC__", "/static") + _MARKUP
-        + _script({"mode": "overlay", "staticBase": "/static"}))
+HTML = _STYLE + _MARKUP + _script({"mode": "overlay", "staticBase": "/static"})
 
 
 def splash_document(theme: str, static_dir: Path = _STATIC_DIR) -> str:
@@ -257,7 +296,7 @@ def splash_document(theme: str, static_dir: Path = _STATIC_DIR) -> str:
         f"<style>{theme_tokens.CSS}\n"
         "  html, body { margin: 0; height: 100%; background: var(--tp-base-background); }\n"
         "</style>\n"
-        + _STYLE.replace("__STATIC__", static)
+        + _STYLE
         + "</head>\n<body>\n" + _MARKUP
         + _script({"mode": "splash", "staticBase": static, "appUrl": APP_URL,
                    "probeUrl": PROBE_URL, "timeoutMs": SPLASH_TIMEOUT_MS})
