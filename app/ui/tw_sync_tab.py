@@ -1,5 +1,5 @@
-"""TaxonWorks sync tab (#149) — Compare (Step 1) + Export (Step 3), read-only against TW
-until the user explicitly reconciles OTU ids or downloads a spreadsheet.
+"""TaxonWorks sync tab (#149) — Collections (one Check) + Export, read-only against TW
+until the user explicitly reconciles OTU ids or exports a spreadsheet.
 
 ``app/services/dwc_export.py`` (local eligibility + the DwC projection),
 ``app/services/tw_sync.py`` (taxon-name / OTU-id check) and the new
@@ -7,7 +7,13 @@ until the user explicitly reconciles OTU ids or downloads a spreadsheet.
 existence + field-level diff against TaxonWorks' `dwc_occurrences` mirror, verified
 against the live sandbox project, see that file's docstring) are the only sources of
 truth; this file renders what they report and drives their write actions
-(``reconcile_otu_ids`` and the TSV download — never a specimen-record write).
+(``reconcile_otu_ids`` and the TSV export — never a specimen-record write).
+
+**One Check, owned by step 1** (spec 2026-10-23). `_on_check_repo` compares the collection
+and also builds the export plan (`tw_export_preview.build_export_preview`); the Export step
+has no check of its own. Opening it re-runs that same Check and previews the result
+(`tw_export_view`); "Export spreadsheet (.tsv)" writes the stored `ExportResult.tsv` into
+`data/taxonworks_exports/` (`dwc_export.write_export_file`), never a browser download.
 
 **One collection at a time (required, not optional).** TaxonWorks' DwC-A import maps to a
 single Namespace per upload (institutionCode+collectionCode, CLAUDE.md's "TaxonWorks
@@ -58,8 +64,8 @@ bulk action):
 - **Expansions** (`ui.expansion(...).classes("w-full")`, default closed) for anything
   infrequently relevant — advisory notes, withheld/refused/redacted detail
   (`bulk_import_tab`'s "Show blocked rows"; the progressive-disclosure rule).
-- **Downloads** via `ui.download(bytes, filename=..., media_type=...)`, matching
-  `explore.py`'s CSV export.
+- **Files the app writes** go into a known folder and are revealed in the file manager
+  (`file_manager.reveal`, off the event loop) — the export uses no `ui.download`.
 - **`ui.notify(..., type="positive"/"negative"/"warning")`**, `multi_line=True` for a
   longer message (`main.py`'s TW-connection test).
 - De-emphasised helper text: `.classes("text-sm").style("color:var(--tp-base-soft)")`.
@@ -85,6 +91,7 @@ reuses the existing taxon-search widget (`taxon_search.py::build_taxon_search`,
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -92,8 +99,8 @@ from urllib.parse import urlsplit
 from nicegui import ui
 from sqlalchemy.orm import selectinload
 
-import app.services.identifiers as id_svc
 import app.ui.tw_divergence_view as tw_divergence_view
+import app.ui.tw_export_view as tw_export_view
 import app.services.tw_annotation_compare as tw_annotation_compare
 import app.services.tw_association_compare as tw_association_compare
 import app.services.repositories as repo_svc
@@ -101,10 +108,12 @@ import app.services.taxonworks as tw_svc
 import app.services.tw_compare as tw_compare
 import app.services.tw_divergence as tw_divergence
 import app.services.tw_media_compare as tw_media_compare
-from app.config import get_config, save_config
+from app.config import get_config, save_config, taxonworks_export_dir
 from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
-from app.services import annotation_export, dwc_export, taxa as taxa_svc, tw_sync
-from app.services.tw_export_preview import build_export_preview
+from app.services import annotation_export, dwc_export, file_manager, taxa as taxa_svc, \
+    tw_sync
+from app.services.explore import specimen_rows_by_id
+from app.services.tw_export_preview import NAME_REASON, build_export_preview
 from app.services.batch_ops import descendant_taxon_ids
 from app.ui.taxon_search import build_taxon_search
 
@@ -481,15 +490,13 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
         "</style>"
     )
     refreshers = refreshers or {}
-    # `result`/`checks` are the Export step's own local+name check (Step 3 of #149).
     # `compare` is per-collection: {repo_id: {"result": CompareResult, "checks": [...],
-    # "label": str}} — the Collections step's Step-1 compare, kept separate because the
-    # two steps answer different questions (is this exportable vs. does it already match
-    # what TaxonWorks holds) and a compare for one collection must not silently gate the
-    # Export step's button for a *different* one. `repo_id`/`repo_code` is the Export
-    # step's working collection.
+    # "label": str, "export": {...}}} — step 1's Check, which also carries the export plan
+    # step 2 previews (`export`, dropped when a new Check starts). Keyed by collection so a
+    # Check of one collection can never gate the Export button of another.
+    # `repo_id`/`repo_code` is the working collection.
     state: dict = {
-        "result": None, "checks": None, "term_checks": None, "repo_id": None, "repo_code": "",
+        "repo_id": None, "repo_code": "",
         "compare": {}, "checking_repo": None,
         # The last reconcile's `UnvouchedTaxon` rows — the names still holding an id
         # this instance would not vouch for, kept so the list stays on screen and can
@@ -516,7 +523,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
             -> list[CollectionObject]:
         """One collection's specimens, restricted to the optional taxon scope.
         Re-run per session that needs the rows — the returned instances must never
-        outlive `s` (see `_check_collection`). `repo_id` defaults to the Export
+        outlive `s` (`export_occurrences` lazy-loads off them). `repo_id` defaults to the Export
         step's own working collection — the Collections step (design pass, live
         review: the taxon restriction must apply there too, not only at export
         time) passes each row's own `repo_id` instead, reusing this exact query
@@ -587,25 +594,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
             "key": tuple(catalog_numbers), "tag": "TaxonWorks sync",
         }]}])
 
-    def _render_blocking_names(checks, *, show_ok: bool = True) -> None:
-        """Shared by the Export step's pre-flight and the Collections step's per-collection
-        compare — both ask "which names does TaxonWorks not (yet) agree with", just for a
-        different specimen set, so the rendering is written once. `show_ok=False` (the
-        Collections step's Names block, shown only when something is wrong) drops the
-        all-clear line."""
-        blocking = [c for c in checks if c.blocks_export]
+    def _render_blocking_names(blocking) -> None:
+        """The export's blocking names (step 2's Names block), each with the real reason
+        from `NAME_REASON` — never "missing" unless `status == "missing"` (§5c)."""
         if not blocking:
-            if not show_ok:
-                return
-            ui.label("No names block the export.").classes("text-sm mt-3") \
-                .style("color:var(--tp-base-soft)")
             return
-        ui.label(f"Names blocking export ({len(blocking)})") \
-            .classes("text-sm font-semibold text-red-600 mt-3")
+        ui.label(f"Names blocking export ({len(blocking)})").classes("section-label mt-3")
         for c in blocking:
             with ui.column().classes("w-full gap-0 mt-1"):
                 ui.label(
-                    f"{c.local_name} ({c.local_rank or '—'}) — {c.status}"
+                    f"{c.local_name} ({c.local_rank or '—'}) — {NAME_REASON[c.status]}"
                 ).classes("text-sm font-medium")
                 for note in c.notes:
                     ui.label(f"· {note}").classes("text-xs") \
@@ -620,7 +618,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                 if c.status == "missing":
                     ui.label(
                         "Add this name in TaxonWorks, then run Check again."
-                    ).classes("text-xs text-red-600")
+                    ).classes(f"text-xs {tw_divergence_view._RED_TEXT}")
                     ui.link(
                         "Open TaxonWorks → New taxon name",
                         f"{tw_svc.web_base()}/tasks/nomenclature/new_taxon_name",
@@ -714,18 +712,13 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             return
                         state["repo_id"] = r.id
                         state["repo_code"] = repo_svc.display_label(r)
-                        # The previous check ran against a different collection — stale
-                        # results would let Download hand out a file that no longer
-                        # matches what is shown.
-                        state["result"] = None
-                        state["checks"] = None
-                        state["term_checks"] = None
                         _sync_wc_label()
                         wc_select.style("display:none")
                         _render_report()
-                        _render_results()
-                        _sync_download_enabled()
-                        _sync_card2_wc_line()
+                        # Step 2 showed the previous collection's plan: clear it, so no
+                        # Export button stands for a collection no longer worked on.
+                        _sync_export_header()
+                        _clear_export()
 
                     wc_select.on_value_change(_on_wc_change)
                     _sync_wc_label()
@@ -773,12 +766,13 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         cfg = get_config()
                         cfg.tw_scope_taxon_id = taxon_id
                         save_config(cfg)
-                        _sync_scope_line()
+                        _sync_export_header()
                         # A compare is only valid for the scope it ran under (final
                         # review): drop every cached result and its rendered list, so
                         # the counts read "Pending" until the next Check.
                         state["compare"].clear()
                         compare_results.clear()
+                        _clear_export()
                         # The Collections diagram/table reads this same config value
                         # (`_load_report`'s `scope_id`) — without an explicit refresh here
                         # it kept showing whatever subset was in scope at the last page
@@ -840,7 +834,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     # Collections diagram existed to compare against: restricting the
                     # export to Curculionoidea while this report still counted every
                     # specimen made "Total" look wrong rather than merely unscoped.
-                    # `_scoped_cos` is the Export step's own query (below), reused
+                    # `_scoped_cos` is the Check's own query (above), reused
                     # rather than a second copy of the taxon-descendant join.
                     scope_id = get_config().tw_scope_taxon_id
                     # Computed once (code review fix), not once per repository below —
@@ -1205,7 +1199,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     never reach zero; see the service docstring.
                     """
                     data = state["compare"].get(repo_id)
-                    compare_status.set_text("Reconciling OTU ids — checking names…")
+                    export_status.set_text("Reconciling OTU ids — checking names…")
                     try:
                         with session_factory() as s:
                             taxa_list = tw_sync.taxa_with_stored_otu_ids(s)
@@ -1219,11 +1213,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             if not taxa_list:
                                 ui.notify("No taxon carries a TaxonWorks OTU id yet.",
                                           type="info")
-                                compare_status.set_text("")
+                                _render_export(repo_id)
                                 return
                             # `check_names` needs the session live across its requests
                             # (it composes each name from ORM attributes while they are
-                            # in flight) — the same note as the Export step's call.
+                            # in flight) — the same note as `_on_check_repo`'s call.
                             checks = await tw_sync.check_names(s, taxa_list)
                             # Contrary evidence retracts the stamp before anything is
                             # written, so a failure below cannot leave a false claim of
@@ -1233,9 +1227,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             s.commit()
                     except Exception as exc:                    # noqa: BLE001
                         ui.notify(f"Failed: {exc}", type="negative", multi_line=True)
-                        compare_status.set_text("Reconcile failed.")
+                        _render_export(repo_id)
                         return
-                    compare_status.set_text("")
                     state["unvouched"] = res.unvouched_rows
                     host_after = urlsplit(get_config().tw_base).netloc
                     if res.provenance_recorded:
@@ -1252,7 +1245,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             f"on {host_after} — their names are not on this instance "
                             f"yet. The stored ids stay marked untrusted until they are.",
                             type="warning", multi_line=True, timeout=8000)
-                    _render_compare_results(repo_id)
+                    _render_export(repo_id)
 
                 _REASON_TEXT = {
                     "ambiguous": "TaxonWorks has several names with this spelling — "
@@ -1300,7 +1293,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         f"Stored OTU id {otu_id} for {label}." if otu_id is not None
                         else f"Cleared the stored OTU id for {label}.",
                         type="positive")
-                    _render_compare_results(repo_id)
+                    _render_export(repo_id)
 
                 def _render_unvouched(repo_id: int) -> None:
                     rows = state["unvouched"]
@@ -1357,7 +1350,6 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     data = state["compare"].get(repo_id)
                     if data is None:
                         return
-                    checks = data["checks"]
                     with compare_results:
                         ui.separator().classes("my-2")
                         # One grouped list of the specimens that need attention on
@@ -1371,56 +1363,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             on_open_catalog_numbers=_open_catalog_numbers,
                             label=data["label"])
 
-                        # ── Names (D8): names are not specimens, so they sit in their
-                        # own small block below the list — shown only when something is
-                        # wrong there.
-                        current_host, recorded_host, trusted = \
-                            tw_sync.otu_instance_state()
-                        if not (any(c.blocks_export for c in checks) or not trusted
-                                or state["unvouched"]):
-                            return
-                        ui.label("Names").classes("section-label mt-3")
-                        _render_blocking_names(checks, show_ok=False)
-                        # OTU-id provenance — shown only here, contextually, as a fact
-                        # about this check rather than a standing warning banner. The
-                        # Reconcile button comes only with its warning.
-                        if not trusted:
-                            # Two distinct untrusted states, and saying "an unknown
-                            # instance" for both misdescribes the commoner one: no
-                            # provenance is recorded either because none was ever
-                            # established, or because evidence retracted it
-                            # (`invalidate_otu_provenance`). Neither is "unknown".
-                            ui.label(
-                                (f"⚠ OTU ids stored locally were captured on "
-                                 f"{recorded_host}; this server is {current_host} — a "
-                                 f"stored id may name a different entity here.")
-                                if recorded_host else
-                                (f"⚠ The stored OTU ids have no recorded provenance for "
-                                 f"{current_host}, so a stored id may name a different "
-                                 f"entity here — or nothing at all. Reconcile to "
-                                 f"establish it.")
-                            ).classes("text-sm text-amber-700 mt-2")
-                            # Reconcile now computes its own scope (every taxon carrying an
-                            # id, DB-wide), so it no longer depends on this collection's
-                            # compare having produced names — gating it on `checks` would
-                            # disable the one action that repairs the ancestor rows.
-                            with session_factory() as _s:
-                                stored_n = len(tw_sync.taxa_with_stored_otu_ids(_s))
-                            with ui.element("div").classes("inline-flex mt-1"):
-                                rec_btn = ui.button(
-                                    "Reconcile OTU ids by name", icon="sync") \
-                                    .props("no-caps color=secondary")
-                                rec_btn.set_enabled(bool(stored_n or checks))
-                                if stored_n:
-                                    ui.tooltip(
-                                        f"Checks all {stored_n} taxon(s) that carry a "
-                                        f"TaxonWorks OTU id, not just this export's names"
-                                    )
-                                elif not checks:
-                                    ui.tooltip("No taxon carries a TaxonWorks OTU id yet")
-                            rec_btn.on_click(lambda: _reconcile_for(repo_id))
-
-                        _render_unvouched(repo_id)
+                        # Names moved to the Export step (spec 2026-10-23, D5): they
+                        # block the export, not the compare.
 
                 async def _on_check_repo(
                     row: dict, status_setter: Callable[[str], None] | None = None,
@@ -1436,6 +1380,9 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         return
                     repo_id = row["repo_id"]
                     state["checking_repo"] = repo_id
+                    # A failed re-check must never leave the previous export plan
+                    # standing: drop it now, a successful Check stores a fresh one.
+                    (state["compare"].get(repo_id) or {}).pop("export", None)
                     _status(f"Checking {row['collection']}…")
                     # The optional taxon restriction applies to the compare too now
                     # (design pass, live review) — matches `_load_report`'s own use of
@@ -1491,7 +1438,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                 s, tw_by_cat, repository_id=repo_id, index=index,
                                 scope_taxon_ids=scope_taxon_ids)
                             # `check_names` needs a live session for the whole call —
-                            # see the Export step's identical note below; this is
+                            # it composes each name from ORM attributes while the
+                            # requests are in flight (its own docstring); this is
                             # bounded by tw_sync's own concurrency limit, and no
                             # session is held across the TaxonWorks lookups above.
                             checks = await tw_sync.check_names(s, taxa_list)
@@ -1502,7 +1450,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         tw_sync.invalidate_otu_provenance(checks)
 
                         # The export plan, for the Export step: the scoped specimens
-                        # not on TaxonWorks, by the same rule as the Export step.
+                        # not on TaxonWorks (#149 Step 3.1: eligible AND not on TW).
                         # Existence is read from the `/identifiers` index fetched
                         # above, never from `dwc_occurrences` (CLAUDE.md §5c): that
                         # projection can lag a fresh import, and a false "not on
@@ -1518,9 +1466,10 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             taxon_of = tw_sync.eligible_taxon_ids(cos_new)
                             already_on_tw = len(catalog_numbers) - len(cos_new)
 
-                        # The term pre-flight, gated exactly as the Export step gates
-                        # it. Its failure does not fail the Check: the terms count as
-                        # not checked, and the Export step says so.
+                        # The term pre-flight (only when the plan emits annotation
+                        # columns and none is already blocked). Its failure does not
+                        # fail the Check: the terms count as not checked, and the
+                        # Export step says so.
                         _status(f"Checking {row['collection']} — checking annotation "
                                 f"terms…")
                         term_checks = None
@@ -1629,6 +1578,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                             "term_checks": term_checks, "terms_error": terms_error,
                             "already_on_tw": already_on_tw, "local_ids": local_ids,
                             "preview": export_preview, "exported": None,
+                            "checked_at": datetime.now(),
                         },
                     }
                     _status(f"Checked {row['collection']}.")
@@ -1653,287 +1603,275 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         done(repo_id)
 
         # ── Step 2 — Export to TaxonWorks (#149 "Step 3: Emit the export spreadsheet") ──
+        # A preview of step 1's Check, never a check of its own (spec 2026-10-23, D1).
+        # Opening the tab always re-runs that Check: a result from an earlier visit may
+        # be stale (specimens edited, file already uploaded), and the importer is
+        # CREATE-ONLY. What goes into the file and what blocks it is
+        # `tw_export_preview.build_export_preview`'s alone; this section draws the header
+        # and the action column, `tw_export_view` the preview.
         with ui.tab_panel("export").classes("p-0"):
             with ui.card().classes("w-full max-w-5xl mx-auto shadow-sm"):
-                ui.label("Export to TaxonWorks").classes("section-label")
-                ui.label(
-                    "Check what is ready to export, then download a spreadsheet to "
-                    "upload in TaxonWorks' DwC-Archive importer."
-                ).classes("text-sm").style("color:var(--tp-base-soft)")
-                card2_wc_line = ui.label().classes("text-sm font-medium mt-1")
+                # Two columns, neither wraps under the other (D3): the action stays top
+                # right, so no scrolling is needed to reach it.
+                with ui.row().classes("w-full items-start gap-4 flex-nowrap"):
+                    with ui.column().classes("flex-1 min-w-0 gap-1"):
+                        ui.label("Export to TaxonWorks").classes("section-label")
+                        export_chips = ui.row().classes("items-center gap-2 flex-wrap")
+                        with ui.row().classes("items-center gap-2"):
+                            export_status = ui.label("").classes("text-sm") \
+                                .style("color:var(--tp-base-soft)")
+                            rerun_link = ui.label("Re-run Check").classes("text-sm") \
+                                .style("color:var(--tp-secondary); cursor:pointer")
+                        ui.label("Before uploading in TaxonWorks:").classes(
+                            "text-xs font-medium mt-2").style("color:var(--tp-base-soft)")
+                        ui.label(
+                            "1. Map (institutionCode, collectionCode) → a Namespace in "
+                            "TW's DwC-A Import settings, or every row stages as NotReady "
+                            "(the catalogNumber has nowhere to live)."
+                        ).classes("text-xs").style("color:var(--tp-base-soft)")
+                        # Item 2 is filled from the Check (`result.preparations_used`).
+                        prep_line = ui.label("").classes("text-xs") \
+                            .style("color:var(--tp-base-soft)")
+                        for _note in (
+                            "3. The file is TAB-separated, with \" as the string "
+                            "delimiter (TaxonWorks' own default) — upload it as-is; a "
+                            "comma file would parse as one column.",
+                            "4. Consider enabling \"restrict to existing nomenclature\" "
+                            "in the import settings, so an import can never silently "
+                            "create a new name.",
+                        ):
+                            ui.label(_note).classes("text-xs") \
+                                .style("color:var(--tp-base-soft)")
+                    export_action = ui.column().classes("items-end gap-1 shrink-0") \
+                        .style("max-width:20rem; text-align:right")
 
-                def _sync_card2_wc_line() -> None:
-                    card2_wc_line.set_text(
-                        f"Working collection: {state['repo_code']}"
-                        if state["repo_id"] is not None
-                        else "⚠ No working collection chosen in step 1 — pick one "
-                             "before checking."
-                    )
+                export_body = ui.column().classes("w-full mt-2")
 
-                # The scope itself is chosen in step 1, beside the working collection.
-                # It is still shown here, read-only, because it silently decides what
-                # the download contains — a filter you cannot see from the card that
-                # applies it is exactly how a partial export gets mistaken for a full
-                # one.
-                card2_scope_line = ui.label().classes("text-sm mt-1") \
-                    .style("color:var(--tp-base-soft)")
+                _PREP_PENDING = ("2. These preparation values must exist as "
+                                 "PreparationTypes in TW — the Check lists them.")
+                _DWCA_URL_PATH = "/tasks/dwca_import/index"
 
-                def _sync_scope_line() -> None:
-                    label = (scope_state.get("label") or "").strip()
-                    card2_scope_line.set_text(
-                        f"Taxon scope: {label} (and its descendants) — set in step 1"
-                        if scope_state.get("taxon_id") and label
-                        else "Taxon scope: whole collection"
-                    )
+                def _sync_export_header() -> None:
+                    export_chips.clear()
+                    with export_chips:
+                        if state["repo_id"] is None:
+                            ui.label("⚠ No working collection chosen in step 1 — pick "
+                                     "one there first.").classes("text-sm font-medium")
+                        else:
+                            label = (scope_state.get("label") or "").strip()
+                            for text in (state["repo_code"],
+                                         label if scope_state.get("taxon_id") and label
+                                         else "Whole collection"):
+                                ui.label(text).classes("text-xs font-medium").style(
+                                    "color:var(--tp-secondary); border:1px solid "
+                                    "var(--tp-secondary); border-radius:14px; "
+                                    "padding:1px 10px")
+                        ui.label("change in step 1").classes("text-xs").style(
+                            "color:var(--tp-secondary); cursor:pointer").on(
+                            "click", lambda: step_tabs.set_value("collections"))
+                    rerun_link.set_visibility(state["repo_id"] is not None)
 
-                _sync_scope_line()
-
-                ui.separator().classes("my-3")
-
-                # ── Step 1 — check ──
-                ui.label("1 · Check collection").classes("text-sm font-semibold")
-                with ui.row().classes("items-center gap-3 mt-1"):
-                    check_btn = ui.button("Check collection", icon="fact_check") \
-                        .props("no-caps color=secondary")
-                    check_status = ui.label("").classes("text-sm") \
-                        .style("color:var(--tp-base-soft)")
-
-                results = ui.column().classes("w-full mt-2")
-
-                # `_scoped_cos` is defined near the top of `build_tw_sync_tab`, not
-                # here — `_load_report` (Collections step) needs it synchronously
-                # during the initial page build, before this section has even run.
-
-                async def _check_collection() -> None:
+                def _export_entry() -> dict | None:
+                    """The working collection's export plan from the last Check, or None
+                    (none run, or the last one failed — `_on_check_repo` drops the entry
+                    when a Check starts)."""
                     if state["repo_id"] is None:
-                        ui.notify("Pick a working collection first.", type="warning")
-                        return
-                    check_btn.props("loading")
-                    check_status.set_text("Checking collection…")
-                    scope_id = scope_state.get("taxon_id")
-                    try:
-                        # Only catalog numbers (plain strings) may leave this session.
-                        # The TaxonWorks lookup below runs with no session open, and
-                        # `export_occurrences` afterwards lazy-loads collecting_event /
-                        # determinations / repository off each specimen — which raises
-                        # DetachedInstanceError once the loading session has closed. So
-                        # the second pass re-runs the query in its own session instead
-                        # of carrying ORM rows across the await.
-                        with session_factory() as s:
-                            catalog_numbers = [
-                                co.catalog_number for co in _scoped_cos(s, scope_id)
-                            ]
-                        total_n = len(catalog_numbers)
+                        return None
+                    return (state["compare"].get(state["repo_id"]) or {}).get("export")
 
-                        # #149 Step 3.1, verbatim: "Determine collectionObjects that
-                        # are eligible for export (Step 1 point 2) AND not on
-                        # TaxonWorks." An already-uploaded specimen must never reach
-                        # the file — TW's importer is CREATE-ONLY (CLAUDE.md §5), so
-                        # re-including it would duplicate the record, not update it.
-                        # This also keeps the taxon/OTU check below scoped to names
-                        # actually needed by *new* rows — an already-uploaded
-                        # specimen identified only to a high rank (e.g. tribe) no
-                        # longer wrongly blocks the download for everyone else.
-                        #
-                        # Existence is read from the `/identifiers` index, never from
-                        # `dwc_occurrences` (CLAUDE.md §5c): that projection is
-                        # generated and cached, so a specimen uploaded minutes ago can
-                        # legitimately be missing from it — and here a false "not on
-                        # TaxonWorks" does not merely misreport, it puts the specimen
-                        # back into the file and mints a duplicate the API cannot
-                        # delete. The index is also namespace-**un**scoped on purpose:
-                        # a specimen TaxonWorks files under someone else's namespace is
-                        # still on TaxonWorks, and identifier uniqueness is per
-                        # namespace, so TW would accept the re-upload without a word.
-                        def _on_index_progress(done: int, total: int) -> None:
-                            check_status.set_text(
-                                f"Reading TaxonWorks' catalog-number index "
-                                f"({done} of {total})…"
-                            )
-                        index = await tw_compare.fetch_catalog_index(
-                            on_progress=_on_index_progress)
-                        already_uploaded = {
-                            cat for cat in catalog_numbers if index.has(cat)
-                        }
+                def _disabled_export_button(tip: str) -> None:
+                    # Tooltip on a wrapping div: a disabled button swallows hover.
+                    with ui.element("div").classes("inline-flex"):
+                        ui.button("Export spreadsheet (.tsv)", icon="save") \
+                            .props("no-caps color=secondary").set_enabled(False)
+                        ui.tooltip(tip)
 
-                        with session_factory() as s:
-                            cos = [co for co in _scoped_cos(s, scope_id)
-                                   if co.catalog_number not in already_uploaded]
-                            already_n = total_n - len(cos)
-                            result = dwc_export.export_occurrences(s, cos)
-                            taxa_list = tw_sync.taxa_to_export(s, cos)
-                            check_status.set_text(
-                                f"Checking {len(taxa_list)} name(s) against "
-                                f"TaxonWorks…"
-                            )
-                            # `check_names` needs a live session for the whole call —
-                            # it composes each name from ORM attributes while the
-                            # network calls are in flight (see its own docstring) —
-                            # the one place in this tab a session spans an `await`,
-                            # and it is the service's own requirement, not this UI's.
-                            checks = await tw_sync.check_names(s, taxa_list)
-                            # Term pre-flight (spec "Term pre-flight"): beside the name
-                            # pre-flight; nothing exports until both pass.
-                            term_checks = (
-                                await annotation_export.check_terms(result.annotation_columns)
-                                if result.annotation_columns and not result.annotation_blocked
-                                else [])
-                    except tw_svc.TaxonWorksUnreachable as exc:
-                        ui.notify(str(exc), type="negative", multi_line=True,
-                                  timeout=8000)
-                        check_status.set_text("Check failed.")
-                        return
-                    finally:
-                        check_btn.props(remove="loading")
+                def _dwca_link() -> None:
+                    # Route verified against TaxonWorks' routes.rb: `scope :dwca_import
+                    # ... get :index, as: 'dwca_import_task'` → /tasks/dwca_import/index.
+                    ui.link("Open TaxonWorks → DwC-A Import",
+                            f"{tw_svc.web_base()}{_DWCA_URL_PATH}", new_tab=True) \
+                        .classes("text-sm")
 
-                    state["result"] = result
-                    state["checks"] = checks
-                    state["term_checks"] = term_checks
-                    state["already_uploaded_n"] = already_n
-                    scope_note = (
-                        f" (scope: {scope_state.get('label') or 'whole collection'})"
-                    )
-                    check_status.set_text(
-                        f"Checked {total_n} specimen(s), {len(taxa_list)} "
-                        f"name(s){scope_note} — {already_n} already on "
-                        f"TaxonWorks, excluded from the file."
-                    )
-                    _render_results()
-
-                check_btn.on_click(_check_collection)
-
-                ui.separator().classes("my-3")
-
-                # ── Step 2 — download ──
-                ui.label("2 · Download spreadsheet").classes("text-sm font-semibold")
-                with ui.element("div").classes("inline-flex mt-1"):
-                    download_btn = ui.button(
-                        "Download spreadsheet (.tsv)", icon="download") \
-                        .props("no-caps color=secondary")
-                    download_tip = ui.tooltip("Run Check collection first")
-
-                def _sync_download_enabled() -> None:
-                    checks = state["checks"]
-                    result = state["result"]
-                    if checks is None or result is None:
-                        download_btn.set_enabled(False)
-                        download_tip.set_text("Run Check collection first")
-                        return
-                    blocking_n = sum(1 for c in checks if c.blocks_export)
-                    term_n = (len(result.annotation_blocked)
-                              + sum(1 for c in (state["term_checks"] or []) if not c.ok))
-                    if blocking_n or term_n:
-                        download_btn.set_enabled(False)
-                        reasons = []
-                        if blocking_n:
-                            reasons.append(f"{blocking_n} name(s) are not on TaxonWorks yet")
-                        if term_n:
-                            reasons.append(f"{term_n} annotation term(s) cannot be exported")
-                        download_tip.set_text(" · ".join(reasons))
-                    else:
-                        download_btn.set_enabled(True)
-                        download_tip.set_text("Download the spreadsheet")
-
-                def _download() -> None:
-                    result = state["result"]
-                    if result is None or result.annotation_blocked or not result.tsv:
-                        return
-                    filename = f"taxonworks_export_{datetime.now():%Y%m%d_%H%M}.tsv"
-                    ui.download(
-                        result.tsv.encode("utf-8"), filename=filename,
-                        media_type="text/tab-separated-values",
-                    )
-
-                download_btn.on_click(_download)
-                _sync_download_enabled()
-
-                # The last step of the workflow lives on TaxonWorks itself — a deep
-                # link into its DwC-A Import task, derived from the configured
-                # instance (never hardcoded to the sandbox), so it always points at
-                # whichever server `tw_base` names. Route verified against the
-                # TaxonWorks reference clone's routes.rb: `scope :dwca_import ... get
-                # :index, as: 'dwca_import_task'` → `/tasks/dwca_import/index`.
-                ui.link(
-                    "Open TaxonWorks → DwC-A Import",
-                    f"{tw_svc.web_base()}/tasks/dwca_import/index",
-                    new_tab=True,
-                ).classes("text-sm mt-1")
-
-                # Persistent pre-flight checklist — always visible, not tied to a
-                # check result (only item 2's list of names is check-dependent; the
-                # rest is always true).
-                ui.label("Before uploading in TaxonWorks:").classes(
-                    "text-xs font-medium mt-3")
-                ui.label(
-                    "1. Map (institutionCode, collectionCode) → a Namespace in TW's "
-                    "DwC-A Import settings, or every row stages as NotReady (the "
-                    "catalogNumber has nowhere to live)."
-                ).classes("text-xs")
-                prep_line = ui.label(
-                    "2. These preparation values must exist as PreparationTypes in "
-                    "TW — run Check collection to list them."
-                ).classes("text-xs")
-                ui.label(
-                    "3. The file is TAB-separated, with \" as the string delimiter "
-                    "(TaxonWorks' own default) — upload it as-is; a comma file would "
-                    "parse as one column."
-                ).classes("text-xs")
-                ui.label(
-                    "4. Consider enabling \"restrict to existing nomenclature\" in "
-                    "the import settings, so an import can never silently create a "
-                    "new name."
-                ).classes("text-xs")
-
-                # ── Results render ──
-                def _render_results() -> None:
-                    results.clear()
-                    result = state["result"]
-                    checks = state["checks"] or []
-                    with results:
-                        if result is None:
-                            ui.label(
-                                "Run \"Check collection\" to see what is ready to "
-                                "export."
-                            ).classes("text-sm").style("color:var(--tp-base-soft)")
+                def _render_export_action(entry: dict | None, *, note: str = "") -> None:
+                    export_action.clear()
+                    with export_action:
+                        if entry is None:
+                            _disabled_export_button(note or "Run the Check first")
+                            if note:
+                                ui.label(note).classes(
+                                    f"text-xs {tw_divergence_view._RED_TEXT}")
+                            _dwca_link()
                             return
-
-                        missing_n = sum(1 for c in checks if c.status == "missing")
-
-                        # ── summary counts ──
-                        with ui.row().classes("gap-3 items-center flex-wrap"):
-                            if (result.annotation_blocked
-                                    or any(not c.ok for c in (state["term_checks"] or []))):
-                                ui.badge("0 ready to export — blocked by annotation terms") \
-                                    .props("color=negative")
-                            else:
-                                ui.badge(f"{result.row_count} ready to export") \
-                                    .props("color=primary")
-                            ui.badge(
-                                f"{state.get('already_uploaded_n', 0)} already on "
-                                f"TaxonWorks (excluded)"
-                            ).props("color=grey")
-                            ui.badge(f"{len(result.withheld)} withheld") \
-                                .props("color=grey")
-                            ui.badge(f"{len(result.refused)} refused") \
-                                .props("color=negative")
-                            ui.badge(f"{missing_n} names missing from TaxonWorks") \
-                                .props("color=warning")
-
-                        _render_blocking_names(checks)
-
-                        # ── annotation terms — blockers first, then information ──
-                        bad_terms = list(result.annotation_blocked) + [
-                            (c.local_name, c.reason) for c in (state["term_checks"] or [])
-                            if not c.ok]
+                        preview, result = entry["preview"], entry["result"]
+                        if entry["exported"] is not None:
+                            path, at, n = entry["exported"]
+                            ui.button("Next: upload in TaxonWorks", icon="open_in_new",
+                                      on_click=lambda: ui.navigate.to(
+                                          f"{tw_svc.web_base()}{_DWCA_URL_PATH}",
+                                          new_tab=True)) \
+                                .props("no-caps color=secondary")
+                            line = tw_export_view.exported_line(at, n, path.name)
+                            with ui.row().classes("items-center gap-0 justify-end"):
+                                ui.label(line[:-len(path.name)]).classes("text-xs") \
+                                    .style("color:var(--tp-base-soft)")
+                                ui.label(path.name).classes("text-xs").style(
+                                    "color:var(--tp-secondary); cursor:pointer").on(
+                                    "click", lambda p=path: asyncio.to_thread(
+                                        file_manager.reveal, p)).tooltip(str(path))
+                            ui.label("Export again? Re-run the Check first.") \
+                                .classes("text-xs").style("color:var(--tp-base-soft)")
+                            return
+                        if preview.can_export:
+                            ui.button("Export spreadsheet (.tsv)", icon="save",
+                                      on_click=_export_click) \
+                                .props("no-caps color=secondary") \
+                                .tooltip("Save into data/taxonworks_exports/")
+                        else:
+                            _disabled_export_button("; ".join(preview.block_reasons))
+                        for reason in preview.block_reasons:
+                            ui.label(reason).classes(
+                                f"text-xs {tw_divergence_view._RED_TEXT}")
+                        bad_terms = list(result.annotation_blocked) \
+                            + list(preview.term_problems)
+                        for name, why in bad_terms:
+                            ui.label(f"{name} — {why}").classes("text-xs") \
+                                .style("color:var(--tp-base-soft)")
                         if bad_terms:
-                            ui.label(f"Annotation terms blocking export ({len(bad_terms)})") \
-                                .classes("text-sm font-semibold text-red-600 mt-3")
-                            for name, reason in bad_terms:
-                                ui.label(f"{name} — {reason}").classes("text-xs")
                             ui.label("Fix them in Controlled Vocabularies → Tags & data "
                                      "attributes (Verify), then run Check again.") \
-                                .classes("text-xs text-red-600")
-                        elif result.annotation_columns:
+                                .classes(f"text-xs {tw_divergence_view._RED_TEXT}")
+                        _dwca_link()
+
+                async def _export_click() -> None:
+                    # Re-read everything at click time: the button may have been drawn
+                    # before a newer Check started or failed.
+                    entry = _export_entry()
+                    if (entry is None or state["checking_repo"] is not None
+                            or state.get("exporting")):
+                        ui.notify("Run the Check first.", type="warning")
+                        return
+                    if not entry["preview"].can_export or entry["exported"] is not None:
+                        ui.notify("This Check cannot be exported (again) — re-run the "
+                                  "Check.", type="warning")
+                        return
+                    result = entry["result"]
+                    at = datetime.now()
+                    state["exporting"] = True
+                    try:
+                        path = await asyncio.to_thread(
+                            lambda: dwc_export.write_export_file(
+                                result.tsv, folder=taxonworks_export_dir(), now=at))
+                    except (OSError, ValueError) as exc:
+                        ui.notify(f"Could not write the export file: {exc}",
+                                  type="negative", multi_line=True, timeout=8000)
+                        return
+                    finally:
+                        state["exporting"] = False
+                    entry["exported"] = (path, at, result.row_count)
+                    ui.notify(f"Saved {path.name}.", type="positive")
+                    if _export_entry() is entry:
+                        _render_export_action(entry)
+
+                def _render_export_names(repo_id: int, preview) -> None:
+                    """The Names block (D5): only the export's own blocking names, the
+                    OTU-provenance warning with Reconcile, and the unvouched ids — shown
+                    only when something is wrong there."""
+                    current_host, recorded_host, trusted = tw_sync.otu_instance_state()
+                    if not (preview.blocking_names or not trusted or state["unvouched"]):
+                        return
+                    _render_blocking_names(preview.blocking_names)
+                    if not trusted:
+                        # Two distinct untrusted states: provenance recorded for another
+                        # host, or none recorded (never established, or retracted by
+                        # `invalidate_otu_provenance`). Neither is "unknown".
+                        ui.label(
+                            (f"⚠ OTU ids stored locally were captured on "
+                             f"{recorded_host}; this server is {current_host} — a "
+                             f"stored id may name a different entity here.")
+                            if recorded_host else
+                            (f"⚠ The stored OTU ids have no recorded provenance for "
+                             f"{current_host}, so a stored id may name a different "
+                             f"entity here — or nothing at all. Reconcile to "
+                             f"establish it.")
+                        ).classes("text-sm text-amber-700 dark:text-amber-400 mt-2")
+                        # Reconcile computes its own scope (every taxon carrying an id,
+                        # DB-wide), so it does not depend on this export having names.
+                        checks = (state["compare"].get(repo_id) or {}).get("checks") or ()
+                        with session_factory() as _s:
+                            stored_n = len(tw_sync.taxa_with_stored_otu_ids(_s))
+                        with ui.element("div").classes("inline-flex mt-1"):
+                            rec_btn = ui.button(
+                                "Reconcile OTU ids by name", icon="sync") \
+                                .props("no-caps color=secondary")
+                            rec_btn.set_enabled(bool(stored_n or checks))
+                            if stored_n:
+                                ui.tooltip(
+                                    f"Checks all {stored_n} taxon(s) that carry a "
+                                    f"TaxonWorks OTU id, not just this export's names")
+                            elif not checks:
+                                ui.tooltip("No taxon carries a TaxonWorks OTU id yet")
+                        rec_btn.on_click(lambda: _reconcile_for(repo_id))
+                    _render_unvouched(repo_id)
+
+                def _clear_export(status: str = "") -> None:
+                    export_body.clear()
+                    export_status.set_text(status)
+                    prep_line.set_text(_PREP_PENDING)
+                    _render_export_action(None)
+
+                def _render_export(repo_id: int) -> None:
+                    """Draw step 2 from the working collection's export plan."""
+                    entry = _export_entry()
+                    export_body.clear()
+                    if entry is None:
+                        prep_line.set_text(_PREP_PENDING)
+                        export_status.set_text("Check failed —")
+                        _render_export_action(
+                            None, note="Check failed — Re-run Check")
+                        return
+                    preview, result = entry["preview"], entry["result"]
+                    export_status.set_text(f"Checked {entry['checked_at']:%H:%M} ·")
+                    prep_line.set_text(
+                        "2. These preparation values must exist as PreparationTypes "
+                        "in TW: " + ", ".join(result.preparations_used) + "."
+                        if result.preparations_used else
+                        "2. No preparation values are used by the rows ready to export.")
+                    _render_export_action(entry)
+
+                    # Full rows of the listed specimens, keyed by co id so another
+                    # collection's same-numbered specimen can never stand in (RF1).
+                    local_ids = entry["local_ids"]
+                    listed = (list(preview.ready)
+                              + [cn for cn, _ in preview.name_blocked]
+                              + [cn for cn, _ in preview.rejected])
+                    with session_factory() as s:
+                        by_id = specimen_rows_by_id(
+                            s, {local_ids[cn] for cn in listed if cn in local_ids})
+                    rows = {cn: by_id[local_ids[cn]] for cn in listed
+                            if cn in local_ids and local_ids[cn] in by_id}
+
+                    with export_body:
+                        ui.separator().classes("mb-2")
+                        tw_export_view.render_summary(preview, result)
+                        _render_export_names(repo_id, preview)
+                        tw_export_view.render_export_preview(preview, rows=rows)
+
+                        # Information only, never blocking: matched names with notes
+                        # (e.g. an authorship spelling), the annotation columns, and
+                        # local-only annotations.
+                        in_export = set(entry["taxon_of"].values())
+                        checks = (state["compare"].get(repo_id) or {}).get("checks") or ()
+                        advisory = [c for c in checks if c.status == "match" and c.notes
+                                    and c.taxon_id in in_export]
+                        if advisory:
+                            with ui.expansion(f"Advisory notes ({len(advisory)})") \
+                                    .classes("w-full mt-2"):
+                                for c in advisory:
+                                    ui.label(f"{c.local_name} — {'; '.join(c.notes)}") \
+                                        .classes("text-xs") \
+                                        .style("color:var(--tp-base-soft)")
+                        if result.annotation_columns:
                             ui.label(
                                 f"{len(result.annotation_columns)} annotation column(s): "
                                 + ", ".join(c.header for c in result.annotation_columns)
@@ -1945,74 +1883,62 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                                             for n, k in result.annotation_local_only)
                             ).classes("text-xs mt-1").style("color:var(--tp-base-soft)")
 
-                        # ── advisory notes — collapsed, default closed ──
-                        advisory = [
-                            c for c in checks if c.status == "match" and c.notes
-                        ]
-                        if advisory:
-                            with ui.expansion(f"Advisory notes ({len(advisory)})") \
-                                    .classes("w-full mt-2"):
-                                for c in advisory:
-                                    ui.label(
-                                        f"{c.local_name} — {'; '.join(c.notes)}"
-                                    ).classes("text-xs") \
-                                        .style("color:var(--tp-base-soft)")
+                async def _start_export_check() -> None:
+                    """Tab open and "Re-run Check": step 1's Check, the same call."""
+                    if state["repo_id"] is None:
+                        _clear_export()
+                        return
+                    state["export_waiting"] = True
+                    if state["checking_repo"] is not None:
+                        # A Check is already running (RF5): no second one, no "already
+                        # running" toast — `_on_export_check_done` renders when it ends.
+                        # A progress line already on screen is kept.
+                        _clear_export(export_status.text or "Checking…")
+                        return
+                    _clear_export()
+                    await _on_check_repo(
+                        {"repo_id": state["repo_id"], "collection": state["repo_code"]},
+                        export_status.set_text)
 
-                        # ── withheld — collapsed, labelled with count ──
-                        if result.withheld:
-                            with ui.expansion(
-                                    f"Withheld ({len(result.withheld)})") \
-                                    .classes("w-full mt-2"):
-                                ui.label(
-                                    "Withheld by privacy policy — not an error."
-                                ).classes("text-xs") \
-                                    .style("color:var(--tp-base-soft)")
-                                for cat, reasons in result.withheld:
-                                    ui.label(f"{id_svc.catalog_label(cat)} — {'; '.join(reasons)}") \
-                                        .classes("text-xs")
+                def _on_export_check_done(repo_id: int) -> None:
+                    waiting = state.pop("export_waiting", False)
+                    if repo_id != state["repo_id"]:
+                        if waiting:       # the running Check was another collection's
+                            _clear_export()
+                            _render_export_action(
+                                None, note="A Check of another collection finished — "
+                                           "Re-run Check")
+                        return
+                    _render_export(repo_id)
 
-                        # ── refused — collapsed ──
-                        if result.refused:
-                            with ui.expansion(f"Refused ({len(result.refused)})") \
-                                    .classes("w-full mt-2"):
-                                for rp in result.refused:
-                                    ui.label(
-                                        f"{rp.catalog_number} · {rp.column} — "
-                                        f"{rp.message}"
-                                    ).classes("text-xs")
+                on_check_done.append(_on_export_check_done)
 
-                        # ── redacted — one line + collapsed detail ──
-                        if result.redacted:
-                            ui.label(
-                                f"{len(result.redacted)} row(s) export with the "
-                                f"collector's name removed."
-                            ).classes("text-sm mt-2")
-                            with ui.expansion(
-                                    f"Show details ({len(result.redacted)})") \
-                                    .classes("w-full"):
-                                for cat, notes in result.redacted:
-                                    for note in notes:
-                                        ui.label(f"{cat} — {note}") \
-                                            .classes("text-xs") \
-                                            .style("color:var(--tp-base-soft)")
+                def _on_data_changed() -> None:
+                    """A save in another tab, or Settings (the consent policy decides
+                    eligibility), makes a stored export plan stale: drop it, so the
+                    Export button can never write a file from before the change."""
+                    _render_report()
+                    if state["checking_repo"] is not None:
+                        return
+                    dropped = [d.pop("export") for d in state["compare"].values()
+                               if "export" in d]
+                    if dropped:
+                        _clear_export("Records or settings changed since the Check —")
 
-                        # ── preparations used — feeds pre-flight checklist item 2 ──
-                        if result.preparations_used:
-                            prep_line.set_text(
-                                "2. These preparation values must exist as "
-                                "PreparationTypes in TW: "
-                                + ", ".join(result.preparations_used) + "."
-                            )
-                        else:
-                            prep_line.set_text(
-                                "2. No preparation values are used by the rows "
-                                "ready to export."
-                            )
+                refreshers["twsync"] = _on_data_changed
+                rerun_link.on("click", _start_export_check)
 
-                        _sync_download_enabled()
+                async def _on_step_change(e) -> None:
+                    if e.value != "export":
+                        return
+                    _sync_export_header()
+                    # Never show a preview from an earlier visit.
+                    _clear_export()
+                    await _start_export_check()
 
-                _render_results()
-                _sync_card2_wc_line()
+                step_tabs.on_value_change(_on_step_change)
+                _sync_export_header()
+                _clear_export()
 
         # ── Step 3 — What cannot be exported (static, always visible) ──────────────
         with ui.tab_panel("cannot").classes("p-0"):
