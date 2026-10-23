@@ -297,8 +297,9 @@ def index():
     # window / taskbar icon. The SVG favicon was dropped deliberately: Chromium
     # prefers it when setting the Wayland window icon, and our vector silhouette
     # (beetle_blue.svg) sits ~41px left of centre, so the taskbar showed an
-    # off-centre beetle. The framed woodcut PNG is centred — it is the icon we
-    # want everywhere — and a sized PNG at a stable /static URL also gives Chromium
+    # off-centre beetle. The PNG (the loading screen's badge: white woodcut weevil on a
+    # black rounded square with a blue rim) is centred — it is the icon we want
+    # everywhere — and a sized PNG at a stable /static URL also gives Chromium
     # an unambiguous raster, so the app-window icon is deterministic (no monogram
     # placeholder while an SVG is rasterised). Cold-start icon determinism on
     # Wayland is additionally pinned via the window class → .desktop match; see
