@@ -34,20 +34,23 @@ from nicegui import ui
 
 
 def add_map_assets() -> None:
-    """Inject Leaflet + geocoder CSS/JS into the page <head> (once per page)."""
+    """Inject Leaflet + geocoder CSS/JS into the page <head> (once per page).
+
+    Served from app/static/vendor, never a CDN: the page loads these once, so a page
+    opened before the network is up would have no map until it is reloaded."""
     ui.add_head_html(
         '<link rel="stylesheet" '
-        'href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">'
+        'href="/static/vendor/leaflet-1.9.4/leaflet.css">'
     )
     ui.add_head_html(
         '<link rel="stylesheet" '
-        'href="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.css">'
+        'href="/static/vendor/leaflet-control-geocoder-2.4.0/Control.Geocoder.css">'
     )
     ui.add_head_html(
-        '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
+        '<script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>'
     )
     ui.add_head_html(
-        '<script src="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.js"></script>'
+        '<script src="/static/vendor/leaflet-control-geocoder-2.4.0/Control.Geocoder.js"></script>'
     )
     ui.add_head_html("""
     <style>
@@ -192,6 +195,12 @@ def build_map_picker(
         style="background:none;border:none;cursor:pointer;
                font-size:20px;line-height:1;padding:4px 8px;
                color:var(--tp-base-soft,#9ca3af);">&#x2715;</button>
+    </div>
+    <!-- shown by _watch when the map has not started -->
+    <div id="{uid}err" role="alert" style="
+        display:none; flex-shrink:0; padding:12px 16px; font-size:.9rem;
+        color:var(--tp-base-content,#000);">
+      The map could not start. Save your work, then reload the page (F5).
     </div>
     <!-- map -->
     <div id="{uid}map" style="flex:1; overflow:hidden; min-height:0;"></div>
@@ -499,6 +508,8 @@ def build_map_picker(
             }}
         }};
 
+        document.getElementById(uid + 'err').style.display = 'none';
+
         /* "Copy" button — lat, lon, radius (tab-separated) to the clipboard */
         if (copyBtn) {{
             var flashCopied = function() {{
@@ -549,6 +560,12 @@ def build_map_picker(
     def _run(js: str) -> None:
         ui.run_javascript(js)
 
+    # A map that never starts must say so instead of staying an empty box.
+    _watch = (
+        f"setTimeout(function(){{if(!window['_mpapi_{uid}'])"
+        f"document.getElementById('{uid}err').style.display='block';}},3000);"
+    )
+
     def open_map() -> None:
         # Show the overlay immediately; the init retry loop handles first-time
         # Leaflet startup, and the api.open() call handles invalidateSize.
@@ -556,7 +573,8 @@ def build_map_picker(
             f"var api=window['_mpapi_{uid}'];"
             f"if(api){{api.open();}}"
             f"else{{document.getElementById('{uid}ov').style.display='flex';"
-            f"setTimeout(function(){{var a=window['_mpapi_{uid}'];if(a)a.open();}},300);}}"
+            f"setTimeout(function(){{var a=window['_mpapi_{uid}'];if(a)a.open();}},300);"
+            f"{_watch}}}"
         )
 
     def set_position(lat: float, lon: float, uncertainty_m: float | None = None) -> None:
@@ -567,12 +585,14 @@ def build_map_picker(
         """Open the overlay and set position, waiting for Leaflet init if needed."""
         u = str(uncertainty_m) if uncertainty_m is not None else "null"
         _run(
+            f"var ov=document.getElementById('{uid}ov');ov.style.display='flex';"
             f"(function go(){{"
+            f"  if(ov.style.display==='none')return;"   # closed while waiting
             f"  var api=window['_mpapi_{uid}'];"
             f"  if(api){{api.open();api.setPosition({lat},{lon},{u});return;}}"
-            f"  document.getElementById('{uid}ov').style.display='flex';"
             f"  setTimeout(go,100);"
             f"}})();"
+            f"{_watch}"
         )
 
     def set_uncertainty(uncertainty_m: float | None) -> None:
