@@ -1376,6 +1376,9 @@ on an event, at the end of the left column on a specimen.
 - Dark mode recolours the street map only, never the satellite image.
 - On a sheet the mouse wheel scrolls the page until the map is clicked. The header has the
   picker's Country / Region / Site buttons (`map_picker.ZOOM_BUTTONS`), centred on the point.
+- **No automatic zoom goes into the uncertainty circle** (`tpZoomTo`, both maps): Site stops
+  where the whole circle still fits. Only the user's own zooming goes closer.
+- **The pressed zoom button stays filled** (`aria-pressed`) until the map is zoomed another way.
 - Explore's **Large map** opens the same map, at the same place, in a dialog that only Esc, its
   X or "Open record" closes.
 - Never set `position` on a marker's class: Leaflet needs its own, or the markers move.

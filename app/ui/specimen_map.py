@@ -17,6 +17,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from app.config import get_config
+from app.ui.map_picker import ZOOM_BUTTONS
 
 HEAD_HTML = """<style>
 .sp-map { position: relative; z-index: 0; isolation: isolate; width: 100%;
@@ -148,12 +149,20 @@ window.spMap = (function () {
     var p = maps[id] && maps[id]._spPopup;
     if (p && p._spId === spId) p.setContent(html);      // not one opened in the meantime
   }
-  function zoomTo(id, lat, lon, level) {
-    if (maps[id]) maps[id].setView([lat, lon], level);
+  function zoomTo(id, lat, lon, level, radius, groupId) {
+    if (maps[id]) tpZoomTo(maps[id], [lat, lon], level, radius, document.getElementById(groupId));
   }
   return {draw: draw, popup: popup, zoomTo: zoomTo, maps: maps};
 })();
 </script>"""
+
+
+def zoom_buttons(zoom_to: Callable[[int, ui.element], None]) -> None:
+    """The picker's Country / Region / Site buttons, for the map `zoom_to` belongs to."""
+    with ui.row().classes("items-center gap-1").props('role=group aria-label="Zoom"') as group:
+        for label, icon, level, tip in ZOOM_BUTTONS:
+            ui.button(label, icon=icon, on_click=lambda _, z=level: zoom_to(z, group)) \
+                .props(f"flat dense no-caps size=sm data-zoom={level}").tooltip(tip)
 
 
 def build_specimen_map(
@@ -166,7 +175,7 @@ def build_specimen_map(
     max_zoom: int = 8,
     wheel_zoom: bool = True,
     key: str | None = None,
-) -> Callable[[int], None]:
+) -> Callable[[int, ui.element], None]:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
 
     ``popup_html(id)`` must return escaped html (``record_summary``). ``on_open`` adds an
@@ -174,7 +183,8 @@ def build_specimen_map(
     shows the uncertainty circle from the start. ``max_zoom`` limits the opening view, not
     the user. ``key`` keeps the view when the same points are drawn again.
 
-    Returns ``zoom_to(level)``, which centres on the first point."""
+    Returns ``zoom_to(level, group)`` for ``zoom_buttons``, which centres on the first point and never goes closer than
+    its whole uncertainty circle fits."""
     box = ui.element("div").classes("sp-map").style(f"height:{height}")
 
     def _pick(e) -> None:
@@ -192,9 +202,10 @@ def build_specimen_map(
                "wheel": wheel_zoom, "key": key}
     ui.run_javascript(f"spMap.draw('c{box.id}', {_js(options)})")
 
-    def _zoom_to(level: int) -> None:
-        _, lat, lon, _ = points[0]
-        ui.run_javascript(f"spMap.zoomTo('c{box.id}', {lat}, {lon}, {level})")
+    def _zoom_to(level: int, group: ui.element) -> None:
+        _, lat, lon, radius = points[0]
+        ui.run_javascript(f"spMap.zoomTo('c{box.id}', {lat}, {lon}, {level}, "
+                          f"{radius or 0}, 'c{group.id}')")
 
     return _zoom_to
 

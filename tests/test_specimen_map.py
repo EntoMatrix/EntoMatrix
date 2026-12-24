@@ -14,7 +14,7 @@ _SERVER = """
 import sys
 from nicegui import app as ng_app, ui
 from app.ui.map_picker import add_map_assets
-from app.ui.specimen_map import HEAD_HTML, build_specimen_map
+from app.ui.specimen_map import HEAD_HTML, build_specimen_map, zoom_buttons
 
 ng_app.add_static_files('/static', 'app/static')
 FAR = [(1, 38.25, -8.66, 70000.0), (2, 55.0, 10.0, None), (3, 45.0, 25.0, 5.0)]
@@ -33,13 +33,15 @@ def page():
                                on_open=lambda i: log.set_text(f'open {i}'), **kw)
     ui.button('all', on_click=lambda: show(FAR + SAME, key='k'))
     ui.button('many', on_click=lambda: show([(i, 45.8, 16.0, None) for i in range(1234)]))
-    def event():
+    def event(unc):
         box.clear()
         with box:
-            zoom_to = build_specimen_map([(7, 44.4, 11.8, 2500.0)], lambda i: '', height='500px',
+            zoom_to = build_specimen_map([(7, 44.4, 11.8, unc)], lambda i: '', height='500px',
                                          one_place=True, max_zoom=10, wheel_zoom=False)
-            ui.button('site', on_click=lambda: zoom_to(15))
-    ui.button('event', on_click=event)
+            zoom_buttons(zoom_to)
+    ui.button('event', on_click=lambda: event(2500.0))
+    ui.button('exact', on_click=lambda: event(5.0))
+    ui.button('vague', on_click=lambda: event(71000.0))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -153,10 +155,38 @@ def test_a_large_count_fits_into_its_circle(page):
 
 
 def test_zoom_button_centres_on_the_point(page):
-    page.get_by_role("button", name="event").click()
+    page.get_by_role("button", name="exact").click()
     expect(page.locator(".sp-dot")).to_have_count(1)
-    page.get_by_role("button", name="site").click()
+    page.get_by_role("button", name="Site").click()
     page.wait_for_function("Object.values(spMap.maps).pop().getZoom() === 15")
     lat, lon = page.evaluate(
         "(c => [c.lat, c.lng])(Object.values(spMap.maps).pop().getCenter())")
     assert abs(lat - 44.4) < 0.001 and abs(lon - 11.8) < 0.001
+
+
+@pytest.mark.parametrize("point, level", [("event", 13), ("vague", 8)])
+def test_site_zoom_shows_the_whole_uncertainty_circle(page, point, level):
+    page.get_by_role("button", name=point).click()
+    expect(page.locator(".sp-dot")).to_have_count(1)
+    page.get_by_role("button", name="Site").click()
+    page.wait_for_timeout(900)
+    zoom = page.evaluate("Object.values(spMap.maps).pop().getZoom()")
+    c, m = page.locator(".sp-radius").bounding_box(), page.locator(".sp-map").bounding_box()
+    assert zoom == level
+    assert c["x"] >= m["x"] and c["x"] + c["width"] <= m["x"] + m["width"]
+    assert c["y"] >= m["y"] and c["y"] + c["height"] <= m["y"] + m["height"]
+    assert max(c["width"], c["height"]) > 200          # and no further out than needed
+
+
+def test_the_pressed_zoom_button_is_marked_until_zoomed_otherwise(page):
+    page.get_by_role("button", name="exact").click()
+    expect(page.locator(".sp-dot")).to_have_count(1)
+    on = page.locator('[data-zoom][aria-pressed="true"]')
+    expect(on).to_have_count(0)
+    for name in ("Site", "Country"):
+        page.get_by_role("button", name=name).click()
+        page.wait_for_timeout(700)
+        expect(on).to_have_count(1)
+        expect(on).to_contain_text(name)
+    page.locator(".leaflet-control-zoom-in").click()
+    expect(on).to_have_count(0)

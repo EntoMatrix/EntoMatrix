@@ -16,7 +16,8 @@ Interaction model (after iNaturalist):
   - Drag handle → resize uncertainty circle, in round steps (so does the slider);
                   the number field takes any exact value
   - Geocoder    → Nominatim search, flies to result
-  - Country / Region / Site → fixed zoom levels, centred on the point
+  - Country / Region / Site → fixed zoom levels, centred on the point, but never closer than
+    the whole uncertainty circle fits
   - Layer ctrl  → Street map | Satellite | Satellite + labels
 
 Satellite + labels: Esri WorldImagery + WorldBoundariesAndPlaces overlay.
@@ -66,6 +67,31 @@ window.tpTileLayers = function () {
         satellite_labels: L.layerGroup([L.tileLayer(img, {attribution: att, maxZoom: 18}),
                                         L.tileLayer(ref, {maxZoom: 18})])
     };
+};
+// Go to a point, but never closer than its whole uncertainty circle (metres) fits: a closer
+// view would show a vague point as an exact one.
+// `group`: the element with the zoom buttons ([data-zoom] = level). The pressed one is marked
+// until the map is zoomed some other way.
+window.tpZoomTo = function (map, latlng, level, radius, group) {
+    var pressed = level;
+    function mark(on) {
+        group.querySelectorAll('[data-zoom]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(on && Number(b.dataset.zoom) === pressed));
+        });
+    }
+    if (map.getContainer().clientWidth) map.invalidateSize({pan: false});
+    latlng = L.latLng(latlng);
+    if (radius > 0) {
+        level = Math.max(0, Math.min(level,
+            map.getBoundsZoom(latlng.toBounds(2 * radius), false, L.point(40, 40))));
+    }
+    if (group) {
+        if (map._tpUnmark) map.off('zoomend', map._tpUnmark);
+        map._tpUnmark = function () { if (map.getZoom() !== level) mark(false); };
+        map.on('zoomend', map._tpUnmark);
+        mark(true);
+    }
+    map.setView(latlng, level);
 };
 </script>"""
 
@@ -139,6 +165,9 @@ def add_map_assets() -> None:
         font-size: .75rem; font-weight: 500; letter-spacing: .04em;
         color: var(--tp-secondary, #0369a1);
       }
+      /* the active zoom button, filled like the active view in Explore; on every map */
+      [data-zoom][aria-pressed="true"] { background: var(--q-primary) !important;
+                                         color: #fff !important; }
       ._mp-btn:hover { background: rgba(3,105,161,.08); }
     </style>
     """)
@@ -177,8 +206,8 @@ def build_map_picker(
     _RO_INIT = "true" if read_only else "false"   # initial value of the JS `ro` flag
 
     _zoom_buttons = "".join(
-        f"""<button class="_mp-btn" title="{tip}"
-          onclick="var a=window['_mpapi_{uid}'];if(a)a.zoomTo({level});">
+        f"""<button class="_mp-btn" title="{tip}" data-zoom="{level}" aria-pressed="false"
+          onclick="var a=window['_mpapi_{uid}'];if(a)a.zoomTo({level}, this.parentNode);">
           <i class="material-icons" style="font-size:1.1rem;">{icon}</i>{label}</button>"""
         for label, icon, level, tip in ZOOM_BUTTONS)
 
@@ -546,7 +575,7 @@ def build_map_picker(
             }},
             setPosition: function(lat, lng, u) {{
                 placeAt(L.latLng(lat, lng), u != null ? u : unc);
-                map.setView([lat, lng], Math.max(map.getZoom(), 10));
+                tpZoomTo(map, [lat, lng], Math.max(map.getZoom(), 10), unc);
             }},
             setUncertainty: function(u) {{
                 if (marker) placeAt(marker.getLatLng(), u || 0);
@@ -564,11 +593,12 @@ def build_map_picker(
                 if (uncInput)  uncInput.disabled  = v;
                 if (uncSlider) uncSlider.disabled = v;
             }},
-            zoomTo: function(level) {{     // on the point; without one, where the map is
-                map.setView(marker ? marker.getLatLng() : map.getCenter(), level);
+            zoomTo: function(level, group) {{     // on the point; without one, where the map is
+                tpZoomTo(map, marker ? marker.getLatLng() : map.getCenter(), level,
+                         marker ? unc : 0, group);
             }},
             recenter: function() {{
-                if (marker) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 12));
+                if (marker) tpZoomTo(map, marker.getLatLng(), Math.max(map.getZoom(), 12), unc);
             }}
         }};
 

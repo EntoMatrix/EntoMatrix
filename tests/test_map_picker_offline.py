@@ -27,6 +27,7 @@ def page():
     add_map_assets()
     picker = build_map_picker(lambda *_: None)
     ui.button('open-map', on_click=picker['open'])
+    ui.button('fly-vague', on_click=lambda: picker['fly_to'](48.1, 11.5, 71000))
     ui.button('fly-to', on_click=lambda: picker['fly_to'](48.1, 11.5, 100))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
@@ -197,7 +198,34 @@ def test_zoom_buttons_go_to_the_point(offline_page, picker_url):
     zoom("Region", 10)                      # works before a point is set
     zoom("Country", 6)
     page.mouse.click(cx - 150, cy + 90)
+    radius = page.locator('input[type=number]').first       # exact enough for Site
+    radius.fill('5')
+    radius.press('Tab')
+    on = page.locator('[data-zoom][aria-pressed="true"]')
     for name, level in (("Site", 15), ("Country", 6), ("Region", 10)):
         zoom(name, level)
+        expect(on).to_have_count(1)
+        expect(on).to_contain_text(name)
         m = page.locator(".leaflet-marker-icon").first.bounding_box()
         assert abs(m["x"] + m["width"] / 2 - cx) < 3 and abs(m["y"] + m["height"] / 2 - cy) < 3
+    page.locator(".leaflet-control-zoom-in").click()
+    expect(on).to_have_count(0)
+
+
+def test_no_automatic_zoom_goes_into_the_uncertainty_circle(offline_page, picker_url):
+    page = offline_page
+    page.goto(picker_url)
+
+    def whole_circle_visible():
+        page.wait_for_timeout(1000)
+        c = page.locator(".leaflet-overlay-pane path").first.bounding_box()
+        m = page.locator(".leaflet-container").bounding_box()
+        assert c["x"] >= m["x"] and c["x"] + c["width"] <= m["x"] + m["width"]
+        assert c["y"] >= m["y"] and c["y"] + c["height"] <= m["y"] + m["height"]
+        assert c["height"] > m["height"] / 4
+
+    page.get_by_role("button", name="fly-vague").click()
+    expect(page.locator(".leaflet-control-zoom")).to_be_visible()
+    whole_circle_visible()                          # opening on a saved point
+    page.get_by_role("button", name="Site").click()
+    whole_circle_visible()
