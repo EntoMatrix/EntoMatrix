@@ -27,6 +27,10 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 logging.basicConfig(level=logging.INFO)
+# httpx logs every request URL at INFO, and TaxonWorks takes its project token as a URL
+# parameter: at INFO the token would be written to the log / system journal.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 _args = argparse.ArgumentParser(description="Collection Database launcher")
 _args.add_argument("--no-browser", action="store_true",
@@ -160,6 +164,11 @@ if not _cli.no_browser and not _splash_opened:
 
     ng_app.on_startup(lambda: threading.Thread(
         target=_open_when_listening, daemon=True).start())
+
+# Keep a page's form while its window is only silent, and learn when it is really closed.
+import app.services.session_resume as _session_resume
+
+_session_resume.install(ng_app)
 
 # Close-to-quit (end-user front door only): when the last window closes, the server
 # shuts down with a desktop notification, so nothing lingers invisibly.

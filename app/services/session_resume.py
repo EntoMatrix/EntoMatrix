@@ -1,0 +1,89 @@
+"""Keep a page's server-side session while its browser window is only *silent*.
+
+A form being filled in lives in the page's NiceGUI session on the server. NiceGUI drops
+that session 3 s after the connection breaks; when the page comes back it is unknown and
+is told to reload, which loses the form. With unsaved edits the reload first raises the
+browser's "leave page?" dialog, and an open dialog freezes the page: it cannot answer the
+server, so close-to-quit (auto_shutdown.py) took the window for closed and stopped the
+server underneath it (seen 2026-12-24).
+
+So silence and closing are told apart:
+
+- **Silent** (dialog open, frozen tab, laptop asleep): the session is kept for
+  ``RECONNECT_SECONDS`` and the page resumes it with the form intact. This is set on the
+  page (``ui.page(reconnect_timeout=…)``), not in ``ui.run``, because NiceGUI derives its
+  ping interval from the global value (nicegui.py ``_startup``) and a lost connection
+  would then go unnoticed for minutes.
+- **Closed**: the page says so itself. ``pagehide`` fires only once the page is really
+  left (after the "leave page?" dialog is confirmed), and sends a beacon here.
+
+NiceGUI 2.24.2 also deletes every disconnected session older than 60 s in a 10 s timer,
+whatever the reconnect timeout is (client.py ``prune_instances``). ``install`` replaces
+that with a version that spares sessions still inside their reconnect window.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Callable
+
+from nicegui import Client, background_tasks, ui
+
+_log = logging.getLogger(__name__)
+
+RECONNECT_SECONDS = 600.0    # how long a silent page may come back to its form
+_CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
+
+_CLOSED_ROUTE = "/_window_closed"
+_BEACON = f"""<script>
+window.addEventListener('pagehide', function(){{
+  if (window.clientId) navigator.sendBeacon('{_CLOSED_ROUTE}/' + window.clientId);
+}});
+</script>"""
+
+_closed_handlers: list[Callable[[str], None]] = []
+
+
+def on_window_closed(handler: Callable[[str], None]) -> None:
+    """Call *handler* with the client id when a page reports that it was really left."""
+    _closed_handlers.append(handler)
+
+
+def _prune_instances(cls, *, client_age_threshold: float = 60.0) -> None:
+    """NiceGUI's prune, minus sessions still waiting for their page to reconnect.
+
+    A disconnected session has a pending entry in ``_delete_tasks`` until its reconnect
+    timeout runs out, and that task deletes it. What is left to prune here are pages that
+    were built but never connected.
+    """
+    limit = time.time() - client_age_threshold
+    for client in list(cls.instances.values()):
+        if (not client.shared and not client.has_socket_connection
+                and not client._delete_tasks and client.created <= limit):
+            client.delete()
+
+
+async def _drop_closed(client_id: str) -> None:
+    """Free a closed page's session now instead of after RECONNECT_SECONDS."""
+    await asyncio.sleep(_CLOSED_GRACE_SECONDS)
+    client = Client.instances.get(client_id)
+    if client is None or client.has_socket_connection:   # gone, or the page came back
+        return
+    for document_id in list(client._delete_tasks):
+        client._cancel_delete_task(document_id)
+    client.delete()
+
+
+def install(app) -> None:
+    """Wire this onto the NiceGUI *app*. Call before ``ui.run()``."""
+    Client.prune_instances = classmethod(_prune_instances)
+    ui.add_head_html(_BEACON, shared=True)
+
+    @app.post(_CLOSED_ROUTE + "/{client_id}", status_code=204)
+    async def _window_closed(client_id: str) -> None:
+        if client_id not in Client.instances:
+            return
+        for handler in _closed_handlers:
+            handler(client_id)
+        background_tasks.create(_drop_closed(client_id), name=f"drop closed {client_id}")

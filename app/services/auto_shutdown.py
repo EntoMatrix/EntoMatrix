@@ -9,10 +9,15 @@ app does: in app mode the chromeless window *is* the app.
 Gated behind ``--auto-shutdown`` (only the front-door launchers pass it) so a
 developer running ``start.sh`` keeps a server that survives reloads and tab-closes.
 
+A window counts as closed when its page says so (the ``pagehide`` beacon in
+session_resume.py). A connection that merely goes silent does not: an open "leave page?"
+dialog or a frozen tab looks exactly like that, and quitting then would take the user's
+unsaved form with it. A silent window is given up only once NiceGUI drops its session,
+after ``session_resume.RECONNECT_SECONDS`` (this also covers a crashed browser).
+
 Two guards, both needed:
-- **A grace window** after the last disconnect, so a page *reload* or navigation
-  (disconnect immediately followed by a reconnect) does not quit — only a real
-  close, with no client back within the window, does.
+- **A grace window** after the last window is gone, so a page *reload* or navigation
+  (closed, immediately followed by a new page) does not quit.
 - **A startup guard**: if no window ever connects (the browser failed to open),
   quit rather than linger forever as the very invisible server this feature exists
   to prevent.
@@ -25,11 +30,14 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from nicegui import background_tasks
+
 from app.services import notify as _notify
+from app.services import session_resume as _session_resume
 
 _log = logging.getLogger(__name__)
 
-_GRACE_SECONDS = 5.0        # survive a reload before deciding the window is gone
+_GRACE_SECONDS = 8.0        # survive a reload before deciding the window is gone
 _STARTUP_SECONDS = 60.0     # if no window connects by now, the browser never opened
 
 
@@ -38,6 +46,7 @@ def register(app, *, grace: float = _GRACE_SECONDS,
     """Wire close-to-quit onto the NiceGUI *app*. Call before ui.run()."""
     clients: set[str] = set()
     ever_connected = False
+    quitting = False
 
     @app.on_connect
     def _on_connect(client) -> None:
@@ -45,17 +54,30 @@ def register(app, *, grace: float = _GRACE_SECONDS,
         ever_connected = True
         clients.add(client.id)
 
-    @app.on_disconnect
-    async def _on_disconnect(client) -> None:
-        clients.discard(client.id)
+    async def _quit_if_none_left(reason: str) -> None:
+        nonlocal quitting
         if clients:
             return
         await asyncio.sleep(grace)
-        if clients:                     # a window came back within the grace window
+        if clients or quitting:         # a window came back within the grace window
             return
-        _log.info("Last window closed — shutting down the server.")
+        quitting = True
+        _log.info("%s — shutting down the server.", reason)
         _notify.notify("Collection Database", "The app has been shut down.")
         app.shutdown()
+
+    def _on_closed(client_id: str) -> None:
+        clients.discard(client_id)
+        background_tasks.create(_quit_if_none_left("Last window closed"),
+                                name="quit after last window closed")
+
+    _session_resume.on_window_closed(_on_closed)
+
+    @app.on_disconnect
+    async def _on_disconnect(client) -> None:
+        # Fires only when the page did not come back within its reconnect timeout.
+        clients.discard(client.id)
+        await _quit_if_none_left("Last window lost and did not reconnect")
 
     async def _startup_guard() -> None:
         await asyncio.sleep(startup_grace)

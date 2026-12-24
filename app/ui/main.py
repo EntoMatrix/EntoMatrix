@@ -20,6 +20,7 @@ import app.services.wcvp as wcvp_svc
 import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
 from app.config import get_config, reload_config, save_config, media_dir
+from app.services.session_resume import RECONNECT_SECONDS
 
 # Serve the managed media store so attached images/files render in the browser
 # (range-request aware → also handles audio/video). Registered once at import.
@@ -65,7 +66,7 @@ with _sf() as _s:
 # Page
 # ---------------------------------------------------------------------------
 
-@ui.page("/")
+@ui.page("/", reconnect_timeout=RECONNECT_SECONDS)
 def index():
 
     # ── dark mode (Quasar integration) ──────────────────────────────────

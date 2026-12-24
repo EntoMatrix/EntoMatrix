@@ -138,6 +138,16 @@ The durability guarantee and the three mechanisms that back it (#41):
   one per launch, **keep last 10** (`DEFAULT_KEEP`). Checkpoint-first so each copy is
   self-contained (the WAL caveat above). Pruned by the timestamp embedded in the filename,
   **not** mtime — `copy2` copies the source's mtime, so mtimes are not creation order.
+- **A silent window is not a closed one (`session_resume.py`, `auto_shutdown.py`).** An open
+  "leave page?" dialog freezes the page, so to the server it looks disconnected; close-to-quit
+  used to stop the server after ~14 s of that, under a form with unsaved edits. Now a page's
+  session is kept for `RECONNECT_SECONDS` (10 min) and the page resumes it with the form intact,
+  while a real close is reported by the page itself (`pagehide` beacon) and quits after 8 s. The
+  timeout is set on the page, not in `ui.run` (NiceGUI derives its ping interval from the global
+  one), and NiceGUI's own prune of disconnected sessions older than 60 s is replaced. Restarting
+  the server still loses unsaved forms. Tested in `tests/test_session_resume.py`.
+- **Logging:** `alembic/env.py` must not apply the ini's logging inside the app (it silenced all
+  INFO lines), and `httpx` stays at WARNING because its INFO lines contain the TaxonWorks token.
 - **Unsaved-changes detection + banner.** A scope-aware bottom banner ("Unsaved changes in:
   *tab*") plus a `beforeunload` guard fire while a data-entry area has unsaved edits (in-app
   tab switches keep the SPA alive, so they never warn). **The banner lists only areas other
