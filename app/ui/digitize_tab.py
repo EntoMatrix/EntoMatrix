@@ -21,6 +21,7 @@ import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
 from app.services.label_text import format_event_preview_html
+from app.ui.card_heading import card_heading
 from app.ui.live_select import set_options_if_changed
 from app.ui.taxon_search import build_taxon_search
 from app.ui.choice_field import build_choice_field
@@ -59,6 +60,8 @@ _REUSE_MODES = {
                  "Search localities…"),
 }
 _REUSE_CSS = """<style>
+/* empty, it would still take the card's gap */
+.ev-banner:empty { display: none; }
 .ev-reuse-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
 .ev-reuse-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
 .ev-chip {
@@ -162,7 +165,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
     # max-w is set by _apply_digitize_layout (max-w-7xl normal / max-w-5xl mounting /
     # max-w-4xl single-card); never hard-coded here.
     with dig_root:
-        dig_container = ui.column().classes("flex-1 min-w-0 px-4 pt-6 pb-16 gap-4")
+        dig_container = ui.column().classes("flex-1 min-w-0 px-4 pt-2 pb-16 gap-4")
     with dig_container:
 
         # ── STEP HEADER (single-card mode only) ──────────────────
@@ -216,7 +219,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 staged_store=media_store,
                 tooltip="Specimen media (attached on Save)"))
 
-        with ui.row().classes("w-full flex-wrap gap-4 items-start"):
+        with ui.row().classes("w-full flex-wrap gap-4 items-start") as spec_row:
             # Shared specimen-field block (see app/ui/specimen_form.py).
             # Widgets are unpacked into locals so the save/validate/wipe
             # paths below reference them unchanged.
@@ -246,7 +249,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             with ui.card().classes("shadow-sm flex-1 min-w-[360px]") \
                     as identification_card:
                 with ui.row().classes("items-center gap-2 mb-1 w-full"):
-                    ui.label("Identifications").classes("section-label")
+                    card_heading("Identifications")
                     ui.space()
                     ui.button("Clear", icon="clear",
                               on_click=lambda: det_state["clear"]()) \
@@ -274,7 +277,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # ── COLLECTING EVENT ─────────────────────────────────────
         with ui.card().classes("w-full shadow-sm") as event_card:
             with ui.row().classes("items-center gap-3 mb-1 w-full"):
-                ui.label("Collecting Event").classes("section-label")
+                card_heading("Collecting Event")
                 event_chip = ui.row().classes("items-center")
                 ui.space()
                 ui.button("Clear", icon="clear",
@@ -315,7 +318,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     return
                 on_open_event(eid)
 
-            ui.separator().classes("mb-3")
+            ui.separator()
 
             # Three ways to start from an existing record; each opens the one search field
             # below in its own mode (label, options, what a pick does). No search field is
@@ -323,7 +326,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             ui.add_head_html(_REUSE_CSS)
             _search: dict = {"mode": None, "quiet": False}
             _search_btns: dict = {}
-            with ui.row().classes("items-center gap-2 w-full mb-2"):
+            with ui.row().classes("items-center gap-2 w-full"):
                 for _m, (_text, _icon, _tip, _) in _REUSE_MODES.items():
                     _search_btns[_m] = (
                         ui.button(_text, icon=_icon, on_click=lambda m=_m: _toggle_search(m))
@@ -331,7 +334,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             event_sel = (
                 ui.select(options={}, with_input=True, clearable=True, label=" ")
                 .props("outlined dense hide-bottom-space")
-                .classes("w-full mb-2")
+                .classes("w-full")
             )
             event_sel.set_visibility(False)
 
@@ -420,7 +423,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
             # Reuse banner (orange "shared by N" + Detach-&-copy); populated
             # when an existing event is reused, cleared otherwise.
-            event_banner = ui.column().classes("w-full")
+            event_banner = ui.column().classes("w-full ev-banner")
 
             def _on_event_field_edit(_=None):
                 if not state["populating"] and state["event_id"] is not None:
@@ -560,7 +563,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # ── BIOLOGICAL ASSOCIATIONS ───────────────────────────────
         with ui.card().classes("w-full shadow-sm") as bio_card:
             with ui.row().classes("items-center gap-2 mb-1 w-full"):
-                ui.label("Biological Associations").classes("section-label")
+                card_heading("Biological Associations")
                 ui.space()
                 ui.button("Clear", icon="clear",
                           on_click=lambda: _clear_bio_card()) \
@@ -1337,6 +1340,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             }
             for card, vis in base.items():
                 card.set_visibility(vis and (not single or card is cur_card))
+            # An empty row would still take the column's gap.
+            spec_row.set_visibility(
+                any(c.visible for c in (specimen_card, spec_visiting["card"], identification_card)))
             ms_section.set_visibility(is_ms)
             last = _step_idx[0] == len(cards) - 1
             step_header_row.set_visibility(single)

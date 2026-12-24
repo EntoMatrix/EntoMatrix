@@ -34,7 +34,7 @@ _CSS = """
 <style>
   .tp-check-col   { flex:0 0 300px; width:300px; align-self:flex-start;
                     position:sticky; top:calc(var(--tp-header-h, 0px) + 16px);
-                    margin-top:1.5rem;
+                    margin-top:.5rem;      /* level with the first card (pt-2) */
                     max-height:calc(100vh - var(--tp-header-h, 0px) - 32px);
                     overflow-y:auto; }
   .tp-check       { width:100%; padding:14px 16px 16px !important;

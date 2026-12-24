@@ -21,6 +21,7 @@ from app.services.taxa import (
     split_scientific_name_authorship,
 )
 from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
+from app.ui.card_heading import card_heading
 from app.ui.choice_field import build_choice_field
 from app.ui.field_occurrence_editor import open_field_occurrence_editor
 from app.ui.taxon_search import build_taxon_search, _local_item_html
@@ -575,7 +576,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         # ── Identifications card ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            ui.label("Identifications").classes("section-label mb-2")
+            card_heading("Identifications", "mb-2")
             ui.separator().classes("mb-2")
             # Staged: identification edits live in memory until "Save changes" runs
             # id_state["commit"](s). on_changed only nudges the dirty poll — nothing is
@@ -590,7 +591,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         # ── Collecting Event card ─────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-3 mb-1 flex-wrap"):
-                ui.label("Collecting Event").classes("section-label")
+                card_heading("Collecting Event")
                 if ev_id:
                     ev_label_str = f"Event #{ev_id}"
                     if ev_n > 1:
@@ -671,7 +672,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         # ── Biological Associations card ───────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            ui.label("Biological Associations").classes("section-label mb-2")
+            card_heading("Biological Associations", "mb-2")
             ui.separator().classes("mb-3")
 
             assoc_col = ui.column().classes("w-full gap-1 mb-3")
@@ -977,7 +978,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-2 mb-1"):
-                ui.label("Collecting Event").classes("section-label")
+                card_heading("Collecting Event")
                 ui.label(f"#{ev_id} — {n} specimen{'s' if n != 1 else ''}") \
                     .classes("text-sm").style(
                         "color:var(--tp-warning, #f59e0b)" if shared

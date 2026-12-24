@@ -1368,6 +1368,13 @@ Build constraint, learned the hard way:
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
 
+### Form card headings
+
+`card_heading(title)` (`app/ui/card_heading.py`) gives the form cards in Digitize and Records
+their icon: Collecting Event = `place`, blue · Biological Associations = `eco`, green ·
+Identifications = `label`, violet. In Digitize the first card and the check panel start level.
+Hide a container that has nothing to show: empty, it still takes the parent's gap.
+
 ### Specimen map
 
 Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
