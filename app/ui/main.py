@@ -12,7 +12,7 @@ import logging
 import os
 import sys
 
-from app.ui import specimen_map, step_keys
+from app.ui import form_section, specimen_map, step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
 
@@ -122,6 +122,7 @@ def index():
     # visible item, Tab selects it instead of moving focus away.
     ui.add_head_html(dialog_keys.HEAD_HTML)
     ui.add_head_html(step_keys.HEAD_HTML)
+    ui.add_head_html(form_section.CSS)
     ui.add_head_html(_record_summary.CSS)   # the shared record-summary styles
     ui.add_head_html("""
     <script>

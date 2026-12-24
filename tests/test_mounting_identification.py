@@ -103,7 +103,7 @@ def _pick_taxon_and_apply(page):
 def test_user_and_today_are_filled_in(page):
     today = date.today().isoformat()
     dlg = page.locator(".q-dialog")
-    expect(dlg.locator(".pf-selected-content").first).to_have_text("A. Collector")
+    expect(dlg.locator(".pf-selected-content:visible")).to_have_text("A. Collector")
     expect(dlg.get_by_label("dateIdentified")).to_have_value(today)
     _pick_taxon_and_apply(page)
     expect(page.get_by_text(f"det. A. Collector · {today}")).to_be_visible()
@@ -118,7 +118,7 @@ def test_removed_values_stay_removed(page):
     expect(field).to_have_value("")
     expect(clear).to_be_hidden()                          # and the pin is back
     expect(box.get_by_role("button")).to_be_visible()
-    dlg.locator(".pf-selected-display .pf-clear-btn").first.click()
+    dlg.locator(".pf-selected-display:visible .pf-clear-btn").click()
     _pick_taxon_and_apply(page)
     expect(page.get_by_text("det. A. Collector")).to_have_count(0)
 

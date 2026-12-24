@@ -1,0 +1,107 @@
+"""The framed section every data-entry form is built from, and its field look.
+
+A form card is a ``ce-form`` grid of sections: accent bar, icon, title, the section's own
+actions top right, below it a grid of outlined fields. See docs/design.md "Form sections".
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+from nicegui import ui
+
+# Added once per page by main.py.
+CSS = """<style>
+.ce-form { display: grid; gap: 8px; width: 100%; }
+.ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-section {
+    border: 1px solid var(--tp-base-border); border-left: 3px solid var(--tp-secondary);
+    border-radius: 8px; background: var(--tp-base-background);
+    padding: 6px 12px 12px; min-width: 0;
+}
+.ce-section--closed { padding-bottom: 6px; }
+.ce-section .q-field__control, .ce-section .pf-selected-display {
+    background: var(--tp-base-foreground);
+}
+/* Quasar only fades a disabled button, which leaves it blue like the clickable ones. */
+.ce-section .q-btn.disabled { color: var(--tp-base-soft) !important; opacity: .55 !important; }
+.ce-title {
+    font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--tp-secondary); white-space: nowrap;
+}
+.ce-grid { display: grid; gap: 8px; }
+.ce-grid > * { min-width: 0; }
+.ce-g1 { grid-template-columns: minmax(0, 1fr); }
+.ce-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ce-g221 { grid-template-columns: 2fr 2fr 1fr; }
+.ce-g212 { grid-template-columns: 2fr 1fr 2fr; }
+.ce-g32 { grid-template-columns: 3fr 2fr; }
+.ce-g14 { grid-template-columns: 1fr 4fr; }
+.ce-g241 { grid-template-columns: 2fr 4fr 1fr; }
+.ce-name { grid-template-columns: minmax(0, 1fr) 110px; }
+@media (max-width: 900px) {
+    .ce-trio { grid-template-columns: minmax(0, 1fr); }
+    .ce-g5, .ce-g221 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ce-g241 { grid-template-columns: minmax(0, 1fr); }
+}
+.boxed-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
+.boxed-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
+</style>"""
+
+
+def form_section(title: str, icon: str) -> tuple:
+    """A framed form section in the current context. Returns (header, body): the header row
+    takes the section's own actions (right-aligned), the body its field grids."""
+    header, body, _ = _build(title, icon)
+    return header, body
+
+
+def _build(title: str, icon: str) -> tuple:
+    with ui.element("div").classes("ce-section") as frame:
+        with ui.row().classes("w-full items-center gap-2 no-wrap") \
+                .style("min-height:30px; margin-bottom:4px"):
+            ui.icon(icon, size="18px").style("color:var(--tp-secondary)")
+            ui.label(title).classes("ce-title")
+            ui.space()
+            header = ui.row().classes("items-center gap-1 no-wrap min-w-0")
+        body = ui.element("div").classes("ce-grid ce-g1")
+    return header, body, frame
+
+
+def collapsed_section(title: str, icon: str, summary_fn: Callable[[], str]) -> tuple:
+    """A section that starts closed and then shows ``summary_fn()`` — what its hidden fields
+    hold — in its header. Returns (body, refresh); call refresh after setting fields in code."""
+    header, body, frame = _build(title, icon)
+    with header:
+        summary = ui.label().classes("text-sm ellipsis").style("color:var(--tp-base-soft)")
+        button = ui.button(icon="expand_more").props(f'flat dense round size=sm aria-label="{title}"')
+
+    def refresh() -> None:
+        summary.set_text("" if body.visible else summary_fn())
+
+    def show(is_open: bool) -> None:
+        body.set_visibility(is_open)
+        button.props(f"icon={'expand_less' if is_open else 'expand_more'}")
+        frame.classes(remove="ce-section--closed") if is_open \
+            else frame.classes(add="ce-section--closed")
+        refresh()
+
+    button.on_click(lambda: show(not body.visible))
+    body.set_visibility(False)
+    frame.classes(add="ce-section--closed")
+    return body, refresh
+
+
+def field_grid(columns: str):
+    """A row of fields inside a section body; ``columns`` is one of the ce-g… classes."""
+    return ui.element("div").classes(f"ce-grid {columns}")
+
+
+def text_field(label: str, **kwargs):
+    """A plain text field in the forms' one look (outlined, like the dropdown fields)."""
+    return ui.input(label, **kwargs).props("outlined dense")
+
+
+def boxed_button(text: str, icon: str, on_click=None):
+    return ui.button(text, icon=icon, on_click=on_click) \
+        .props("flat no-caps dense").classes("boxed-btn")

@@ -33,6 +33,8 @@ from nicegui import ui
 import app.services.identifiers as id_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import preparation_vocab, disposition_vocab
+from app.ui.card_heading import card_heading
+from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
 from app.ui.repository_field import build_repository_field
 from app.ui.vocab_field import build_vocab_field
 from app.vocab import (
@@ -132,7 +134,7 @@ def build_specimen_form(
 
     with ui.card().classes("w-full shadow-sm") as card:
         with ui.row().classes("items-center gap-2 mb-1 w-full"):
-            ui.label("Specimen").classes("section-label")
+            card_heading("Specimen")
             if is_edit and identity_label:
                 ui.label(identity_label).classes("text-sm font-mono") \
                     .style("color:var(--tp-base-soft)")
@@ -146,29 +148,33 @@ def build_specimen_form(
                 ui.button("Clear", icon="clear", on_click=lambda: reset()) \
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Clear this card's unsaved fields")
-        ui.separator().classes("mb-3")
+        ui.separator()
 
-        if is_visiting:
-            # Identity up top: which collection holds it (picked from the vocabulary,
-            # or added by name), and its catalog number there — if it has one.
-            with ui.row().classes("w-full flex-wrap gap-3 items-end"):
-                repo_field = build_repository_field(
-                    session_factory, "Collection *", exclude_default=True,
-                    classes="flex-1 min-w-56")
-                cat_num = (
-                    ui.input("catalogNumber", placeholder="leave empty if it has none")
-                    .classes("w-56")
-                    .tooltip("The number this specimen carries in that collection. "
-                             "Optional — a specimen without one is recorded without "
-                             "one, but cannot be exported to TaxonWorks."))
-            with ui.row().classes("w-full flex-wrap gap-3 items-end mt-2"):
-                count_in = ui.number("n", value=v_count, min=0, precision=0).classes("w-20")
-                prep_field = build_vocab_field(
-                    session_factory, preparation_vocab, "preparations",
-                    initial_value=v_preps or None, classes="flex-1 min-w-40",
-                )
-        else:
-            with ui.row().classes("w-full flex-wrap gap-3 items-end"):
+        def _count():
+            return ui.number("n", value=v_count, min=0, precision=0).props("outlined dense")
+
+        def _preparations() -> dict:
+            return build_vocab_field(session_factory, preparation_vocab, "preparations",
+                                     initial_value=v_preps or None)
+
+        with ui.element("div").classes("ce-form"):
+            _, object_body = form_section("Object", "qr_code_2")
+            details_body, refresh_details = collapsed_section(
+                "Details", "tune", lambda: _details_summary())
+
+        with object_body:
+            if is_visiting:
+                # Identity up top: which collection holds it (picked from the vocabulary,
+                # or added by name), and its catalog number there — if it has one.
+                with field_grid("ce-g32"):
+                    repo_field = build_repository_field(
+                        session_factory, "Collection *", exclude_default=True)
+                    cat_num = (
+                        text_field("catalogNumber", placeholder="leave empty if it has none")
+                        .tooltip("The number this specimen carries in that collection. "
+                                 "Optional — a specimen without one is recorded without "
+                                 "one, but cannot be exported to TaxonWorks."))
+            with field_grid("ce-g212" if is_standard else "ce-g14"):
                 if is_standard:
                     _last_codes = list(_reserved_opts())
                     cat_num = ui.select(
@@ -176,79 +182,75 @@ def build_specimen_form(
                         with_input=True,
                         clearable=True,
                         label="identifier *",
-                    ).classes("w-48")   # wide enough for a full code, e.g. JJPC-00304
-                count_in = ui.number("n", value=v_count, min=0, precision=0).classes("w-20")
-                prep_field = build_vocab_field(
-                    session_factory, preparation_vocab, "preparations",
-                    initial_value=v_preps or None, classes="flex-1 min-w-40",
-                )
-            if is_standard:
-                # Skip the DB read while the card is hidden (Mounting / Visiting mode);
-                # refresh_codes() itself only re-pushes when the set changed (A4).
-                def _refresh_code_opts():
-                    if card.visible:
-                        refresh_codes()
-                ui.timer(2.0, _refresh_code_opts)
+                    ).props("outlined dense")
+                count_in = _count()
+                prep_field = _preparations()
+        if is_standard:
+            # Skip the DB read while the card is hidden (Mounting / Visiting mode);
+            # refresh_codes() itself only re-pushes when the set changed (A4).
+            def _refresh_code_opts():
+                if card.visible:
+                    refresh_codes()
+            ui.timer(2.0, _refresh_code_opts)
 
-        with ui.expansion("More fields").classes("w-full mt-2"):
-            with ui.grid(columns=4).classes("w-full gap-3"):
-                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage", value=v_stage).classes("col-span-1")
+        with details_body:
+            with field_grid("ce-g3"):
+                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage", value=v_stage) \
+                    .props("outlined dense")
                 # disposition is an open controlled vocab (#76) — same custom-dropdown
                 # UX as preparations; commit(session) → disposition_id at save time.
                 disp_field = build_vocab_field(
                     session_factory, disposition_vocab, "disposition",
-                    initial_value=v_disp or None, classes="col-span-1",
-                )
-                basis_sel = ui.select(BASIS_OPTIONS, label="basisOfRecord", value=v_basis).classes("col-span-1")
-                if is_standard:
-                    _coll0, _inst0 = _default_repo_codes()
-                    inst_code_disp = (
-                        ui.input("institutionCode", value=_inst0)
-                        .props("readonly outlined dense")
-                        .classes("col-span-1")
-                        .tooltip("The default collection (set in Settings) — "
-                                 "applies to every new record")
-                    )
-                    coll_code_disp = (
-                        ui.input("collectionCode", value=_coll0)
-                        .props("readonly outlined dense")
-                        .classes("col-span-1")
-                        .tooltip("The default collection (set in Settings) — "
-                                 "applies to every new record")
-                    )
-                elif is_edit:
-                    # The collection is editable: a specimen may be re-homed to
-                    # another collection when gifted. catalog_number stays
-                    # immutable (shown read-only in the header).
-                    repo_field = build_repository_field(
-                        session_factory, "Collection",
-                        initial_value=init.get("collection_name") or None,
-                        classes="col-span-2")
-                    repo_field["element"].tooltip(
-                        "Change only when re-homing this specimen to another "
-                        "collection (gifting). Its catalogNumber travels with it.")
-                    if not init.get("catalog_number"):
-                        # Fill-once: a specimen saved without a catalog number may be
-                        # given one; from then on it is immutable like any other.
-                        cat_num = (
-                            ui.input("catalogNumber",
-                                     placeholder="none yet — can be set once")
-                            .props("dense").classes("col-span-2")
-                            .tooltip("This specimen has no catalog number. Enter one "
-                                     "here if it has since been given one; after "
-                                     "saving it can no longer be changed."))
+                    initial_value=v_disp or None)
+                basis_sel = ui.select(BASIS_OPTIONS, label="basisOfRecord", value=v_basis) \
+                    .props("outlined dense")
+            if is_standard:
+                _coll0, _inst0 = _default_repo_codes()
+                _tip = "The default collection (set in Settings) — applies to every new record"
+                with field_grid("ce-g32"):
+                    inst_code_disp = text_field("institutionCode", value=_inst0) \
+                        .props("readonly").tooltip(_tip)
+                    coll_code_disp = text_field("collectionCode", value=_coll0) \
+                        .props("readonly").tooltip(_tip)
+            elif is_edit:
+                # The collection is editable: a specimen may be re-homed to
+                # another collection when gifted. catalog_number stays
+                # immutable (shown read-only in the header).
+                repo_field = build_repository_field(
+                    session_factory, "Collection",
+                    initial_value=init.get("collection_name") or None)
+                repo_field["element"].tooltip(
+                    "Change only when re-homing this specimen to another "
+                    "collection (gifting). Its catalogNumber travels with it.")
+                if not init.get("catalog_number"):
+                    # Fill-once: a specimen saved without a catalog number may be
+                    # given one; from then on it is immutable like any other.
+                    cat_num = (
+                        text_field("catalogNumber",
+                                   placeholder="none yet — can be set once")
+                        .tooltip("This specimen has no catalog number. Enter one "
+                                 "here if it has since been given one; after "
+                                 "saving it can no longer be changed."))
             othercat_in = (
-                ui.input("otherCatalogNumbers", value=v_other)
-                .classes("w-full mt-3")
+                text_field("otherCatalogNumbers", value=v_other)
                 .tooltip("Catalog numbers this specimen carried at previous owning "
                          "collections (free text). Its own catalogNumber is fixed.")
             )
-            rem_in = ui.input("materialEntityRemarks", value=v_rem).classes("w-full mt-3")
+            rem_in = text_field("materialEntityRemarks", value=v_rem)
+
+        def _details_summary() -> str:
+            """What the closed section holds, so nothing in it is overlooked."""
+            return " · ".join(v for v in (
+                stage_sel.value, disp_field["get_value"](), basis_sel.value,
+                repo_field["get_value"]() if is_edit else None,
+                (othercat_in.value or "").strip(), (rem_in.value or "").strip()) if v)
+
+        refresh_details()
 
         # Footer: the Confidential flag (left) shares one line with the caller's
         # widgets (media / external-id / life-stage buttons, right) to save vertical
         # space. A confidential specimen is dropped entirely from the DwC export.
-        with ui.row().classes("w-full items-center justify-between mt-2"):
+        with ui.row().classes("w-full items-center justify-between"):
             conf_chk = (
                 ui.checkbox(
                     "Confidential",
@@ -377,6 +379,7 @@ def build_specimen_form(
         rem_in.value      = ""
         othercat_in.value = ""
         conf_chk.value    = False
+        refresh_details()
 
     return {
         "card":           card,

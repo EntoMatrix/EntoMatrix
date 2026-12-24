@@ -29,22 +29,18 @@ from app.services.dates import parse_dwc_date
 from app.services.biological import check_staged_relationships
 from app.services.validation import validate_event_fields
 from app.ui.card_heading import card_heading
+from app.ui.form_section import boxed_button
+from app.ui.identification_list import build_identification_fields
 from app.ui.annotation_panel import build_annotation_button
 from app.ui.event_completeness import confirm_incomplete_event
 import app.services.person_defaults as pd_svc
-from app.ui.date_input import attach_date_validation, append_today_pin
-from app.services.persons import USED_AS_IDENTIFIED_BY
-from app.ui.person_field import build_person_field
 from app.ui.vocab_field import build_vocab_field
 from app.services.vocabularies import preparation_vocab
-from app.ui.taxon_search import build_taxon_search
-from app.ui.type_status_field import build_type_status_field
 from app.services.taxa import compose_full_name
 from app.models import Taxon
 # Controlled vocabularies — single source of truth (app/vocab.py).
 from app.vocab import (
     LIFE_STAGE_OPTIONS as _LIFE_STAGE_OPTIONS,
-    SEX_OPTIONS as _SEX_OPTIONS,
     NEW_SPECIMEN_DEFAULTS,
 )
 
@@ -110,62 +106,25 @@ def build_mounting_session_section(
         with ui.dialog().props("persistent") as dlg:
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
             with ui.card().classes("w-full max-w-lg p-4"):
-                ui.label("Set identification").classes("section-label mb-2")
-                ui.separator().classes("mb-3")
+                card_heading("Set identification")
+                ui.separator()
 
-                ts = build_taxon_search(
-                    session_factory,
+                # An identification is made on one date, never a range (migration 0069).
+                fields = build_identification_fields(
+                    session_factory, default_idby=_default_idby, with_verbatim=False,
                     sources=("local", "taxonworks", "datasets"),
-                    placeholder="Enter genus or species name…",
-                    initial_taxon_id=prefill.get("taxon_id"),
-                    initial_label=prefill.get("taxon_label") or "",
-                    autofocus=True,
-                )
-
-                with ui.row().classes("w-full items-center gap-1 mt-3"):
-                    idby_state = build_person_field(
-                        session_factory,
-                        "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
-                        default_fn=_default_idby,
-                        initial_value=prefill.get("identified_by_name"),
-                    )
-
-                date_in = (
-                    ui.input(
-                        "dateIdentified",
-                        placeholder="YYYY or YYYY-MM-DD",
-                        value=prefill.get("date_identified") or "",
-                    )
-                    .classes("w-full mt-2")
-                )
-                append_today_pin(date_in)
-                attach_date_validation(date_in, no_future=True)
-
-                with ui.row().classes("w-full flex-wrap gap-2 mt-2"):
-                    sex_sel = ui.select(
-                        _SEX_OPTIONS, label="sex",
-                        value=prefill.get("sex") or "",
-                    ).classes("w-32")
-                    type_state = build_type_status_field(
-                        initial_value=prefill.get("type_status") or None,
-                        classes="w-36",
-                    )
-
-                qual_in = (
-                    ui.input(
-                        "identificationQualifier",
-                        placeholder="cf., aff., ?",
-                        value=prefill.get("qualifier") or "",
-                    )
-                    .classes("w-full mt-2")
-                )
-                rem_in = (
-                    ui.input(
-                        "remarks",
-                        value=prefill.get("remarks") or "",
-                    )
-                    .classes("w-full mt-2")
-                )
+                    placeholder="Enter genus or species name…", autofocus=True,
+                    initial={
+                        "taxon_id": prefill.get("taxon_id"),
+                        "taxon_label": prefill.get("taxon_label"),
+                        "identified_by": prefill.get("identified_by_name"),
+                        "date": prefill.get("date_identified"),
+                        **{k: prefill.get(k)
+                           for k in ("sex", "type_status", "qualifier", "remarks")},
+                    })
+                ts, idby_state, date_in = fields["taxon"], fields["identified_by"], fields["date"]
+                sex_sel, type_state = fields["sex"], fields["type_status"]
+                qual_state, rem_in = fields["qualifier"], fields["remarks"]
 
                 def _do_apply(to_all_below: bool) -> None:
                     tid = ts["taxon_id"]
@@ -199,7 +158,7 @@ def build_mounting_session_section(
                         "date_identified":    date_norm or None,
                         "sex":                sex_sel.value or None,
                         "type_status":        type_state["get_value"]() or None,
-                        "qualifier":          qual_in.value or None,
+                        "qualifier":          qual_state["get_value"]() or None,
                         "remarks":            rem_in.value or None,
                     }
                     targets = range(row_idx, len(rows)) if to_all_below else range(row_idx, row_idx + 1)
@@ -212,7 +171,7 @@ def build_mounting_session_section(
                     ui.button("Cancel", on_click=dlg.close).props("flat").classes(dialog_keys.ESC)
                     (
                         ui.button("Apply to all below", on_click=lambda: _do_apply(True))
-                        .props("flat color=secondary")
+                        .props("flat")
                     )
                     ui.button("Apply", on_click=lambda: _do_apply(False)) \
                         .classes(f"btn-save {dialog_keys.ENTER}")
@@ -222,15 +181,12 @@ def build_mounting_session_section(
     # ── row table card ───────────────────────────────────────────────────────
 
     with ui.card().classes("w-full shadow-sm"):
-        with ui.row().classes("items-center gap-3 mb-1"):
+        with ui.row().classes("items-center gap-3 mb-1 w-full"):
             card_heading("Specimens to be labeled")
             ui.space()
-            (
-                ui.button("Add row", icon="add_circle_outline", on_click=lambda: _add_row())
-                .props("flat color=secondary size=sm")
-            )
-        ui.separator().classes("mb-3")
-        rows_col = ui.column().classes("w-full gap-0")
+            boxed_button("Add row", "add", lambda: _add_row())
+        ui.separator()
+        rows_col = ui.column().classes("w-full gap-2")
 
     # ── row manipulation ────────────────────────────────────────────────────
 
@@ -258,7 +214,8 @@ def build_mounting_session_section(
         rows_col.clear()
         with rows_col:
             for i, row in enumerate(rows):
-                with ui.row().classes("w-full items-center gap-2 flex-wrap py-1"):
+                with ui.row().classes("ce-section w-full items-center gap-2 flex-wrap") \
+                        .style("padding:8px 12px"):
                     # Row number
                     (
                         ui.label(f"{i + 1}.")
@@ -273,31 +230,29 @@ def build_mounting_session_section(
                         .tooltip("Code assigned on save")
                     )
                     # n
-                    n_in = ui.number("n", value=row["n"], min=1, precision=0).classes("w-16")
+                    n_in = ui.number("n", value=row["n"], min=1, precision=0) \
+                        .props("outlined dense").classes("w-16")
                     n_in.on_value_change(lambda e, idx=i: rows[idx].update({"n": int(e.value or 1)}))
                     # preparations (controlled vocab — same dropdown as the main forms)
                     _prep_holder: dict = {}
                     def _on_prep(idx=i, h=_prep_holder):
                         rows[idx]["preparations"] = h["f"]["get_value"]() or ""
                     prep_f = build_vocab_field(
-                        session_factory, preparation_vocab, "preps",
+                        session_factory, preparation_vocab, "preparations",
                         initial_value=row["preparations"] or None,
-                        on_change=_on_prep, classes="w-28",
+                        on_change=_on_prep, classes="w-36",
                     )
                     _prep_holder["f"] = prep_f
                     # lifeStage
-                    ls_sel = ui.select(_LIFE_STAGE_OPTIONS, value=row["life_stage"], label="stage").classes("w-24")
+                    ls_sel = ui.select(_LIFE_STAGE_OPTIONS, value=row["life_stage"], label="lifeStage") \
+                        .props("outlined dense").classes("w-28")
                     ls_sel.on_value_change(lambda e, idx=i: rows[idx].update({"life_stage": e.value}))
                     # identification button
                     det = row["det"]
                     if det is None:
-                        (
-                            ui.button(
-                                "Set identification", icon="add",
-                                on_click=lambda _, idx=i: _open_det_dialog(idx),
-                            )
-                            .props("flat dense size=sm color=secondary")
-                        )
+                        boxed_button("Set identification", "add",
+                                     lambda _, idx=i: _open_det_dialog(idx)) \
+                            .props("align=left").classes("flex-1")
                         # copy-from-previous shortcut
                         if i > 0 and rows[i - 1]["det"] is not None:
                             (
@@ -309,13 +264,13 @@ def build_mounting_session_section(
                                 .tooltip("Copy identification from row above")
                             )
                     else:
-                        with ui.column().classes("gap-0 shrink-0"):
+                        with ui.column().classes("gap-0 flex-1 min-w-[200px]"):
                             (
                                 ui.button(
                                     det["taxon_label"], icon="check_circle",
                                     on_click=lambda _, idx=i: _open_det_dialog(idx),
                                 )
-                                .props("flat dense size=sm color=positive")
+                                .props("flat dense no-caps align=left color=positive")
                                 .tooltip("Click to change identification")
                             )
                             _idby = det.get("identified_by_name")
@@ -349,7 +304,6 @@ def build_mounting_session_section(
                         session_factory, target="specimen", staged=True,
                         staged_store=row.setdefault("annotations", []),
                         tooltip="Annotations for this row's specimen (on Save)")
-                    ui.space()
                     # remove row
                     (
                         ui.button(
@@ -360,8 +314,6 @@ def build_mounting_session_section(
                         .style("color:var(--tp-base-soft)")
                     )
 
-                if i < len(rows) - 1:
-                    ui.separator().classes("my-0")
 
     _rebuild_table()
 

@@ -37,60 +37,12 @@ from app.services.vocabularies import (
     administrative_region_vocab, country_vocab, county_vocab, habitat_vocab,
     island_vocab, sampling_protocol_vocab, state_province_vocab,
 )
+from app.ui.form_section import form_section, text_field
 from app.ui.map_picker import build_map_picker
 from app.services.persons import USED_AS_RECORDED_BY
 from app.ui.person_field import build_person_field
 from app.ui.vocab_field import build_vocab_field
 from app.ui.date_input import attach_date_validation
-
-
-_SECTION_CSS = """<style>
-/* ── collecting event form: framed sections ── */
-.ce-form { display: grid; gap: 8px; width: 100%; }
-.ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ce-section {
-    border: 1px solid var(--tp-base-border); border-left: 3px solid var(--tp-secondary);
-    border-radius: 8px; background: var(--tp-base-background);
-    padding: 6px 12px 12px; min-width: 0;
-}
-.ce-section .q-field__control, .ce-section .pf-selected-display {
-    background: var(--tp-base-foreground);
-}
-/* Quasar only fades a disabled button, which leaves it blue like the clickable ones. */
-.ce-section .q-btn.disabled { color: var(--tp-base-soft) !important; opacity: .55 !important; }
-.ce-title {
-    font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-    color: var(--tp-secondary);
-}
-.ce-grid { display: grid; gap: 8px; }
-.ce-grid > * { min-width: 0; }
-.ce-g1 { grid-template-columns: minmax(0, 1fr); }
-.ce-g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.ce-g221 { grid-template-columns: 2fr 2fr 1fr; }
-@media (max-width: 900px) {
-    .ce-trio { grid-template-columns: minmax(0, 1fr); }
-    .ce-g5, .ce-g221 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-</style>"""
-
-
-def _section(title: str, icon: str) -> tuple:
-    """A framed form section in the current context. Returns (header, body): the header row
-    takes the section's own actions (right-aligned), the body its field grids."""
-    with ui.element("div").classes("ce-section"):
-        with ui.row().classes("w-full items-center gap-2 no-wrap") \
-                .style("min-height:30px; margin-bottom:4px"):
-            ui.icon(icon, size="18px").style("color:var(--tp-secondary)")
-            ui.label(title).classes("ce-title")
-            ui.space()
-            header = ui.row().classes("items-center gap-1 no-wrap")
-        body = ui.element("div").classes("ce-grid ce-g1")
-    return header, body
-
-
-def _text(label: str, **kwargs):
-    """A plain text field in the form's one look (outlined, like the dropdown fields)."""
-    return ui.input(label, **kwargs).props("outlined dense")
 
 
 # Why a read-only event card is read-only. Callers override it with the specific reason
@@ -261,7 +213,7 @@ def build_collecting_event_form(
                     session_factory, vocab, label,
                     on_change=on_change, classes="flex-1 min-w-0"))
             else:
-                inp = _text(label, on_change=on_change,
+                inp = text_field(label, on_change=on_change,
                                placeholder=placeholder).classes("flex-1 min-w-0")
             with (
                 ui.button(icon="warning_amber")
@@ -303,21 +255,20 @@ def build_collecting_event_form(
     # ── Sections ────────────────────────────────────────────────────────────
     # Place on top, then Date | Ecology | Recorded by side by side. "Reuse locality" fills
     # exactly the Place section (events.PLACE_FIELDS), so what belongs to it is a rule.
-    ui.add_head_html(_SECTION_CSS)
     with ui.element("div").classes("ce-form"):
-        place_header, place_body = _section("Place", "place")
+        place_header, place_body = form_section("Place", "place")
         with ui.element("div").classes("ce-trio"):
-            _, date_body = _section("Date", "event")
-            _, ecology_body = _section("Ecology", "eco")
-            _, recorded_body = _section("Recorded by", "person")
+            _, date_body = form_section("Date", "event")
+            _, ecology_body = form_section("Ecology", "forest")
+            _, recorded_body = form_section("Recorded by", "person")
 
     # ── Place: coordinates first ────────────────────────────────────────────
     with place_body, ui.element("div").classes("ce-grid ce-g5"):
-        lat_in      = _text("latitude",      on_change=_on_lat_change)
-        lon_in      = _text("longitude",     on_change=_fire_edit)
-        uncert_in   = _text("uncertainty m", on_change=_fire_edit)
-        elev_min_in = _text("elev min m",    on_change=_fire_edit).classes("col-span-1")
-        elev_max_in = _text("elev max m",    on_change=_fire_edit).classes("col-span-1")
+        lat_in      = text_field("latitude",      on_change=_on_lat_change)
+        lon_in      = text_field("longitude",     on_change=_fire_edit)
+        uncert_in   = text_field("uncertainty m", on_change=_fire_edit)
+        elev_min_in = text_field("elev min m",    on_change=_fire_edit).classes("col-span-1")
+        elev_max_in = text_field("elev max m",    on_change=_fire_edit).classes("col-span-1")
 
     # Per-instance JS hook classes so two instances on one page don't collide.
     _coord_sink = ui.element('span').style('display:none')
@@ -586,8 +537,8 @@ def build_collecting_event_form(
     _geocode_ok_icons = [_cntry_ok, _state_ok, _county_ok, _muni_ok]
 
     with place_body, ui.element("div").classes("ce-grid ce-g221"):
-        locality_in = _text("locality", on_change=_fire_edit)
-        verblocal_in = _text("verbatimLocality", on_change=_fire_edit)
+        locality_in = text_field("locality", on_change=_fire_edit)
+        verblocal_in = text_field("verbatimLocality", on_change=_fire_edit)
         with ui.row().classes("items-center gap-0 w-full"):
             island_in = _VocabInput(build_vocab_field(
                 session_factory, island_vocab, "island",
@@ -598,10 +549,10 @@ def build_collecting_event_form(
 
     # ── Date ────────────────────────────────────────────────────────────────
     with date_body:
-        edate_in = _text("eventDate", placeholder="YYYY-MM-DD or YYYY-MM-DD/YYYY-MM-DD",
+        edate_in = text_field("eventDate", placeholder="YYYY-MM-DD or YYYY-MM-DD/YYYY-MM-DD",
                             on_change=_fire_edit)
         attach_date_validation(edate_in, allow_interval=True)
-        verbdate_in = _text("verbatimEventDate", on_change=_fire_edit)
+        verbdate_in = text_field("verbatimEventDate", on_change=_fire_edit)
 
     # ── Ecology ─────────────────────────────────────────────────────────────
     with ecology_body:
@@ -623,13 +574,13 @@ def build_collecting_event_form(
                 default_fn=default_recby_fn,
                 on_change=_fire_edit,
             )
-        fieldnum_in = _text("fieldNumber", on_change=_fire_edit)
+        fieldnum_in = text_field("fieldNumber", on_change=_fire_edit)
 
     # Footer: verbatimLabel, the Confidential flag and the caller's widgets (event media
     # button, right) share one line to save vertical space. A confidential
     # event withholds all its specimens from the DwC export. Local-only flag.
     with ui.row().classes("w-full items-center gap-3 no-wrap mt-2"):
-        verblabel_in = _text("verbatimLabel", on_change=_fire_edit).classes("grow")
+        verblabel_in = text_field("verbatimLabel", on_change=_fire_edit).classes("grow")
         conf_chk = (
             ui.checkbox("Confidential")
             .props("dense")

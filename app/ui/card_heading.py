@@ -7,7 +7,9 @@ from nicegui import ui
 _KINDS = {
     "Collecting Event":        ("place", "var(--tp-secondary)"),
     "Biological Associations": ("eco", "rgb(22,163,74)"),
+    "Specimen":                ("bug_report", "var(--tp-base-content)"),
     "Identifications":         ("label", "var(--tp-base-content)"),
+    "Set identification":      ("label", "var(--tp-base-content)"),
     "Specimens to be labeled": ("label", "var(--tp-base-content)"),
 }
 

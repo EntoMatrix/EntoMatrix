@@ -23,8 +23,7 @@ import app.services.events as ev_svc
 from app.services.label_text import format_event_preview_html
 from app.ui.card_heading import card_heading
 from app.ui.live_select import set_options_if_changed
-from app.ui.taxon_search import build_taxon_search
-from app.ui.choice_field import build_choice_field
+from app.ui.association_entry import build_association_entry
 from app.ui.identification_list import build_identification_list
 from app.ui.mounting_session import build_mounting_session_section
 from app.ui.recent_events import build_recent_events_card
@@ -43,9 +42,8 @@ from app.ui.confirm_dialog import choose
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
 import app.services.annotations as ann_svc
-from app.services.biological import check_staged_relationships, get_relationship_options, recent_relationship_names
+from app.services.biological import check_staged_relationships
 from app.services.validation import validate_event_fields, missing_event_fields
-from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
 
 
 # mode → (button, icon, tooltip, search-field label)
@@ -62,8 +60,6 @@ _REUSE_MODES = {
 _REUSE_CSS = """<style>
 /* empty, it would still take the card's gap */
 .ev-banner:empty { display: none; }
-.ev-reuse-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
-.ev-reuse-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
 .ev-chip {
     display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px;
     padding: 3px 6px 3px 8px; font-size: 12px; font-weight: 500; line-height: 18px;
@@ -255,7 +251,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                               on_click=lambda: det_state["clear"]()) \
                         .props("flat dense no-caps size=sm") \
                         .tooltip("Clear unsaved identifications")
-                ui.separator().classes("mb-3")
+                ui.separator()
                 det_state = build_identification_list(_sf)
 
         def _active_media() -> dict:
@@ -330,7 +326,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 for _m, (_text, _icon, _tip, _) in _REUSE_MODES.items():
                     _search_btns[_m] = (
                         ui.button(_text, icon=_icon, on_click=lambda m=_m: _toggle_search(m))
-                        .props("flat no-caps dense").classes("ev-reuse-btn").tooltip(_tip))
+                        .props("flat no-caps dense").classes("boxed-btn").tooltip(_tip))
             event_sel = (
                 ui.select(options={}, with_input=True, clearable=True, label=" ")
                 .props("outlined dense hide-bottom-space")
@@ -569,114 +565,61 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                           on_click=lambda: _clear_bio_card()) \
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Clear staged associations")
-            ui.separator().classes("mb-3")
+            ui.separator()
 
-            # Relationship — the custom-dropdown look of the taxon/person fields
-            # (snap-to-first, one keystroke), so it reads as a peer of the taxon
-            # field below and isn't overlooked. Names map back to their ids.
-            rel_options_list = _with_session(get_relationship_options)
-            _rel_name_to_id = {r.name: r.id for r in rel_options_list}
-            rel_field = build_choice_field(
-                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2",
-                recent_fn=lambda: _with_session(recent_relationship_names))
+            entry = build_association_entry(
+                _sf, codes=bio_codes, on_add=lambda: _add_assoc())
+            rel_field, bio_obj_state = entry["relationship"], entry["taxon"]
+            bio_qual = entry["qualifier"]
 
-            def _refresh_rel_options() -> None:
-                """Relationships can be created / renamed / merged / deleted in
-                Controlled Vocabularies: re-query so this card never offers a stale one."""
-                fresh = {r.name: r.id for r in _with_session(get_relationship_options)}
-                _rel_name_to_id.clear()
-                _rel_name_to_id.update(fresh)
-                rel_field["set_options"](list(fresh.keys()))
+            def _add_assoc() -> bool:
+                """Stage the association being entered. True iff it was staged."""
+                rel_name = rel_field["get_value"]()
+                rel_id   = entry["rel_id"]()
+                taxon_id = bio_obj_state["taxon_id"]
+                if not rel_id:
+                    ui.notify("Select a relationship first.", type="warning")
+                    return False
+                if not taxon_id:
+                    ui.notify("Select an associated taxon first.", type="warning")
+                    return False
+                if taxon_id == -1:
+                    ui.notify("Taxon is still being imported — please wait a moment.", type="warning")
+                    return False
+                bio_state["associations"].append({
+                    "rel_id":      rel_id,
+                    "rel_name":    rel_name,
+                    "taxon_id":    taxon_id,
+                    "qualifier":   bio_qual["get_value"](),
+                    "taxon_label": bio_obj_state["label"],
+                    # Per-association staged media + external links; persist
+                    # across list re-renders (passed as staged_store) and are
+                    # committed to the new association id on Save.
+                    "media_items": [],
+                    "extid_items": [],
+                })
+                bio_obj_state["clear"]()
+                rel_field["set_value"](None)
+                bio_qual["set_value"](None)
+                _refresh_assoc_list()
+                return True
 
-            ui.timer(2.0, _refresh_rel_options)
+            def _assoc_pending() -> str | None:
+                """What is entered in the add row but not staged, as display text —
+                None when the row is empty. A relationship or taxon alone counts:
+                half an association is still something the user meant to keep."""
+                rel = rel_field["get_value"]() or ""
+                taxon = bio_obj_state["label"] if bio_obj_state["taxon_id"] else ""
+                if not (rel or taxon):
+                    return None
+                return " — ".join(x for x in (rel, taxon) if x)
 
-            # Object taxon search — bio_codes list is read on each keystroke
-            bio_obj_state = build_taxon_search(
-                _sf,
-                nomenclatural_codes=bio_codes,
-                sources=("local", "taxonworks", "wcvp", "datasets"),
-                placeholder="Type plant or fungus name…",
-            )
-
-            with ui.row().classes("items-center gap-3 mt-3"):
-                show_animals_cb = ui.checkbox(
-                    "Show animals too",
-                    value=False,
-                )
-
-                def _on_show_animals(e):
-                    if e.value:
-                        bio_codes.clear()  # empty = no nomenclatural code filter
-                    else:
-                        bio_codes.clear()
-                        bio_codes.extend(get_config().bio_assoc_default_codes)
-                    bio_obj_state["clear"]()
-
-                show_animals_cb.on_value_change(_on_show_animals)
-
-                # The qualifier is small — a compact snap-to-first field beside the
-                # checkbox, not a full-width row. Only identification field exposed.
-                bio_qual = build_choice_field(
-                    IDENTIFICATION_QUALIFIER_OPTIONS, "Qualifier", classes="w-40")
-
-                ui.space()
-
-                def _add_assoc() -> bool:
-                    """Stage the association being entered. True iff it was staged."""
-                    rel_name = rel_field["get_value"]()
-                    rel_id   = _rel_name_to_id.get(rel_name)
-                    taxon_id = bio_obj_state["taxon_id"]
-                    if not rel_id:
-                        ui.notify("Select a relationship first.", type="warning")
-                        return False
-                    if not taxon_id:
-                        ui.notify("Select an associated taxon first.", type="warning")
-                        return False
-                    if taxon_id == -1:
-                        ui.notify("Taxon is still being imported — please wait a moment.", type="warning")
-                        return False
-                    bio_state["associations"].append({
-                        "rel_id":      rel_id,
-                        "rel_name":    rel_name,
-                        "taxon_id":    taxon_id,
-                        "qualifier":   bio_qual["get_value"](),
-                        "taxon_label": bio_obj_state["label"],
-                        # Per-association staged media + external links; persist
-                        # across list re-renders (passed as staged_store) and are
-                        # committed to the new association id on Save.
-                        "media_items": [],
-                        "extid_items": [],
-                    })
-                    bio_obj_state["clear"]()
-                    rel_field["set_value"](None)
-                    bio_qual["set_value"](None)
-                    _refresh_assoc_list()
-                    return True
-
-                def _assoc_pending() -> str | None:
-                    """What is entered in the add row but not staged, as display text —
-                    None when the row is empty. A relationship or taxon alone counts:
-                    half an association is still something the user meant to keep."""
-                    rel = rel_field["get_value"]() or ""
-                    taxon = bio_obj_state["label"] if bio_obj_state["taxon_id"] else ""
-                    if not (rel or taxon):
-                        return None
-                    return " — ".join(x for x in (rel, taxon) if x)
-
-                (
-                    ui.button("Add association", icon="add", on_click=_add_assoc)
-                    .props("flat color=secondary")
-                )
-
-            assoc_list_col = ui.column().classes("w-full gap-1 mt-3")
+            assoc_list_col = ui.column().classes("w-full gap-1")
 
             def _refresh_assoc_list():
                 assoc_list_col.clear()
+                assoc_list_col.set_visibility(bool(bio_state["associations"]))
                 with assoc_list_col:
-                    if not bio_state["associations"]:
-                        ui.label("No associations added — associations are saved atomically when the specimen is saved.") \
-                            .classes("text-sm italic") \
-                            .style("color:var(--tp-base-soft)")
                     for i, a in enumerate(bio_state["associations"]):
                         with ui.row().classes("items-center gap-2 w-full"):
                             ui.icon("link", size="xs") \

@@ -20,11 +20,10 @@ from app.services.taxa import (
     format_scientific_name,
     split_scientific_name_authorship,
 )
-from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
 from app.ui.card_heading import card_heading
-from app.ui.choice_field import build_choice_field
+from app.ui.association_entry import build_association_entry
 from app.ui.field_occurrence_editor import open_field_occurrence_editor
-from app.ui.taxon_search import build_taxon_search, _local_item_html
+from app.ui.taxon_search import _local_item_html
 from app.ui.identification_list import build_identification_list
 from app.ui.collecting_event_form import build_collecting_event_form
 from app.ui.specimen_form import build_specimen_form
@@ -576,8 +575,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         # ── Identifications card ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            card_heading("Identifications", "mb-2")
-            ui.separator().classes("mb-2")
+            card_heading("Identifications")
+            ui.separator()
             # Staged: identification edits live in memory until "Save changes" runs
             # id_state["commit"](s). on_changed only nudges the dirty poll — nothing is
             # written, so the cross-tab refresh must not fire here either (#54).
@@ -600,7 +599,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         "color:var(--tp-warning, #f59e0b)" if ev_n > 1
                         else "color:var(--tp-base-soft)"
                     )
-            ui.separator().classes("mb-3")
+            ui.separator()
 
             # A shared event (n>1) opens read-only ("view"); the event is only
             # written on Save once the user deliberately unlocks it ("Edit all").
@@ -672,10 +671,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         # ── Biological Associations card ───────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            card_heading("Biological Associations", "mb-2")
-            ui.separator().classes("mb-3")
+            card_heading("Biological Associations")
+            ui.separator()
 
-            assoc_col = ui.column().classes("w-full gap-1 mb-3")
+            assoc_col = ui.column().classes("w-full gap-1")
 
             # Staged, like the identifications above: the rows loaded from the DB, plus any
             # added in this session (id=None), minus any removed (their ids queued in
@@ -705,10 +704,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
             def _refresh_assoc_list():
                 assoc_col.clear()
+                assoc_col.set_visibility(bool(_assoc_rows))
                 with assoc_col:
-                    if not _assoc_rows:
-                        ui.label("No associations.").classes("text-sm italic") \
-                            .style("color:var(--tp-base-faint)")
                     for i, a in enumerate(_assoc_rows):
                         with ui.row().classes("items-center gap-2 w-full"):
                             ui.icon("link", size="xs") \
@@ -781,33 +778,15 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
             _refresh_assoc_list()
 
-            ui.separator().classes("my-2")
-            ui.label("Add association").classes("text-sm font-medium mb-1")
-            ui.label(
-                "Add one association at a time. Associations are saved with the specimen "
-                "when you press “Save changes”."
-            ).classes("text-xs mb-2").style("color:var(--tp-base-soft)")
-
-            # Same UI as the Digitize association card: relationship rendered as the
-            # custom-dropdown (a peer of the taxon field, not overlooked); the compact
-            # qualifier sits on the Add row.
-            rel_opts = _with_session(bio_svc.get_relationship_options)
-            _rel_name_to_id = {r.name: r.id for r in rel_opts}
-            assoc_rel = build_choice_field(
-                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2",
-                recent_fn=lambda: _with_session(bio_svc.recent_relationship_names))
-
-            bio_codes_local: list[str] = list(get_config().bio_assoc_default_codes)
-            bio_state = build_taxon_search(
-                session_factory,
-                nomenclatural_codes=bio_codes_local,
-                sources=("local", "taxonworks", "wcvp", "datasets"),
-                placeholder="Type plant or fungus name…",
-            )
+            entry = build_association_entry(
+                session_factory, codes=list(get_config().bio_assoc_default_codes),
+                on_add=lambda: _add_assoc())
+            assoc_rel, bio_state = entry["relationship"], entry["taxon"]
+            assoc_qual = entry["qualifier"]
 
             def _add_assoc():
                 rel_name = assoc_rel["get_value"]()
-                rel_id   = _rel_name_to_id.get(rel_name)
+                rel_id   = entry["rel_id"]()
                 taxon_id = bio_state["taxon_id"]
                 if not rel_id:
                     ui.notify("Select a relationship first.", type="warning")
@@ -829,22 +808,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         "fo_id":        None,
                         "object_label": bio_state["label"] or f"taxon #{taxon_id}",
                     })
-                    bio_state["clear"]()
-                    assoc_rel["set_value"](None)
-                    assoc_qual["set_value"](None)
+                    entry["clear"]()
                     _refresh_assoc_list()
                 except Exception as exc:
                     ui.notify(f"Failed: {exc}", type="negative")
-
-            # The qualifier — only identification field exposed at data entry; compact,
-            # beside the Add button (mirrors Digitize's row beside "Show animals too").
-            with ui.row().classes("w-full items-center gap-3 mt-2"):
-                assoc_qual = build_choice_field(
-                    IDENTIFICATION_QUALIFIER_OPTIONS, "Qualifier", classes="w-40")
-                ui.space()
-                # "Add", not "Save": it stages the association; the card's Save writes it.
-                ui.button("Add association", icon="add", on_click=_add_assoc) \
-                    .props("flat no-caps color=secondary")
 
         # ── Save bar ─────────────────────────────────────────────────────────
         def _collect_co_fields(session) -> dict:
@@ -984,7 +951,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         "color:var(--tp-warning, #f59e0b)" if shared
                         else "color:var(--tp-base-soft)"
                     )
-            ui.separator().classes("mb-3")
+            ui.separator()
 
             # The specimens-collected list lives on the read-only event PAGE, not the form.
 

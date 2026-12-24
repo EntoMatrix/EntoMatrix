@@ -544,7 +544,7 @@ dialogs would otherwise be the first to say.
 
 ### Collecting event form (`collecting_event_form.py`) and starting from an existing record
 
-**Four framed sections** (`_section(title, icon)`: accent bar, icon, title, own actions top
+**Four framed sections** (`form_section(title, icon)`: accent bar, icon, title, own actions top
 right). *Place* spans the width: coordinates, then country … municipality, then locality |
 verbatimLocality | island; Map / Clear / Detect location sit in its header. Clear empties
 the whole section (every `PLACE_FIELDS` field and the marker), and nothing outside it. Below it, three
@@ -1274,7 +1274,7 @@ When an identification is set, the row shows:
 
 #### Set identification modal
 
-Contains all fields of the identification form:
+`build_identification_fields(with_verbatim=False)` — the fields of the identification form:
 
 | Field | Widget |
 |---|---|
@@ -1283,7 +1283,7 @@ Contains all fields of the identification form:
 | `dateIdentified` | `ui.input` + `attach_date_validation(no_future=True)` |
 | `sex` | `ui.select` (`_SEX_OPTIONS`) |
 | `typeStatus` | `build_type_status_field` |
-| `identificationQualifier` | `ui.input` |
+| `qualifier` | `build_choice_field` (the closed list) |
 | `remarks` | `ui.input` |
 
 Buttons: **Cancel** / **Apply to all below** / **Apply**. "Apply to all below" copies the
@@ -1368,12 +1368,28 @@ Build constraint, learned the hard way:
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
 
-### Form card headings
+### Form cards, headings and sections
 
-`card_heading(title)` (`app/ui/card_heading.py`) gives the form cards in Digitize and Records
-their icon: Collecting Event = `place`, blue · Biological Associations = `eco`, green ·
-Identifications and Specimens to be labeled = `label`, black (white in dark mode). In Digitize the first card and the check panel start level.
-Hide a container that has nothing to show: empty, it still takes the parent's gap.
+The look of the collecting event form is the look of every data-entry form (Digitize, its
+Mounting rows and "Set identification" dialog, the Records edit forms):
+
+- **Card heading** — `card_heading(title)` (`card_heading.py`): Specimen = `bug_report`,
+  Identifications / Specimens to be labeled = `label` (all in the text colour), Collecting
+  Event = `place` blue, Biological Associations = `eco` green. The leaf means associations
+  only; Ecology is `forest`.
+- **Framed sections** — `form_section(title, icon)` (`form_section.py`) returns
+  `(header, body)`: accent bar, icon, title, the section's own actions top right, fields in a
+  `field_grid`. Related fields share a section. 8 px between fields and between sections.
+- **One field look** — outlined and dense: `text_field`, `.props("outlined dense")` on selects
+  and numbers, like the custom dropdowns.
+- **Actions** — `boxed_button`, blue; the one filled button is the card's or page's Save.
+- **Seldom-used fields** — `collapsed_section(title, icon, summary_fn)`: starts closed and
+  shows in its header what the hidden fields hold.
+- **No empty space** — no "nothing here yet" lines (the check panel says what is missing).
+  Hide a container that has nothing to show: empty, it still takes the parent's gap. In
+  Digitize the first card and the check panel start level.
+- **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
+  `build_association_entry` (Digitize, Records).
 
 ### Specimen map
 
