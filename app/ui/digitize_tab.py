@@ -386,7 +386,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _show_search_mode(mode)
                 event_sel.set_label(_REUSE_MODES[mode][3])
                 _set_search(state["event_id"] if mode == "reuse" else None)
-                ui.timer(0.25, lambda: event_sel.run_method("showPopup"), once=True)
+                # Cursor and list as soon as the box is on the page. A fixed delay here lost
+                # the first letters typed.
+                ui.run_javascript(f"""(function go(n) {{
+                    const q = getElement({event_sel.id})?.$refs?.qRef;
+                    if (!q || !q.$el.offsetParent) {{
+                        if (n) requestAnimationFrame(() => go(n - 1));
+                        return;
+                    }}
+                    q.focus(); q.showPopup();
+                }})(60)""")
 
             def _on_search_pick(eid) -> None:
                 if _search["quiet"]:
