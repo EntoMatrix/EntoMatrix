@@ -16,6 +16,7 @@ Interaction model (after iNaturalist):
   - Drag handle → resize uncertainty circle, in round steps (so does the slider);
                   the number field takes any exact value
   - Geocoder    → Nominatim search, flies to result
+  - Country / Region / Site → fixed zoom levels, centred on the point
   - Layer ctrl  → Street map | Satellite | Satellite + labels
 
 Satellite + labels: Esri WorldImagery + WorldBoundariesAndPlaces overlay.
@@ -39,6 +40,13 @@ from nicegui import ui
 # good, so such a point is given without an uncertainty instead.
 # Larger than the last step: type it.
 UNCERTAINTY_STEPS = (0, 5, 10, 25, 50, 100, 250, 500, 1000, 1500, 2000, 3000, 5000, 10000)
+
+# Header buttons: label, icon, Leaflet zoom level, tooltip.
+ZOOM_BUTTONS = (
+    ("Country", "public", 6, "Zoom out to the country"),
+    ("Region", "terrain", 10, "Zoom to the region around the point"),
+    ("Site", "place", 15, "Zoom in to the collecting site"),
+)
 
 
 def add_map_assets() -> None:
@@ -139,6 +147,12 @@ def build_map_picker(
     uid = f"mp{sink_id}"
     _RO_INIT = "true" if read_only else "false"   # initial value of the JS `ro` flag
 
+    _zoom_buttons = "".join(
+        f"""<button class="_mp-btn" title="{tip}"
+          onclick="var a=window['_mpapi_{uid}'];if(a)a.zoomTo({level});">
+          <i class="material-icons" style="font-size:1.1rem;">{icon}</i>{label}</button>"""
+        for label, icon, level, tip in ZOOM_BUTTONS)
+
     # ── overlay injected directly into <body> (before <div id="app">) ─────────
     # This ensures position:fixed is relative to the viewport with no
     # Quasar/Vue stacking-context parent anywhere in the ancestor chain.
@@ -199,6 +213,9 @@ def build_map_picker(
         <i class="material-icons" style="font-size:1.1rem;">my_location</i>Re-center
       </button>
       <span style="flex:1;"></span>
+      <span role="group" aria-label="Zoom" style="display:inline-flex; flex-shrink:0; gap:4px; margin-right:12px;">
+        {_zoom_buttons}
+      </span>
       <button onclick="document.getElementById('{uid}ov').style.display='none'"
         style="background:none;border:none;cursor:pointer;
                font-size:20px;line-height:1;padding:4px 8px;
@@ -522,6 +539,9 @@ def build_map_picker(
                 ro = v;
                 if (uncInput)  uncInput.disabled  = v;
                 if (uncSlider) uncSlider.disabled = v;
+            }},
+            zoomTo: function(level) {{     // on the point; without one, where the map is
+                map.setView(marker ? marker.getLatLng() : map.getCenter(), level);
             }},
             recenter: function() {{
                 if (marker) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 12));

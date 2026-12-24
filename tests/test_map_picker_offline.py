@@ -162,3 +162,29 @@ def test_every_step_prints_short():
         printed = format_coords(48.0, 11.0, m).split("±")[1]
         metres = (float(printed[:-2]) * 1000 if printed.endswith("km") else float(printed[:-1]))
         assert metres == m, (m, printed)
+
+
+def test_zoom_buttons_go_to_the_point(offline_page, picker_url):
+    page = offline_page
+    levels = []
+    page.on("request", lambda q: levels.append(int(q.url.split("/")[3]))
+            if "tile.openstreetmap.org" in q.url else None)
+    page.goto(picker_url)
+    page.get_by_role("button", name="open-map").click()
+    expect(page.locator(".leaflet-control-zoom")).to_be_visible()
+    page.wait_for_timeout(500)
+    box = page.locator(".leaflet-container").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def zoom(name, level):
+        page.get_by_role("button", name=name).click()
+        page.wait_for_timeout(900)
+        assert levels[-1] == level
+
+    zoom("Region", 10)                      # works before a point is set
+    zoom("Country", 6)
+    page.mouse.click(cx - 150, cy + 90)
+    for name, level in (("Site", 15), ("Country", 6), ("Region", 10)):
+        zoom(name, level)
+        m = page.locator(".leaflet-marker-icon").first.bounding_box()
+        assert abs(m["x"] + m["width"] / 2 - cx) < 3 and abs(m["y"] + m["height"] / 2 - cy) < 3
