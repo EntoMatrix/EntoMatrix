@@ -642,7 +642,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             _ev_ann: dict = {"h": None}   # the event's annotation handle (None: no event)
             if ev_id is None:
                 ui.label("No collecting event linked.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
                 ev_ce = None
             else:
                 # Shared widget (same form as Digitize); seeded from the snapshot.
@@ -707,7 +707,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 with assoc_col:
                     if not _assoc_rows:
                         ui.label("No associations.").classes("text-sm italic") \
-                            .style("color:var(--tp-base-soft)")
+                            .style("color:var(--tp-base-faint)")
                     for i, a in enumerate(_assoc_rows):
                         with ui.row().classes("items-center gap-2 w-full"):
                             ui.icon("link", size="xs") \

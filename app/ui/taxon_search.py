@@ -318,7 +318,7 @@ _TW_CSS = """
 .imp-table td       { padding:3px 8px;border-bottom:1px solid var(--tp-base-muted);
                       color:var(--tp-base-content);white-space:nowrap; }
 .imp-field          { color:var(--tp-base-soft);font-size:.75rem;font-family:monospace; }
-.imp-null           { color:var(--tp-base-soft); }
+.imp-null           { color:var(--tp-base-faint); }
 .imp-cell-new       { background:rgba(16,185,129,.10); }
 .dark .imp-cell-new { background:rgba(52,211,153,.12); }
 .imp-cell-upd       { background:rgba(251,191,36,.15); }

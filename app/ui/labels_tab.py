@@ -432,7 +432,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     with codes_container:
                         ui.label("No reserved codes.") \
                           .classes("text-sm italic mt-2") \
-                          .style("color:var(--tp-base-soft)")
+                          .style("color:var(--tp-base-faint)")
                     return
                 with codes_container:
                     for b in batches:

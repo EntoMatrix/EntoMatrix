@@ -258,7 +258,7 @@ def index():
         font-size:.72rem; background:rgba(0,0,0,.10);
       }
       .tp-step-chip.active .tp-step-num { background:rgba(255,255,255,.25); }
-      .tp-step-sep { color:var(--tp-base-soft); opacity:.45; padding:0 2px; }
+      .tp-step-sep { color:var(--tp-base-faint); opacity:.45; padding:0 2px; }
       /* Anchoring inside the Digitize tab. Quasar makes every tab panel a scroll
          container (.q-panel-parent overflow:hidden, .q-panel.scroll overflow:auto),
          and position:sticky then sticks to that never-scrolling box, i.e. not at all.
@@ -376,7 +376,7 @@ def index():
       .pq-dlg-editor div    { min-height:1.5em; }
       .pq-dlg-source .q-field__native { font-family:monospace; font-size:.85rem;
                         line-height:1.45; min-height:120px; }
-      .pq-prev-empty  { font-size:.85rem; font-style:italic; color:var(--tp-base-soft); }
+      .pq-prev-empty  { font-size:.85rem; font-style:italic; color:var(--tp-base-faint); }
     </style>
     <script>
     (function(){
@@ -748,7 +748,7 @@ def index():
       .section-label    { font-size:.75rem; font-weight:700; letter-spacing:.1em;
                           text-transform:uppercase; color:var(--tp-base-soft); }
       .event-linked     { color:var(--tp-secondary); font-size:.875rem; font-style:italic; }
-      .event-new        { color:var(--tp-base-soft);  font-size:.875rem; font-style:italic; }
+      .event-new        { color:var(--tp-base-faint);  font-size:.875rem; font-style:italic; }
       /* Quasar dense input / select — make field text and labels readable */
       .q-field__native,
       .q-field__input   { font-size:15px !important; }
@@ -784,7 +784,7 @@ def index():
       .tax-rank       { display:inline-block; width:5.6rem; text-align:right;
                         flex-shrink:0; font-size:.58rem; font-weight:600;
                         text-transform:uppercase; letter-spacing:.07em;
-                        color:var(--tp-base-soft); margin-right:8px; align-self:center; }
+                        color:var(--tp-base-faint); margin-right:8px; align-self:center; }
       /* Flatten the tree's per-level indentation so every name lines up at the same
          column — hierarchy is carried by the rank label + type size (catalogue style),
          not by indentation. Collapse/expand still works via the node arrows. */
@@ -853,11 +853,11 @@ def index():
       .rc-list  { display:flex; flex-direction:column; }
       .rc-list > .rs-row { padding:5px 2px; border-bottom:1px solid var(--tp-base-border); }
       .rc-list > .rs-row:last-child { border-bottom:none; }
-      .rc-empty { font-size:.82rem; color:var(--tp-base-soft); padding:8px 2px; }
+      .rc-empty { font-size:.82rem; color:var(--tp-base-faint); padding:8px 2px; }
       /* scrollbar */
       ::-webkit-scrollbar       { width:5px; height:5px; }
       ::-webkit-scrollbar-track { background:var(--tp-base-muted); }
-      ::-webkit-scrollbar-thumb { background:var(--tp-base-soft); border-radius:3px; }
+      ::-webkit-scrollbar-thumb { background:var(--tp-base-faint); border-radius:3px; }
             /* ── Beetle (ICZN) icon — from Scan230308213350-0001.svg via potrace */
       .iczn-tab .q-tab__label::before {
         content: '';
@@ -1607,7 +1607,7 @@ def index():
                 if not datasets:
                     with _ds_list:
                         ui.label("No datasets added.").classes("text-xs").style(
-                            "color:var(--tp-base-soft)")
+                            "color:var(--tp-base-faint)")
                     return
                 for ds in datasets:
                     with _ds_list:

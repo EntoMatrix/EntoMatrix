@@ -14,7 +14,12 @@ CSS = """
         --tp-base-background:   rgb(245,247,251);
         --tp-base-foreground:   rgb(255,255,255);
         --tp-base-muted:        rgb(226,232,240);
-        --tp-base-soft:         rgb(156,163,175);
+        /* soft: secondary text that is meant to be READ (titles, hints, place/date lines),
+           TaxonPages' own value, >=4.5:1 on both light surfaces.
+           faint: what is meant to recede (empty-state notes, rank labels, separators, X),
+           TaxonPages' scrollbar grey, about 2.5:1. */
+        --tp-base-soft:         rgb(107,114,128);
+        --tp-base-faint:        rgb(156,163,175);
         --tp-base-lighter:      rgb(55,65,81);
         --tp-base-border:       rgb(203,213,225);
         --tp-base-content:      rgb(0,0,0);
@@ -33,6 +38,7 @@ CSS = """
         --tp-base-foreground:   rgb(38,38,38);
         --tp-base-muted:        rgb(48,48,48);
         --tp-base-soft:         rgb(200,200,200);
+        --tp-base-faint:        rgb(200,200,200);
         --tp-base-lighter:      rgb(220,220,220);
         --tp-base-border:       rgb(55,55,55);
         --tp-base-content:      rgb(255,255,255);

@@ -223,6 +223,19 @@ attach_date_validation(inp, allow_interval=True)   # eventDate (range allowed)
 
 ---
 
+### Two greys: read or recede
+
+The palette is TaxonPages' (`theme_tokens.py`; source: `src/assets/css/vars.css` in
+SpeciesFileGroup/taxonpages). Grey text uses one of two tokens, by purpose:
+
+| Token | Light | For |
+|---|---|---|
+| `--tp-base-soft` | `107,114,128` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
+| `--tp-base-faint` | `156,163,175` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, "· new event", rank labels, separators, ✕, scrollbar |
+
+A note that tells the user what to do or what will happen is `soft`, even beside an empty
+list. In dark mode both are the same grey. Never hard-code a grey for text.
+
 ### Auto-fill tiers
 
 Every field in every form falls into exactly one of three tiers. The tier determines how
@@ -392,7 +405,7 @@ is what these render; this table is only the visual vocabulary.
 | glyph | source field | states + colour |
 |---|---|---|
 | `lock` | `confidential` / `event_confidential` | amber `#b45309` — this record's own flag (rules 1–2) |
-| `person_off` | `ExportDecision.recorded_by_state` | `confidential` **red `#dc2626`**; `blocked` amber; `redacted` `var(--tp-base-soft)` (rules 3–4) |
+| `person_off` | `ExportDecision.recorded_by_state` | `confidential` **red `#dc2626`**; `blocked` amber; `redacted` `var(--tp-base-faint)` (rules 3–4) |
 | `question_mark` | `ExportDecision.determination_reasons` | amber — the determination's own certainty (rule 5) |
 
 Three rules govern the set, and they are what keep it from growing into a row of icons:

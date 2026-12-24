@@ -194,7 +194,7 @@ def build_map_picker(
       <button onclick="document.getElementById('{uid}ov').style.display='none'"
         style="background:none;border:none;cursor:pointer;
                font-size:20px;line-height:1;padding:4px 8px;
-               color:var(--tp-base-soft,#9ca3af);">&#x2715;</button>
+               color:var(--tp-base-faint,#9ca3af);">&#x2715;</button>
     </div>
     <!-- shown by _watch when the map has not started -->
     <div id="{uid}err" role="alert" style="

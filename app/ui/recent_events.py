@@ -49,7 +49,7 @@ def build_recent_events_card(session_factory, *, on_use_event) -> dict:
         with body:
             if not items:
                 ui.label("No events yet.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             for it in items:
                 r, specimens = it["row"], it["specimens"]
                 with ui.row().classes("w-full items-start gap-2 no-wrap"):
@@ -79,7 +79,7 @@ def build_recent_events_card(session_factory, *, on_use_event) -> dict:
                                     .style("color:var(--tp-base-soft)")
                         else:
                             ui.label("No specimens yet.").classes("text-sm italic pl-4") \
-                                .style("color:var(--tp-base-soft)")
+                                .style("color:var(--tp-base-faint)")
                     ui.button("Use", icon="input",
                               on_click=lambda _, eid=r.id: on_use_event(eid)) \
                         .props("flat dense no-caps size=sm color=secondary") \

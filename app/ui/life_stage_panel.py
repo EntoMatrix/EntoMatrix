@@ -121,7 +121,7 @@ def build_life_stage_button(
         with rows:
             if not items:
                 ui.label("No life-stage history yet.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             for it in items:
                 with ui.row().classes("items-center gap-2 w-full"):
                     parts = [it["life_stage"], it["basis_of_record"]]

@@ -1069,7 +1069,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             ).classes("text-sm mb-3").style("color:var(--tp-base-soft)")
 
             upload_status = ui.label("No file loaded.").classes("text-sm italic") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             # Which columns the workflow read, and which it ignored. A misspelt or
             # unsupported header is otherwise dropped in silence — "1413 rows loaded"
             # tells the user nothing about whether their localities came with them.

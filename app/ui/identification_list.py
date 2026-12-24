@@ -244,7 +244,7 @@ def build_identification_list(
             if not _dets:
                 ui.label("No identifications yet.") \
                     .classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
                 return
             for i, d in enumerate(_dets):
                 _render_row(i, d)

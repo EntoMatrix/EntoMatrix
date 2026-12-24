@@ -247,7 +247,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
                                 .style("color:#f97316")
                             merge_absorb_label = ui.label("").classes("font-semibold text-sm truncate")
 
-                        ui.icon("arrow_forward").style("color:var(--tp-base-soft); font-size:1.5rem; flex-shrink:0")
+                        ui.icon("arrow_forward").style("color:var(--tp-base-faint); font-size:1.5rem; flex-shrink:0")
 
                         with ui.column().classes("flex-1 gap-1 min-w-0"):
                             ui.label("Kept — receives all references") \
@@ -765,7 +765,7 @@ def _build_vocab_section(session_factory, spec) -> None:
                     ui.label("Absorbed — deleted after merge") \
                         .classes("text-xs uppercase tracking-wide").style("color:#f97316")
                     merge_absorb_label = ui.label("").classes("font-semibold text-sm truncate")
-                ui.icon("arrow_forward").style("color:var(--tp-base-soft); font-size:1.5rem; flex-shrink:0")
+                ui.icon("arrow_forward").style("color:var(--tp-base-faint); font-size:1.5rem; flex-shrink:0")
                 with ui.column().classes("flex-1 gap-1 min-w-0"):
                     ui.label("Kept — receives all references") \
                         .classes("text-xs uppercase tracking-wide").style("color:var(--tp-secondary)")

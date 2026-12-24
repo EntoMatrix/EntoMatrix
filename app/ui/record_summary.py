@@ -91,7 +91,7 @@ _CONSENT_TOOLTIP = {
 _CONSENT_COLOR = {
     "confidential": _PERSON_RED,
     "blocked": _LOCK_AMBER,
-    "redacted": "var(--tp-base-soft)",   # informational, not a restriction — still exported
+    "redacted": "var(--tp-base-faint)",   # informational, not a restriction — still exported
 }
 
 
@@ -318,8 +318,9 @@ CSS = f"""
 .rs-host i  {{ font-style:italic; }}
 .rs-more    {{ font-size:.7rem; opacity:.75; }}
 .rs-badge   {{ font-size:.7rem; padding:0 5px; border-radius:8px; flex-shrink:0;
-               background:var(--tp-base-border); color:var(--tp-base-soft); }}
-.rs-none    {{ font-style:italic; color:var(--tp-base-soft); }}
+               background:var(--tp-base-border); color:var(--tp-base-lighter); }}
+.dark .rs-badge {{ color:var(--tp-base-soft); }}
+.rs-none    {{ font-style:italic; color:var(--tp-base-faint); }}
 /* the padlock sits at the END of the line — absence of a lock means "not withheld" */
 .rs-spacer  {{ flex:1 1 auto; }}
 .rs-lock    {{ font-size:17px; flex-shrink:0; align-self:center; }}

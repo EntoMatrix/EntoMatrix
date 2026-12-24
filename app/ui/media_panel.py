@@ -353,7 +353,7 @@ def build_media_button(
         with gallery:
             if not items:
                 ui.label("No media yet — drop or choose files above.") \
-                    .classes("text-sm italic").style("color:var(--tp-base-soft)")
+                    .classes("text-sm italic").style("color:var(--tp-base-faint)")
             for it in shown:
                 _render_card(it)
 

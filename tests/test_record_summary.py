@@ -131,7 +131,7 @@ class TestConsentBadge:
         tooltip must not say "withheld", and the colour is informational, not a warning."""
         html = rs.consent_badge_html("redacted")
         assert ">person_off<" in html
-        assert "var(--tp-base-soft)" in html
+        assert "var(--tp-base-faint)" in html
         assert "Will be exported with the collector’s name removed" in html
         assert "Withheld" not in html
 

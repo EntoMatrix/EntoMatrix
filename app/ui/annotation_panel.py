@@ -207,7 +207,7 @@ def build_annotation_button(
             if not tags:
                 ui.label("No tags are offered here — add or allow them in Controlled "
                          "Vocabularies.").classes("text-xs italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             for tid in tags:
                 t = terms[tid]
                 with ui.row().classes("items-center gap-2"):

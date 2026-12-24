@@ -113,7 +113,7 @@ _CSS = """<style>
 .dark .ex-fav:hover { background: rgba(56,189,248,.12); }
 .ex-fav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-fav-star { color: #f59e0b; flex-shrink: 0; font-size: 1rem; }
-.ex-fav-empty { font-size: .78rem; color: var(--tp-base-soft, #9ca3af); padding: 2px 6px; line-height: 1.4; }
+.ex-fav-empty { font-size: .78rem; color: var(--tp-base-faint, #9ca3af); padding: 2px 6px; line-height: 1.4; }
 /* flat specimen list — the same two-line record-summary row as the Records picker,
    given the picker's clickable/hover/separator chrome */
 .ex-spec-row { padding: 6px 10px; border-radius: 6px; cursor: pointer;
@@ -133,7 +133,7 @@ _CSS = """<style>
    regardless of the rank word's length (Superfamily vs Family) */
 .ex-rank  { display: inline-block; width: 5.6rem; text-align: right; flex-shrink: 0;
             align-self: center; font-size: .58rem; font-weight: 600;
-            text-transform: uppercase; letter-spacing: .07em; color: var(--tp-base-soft, #9ca3af); }
+            text-transform: uppercase; letter-spacing: .07em; color: var(--tp-base-faint, #9ca3af); }
 .ex-name  { line-height: 1.2; }
 .ex-h-superfamily { margin-top: 20px; }
 .ex-h-superfamily .ex-name { font-size: 1.45rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -458,7 +458,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             ui.html('<div class="ex-tag" style="background:none;padding:0">Disposition</div>')
             if not dispositions:
                 ui.label("No dispositions defined yet.").classes("text-xs italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             else:
                 with ui.row().classes("items-center gap-2 w-full no-wrap"):
                     sel = ui.select({did: name for did, name in dispositions}, label="Disposition") \
@@ -623,7 +623,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
     def _render_taxa(groups):
         if not groups:
             ui.label("No specimens match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             return
         prev: list[str] = []   # header names already printed (catalogue: print on change)
         for g in groups:
@@ -674,7 +674,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
         the Records picker uses; click to open in Records."""
         if not rows:
             ui.label("No specimens match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             return
         for r in rows:
             row = ui.html(rs.explore_row_html(r)).classes("ex-spec-row w-full")
@@ -683,7 +683,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
     def _render_events(evs):
         if not evs:
             ui.label("No events match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             return
         for g in evs:
             exp = ui.expansion().classes("w-full").props("dense")
@@ -787,7 +787,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
         if all(d.total == 0 for _l, d in cohorts):
             with ui.column().classes("gap-1 mt-3"):
                 ui.label("No specimens match.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
                 if can_compare and not compare:
                     ui.label("The searches are combined with AND. To chart each search "
                              "separately, switch to “Compare searches”.") \
