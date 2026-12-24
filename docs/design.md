@@ -1394,17 +1394,26 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
   `build_association_entry` (Digitize, Records).
 
-### Help mode for Darwin Core fields (`dwc_help.py`)
+### Help mode (`dwc_help.py`)
 
 Works like the help of TaxonWorks: the "?" in the header (or Alt+Shift+/, also inside a
-dialog) shades the page, leaves every field that is a Darwin Core term bright and puts a
-bubble on its top left corner. Pointing at a bubble hides the others and shows the official
-definition, up to four examples and a link to `dwc.tdwg.org`. A click on the shaded page, Esc,
-the "?" or the shortcut ends it; the bright fields stay usable. It runs
-in the browser on the fields' labels, so **a new or renamed DwC field needs a line in
-`dwc_help.LABELS`**. The texts are the standard's own (CC BY 4.0), stored in
-`app/static/dwc_terms.json` and built by `scripts/build_dwc_terms.py`, so it works offline.
-Fields that are not Darwin Core (admin. region, Collection) get no badge.
+dialog) shades the page and leaves bright, each with a "?" bubble, everything it can explain.
+Pointing at a bubble hides the others and shows its text. A click on the shaded page, Esc, the
+"?" or the shortcut ends it; the bright fields stay usable. It runs in the browser on the
+visible labels, so **a new or renamed one needs a line in the matching dict**:
+
+| Explained | Dict | Text |
+|---|---|---|
+| Darwin Core field of a form | `LABELS` | official definition, up to four examples, link to `dwc.tdwg.org/list/` |
+| panel standing for a class (Specimen → `MaterialEntity`, Identifications → `Identification`, Collecting Event → `Event`, Place → `dcterms:Location`, Biological Associations → `ResourceRelationship`, Name → `Taxon`) | `CLASSES` | the same, for the class |
+| row of the read-only Records pages | `SHEET_LABELS` | the same |
+| value shown without a label (name, date, collector …) | wrap it in `mark(term, html)` | the same |
+| tab, sub-tab, Digitize mode | `TABS` | our own: what it is for |
+
+The Darwin Core texts are the standard's own (CC BY 4.0), stored in
+`app/static/dwc_terms.json` and built by `scripts/build_dwc_terms.py`, so they work offline.
+What is not Darwin Core (admin. region, Collection) gets no bubble. Bubbles sit on a corner or
+beside a row, never on the text.
 
 ### Specimen map
 

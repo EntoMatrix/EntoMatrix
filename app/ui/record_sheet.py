@@ -16,6 +16,7 @@ import json
 from nicegui import ui
 
 import app.ui.record_summary as rs
+from app.ui.dwc_help import mark
 from app.ui.map_picker import build_map_picker, add_map_assets
 from app.ui.specimen_map import build_specimen_map
 from app.config import get_config
@@ -324,12 +325,10 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
             with ui.column().classes("flex-1 min-w-0 gap-1"):
                 lock = rs.lock_html(own=ev["confidential"])
                 ui.html(f'<div class="rsheet-hero" style="font-size:1.25rem">'
-                        f'{_html.escape(place or "— no locality —")} {lock}</div>')
-                meta = "  ·  ".join(x for x in (
-                    ev["date"], f'leg. {ev["recorded_by"]}' if ev["recorded_by"] else "",
-                    ev["habitat"], ev["protocol"]) if x)
+                        f'{mark("Location", _html.escape(place)) or "— no locality —"} {lock}</div>')
+                meta = _event_meta_html(ev)
                 if meta:
-                    ui.html(f'<div class="rsheet-muted">{_html.escape(meta)}</div>')
+                    ui.html(f'<div class="rsheet-muted">{meta}</div>')
             # Same order as the specimen sheet: Edit, then its print action.
             with ui.row().classes("items-center gap-2 shrink-0"):
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
@@ -409,18 +408,20 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                 # The open-nomenclature qualifier is rendered INTO the name (two-group rule
                 # in taxa._place_qualifier), not as a separate trailing chip — one convention
                 # everywhere a determination is shown (CLAUDE.md §2).
-                name = (rs.name_html(ident["name"], ident["rank"], ident["authorship"],
-                                     ident["qualifier"])
+                name = (mark("scientificName", rs.name_html(
+                            ident["name"], ident["rank"], ident["authorship"], ident["qualifier"]))
                         if ident["name"] else '<span class="rs-none">— no identification —</span>')
-                bits = rs._bits(ident["sex"], ident["count"])
-                typ = f'<span class="rsheet-type">{_html.escape(ident["type_status"])}</span>' \
-                    if ident["type_status"] else ""
+                bits = mark("sex" if ident["sex"] else "individualCount",
+                            rs._bits(ident["sex"], ident["count"]))
+                typ = _type_html(ident["type_status"])
                 ui.html(f'<div class="rsheet-hero">{name} {bits} {typ}</div>')
-                det = rs._det_html(ident["identified_by"], ident["date_identified"])
+                det = mark("identifiedBy",
+                           rs._det_html(ident["identified_by"], ident["date_identified"]))
+                cat = mark("catalogNumber", _html.escape(id_svc.catalog_label(ident["catalog"])))
                 lock = rs.lock_html(own=ident["confidential"], from_event=ident["event_confidential"])
                 consent = rs.consent_badge_html(ident["recorded_by_state"])
                 doubt = rs.identification_doubt_badge_html(ident["determination_reasons"])
-                ui.html(f'<span class="rs-cat">{_html.escape(id_svc.catalog_label(ident["catalog"]))}</span>'
+                ui.html(f'<span class="rs-cat">{cat}</span>'
                         f'  ·  <span class="rsheet-muted">{_html.escape(ident["collection"] or "")}</span>'
                         f'  {det}  {lock}{consent}{doubt}')
             with ui.row().classes("items-center gap-2 shrink-0"):
@@ -493,15 +494,30 @@ def _grid(fields: dict) -> None:
         ui.html(f'<dl class="rsheet-grid">{rows}</dl>')
 
 
+def _event_meta_html(ev: dict) -> str:
+    """Date · collector · habitat · protocol, each present one with its Darwin Core term."""
+    return "  ·  ".join(x for x in (
+        mark("eventDate", _html.escape(ev["date"] or "")),
+        mark("recordedBy", _html.escape(f'leg. {ev["recorded_by"]}' if ev["recorded_by"] else "")),
+        mark("habitat", _html.escape(ev["habitat"] or "")),
+        mark("samplingProtocol", _html.escape(ev["protocol"] or ""))) if x)
+
+
+def _type_html(type_status: str | None) -> str:
+    return mark("typeStatus", f'<span class="rsheet-type">{_html.escape(type_status)}</span>'
+                if type_status else "")
+
+
 def _det_block(dets) -> None:
     for d in dets:
-        name = rs.name_html(d["name"], d["rank"], d["authorship"], d["qualifier"]) \
-            if d["name"] else "—"
-        ty = f' <span class="rsheet-type">{_html.escape(d["type_status"])}</span>' if d["type_status"] else ""
+        name = mark("scientificName", rs.name_html(
+            d["name"], d["rank"], d["authorship"], d["qualifier"])) if d["name"] else "—"
+        ty = " " + _type_html(d["type_status"])
         cur = ' <span class="rs-badge">current</span>' if d["current"] else ""
         meta = "  ·  ".join(x for x in (
-            f'det. {d["by"]}' if d["by"] else "", d["date"] or "") if x)
-        meta_html = f'<div class="rsheet-muted">{_html.escape(meta)}</div>' if meta else ""
+            mark("identifiedBy", _html.escape(f'det. {d["by"]}' if d["by"] else "")),
+            mark("dateIdentified", _html.escape(d["date"] or ""))) if x)
+        meta_html = f'<div class="rsheet-muted">{meta}</div>' if meta else ""
         cls = "rsheet-det cur" if d["current"] else "rsheet-det"
         ui.html(f'<div class="{cls}">{name}{ty}{cur}{meta_html}</div>')
 
@@ -515,7 +531,7 @@ def _ecology_block(assocs, life_stages, ext_ids) -> None:
             f'<div class="rsheet-sublink">🔗 <a href="{_html.escape(e["value"])}" target="_blank" '
             f'rel="noopener">{_html.escape(e["label"] or e["value"])}</a></div>'
             for e in a["ext_ids"])
-        ui.html(f'<div class="rsheet-det">{_html.escape(a["rel"])}{q} '
+        ui.html(f'<div class="rsheet-det">{mark("relationshipOfResource", _html.escape(a["rel"]))}{q} '
                 f'<em>{_html.escape(a["label"])}</em>{links}{a.get("annotations", "")}</div>')
     if life_stages:
         chain = " → ".join(
@@ -556,7 +572,7 @@ def _coord_map(lat, lon, unc) -> None:
     event sheets so the map/copy behaviour is defined once."""
     if lat is None or lon is None:
         return
-    unc_txt = f' ±{int(unc)} m' if unc else ""
+    unc_html = mark("coordinateUncertaintyInMeters", f'±{int(unc)} m' if unc else "")
     # Copy exactly like Specimen Digitization: lat, lon, radius — tab-separated.
     copy_text = f'{lat}\t{lon}\t{"" if unc is None else int(unc)}'
 
@@ -565,7 +581,8 @@ def _coord_map(lat, lon, unc) -> None:
         ui.notify("Coordinates copied", type="positive")
 
     with ui.row().classes("items-center gap-1 mt-1"):
-        ui.html(f'<span class="rsheet-muted">{lat:.5f}, {lon:.5f}{unc_txt}</span>')
+        ui.html(f'<span class="rsheet-muted">{mark("decimalLatitude", f"{lat:.5f}")}, '
+                f'{mark("decimalLongitude", f"{lon:.5f}")} {unc_html}</span>')
         ui.button(icon="content_copy", on_click=_copy).props("flat dense round size=sm") \
             .tooltip("Copy latitude, longitude and radius (tab-separated)")
     # read_only baked in at build time → the dot is locked from init (can't be dragged),
@@ -583,12 +600,10 @@ def _where_block(place, ev) -> None:
     # place is geography only (no date/collector) — those follow on the meta line, so the
     # block never repeats itself. The "open event" link lives beside the card header.
     if place:
-        ui.html(f'<div style="font-size:.9rem">{_html.escape(place)}</div>')
-    meta = "  ·  ".join(x for x in (
-        ev["date"], f'leg. {ev["recorded_by"]}' if ev["recorded_by"] else "",
-        ev["habitat"], ev["protocol"]) if x)
+        ui.html(f'<div style="font-size:.9rem">{mark("Location", _html.escape(place))}</div>')
+    meta = _event_meta_html(ev)
     if meta:
-        ui.html(f'<div class="rsheet-muted mt-1">{_html.escape(meta)}</div>')
+        ui.html(f'<div class="rsheet-muted mt-1">{meta}</div>')
     _coord_map(ev["lat"], ev["lon"], ev["unc"])
 
 

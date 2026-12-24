@@ -1,6 +1,7 @@
 """The shared form parts in a real browser: what is typed in the framed sections arrives in
 the state the save paths read, and a closed section says what it holds."""
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -169,7 +170,7 @@ def test_closed_details_say_what_they_hold(page):
 
 
 def test_every_mapped_label_has_an_official_text():
-    assert {*dwc_help.LABELS.values(), "scientificName"} == set(dwc_help.TERMS)
+    assert dwc_help.USED == set(dwc_help.TERMS)
     assert all(t["definition"] for t in dwc_help.TERMS.values())
 
 
@@ -183,7 +184,7 @@ def test_help_mode_explains_the_fields(page):
     expect(pop).to_contain_text("The number of individuals present")
     expect(page.locator(".dwc-bubble[data-dwc=preparations]")).to_have_css("opacity", "0")
     link = pop.get_by_role("link")
-    expect(link).to_have_attribute("href", "https://dwc.tdwg.org/terms/#dwc:individualCount")
+    expect(link).to_have_attribute("href", "https://dwc.tdwg.org/list/#dwc_individualCount")
     link.hover()
     page.wait_for_timeout(400)
     expect(pop).to_be_visible()                              # the link can be reached
@@ -200,3 +201,39 @@ def test_help_mode_explains_the_fields(page):
     expect(shade).to_be_visible()
     page.keyboard.press("Escape")
     expect(shade).to_have_count(0)
+
+
+def test_help_mode_explains_panels_and_unlabelled_values(page):
+    page.evaluate("""() => {
+        document.body.insertAdjacentHTML('afterbegin', `
+          <div style="padding:40px"><div class="rsheet-hd">Specimens (3)</div>
+          <dl class="rsheet-grid"><dt>Life stage</dt><dd>adult</dd></dl>
+          <span data-dwc-term="eventDate">2024-08-10</span>
+          <div class="seg-btn"><i>grid_view</i>Mounting Session</div></div>`);
+        dwcHelp.toggle(); }""")
+    pop = page.locator("#dwc-pop")
+    for term, title, anchor in (("MaterialEntity", "dwc:MaterialEntity (class)", "dwc_MaterialEntity"),
+                                ("lifeStage", "dwc:lifeStage", "dwc_lifeStage"),
+                                ("eventDate", "dwc:eventDate", "dwc_eventDate")):
+        page.locator(f".dwc-bubble[data-dwc={term}]").first.hover()
+        expect(pop.locator("b")).to_have_text(title)
+        expect(pop.get_by_role("link")).to_have_attribute(
+            "href", f"https://dwc.tdwg.org/list/#{anchor}")
+        page.mouse.move(0, 0)
+        expect(pop).to_be_hidden()
+    page.locator(".dwc-bubble[data-dwc='tab:Mounting Session']").hover()
+    expect(pop).to_contain_text("print queue")
+    expect(pop.get_by_role("link")).to_have_count(0)
+
+
+def test_every_tab_and_mode_is_explained():
+    source = (Path(dwc_help.__file__).parent / "main.py").read_text("utf-8")
+    tabs = re.findall(r'ui\.tab\("\w+",\s*label="([^"]+)"', source)
+    modes = re.findall(r'\("(?:standard|mounting|visiting)",\s*"([^"]+)"', source)
+    assert len(modes) == 3 and set(tabs + modes) == set(dwc_help.TABS)
+
+
+def test_mark_keeps_nothing_as_nothing_and_refuses_an_unknown_term():
+    assert dwc_help.mark("eventDate", "") == ""
+    with pytest.raises(ValueError):
+        dwc_help.mark("eventdate", "x")

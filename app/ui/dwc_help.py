@@ -1,11 +1,16 @@
-"""Help mode: the "?" in the header marks every Darwin Core field; pointing at one shows the
-standard's own definition, examples and a link to its entry in the Darwin Core reference.
+"""Help mode: the "?" in the header marks every Darwin Core field, every panel that stands for
+a Darwin Core class, and the tabs and modes. Pointing at a tab says what it is for (``TABS``);
+pointing at a field or panel shows the standard's own definition, examples and a
+link to its entry in the official list of terms.
 
 All of it runs in the browser, on the labels the fields carry, so a form needs nothing
 extra. It works like the help of TaxonWorks (app/assets/javascripts/workbench/help.js and
 stylesheets/base/help.scss @ 897f385): shaded page, bright fields with a bubble each, one
-text at a time, a click beside the fields or Alt+Shift+/ ends it. ``LABELS`` maps a label to its term; ``app/static/dwc_terms.json`` holds the official
-texts (rebuild it with ``scripts/build_dwc_terms.py`` after adding a term here).
+text at a time, a click beside the fields or Alt+Shift+/ ends it. ``LABELS`` maps a field's
+label to its term, ``SHEET_LABELS`` a row of the read-only Records pages, ``CLASSES`` a panel
+heading to its class; a value shown without a label carries its term itself (``mark``).
+``app/static/dwc_terms.json`` holds the official texts (rebuild it with
+``scripts/build_dwc_terms.py`` after adding a term here).
 """
 from __future__ import annotations
 
@@ -36,14 +41,91 @@ verbatimLabel verbatimLocality
 """.split()
 
 LABELS = {**_LABELS, **{t: t for t in _TERMS}}
+
+# Rows of the read-only specimen and event pages in Records (record_sheet.py).
+SHEET_LABELS = {
+    "Preparation": "preparations",
+    "Life stage": "lifeStage",
+    "Disposition": "disposition",
+    "Basis of record": "basisOfRecord",
+    "Other catalog #s": "otherCatalogNumbers",
+    "Remarks": "materialEntityRemarks",
+    "Country": "country",
+    "State / province": "stateProvince",
+    "County": "county",
+    "Municipality": "municipality",
+    "Island": "island",
+    "Elevation": "minimumElevationInMeters",
+    "Verbatim elevation": "verbatimElevation",
+    "Verbatim locality": "verbatimLocality",
+    "Verbatim date": "verbatimEventDate",
+}
+# Panel headings, in lower case and without a count → the class whose terms the panel holds.
+CLASSES = {
+    "specimen": "MaterialEntity",
+    "specimens": "MaterialEntity",
+    "specimens to be labeled": "MaterialEntity",
+    "in the collection": "MaterialEntity",
+    "identifications": "Identification",
+    "set identification": "Identification",
+    "name": "Taxon",
+    "collecting event": "Event",
+    "place": "Location",
+    "location": "Location",
+    "biological associations": "ResourceRelationship",
+}
+# What each tab and Digitize mode is for, by its label.
+TABS = {
+    "Specimen Digitization": "Enter new specimens with their identification, collecting event "
+        "and biological associations.",
+    "Standard": "One new specimen for your own collection. It gets one of the identifier labels "
+        "you printed beforehand: choose its number, pin the label, save. Nothing is added to "
+        "the print queue.",
+    "Mounting Session": "Several freshly mounted specimens from the same collecting event that "
+        "have no labels yet. Each row is one specimen. The app assigns the numbers, and saving "
+        "puts all their labels (data, identifier, identification) in the print queue.",
+    "Digitize other Collection": "A specimen that belongs to another collection, for example one "
+        "you studied there or have on loan. Choose the collection that holds it. Its number may "
+        "stay empty, but then it is never exported to TaxonWorks. No labels are printed.",
+    "Records": "Look up, correct or reprint one specimen or collecting event that is already "
+        "saved.",
+    "Explore": "Search and filter the whole database: as a checklist, as events, on a map or "
+        "as statistics.",
+    "Import": "Bring in records from a CSV file, one by one or all together.",
+    "Import & Assign": "For specimens in the drawer whose data are in a table. Find the row that "
+        "belongs to the specimen in your hand, give it a printed identifier label and save. Rows "
+        "you never pick are not imported.",
+    "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
+        "listed; nothing is saved until you start the import. Specimens need a catalog number.",
+    "Batch tools": "Change many specimens at once: set their disposition or move them to another "
+        "collection.",
+    "Taxonomy": "The names in your database as a tree, with their synonyms.",
+    "Labels": "The print queue, new identifier labels, and identification labels without a "
+        "specimen.",
+    "TaxonWorks": "Compare your records with TaxonWorks and export the new ones.",
+    "Controlled Vocabularies": "The lists behind the choice fields: people, collections, "
+        "places, preparations and more. Correct entries or merge duplicates.",
+}
+# Terms given to ``mark`` or found by a placeholder, beyond those above.
+_UNLABELLED = {"scientificName"}
+USED = {*LABELS.values(), *SHEET_LABELS.values(), *CLASSES.values(), *_UNLABELLED}
+
+
+def mark(term: str, html: str) -> str:
+    """``html`` — a value shown without a label — carrying its term; nothing stays nothing."""
+    if term not in USED:
+        raise ValueError(f"{term} has no text in dwc_terms.json")
+    return f'<span data-dwc-term="{term}">{html}</span>' if html else ""
+
+
 TERMS = json.loads(
     (Path(__file__).parents[1] / "static" / "dwc_terms.json").read_text("utf-8"))["terms"]
 
 HEAD_HTML = """<style>
 #dwc-shade { position: fixed; inset: 0; z-index: 9400; background: #222; opacity: .6; }
 .dwc-help .dwc-help-btn { background: var(--tp-secondary) !important; color: #fff !important; }
-.dwc-bubble { position: fixed; z-index: 9410; width: 20px; height: 20px; border-radius: 50%;
-              font: 700 12px/20px sans-serif; text-align: center; cursor: help;
+.dwc-bubble { position: fixed; z-index: 9410; width: 16px; height: 16px; border-radius: 50%;
+              font: 700 11px/16px sans-serif; text-align: center; cursor: help;
               background: var(--tp-secondary); color: #fff; transition: opacity .1s; }
 .dwc-pop-open .dwc-bubble:not(.dwc-bubble-on) { opacity: 0; }
 .dwc-pop-open .q-tooltip { display: none; }
@@ -62,6 +144,7 @@ window.dwcHelp = (function(){
   const DATA = __DATA__, root = document.documentElement;
   const PLACEHOLDERS = ['Enter genus', 'Type plant', 'Correct the taxon']
     .map(t => `input[placeholder^="${t}"]`).join(', ');
+  const HEADINGS = '.section-label, .ce-title, .rsheet-hd';
   let shade, pop, timer, hideTimer, current, bubbles = new Map();
 
   function fields(){
@@ -71,9 +154,30 @@ window.dwcHelp = (function(){
     document.querySelectorAll('.q-field__label, .pf-selected-label').forEach(l => {
       const t = l.textContent.trim();
       if (Object.hasOwn(DATA.labels, t)) put(l, DATA.labels[t]); });
+    document.querySelectorAll('.rsheet-grid dt').forEach(l => {
+      const t = l.textContent.trim();
+      if (Object.hasOwn(DATA.sheet, t)) found.set(l, DATA.sheet[t]); });
+    document.querySelectorAll(HEADINGS).forEach(l => {
+      const t = l.textContent.trim().toLowerCase().replace(/ \\(\\d+\\)$/, '');
+      if (Object.hasOwn(DATA.classes, t)) found.set(l, DATA.classes[t]); });
+    document.querySelectorAll('.q-tab, .seg-btn').forEach(e => {   // text = icon name + label
+      const t = Object.keys(DATA.tabs).find(k => e.textContent.trim().endsWith(k));
+      if (t) found.set(e, 'tab:' + t); });
+    document.querySelectorAll('[data-dwc-term]').forEach(e => found.set(e, e.dataset.dwcTerm));
     document.querySelectorAll(PLACEHOLDERS).forEach(i => put(i, 'scientificName'));
     found.delete(null);
     return found;
+  }
+  // A heading spans its panel, a row is label + value: what is lit is the text itself.
+  function box(f){
+    if (f.matches(HEADINGS)) {
+      const range = document.createRange(); range.selectNodeContents(f);
+      return range.getBoundingClientRect();
+    }
+    const r = f.getBoundingClientRect();
+    if (f.tagName !== 'DT') return r;
+    const v = f.nextElementSibling.getBoundingClientRect();
+    return new DOMRect(r.left, r.top, v.right - r.left, Math.max(r.bottom, v.bottom) - r.top);
   }
   // Not behind the header, a sticky bar or a dialog, nor scrolled out of the window.
   function inSight(f, r){
@@ -90,8 +194,8 @@ window.dwcHelp = (function(){
     const holes = [], seen = new Set();
     const hole = r => holes.push(`M${r.left} ${r.top}H${r.right}V${r.bottom}H${r.left}Z`);
     for (const [f, term] of fields()) {
-      const r = f.getBoundingClientRect();
-      if (!inSight(f, r)) continue;
+      const r = box(f);
+      if (!inSight(f, f.tagName === 'DT' ? f.getBoundingClientRect() : r)) continue;
       seen.add(f); hole(r);
       let b = bubbles.get(f);
       if (!b) {
@@ -101,7 +205,12 @@ window.dwcHelp = (function(){
         document.body.append(b); bubbles.set(f, b);
       }
       b.dataset.dwc = term;
-      b.style.left = (r.left - 9) + 'px'; b.style.top = (r.top - 9) + 'px';
+      const [x, y] = f.matches('.q-tab, .seg-btn') ? [r.right - 15, r.top - 5]
+        : f.matches(HEADINGS) ? [r.right - 3, r.top - 11]
+        : f.tagName === 'DT' ? [r.left - 17, (r.top + r.bottom) / 2 - 8]
+        : f.matches('[data-dwc-term]') ? [r.left - 8, r.top - 12]     // plain text: stay off it
+        : [r.left - 8, r.top - 8];
+      b.style.left = x + 'px'; b.style.top = y + 'px';
     }
     for (const [f, b] of bubbles) if (!seen.has(f)) {
       b.remove(); bubbles.delete(f); if (f === current) hide(); }
@@ -119,7 +228,8 @@ window.dwcHelp = (function(){
   // Late enough to reach the link in the box.
   function leave(){ clearTimeout(hideTimer); hideTimer = setTimeout(hide, 250); }
   function show(f){
-    const b = bubbles.get(f), term = b.dataset.dwc, d = DATA.terms[term];
+    const b = bubbles.get(f), term = b.dataset.dwc, d = DATA.terms[term],
+          tab = term.startsWith('tab:') && term.slice(4);
     hide();
     if (!pop) {
       pop = document.createElement('div'); pop.id = 'dwc-pop'; document.body.append(pop);
@@ -129,21 +239,24 @@ window.dwcHelp = (function(){
     const line = (tag, text, cls) => { const e = document.createElement(tag);
       e.textContent = text; if (cls) e.className = cls; pop.append(e); return e; };
     pop.replaceChildren();
-    line('b', 'dwc:' + term);
-    line('p', d.definition);
-    if (d.examples) {
+    line('b', tab || d.prefix + ':' + term + (/^[A-Z]/.test(term) ? ' (class)' : ''));
+    line('p', tab ? DATA.tabs[tab] : d.definition);
+    if (!tab && d.examples) {
       const all = d.examples.split(/; (?=`)/);
       line('p', 'Examples: ' + all.slice(0, 4).join('; ').replaceAll('`', '')
                 + (all.length > 4 ? ' …' : ''), 'ex');
     }
-    const a = line('a', 'Darwin Core reference ↗');
-    a.href = 'https://dwc.tdwg.org/terms/#dwc:' + term; a.target = '_blank'; a.rel = 'noopener';
+    if (!tab) {
+      const a = line('a', 'Darwin Core list of terms ↗');
+      a.href = 'https://dwc.tdwg.org/list/#' + d.prefix + '_' + term;
+      a.target = '_blank'; a.rel = 'noopener';
+    }
     pop.style.display = 'block'; current = f;
     b.classList.add('dwc-bubble-on'); root.classList.add('dwc-pop-open');
     place();
   }
   function place(){
-    const r = current.getBoundingClientRect(), h = pop.offsetHeight;
+    const r = box(current), h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
     pop.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + 'px';
   }
@@ -168,4 +281,4 @@ window.dwcHelp = (function(){
   return { toggle };
 })();
 </script>""".replace("__DATA__", json.dumps(
-    {"labels": LABELS, "terms": TERMS}, ensure_ascii=False).replace("</", "<\\/"))
+    {"labels": LABELS, "sheet": SHEET_LABELS, "classes": CLASSES, "tabs": TABS, "terms": TERMS}, ensure_ascii=False).replace("</", "<\\/"))

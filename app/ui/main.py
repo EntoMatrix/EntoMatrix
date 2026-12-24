@@ -912,7 +912,7 @@ def index():
                 ui.button(icon="help_outline")
                 .props("flat round dense").classes("dwc-help-btn")
                 .style("color:rgb(156,163,175)")
-                .tooltip("Explain the Darwin Core fields (Alt+Shift+/)")
+                .tooltip("Explain this page: tabs, panels and Darwin Core fields (Alt+Shift+/)")
                 .on("click", js_handler="() => window.dwcHelp.toggle()")
             )
             (

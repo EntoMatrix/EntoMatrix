@@ -10,24 +10,23 @@ import json
 import sys
 from pathlib import Path
 
-from app.ui.dwc_help import LABELS
+from app.ui.dwc_help import USED
 
 OUT = Path(__file__).parents[1] / "app" / "static" / "dwc_terms.json"
-NAMESPACE = "http://rs.tdwg.org/dwc/terms/"
+NAMESPACES = {"dwc": "http://rs.tdwg.org/dwc/terms/", "dcterms": "http://purl.org/dc/terms/"}
 
 
 def build(csv_path: str) -> dict:
-    needed = {*LABELS.values(), "scientificName"}
     terms = {}
     with open(csv_path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             name = row["term_localName"]
-            if (name in needed and row["status"] == "recommended"
-                    and row["term_iri"] == NAMESPACE + name):
-                terms[name] = {"definition": row["definition"], "examples": row["examples"],
+            prefix = next((p for p, ns in NAMESPACES.items() if row["term_iri"] == ns + name), None)
+            if name in USED and row["status"] == "recommended" and prefix:
+                terms[name] = {"prefix": prefix, "definition": row["definition"], "examples": row["examples"],
                                "issued": row["issued"]}
-    if needed - set(terms):
-        sys.exit(f"not in Darwin Core: {sorted(needed - set(terms))}")
+    if USED - set(terms):
+        sys.exit(f"not in Darwin Core: {sorted(USED - set(terms))}")
     return {"source": "https://github.com/tdwg/dwc vocabulary/term_versions.csv, CC BY 4.0",
             "terms": dict(sorted(terms.items()))}
 
