@@ -254,6 +254,30 @@ def test_detect_is_disabled_without_usable_coordinates_and_says_why(form_page):
     why("No latitude and longitude set")
 
 
+def test_clear_empties_the_whole_place_section_and_nothing_else(form_page):
+    page = form_page
+    page.get_by_label("latitude").fill("47.2")
+    page.get_by_label("longitude").fill("9.9")
+    page.get_by_role("button", name="Detect location").click()
+    expect(page.get_by_text("Location fields filled")).to_be_visible()
+    for label in ("uncertainty m", "elev min m", "elev max m"):
+        page.get_by_label(label).fill("100")
+    page.get_by_label("locality", exact=True).fill("Sonntag")
+    page.get_by_label("verbatimLocality").fill("Sonntag, Alpe")
+    page.get_by_label("eventDate", exact=True).fill("2026-07-01")
+    page.get_by_label("fieldNumber").fill("F1")
+
+    page.get_by_role("button", name="Clear").click()
+    page.wait_for_timeout(500)
+    for label in ("latitude", "longitude", "uncertainty m", "elev min m", "elev max m",
+                  "locality", "verbatimLocality", "municipality"):
+        expect(page.get_by_label(label, exact=True)).to_have_value("")
+    page.get_by_role("button", name="show").click()
+    expect(page.locator("#log, body")).to_contain_text("-|-|-|-|-|-")
+    expect(page.get_by_label("eventDate", exact=True)).to_have_value("2026-07-01")
+    expect(page.get_by_label("fieldNumber")).to_have_value("F1")
+
+
 def _while_disconnected(page, act):
     page.evaluate("window.socket.disconnect()")
     act()

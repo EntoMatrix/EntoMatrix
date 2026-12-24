@@ -453,15 +453,18 @@ def build_collecting_event_form(
             .tooltip("Open map to pick coordinates")
         )
 
-        def _clear_map_coords():
+        def _clear_place():
+            """Empty the whole Place section (and only it), with the marker."""
             _map["clear"]()
-            lat_in.value = lon_in.value = uncert_in.value = ""
+            _load_place(dict.fromkeys(PLACE_FIELDS))
+            for _icon in (*_geocode_ok_icons, _state_warn, _county_warn, _muni_warn):
+                _icon.classes(add="hidden")
             _fire_edit()
 
         _clear_coords_btn = (
-            ui.button("Clear", icon="clear", on_click=_clear_map_coords)
+            ui.button("Clear", icon="clear", on_click=_clear_place)
             .props("flat dense size=sm")
-            .tooltip("Remove marker and clear coordinate fields")
+            .tooltip("Empty all fields of this section and remove the marker")
         )
 
         def _coords_problem() -> str:

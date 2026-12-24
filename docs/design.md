@@ -539,7 +539,8 @@ dialogs would otherwise be the first to say.
 
 **Four framed sections** (`_section(title, icon)`: accent bar, icon, title, own actions top
 right). *Place* spans the width: coordinates, then country … municipality, then locality |
-verbatimLocality | island; Map / Clear / Detect location sit in its header. Below it, three
+verbatimLocality | island; Map / Clear / Detect location sit in its header. Clear empties
+the whole section (every `PLACE_FIELDS` field and the marker), and nothing outside it. Below it, three
 equal columns: *Date*, *Ecology* (habitat, samplingProtocol), *Recorded by* (recordedBy,
 fieldNumber). `verbatimLabel`, Confidential and the caller's buttons share the last line.
 Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
