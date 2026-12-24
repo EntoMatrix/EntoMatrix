@@ -572,7 +572,8 @@ field is visible until one is clicked; clicking the active one again closes it.
 nothing. Otherwise a chip names the source: *Linked to #99* (filled, with the event's summary
 line below the title), *Copied from #99*, *Locality from #99*. Clicking it opens that event in
 Records, except over unsaved changes there. The locality chip goes as soon as the place no
-longer matches. No "· text" status notes beside a title: a state worth showing gets a chip.
+longer matches. A linked event is reloaded whenever it changes elsewhere (`_sync_linked`), also
+just before detaching, so a copy never carries outdated values. No "· text" status notes beside a title: a state worth showing gets a chip.
 
 Switching from one reused event to another unlocks the form before loading: a locked
 dropdown refuses to be emptied and would keep the first event's value.

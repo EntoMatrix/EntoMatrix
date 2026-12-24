@@ -344,16 +344,26 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 finally:
                     _search["quiet"] = False
 
-            def _refresh_search() -> None:
+            def _sync_linked() -> None:
+                """Keep a linked event as it is in the database. It is shown read-only here
+                but can be edited elsewhere (its chip opens it in Records); stale fields
+                would be copied by "Detach & copy to edit"."""
                 linked = state["event_id"]
-                if linked is not None and \
-                        _with_session(lambda s: svc.get_event(s, linked)) is None:
+                if linked is None:
+                    return
+                current = _with_session(lambda s: _read_event(s, linked))
+                if current is None:
                     _close_search()
                     _select_event(None)         # deleted or merged away elsewhere
                     _set_origin(None)
                     ui.notify("The reused event no longer exists. Its data stay in the form "
                               "as a new event.", type="warning", multi_line=True)
-                elif _search["mode"] is not None:
+                elif current != state["event_loaded"]:
+                    _select_event(linked)
+
+            def _refresh_search() -> None:
+                _sync_linked()
+                if _search["mode"] is not None:
                     _set_search(event_sel.value)
 
             def _show_search_mode(mode) -> None:
@@ -437,6 +447,44 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
             _refreshers["person_opts"] = _refresh_person_opts
 
+            def _read_event(s, eid: int):
+                """(form snapshot, summary line, number of specimens), or None if it is gone."""
+                ev = svc.get_event(s, eid)
+                if ev is None:
+                    return None
+                # Snapshot everything inside the session; `ev` is detached
+                # after _with_session closes (lazy recorded_by_person would
+                # raise DetachedInstanceError). The widget's load() blanks
+                # None and stringifies numerics.
+                snapshot = {
+                    "country":                          ev.country_obj.name if ev.country_obj else None,
+                    "country_iso":                      ev.country_obj.iso_code if ev.country_obj else None,
+                                    "state_province":                   ev.state_province_obj.name if ev.state_province_obj else None,
+                    "state_province_iso":               ev.state_province_obj.iso_code if ev.state_province_obj else None,
+                    "administrative_region":            ev.administrative_region_obj.name if ev.administrative_region_obj else None,
+                    "county":                           ev.county_obj.name if ev.county_obj else None,
+                    "municipality":                     ev.municipality,
+                    "island":                           ev.island_obj.name if ev.island_obj else None,
+                    "locality":                         ev.locality,
+                    "verbatim_locality":                ev.verbatim_locality,
+                    "event_date":                       ev.event_date,
+                    "verbatim_event_date":              ev.verbatim_event_date,
+                    "decimal_latitude":                 ev.decimal_latitude,
+                    "decimal_longitude":                ev.decimal_longitude,
+                    "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters,
+                    "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters,
+                    "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters,
+                    "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
+                    "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
+                    "field_number":                     ev.field_number,
+                    "verbatim_label":                   ev.verbatim_label,
+                    "recorded_by": ev.recorded_by_person.full_name if ev.recorded_by_person else None,
+                    "confidential": ev.confidential,
+                }
+                preview = format_event_preview_html(ev)
+                n_shared = ev_svc.count_co_at_event(s, eid)
+                return snapshot, preview, n_shared
+
             def _select_event(eid):
                 if eid is None:
                     # Unlinked: its data stay in the form, as a copy.
@@ -446,48 +494,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     ce["set_readonly"](False)
                     _hide_reuse_banner()
                     return
-                def _load_event(s):
-                    ev = svc.get_event(s, eid)
-                    if ev is None:
-                        return None
-                    # Snapshot everything inside the session; `ev` is detached
-                    # after _with_session closes (lazy recorded_by_person would
-                    # raise DetachedInstanceError). The widget's load() blanks
-                    # None and stringifies numerics.
-                    snapshot = {
-                        "country":                          ev.country_obj.name if ev.country_obj else None,
-                        "country_iso":                      ev.country_obj.iso_code if ev.country_obj else None,
-                                        "state_province":                   ev.state_province_obj.name if ev.state_province_obj else None,
-                        "state_province_iso":               ev.state_province_obj.iso_code if ev.state_province_obj else None,
-                        "administrative_region":            ev.administrative_region_obj.name if ev.administrative_region_obj else None,
-                        "county":                           ev.county_obj.name if ev.county_obj else None,
-                        "municipality":                     ev.municipality,
-                        "island":                           ev.island_obj.name if ev.island_obj else None,
-                        "locality":                         ev.locality,
-                        "verbatim_locality":                ev.verbatim_locality,
-                        "event_date":                       ev.event_date,
-                        "verbatim_event_date":              ev.verbatim_event_date,
-                        "decimal_latitude":                 ev.decimal_latitude,
-                        "decimal_longitude":                ev.decimal_longitude,
-                        "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters,
-                        "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters,
-                        "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters,
-                        "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
-                        "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
-                        "field_number":                     ev.field_number,
-                        "verbatim_label":                   ev.verbatim_label,
-                        "recorded_by": ev.recorded_by_person.full_name if ev.recorded_by_person else None,
-                        "confidential": ev.confidential,
-                    }
-                    preview = format_event_preview_html(ev)
-                    n_shared = ev_svc.count_co_at_event(s, eid)
-                    return snapshot, preview, n_shared
-
-                loaded = _with_session(_load_event)
+                loaded = _with_session(lambda s: _read_event(s, eid))
                 if loaded is None:
                     return
                 snapshot, ev_preview, ev_n = loaded
-                state["event_n"] = ev_n
+                state["event_loaded"] = loaded      # what the form shows; see _sync_linked
                 # Unlock first: a locked dropdown refuses to be emptied, so switching from one
                 # reused event to another would keep the first one's collector / habitat
                 # wherever the second has none.
@@ -763,12 +774,18 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             event_banner.clear()
 
         def _detach_to_edit():
-            _close_search()
-            source = state["event_id"]
-            state["event_id"] = None
-            ce["set_readonly"](False)
-            _hide_reuse_banner()
-            _set_origin("copy", source)
+            # In the card's context: a reload replaces the banner holding the clicked button,
+            # and nothing can be sent to the browser from a deleted button's context.
+            with event_card:
+                _sync_linked()          # copy the event as it is now, not as it was when linked
+                _close_search()
+                source = state["event_id"]
+                if source is None:
+                    return              # deleted meanwhile: already let go, with a notice
+                state["event_id"] = None
+                ce["set_readonly"](False)
+                _hide_reuse_banner()
+                _set_origin("copy", source)
 
         def _show_reuse_banner(eid: int, n: int):
             event_banner.clear()
