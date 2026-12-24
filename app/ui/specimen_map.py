@@ -50,19 +50,32 @@ HEAD_HTML = """<style>
 <script>
 window.spMap = (function () {
   var maps = {}, views = {};       // element id -> map; key -> last view of the same points
+  var pending = {}, timer = null;  // maps whose page part is not there yet
   function emit(el, name, detail) { el.dispatchEvent(new CustomEvent(name, {detail: detail})); }
 
   function draw(id, o) {
     Object.keys(maps).forEach(function (k) {        // maps whose page part was replaced
       if (!maps[k].getContainer().isConnected) { maps[k].remove(); delete maps[k]; }
     });
-    var tries = 0;
-    (function start() {
-      var el = document.getElementById(id);
-      if (el && window.L && L.MarkerClusterGroup && window.tpTileLayers) { watch(el, id, o); return; }
-      if (++tries < 100) { setTimeout(start, 50); return; }
-      if (el) el.textContent = 'The map could not start. Reload the page (F5).';
-    })();
+    pending[id] = {o: o, since: 0};
+    var ids = Object.keys(pending);                 // the newest 20; older ones are replaced
+    while (ids.length > 20) delete pending[ids.shift()];
+    start();
+  }
+
+  // A hidden main tab is not in the document at all, so its map can wait here for long.
+  function start() {
+    clearTimeout(timer);
+    Object.keys(pending).forEach(function (id) {
+      var el = document.getElementById(id), p = pending[id];
+      if (!el) return;
+      p.since = p.since || Date.now();
+      if (window.L && L.MarkerClusterGroup && window.tpTileLayers) watch(el, id, p.o);
+      else if (Date.now() - p.since < 5000) return;
+      else el.textContent = 'The map could not start. Reload the page (F5).';
+      delete pending[id];
+    });
+    if (Object.keys(pending).length) timer = setTimeout(start, 100);
   }
 
   // Leaflet needs a size: a map in a hidden tab is built when it is first shown.
@@ -73,15 +86,23 @@ window.spMap = (function () {
       if (!el.clientWidth || !el.clientHeight) return;
       if (maps[id]) maps[id].invalidateSize(); else build(el, id, o);
     }).observe(el);
+    // On `el`, once: the map in it is built anew when a hidden tab comes back.
+    el.addEventListener('mouseleave', function () {
+      if (!o.wheel && maps[id]) maps[id].scrollWheelZoom.disable();
+    });
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('.sp-open');
+      if (b) emit(el, 'spopen', Number(b.dataset.id));
+    });
   }
 
   function build(el, id, o) {
+    el.replaceChildren();
     var box = el.appendChild(document.createElement('div'));
     var map = maps[id] = L.map(box, {worldCopyJump: true, maxZoom: 18, scrollWheelZoom: o.wheel});
     map.attributionControl.setPrefix(false);
     if (!o.wheel) {      // a small map in a long page must not catch the scrolling
       map.on('click', function () { map.scrollWheelZoom.enable(); });
-      el.addEventListener('mouseleave', function () { map.scrollWheelZoom.disable(); });
     }
     var layers = tpTileLayers();
     (layers[o.layer] || layers.street).addTo(map);
@@ -92,6 +113,7 @@ window.spMap = (function () {
     var dot = L.divIcon({className: 'sp-dot', iconSize: [12, 12]});
     var group = L.markerClusterGroup({
       maxClusterRadius: 14, showCoverageOnHover: false,
+      zoomToBoundsOnClick: false, spiderfyOnMaxZoom: false,        // see clusterclick
       iconCreateFunction: function (c) {
         var n = String(c.getChildCount());               // wider from 100 on
         return L.divIcon({className: 'sp-group', iconSize: [22 + 7 * Math.max(0, n.length - 2), 22],
@@ -100,7 +122,16 @@ window.spMap = (function () {
     group.addLayers(o.points.map(function (p) {
       return L.marker([p[1], p[2]], {icon: dot, spId: p[0], spRadius: p[3]});
     }));
-    var bounds = group.getBounds();
+    function withRadii(markers) {
+      var b = L.latLngBounds([]);
+      markers.forEach(function (m) {
+        b.extend(m.options.spRadius > 0 ? truePoint(m).toBounds(2 * m.options.spRadius)
+                                        : truePoint(m));
+      });
+      return b;
+    }
+    // A fanned-out dot is drawn beside its place.
+    function truePoint(m) { return m._preSpiderfyLatlng || m.getLatLng(); }
     // How exact a dot is: always shown for one place, else for the dot that was clicked.
     var circle = null;
     function showCircle(latlng, radius) {
@@ -119,7 +150,7 @@ window.spMap = (function () {
         .setLatLng(e.layer.getLatLng()).setContent('…');
       map._spPopup._spId = spId;
       if (!o.zooms) {
-        var shown = showCircle(e.layer.getLatLng(), e.layer.options.spRadius);
+        var shown = showCircle(truePoint(e.layer), e.layer.options.spRadius);
         map._spPopup.on('remove', function () {
           if (shown && circle === shown) showCircle(null, 0);
         });
@@ -127,16 +158,21 @@ window.spMap = (function () {
       map._spPopup.openOn(map);
       emit(el, 'sppick', spId);
     });
-    el.addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('.sp-open');
-      if (b) emit(el, 'spopen', Number(b.dataset.id));
+    // A circle zooms in, but not closer than the uncertainty of its specimens fits
+    // (docs/design.md). Where that shows nothing new, it fans out.
+    group.on('clusterclick clusterkeypress', function (e) {
+      if (e.type === 'clusterkeypress' && e.originalEvent.key !== 'Enter') return;
+      var inside = e.layer.getAllChildMarkers(), b = e.layer.getBounds();
+      var level = b.getNorthEast().equals(b.getSouthWest()) ? 0
+        : map.getBoundsZoom(withRadii(inside), false, L.point(40, 40));
+      if (level > map.getZoom()) map.setView(b.getCenter(), level); else e.layer.spiderfy();
     });
 
     // Redrawn with the same points (a save elsewhere in the app): stay where the user was.
     var sig = JSON.stringify(o.points), last = o.key && views[o.key];
     if (last && last.sig === sig) map.setView(last.center, last.zoom);
     else if (place) tpZoomTo(map, place, o.zoom, radius, document.getElementById(o.zooms));
-    else if (o.points.length) map.fitBounds(bounds, {maxZoom: 8, padding: [30, 30]});
+    else if (o.points.length) map.fitBounds(withRadii(group.getLayers()), {maxZoom: 8, padding: [30, 30]});
     else map.setView([48.5, 13.5], 4);
     map.addLayer(group);                                // after the view: both need one
     if (place) showCircle(place, radius);

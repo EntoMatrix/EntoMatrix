@@ -25,13 +25,32 @@ def page():
     add_map_assets()
     ui.add_head_html(HEAD_HTML)
     log = ui.label('').props('id=log')
+    opened = ui.label('').props('id=opened')
     box = ui.column().classes('w-full')
     def show(points, **kw):
         box.clear()
         with box:
             build_specimen_map(points, lambda i: f'<b>species {i} &lt;x&gt;</b>', height='500px',
-                               on_open=lambda i: log.set_text(f'open {i}'), **kw)
+                               on_open=lambda i: (log.set_text(f'open {i}'),
+                                                  opened.set_text(opened.text + 'x')), **kw)
     ui.button('all', on_click=lambda: show(FAR + SAME, key='k'))
+    with ui.tabs() as tabs:
+        ui.tab('one'); ui.tab('two')
+    with ui.tab_panels(tabs, value='one').props('keep-alive').classes('w-full'):
+        with ui.tab_panel('one'):
+            ui.label('first')
+        with ui.tab_panel('two'):
+            hidden = ui.column().classes('w-full')
+    def draw_hidden():
+        hidden.clear()
+        with hidden:
+            build_specimen_map(FAR, lambda i: 'x', height='400px', key='h',
+                               on_open=lambda i: opened.set_text(opened.text + 'x'))
+    ui.button('hidden', on_click=draw_hidden)
+    ui.button('two-loose', on_click=lambda: show(
+        [(1, 45.0, 16.0, 5000.0), (2, 45.002, 16.0, 5000.0), (3, 55.0, 10.0, None)]))
+    ui.button('two-sharp', on_click=lambda: show(
+        [(1, 45.0, 16.0, None), (2, 45.002, 16.0, None), (3, 55.0, 10.0, None)]))
     ui.button('many', on_click=lambda: show([(i, 45.8, 16.0, None) for i in range(1234)]))
     def event(unc):
         box.clear()
@@ -191,3 +210,56 @@ def test_the_pressed_zoom_button_is_marked_until_zoomed_otherwise(page):
         expect(on).to_contain_text(name)
     page.locator(".leaflet-control-zoom-in").click()
     expect(on).to_have_count(0)
+
+
+_ZOOM = "Object.values(spMap.maps).pop().getZoom()"
+
+
+def test_a_circle_zooms_only_as_far_as_the_uncertainty_fits(page):
+    page.get_by_role("button", name="two-loose").click()
+    page.locator(".sp-group").click()
+    page.wait_for_timeout(900)
+    zoom = page.evaluate(_ZOOM)
+    assert 10 <= zoom <= 12                                  # 10 km across still fit
+    page.locator(".sp-group").click()                        # closer would mislead: fan out
+    expect(page.locator(".sp-dot")).to_have_count(2)
+    assert page.evaluate(_ZOOM) == zoom
+
+
+def test_a_circle_of_exact_points_zooms_until_they_part(page):
+    page.get_by_role("button", name="two-sharp").click()
+    page.locator(".sp-group").click()
+    page.wait_for_timeout(900)
+    assert page.evaluate(_ZOOM) > 13
+    expect(page.locator(".sp-dot")).to_have_count(2)
+
+
+def test_circle_of_a_fanned_out_dot_is_drawn_at_its_place(page):
+    page.get_by_role("button", name="all").click()
+    page.locator(".sp-group").click()
+    expect(page.locator(".sp-dot")).to_have_count(7)
+    page.wait_for_timeout(500)
+    page.locator(".sp-dot").last.click()
+    expect(page.locator(".sp-radius")).to_have_count(1)
+    lat, lon = page.evaluate("""() => { let at; Object.values(spMap.maps).pop().eachLayer(l => {
+        if (l instanceof L.Circle) at = [l.getLatLng().lat, l.getLatLng().lng]; }); return at; }""")
+    assert abs(lat - 45.8) < 1e-6 and abs(lon - 16.0) < 1e-6
+
+
+def test_map_drawn_in_a_hidden_tab_appears_later_and_opens_once(page):
+    page.get_by_role("button", name="hidden").click()
+    page.wait_for_timeout(5600)
+    page.get_by_role("tab", name="two").click()
+    expect(page.locator(".sp-dot")).to_have_count(3)
+    page.get_by_role("tab", name="one").click()
+    page.wait_for_timeout(500)
+    page.get_by_role("button", name="exact", exact=True).click()   # another map meanwhile
+    page.wait_for_timeout(500)
+    page.get_by_role("tab", name="two").click()
+    dots = page.get_by_role("tabpanel").locator(".sp-dot")
+    expect(dots).to_have_count(3)
+    page.wait_for_timeout(500)
+    dots.first.click()
+    page.get_by_role("tabpanel").locator(".sp-open").click()
+    page.wait_for_timeout(500)
+    assert page.locator("#opened").inner_text() == "x"

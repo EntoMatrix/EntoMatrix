@@ -379,5 +379,7 @@ def test_a_late_taxon_answer_does_not_reopen_a_closed_list(page):
     page.wait_for_timeout(1200)
     expect(page.locator(".tw-dropdown")).to_contain_text("late answer")
     expect(page.locator(".tw-dropdown")).to_be_hidden()
+    field.focus()                                # back in the field: here is the answer
+    expect(page.locator(".tw-dropdown")).to_be_visible()
     field.fill("Otiorhynchus a")                 # searching again shows it again
     expect(page.locator(".tw-dropdown")).to_be_visible()

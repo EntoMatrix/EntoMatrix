@@ -1051,10 +1051,20 @@ def build_taxon_search(
     async def _on_blur(_):
         state["_dismissed"] = True
         await asyncio.sleep(0.2)
-        _hide_dropdown()
+        if state["_dismissed"]:                    # not back in the field already
+            _hide_dropdown()
 
     search_inp.on("blur", _on_blur)
-    search_inp.on("focus", lambda _: state.update(_dismissed=False))
+
+    def _on_focus(_):
+        # Back in the field: show the list again, also one that was answered meanwhile.
+        state["_dismissed"] = False
+        term = (search_inp.value or "").strip()
+        if (state["taxon_id"] is None and len(term) >= 2 and dropdown.default_slot.children
+                and dropdown.props.get("data-term") == term):
+            _show_dropdown()
+
+    search_inp.on("focus", _on_focus)
 
     state["clear"] = _clear
 
