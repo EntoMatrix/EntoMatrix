@@ -17,7 +17,9 @@ A finding is a dict::
      "key":   "ev-missing-Date",           # stable identity (re-render trigger)
      "fix":   ("Add", callable) | None,    # small solid button, like TW's "Fix"
      "on_click": callable | None,          # makes the text itself a link
-     "tooltip": str | None}                # for the link
+     "tooltip": str | None,                # for the link
+     "missing": str | None,                # what is missing: a strip lists these in one line
+     "strip_text": str | None}             # the text in a strip, where no heading explains it
 """
 from __future__ import annotations
 
@@ -64,6 +66,7 @@ _CSS = """
     .tp-check-strip--line:not(:empty) { flex-basis:100%; }
     .tp-check-strip--line:not(:empty) + .q-space { display:block; }
     .tp-check-strip .tp-check-row { width:auto; margin-top:0; gap:4px; font-size:.82rem; }
+    .tp-check-strip .tp-check-missing { width:100%; }
     /* A field reached with Tab scrolls clear of the header and the bar. */
     html:has(.tp-dig-root) { scroll-padding:calc(var(--tp-header-h, 0px) + 8px) 0 150px; }
   }
@@ -110,8 +113,16 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]], strips: tuple = 
         for strip in strips:
             strip.clear()
             with strip:
+                # "Missing: A · B · C", each once: a warning per item is a jumble side by side.
+                missing = list(dict.fromkeys(f["missing"] for f in findings if f.get("missing")))
+                if missing:
+                    with ui.element("div").classes("tp-check-row tp-check-missing"):
+                        ui.icon("warning", size="xs")
+                        ui.label("Missing:").classes("font-bold")
+                        ui.label(" · ".join(missing)).classes("tp-check-text")
                 for f in findings:
-                    _render_row(f)
+                    if not f.get("missing"):
+                        _render_row({**f, "text": f.get("strip_text") or f["text"]})
 
     def _render_row(f: dict) -> None:
         with ui.element("div").classes("tp-check-row"):

@@ -1132,7 +1132,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 # no add row; its required input is an identification per row.
                 for n in ms_state["rows_without_identification"]():
                     out.append({"group": "Identifications", "key": f"ms-det-{n}",
-                                "text": f"Row {n} has no identification"})
+                                "text": f"Row {n} has no identification",
+                                "missing": "Identification"})
             else:
                 det_pending = det_state["has_pending"]()
                 for m in _required_missing():
@@ -1140,7 +1141,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     # "entered but not added" (with its Add button), not as missing.
                     if m["key"] == "det-missing" and det_pending:
                         continue
-                    out.append({k: m[k] for k in ("group", "key", "text")})
+                    out.append({**{k: m[k] for k in ("group", "key", "text")},
+                                "missing": m["text"].removesuffix(" is missing")})
                 if det_pending:
                     out.append({
                         "group": "Identifications", "key": "det-pending",
@@ -1152,7 +1154,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 # "Coordinates" is the one plural label.
                 verb = "are" if label == "Coordinates" else "is"
                 out.append({"group": "Collecting Event", "key": f"ev-missing-{label}",
-                            "text": f"{label} {verb} missing"})
+                            "text": f"{label} {verb} missing", "missing": label})
             # Suggest only while a NEW event is being entered; a reused event is
             # already one of them.
             if state["event_id"] is None:
@@ -1162,6 +1164,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         "group": "Existing event at these coordinates and date",
                         "key": f"ev-match-{m['id']}",
                         "text": f"{m['label']} · {n} specimen{'' if n == 1 else 's'}",
+                        "strip_text": f"Same place and date: {m['label']}",
                         "on_click": lambda eid=m["id"]: on_open_event(eid),
                         "tooltip": "Examine this event in Records",
                         "fix": ("Use", lambda eid=m["id"]: _use_event(eid)),

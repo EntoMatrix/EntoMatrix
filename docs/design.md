@@ -514,8 +514,8 @@ dialogs would otherwise be the first to say.
 - **Layout.** A 300px column, `position:sticky` below the header (see "Anchored Back/Next"
   for why sticky works here at all). An empty panel is `visibility:hidden`, not removed, so
   the form does not jump sideways when the first finding appears. Below 1100px there is no
-  room beside the form: the panel is hidden and the same messages run side by side, without
-  group headings, in the bar with Back / Next (`check_strip()`, between the two buttons) or
+  room beside the form: the panel is hidden and the same findings stand without group
+  headings, everything missing in one line ("Missing: Country · Date · …"), in the bar with Back / Next (`check_strip()`, between the two buttons) or
   Save (own line above the buttons). In a narrow window these bars stay in sight in every
   mode: at the window's bottom, below the header once scrolled past. `scroll-padding` keeps
   a field reached with Tab clear of them.
