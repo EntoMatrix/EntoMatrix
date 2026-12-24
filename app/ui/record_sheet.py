@@ -17,6 +17,7 @@ from nicegui import ui
 
 import app.ui.record_summary as rs
 from app.ui.map_picker import build_map_picker, add_map_assets
+from app.ui.specimen_map import build_specimen_map
 from app.config import get_config
 
 from app.models import CollectionObject, CollectingEvent
@@ -340,6 +341,12 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
 
     with ui.row().classes("w-full gap-4 items-start"):
         with ui.column().classes("flex-1 min-w-0 gap-4"):
+            by_id = {sp["co_id"]: sp for sp in specimens}
+            _sheet_map(ev, list(by_id) or [0],
+                       lambda i: (_specimen_popup(by_id[i], place, ev) if i in by_id
+                                  else rs.event_html(summary=place, n_specimens=0,
+                                                     confidential=ev["confidential"])),
+                       on_open=on_open_specimen if by_id else None)
             with ui.card().classes("w-full shadow-sm"):
                 ui.html(f'<div class="rsheet-hd">Specimens ({len(specimens)})</div>')
                 if specimens:
@@ -455,6 +462,7 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                 with ui.card().classes("w-full shadow-sm"):
                     ui.html('<div class="rsheet-hd">Life &amp; ecology</div>')
                     _ecology_block(assocs, life_stages, ext_ids)
+            _sheet_map(ev, [0], lambda _: _specimen_popup(ident, place, ev))
 
         with ui.column().classes("w-full lg:w-96 shrink-0 gap-4"):
             with ui.card().classes("w-full shadow-sm"):
@@ -518,6 +526,28 @@ def _ecology_block(assocs, life_stages, ext_ids) -> None:
         url = _html.escape(e["value"])
         ui.html(f'<div class="rsheet-det">🔗 <a href="{url}" target="_blank" '
                 f'rel="noopener">{lbl}</a></div>')
+
+
+def _specimen_popup(sp: dict, place: str, ev: dict) -> str:
+    return rs.specimen_html(
+        catalog=sp["catalog"], name=sp["name"], rank=sp["rank"], authorship=sp["authorship"],
+        qualifier=sp["qualifier"], sex=sp["sex"], count=sp["count"], locality=place,
+        event_date=ev["date"], recorded_by=ev["recorded_by"],
+        identified_by=sp["identified_by"], date_identified=sp["date_identified"],
+        confidential=sp["confidential"], event_confidential=sp["event_confidential"],
+        recorded_by_state=sp["recorded_by_state"],
+        determination_reasons=sp["determination_reasons"])
+
+
+def _sheet_map(ev: dict, ids: list[int], popup_html, *, on_open=None) -> None:
+    """The event's place in the page: one dot per id, with the uncertainty circle."""
+    if ev["lat"] is None or ev["lon"] is None:
+        return
+    with ui.card().classes("w-full shadow-sm"):
+        ui.html('<div class="rsheet-hd">Map</div>')
+        build_specimen_map([(i, ev["lat"], ev["lon"], ev["unc"]) for i in ids], popup_html,
+                           height="340px", on_open=on_open, one_place=True,
+                           max_zoom=10, wheel_zoom=False)
 
 
 def _coord_map(lat, lon, unc) -> None:

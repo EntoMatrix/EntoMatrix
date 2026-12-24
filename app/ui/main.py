@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import sys
 
-from app.ui import step_keys
+from app.ui import specimen_map, step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
 
@@ -686,6 +686,7 @@ def index():
 
     # ── Leaflet + geocoder assets ────────────────────────────────────────
     add_map_assets()
+    ui.add_head_html(specimen_map.HEAD_HTML)
 
     # ── CSS variables + dark overrides (TaxonPages palette) ─────────────
     ui.add_head_html("""

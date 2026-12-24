@@ -17,6 +17,7 @@ from app.ui import dialog_keys
 from nicegui import ui
 
 import app.ui.record_summary as rs
+from app.ui.specimen_map import build_specimen_map
 from app.ui.annotation_chips import add_chip_css, chip_html
 
 
@@ -349,7 +350,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             # ── search groups + toolbar ───────────────────────────────────
             with ui.card().classes("w-full shadow-sm"):
                 groups_box = ui.column().classes("w-full gap-0")
-                with ui.row().classes("items-center gap-3 mt-2 w-full"):
+                with ui.row().classes("items-center gap-x-1 gap-y-2 mt-2 w-full"):
                     count_lbl = ui.label("").classes("text-sm") \
                         .style("color:var(--tp-base-soft)")
                     ui.space()
@@ -357,6 +358,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                     specimens_btn = ui.button("Specimens", icon="list") \
                         .props("dense no-caps flat").tooltip("Flat list of matching specimens")
                     events_btn = ui.button("Events", icon="place").props("dense no-caps flat")
+                    map_btn = ui.button("Map", icon="map").props("dense no-caps flat") \
+                        .tooltip("The matching specimens on a map")
                     dashboard_btn = ui.button("Dashboard", icon="insights") \
                         .props("dense no-caps flat").tooltip("Charts for the filtered set")
                     csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
@@ -715,6 +718,22 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                     ))
                     row.on("click", lambda _, c=lot.co_id: on_open_specimen(c))
 
+    def _render_map(rows):
+        """One dot per matching specimen; those without coordinates are counted below."""
+        by_id = {r.co_id: r for r in rows if r.lat is not None and r.lon is not None}
+        missing = len(rows) - len(by_id)
+        if not by_id:
+            ui.label("No matching specimen has coordinates." if rows else "No specimens match.") \
+                .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
+            return
+        build_specimen_map(
+            [(r.co_id, r.lat, r.lon, r.uncertainty_m) for r in by_id.values()],
+            lambda co_id: rs.explore_row_html(by_id[co_id]),
+            height="max(420px, 70vh)", on_open=on_open_specimen, key="explore")
+        if missing:
+            ui.html('<span class="text-xs" style="color:var(--tp-base-soft)">Not shown: '
+                    f'{missing} specimen{"s" if missing != 1 else ""} without coordinates.</span>')
+
     def _effective_dates():
         """(show_collecting, show_identification) — the explicit Dates selection if the
         user set one, else the role-based smart default (#135): filtering by Collector
@@ -924,11 +943,13 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 _render_specimens(_with(lambda s: ex_svc.query_specimens(s, flt, id_scope=state["id_scope"])))
             elif state["view"] == "events":
                 _render_events(_with(lambda s: ex_svc.events(s, flt, id_scope=state["id_scope"])))
+            elif state["view"] == "map":
+                _render_map(_with(lambda s: ex_svc.query_specimens(s, flt, id_scope=state["id_scope"])))
             else:
                 _render_dashboard()   # fetches its own cohorts (combined or per-search)
 
     _view_btns = {"taxa": taxa_btn, "specimens": specimens_btn,
-                  "events": events_btn, "dashboard": dashboard_btn}
+                  "events": events_btn, "map": map_btn, "dashboard": dashboard_btn}
 
     def _set_view(v):
         state["view"] = v
@@ -939,6 +960,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
     taxa_btn.on_click(lambda: _set_view("taxa"))
     specimens_btn.on_click(lambda: _set_view("specimens"))
     events_btn.on_click(lambda: _set_view("events"))
+    map_btn.on_click(lambda: _set_view("map"))
     dashboard_btn.on_click(lambda: _set_view("dashboard"))
 
     def _export():

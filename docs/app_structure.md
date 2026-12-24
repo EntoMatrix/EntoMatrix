@@ -28,7 +28,7 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 |-----|---------|
 | **Digitize** | Main specimen entry form: collecting event (search/create), taxon (local-first search + TW fallback), sex, count, preparations, notes. Saves to DB. Standard/Visiting modes queue **no** labels (see "Print-queue policy by create mode"); only Mounting queues a sheet. Two layouts (see "Digitize layout modes"). |
 | **Records** | View/edit a single specimen or collecting event (search → detail edit form). The shared `specimen_form` / `collecting_event_form` widgets. Reached directly or drilled into from Explore (`open_specimen` / `open_event` handle). |
-| **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. Service: `app/services/explore.py`. Map view is Phase C (not built). |
+| **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. Service: `app/services/explore.py`. A **map** view shows one dot per matching specimen (`app/ui/specimen_map.py`, also on the Records sheets). |
 | **Taxonomy** | Checklist tree (family → synonyms). Filter by rank. Links to TaxonPages. Rebuilds on every tab switch and on every save (via `_refreshers["taxonomy_tree"]`). |
 | **Labels** | Generate identifier label batches (4-char codes). Preview + download PDF. Reprint a whole batch if unused. Staged-codes dashboard. Also queues **plain identification labels** (no specimen) — N copies of a chosen name + determiner/date/sex/type status/qualifier. |
 | **Print queue** | Preview and print all staged labels in one grouped PDF (per queue addition; data/identifier/determination column-aligned per specimen). Saves the PDF to `printed_pdf_dir` on print, then clears the queue. |
@@ -189,7 +189,7 @@ verified (FK enforcement, exclusive-arc CHECK, coordinate bounds).
 
 **Phase 2 — Frontend.** ✅ **Largely complete.**
 NiceGUI app with 5 tabs: Digitize, Taxonomy, Labels, Print queue, Import & Assign.
-Leaflet map view: not yet built (coordinates stored, map tab deferred).
+Specimen map: `app/ui/specimen_map.py` (Explore → Map, and the Records sheets); design in `docs/design.md`.
 Biological association UI: CRUD in DB, UI not yet built.
 
 **Phase 3 — Validation, export, sync tools.** 🟡 **Started (#149).**

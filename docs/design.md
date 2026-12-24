@@ -1359,6 +1359,21 @@ Build constraint, learned the hard way:
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
 
+### Specimen map
+
+Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
+Explore → Map (between Events and Dashboard) and by the Records sheets: above the specimen list
+on an event, at the end of the left column on a specimen.
+
+- **One dot per specimen.** Dots closer than 20 px form a numbered circle; a click zooms in, and
+  specimens on exactly the same point fan out. Specimens without coordinates are counted below.
+- **Blue with a white ring**, not TaxonPages' red: blue means clickable here, as in the picker.
+- **A clicked dot shows its uncertainty circle**; a sheet always shows it.
+- The popup is the shared specimen row (`record_summary`) plus "Open record", fetched on click.
+- Dark mode recolours the street map only, never the satellite image.
+- On a sheet the mouse wheel scrolls the page until the map is clicked.
+- Never set `position` on a marker's class: Leaflet needs its own, or the markers move.
+
 ### Enter and Esc in dialogs
 
 Owner: `app/ui/dialog_keys.py`. **Esc closes** every dialog and the map. **Enter presses the

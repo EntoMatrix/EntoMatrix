@@ -263,6 +263,7 @@ class SpecimenRow:
     recorded_by: str | None = None
     lat: float | None = None
     lon: float | None = None
+    uncertainty_m: float | None = None
     # The composed data-label content (locality + date + collector + associated
     # species). Specimens with the same content are the same "data" and collapse into
     # one checklist row by default — the print-queue "identical labels" notion (#37),
@@ -645,6 +646,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             recorded_by=(ev.recorded_by_person.full_name if (ev and ev.recorded_by_person) else None),
             lat=(ev.decimal_latitude if ev else None),
             lon=(ev.decimal_longitude if ev else None),
+            uncertainty_m=(ev.coordinate_uncertainty_in_meters if ev else None),
             data_key=(loc or f"co-{co.id}"),
         ))
     return rows

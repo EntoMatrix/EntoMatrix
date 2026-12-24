@@ -37,7 +37,7 @@ Bugs and tasks are **GitHub issues** on
 `gh issue close <n>` and reference it in the commit (`Fixes #1`).
 
 - #37 print queue: edit labels before printing · #38 printing locality labels · #39 bulk
-  import · #40 map view + analysis tools
+  import · #40 analysis tools (the map view is built)
 - #149 syncing with TaxonWorks — export, name pre-flight, Compare and media compare are built
   (`docs/taxonworks.md` §5c). "Recompare" is just running Compare again; nothing to build.
 - Epic #30 (atomic taxon names) phases #33–#36 stay open until the branch is merged.
@@ -213,7 +213,7 @@ cited ones.
 
 ## 7. Build phases — status
 
-Phase 1 (schema) and Phase 2 (frontend) are complete apart from the map view. Phase 3:
+Phase 1 (schema) and Phase 2 (frontend) are complete. Phase 3:
 DwC export, sync diff and media compare are **built** (§5c); a standalone validation script
 and the GeoPandas habitat enrichment are **not**.
 

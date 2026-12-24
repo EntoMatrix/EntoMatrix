@@ -50,6 +50,26 @@ ZOOM_BUTTONS = (
 )
 
 
+# The base maps, shared by the picker and `specimen_map`. A layer belongs to one map, so each
+# call makes new ones.
+_TILE_LAYERS_JS = """<script>
+window.tpTileLayers = function () {
+    var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+    var img = esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    var ref = esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+    var att = 'Tiles © Esri — Esri, i-cubed, USDA, USGS, AEX, GeoEye, IGN';
+    return {
+        street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+            maxZoom: 19, className: 'tp-street-tiles'}),
+        satellite: L.tileLayer(img, {attribution: att, maxZoom: 18}),
+        satellite_labels: L.layerGroup([L.tileLayer(img, {attribution: att, maxZoom: 18}),
+                                        L.tileLayer(ref, {maxZoom: 18})])
+    };
+};
+</script>"""
+
+
 def add_map_assets() -> None:
     """Inject Leaflet + geocoder CSS/JS into the page <head> (once per page).
 
@@ -69,6 +89,14 @@ def add_map_assets() -> None:
     ui.add_head_html(
         '<script src="/static/vendor/leaflet-control-geocoder-2.4.0/Control.Geocoder.js"></script>'
     )
+    ui.add_head_html(
+        '<link rel="stylesheet" '
+        'href="/static/vendor/leaflet.markercluster-1.5.3/MarkerCluster.css">'
+    )
+    ui.add_head_html(
+        '<script src="/static/vendor/leaflet.markercluster-1.5.3/leaflet.markercluster.js"></script>'
+    )
+    ui.add_head_html(_TILE_LAYERS_JS)
     ui.add_head_html("""
     <style>
       /* Geocoder control — always light-themed regardless of app dark mode */
@@ -295,25 +323,11 @@ def build_map_picker(
         var map = L.map(el, {{zoomControl:true}}).setView([48.5, 13.5], 5);
 
         /* ── Tile layers ─────────────────────────────────────────────────── */
-        var osm = L.tileLayer(
-            'https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',
-            {{attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-              maxZoom:19}}
-        );
-        var _img = 'https://server.arcgisonline.com/ArcGIS/rest/services/'
-                 + 'World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}';
-        var _ref = 'https://server.arcgisonline.com/ArcGIS/rest/services/'
-                 + 'Reference/World_Boundaries_and_Places/MapServer/tile/{{z}}/{{y}}/{{x}}';
-        var _att = 'Tiles © Esri — Esri, i-cubed, USDA, USGS, AEX, GeoEye, IGN';
-        var sat = L.tileLayer(_img, {{attribution:_att, maxZoom:18}});
-        var satLabel = L.layerGroup([
-            L.tileLayer(_img, {{attribution:_att, maxZoom:18}}),
-            L.tileLayer(_ref, {{maxZoom:18}})
-        ]);
-        var _defaultLayers = {{street: osm, satellite: sat, satellite_labels: satLabel}};
-        (_defaultLayers['{default_layer}'] || osm).addTo(map);
+        var layers = tpTileLayers();
+        (layers['{default_layer}'] || layers.street).addTo(map);
         L.control.layers(
-            {{'Street map':osm, 'Satellite':sat, 'Satellite + labels':satLabel}},
+            {{'Street map':layers.street, 'Satellite':layers.satellite,
+              'Satellite + labels':layers.satellite_labels}},
             {{}},
             {{position:'topright', collapsed:false}}
         ).addTo(map);
