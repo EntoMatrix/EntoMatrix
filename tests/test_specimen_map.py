@@ -32,6 +32,7 @@ def page():
             build_specimen_map(points, lambda i: f'<b>species {i} &lt;x&gt;</b>', height='500px',
                                on_open=lambda i: log.set_text(f'open {i}'), **kw)
     ui.button('all', on_click=lambda: show(FAR + SAME, key='k'))
+    ui.button('many', on_click=lambda: show([(i, 45.8, 16.0, None) for i in range(1234)]))
     ui.button('event', on_click=lambda: show([(7, 44.4, 11.8, 2500.0)], one_place=True,
                                              max_zoom=10, wheel_zoom=False))
 
@@ -132,4 +133,15 @@ def test_one_place_shows_its_circle_from_the_start(page):
     page.get_by_role("button", name="event").click()
     expect(page.locator(".sp-dot")).to_have_count(1)
     expect(page.locator(".sp-radius")).to_have_count(1)
+    assert max(page.evaluate(_OFFSETS)) < 2
+
+
+def test_a_large_count_fits_into_its_circle(page):
+    page.get_by_role("button", name="many").click()
+    group = page.locator(".sp-group")
+    expect(group).to_have_text("1234")
+    circle, text = group.evaluate("""el => {
+      const r = document.createRange(); r.selectNodeContents(el.querySelector('b'));
+      return [el.getBoundingClientRect().width, r.getBoundingClientRect().width]; }""")
+    assert text + 6 < circle
     assert max(page.evaluate(_OFFSETS)) < 2

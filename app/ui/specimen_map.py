@@ -1,6 +1,6 @@
 """Specimens on a map, in the page: Explore's Map view and the Records sheets (#40).
 
-Modelled on the TaxonPages map: one dot per specimen, dots closer than 20 px grouped into a
+Modelled on the TaxonPages map: one dot per specimen, dots closer than 14 px grouped into a
 numbered circle, a small popup on click. A circle zooms in when clicked; specimens on exactly
 the same point fan out instead, since no zoom would ever separate them. A clicked dot also
 shows its uncertainty circle, so that a vague point does not pass for an exact one.
@@ -31,11 +31,11 @@ HEAD_HTML = """<style>
           box-shadow: 0 0 2px rgba(0,0,0,.6); }
 .sp-dot:hover { transform-origin: center; filter: brightness(1.25); }
 /* No `position` on .sp-dot / .sp-group: Leaflet places them absolutely. */
-.sp-group i { position: absolute; border-radius: 50%; background: var(--tp-secondary); }
+.sp-group i { position: absolute; border-radius: 11px; background: var(--tp-secondary); }
 .sp-group i:nth-child(1) { inset: 0; opacity: .5; }
-.sp-group i:nth-child(2) { inset: 5px; }
+.sp-group i:nth-child(2) { inset: 2px; }
 .sp-group b { position: absolute; inset: 0; display: flex; align-items: center;
-              justify-content: center; color: #fff; font: 500 12px/1 inherit; }
+              justify-content: center; color: #fff; font-size: 10px; font-weight: 600; line-height: 1; }
 .sp-map .leaflet-popup-content-wrapper, .sp-map .leaflet-popup-tip {
   background: var(--tp-base-foreground); color: var(--tp-base-content); }
 .sp-map .leaflet-popup-content { margin: 12px 16px; font: inherit; }
@@ -90,10 +90,11 @@ window.spMap = (function () {
 
     var dot = L.divIcon({className: 'sp-dot', iconSize: [12, 12]});
     var group = L.markerClusterGroup({
-      maxClusterRadius: 20, showCoverageOnHover: false,
+      maxClusterRadius: 14, showCoverageOnHover: false,
       iconCreateFunction: function (c) {
-        return L.divIcon({className: 'sp-group', iconSize: [40, 40],
-                          html: '<i></i><i></i><b>' + c.getChildCount() + '</b>'});
+        var n = String(c.getChildCount());               // wider from 100 on
+        return L.divIcon({className: 'sp-group', iconSize: [22 + 7 * Math.max(0, n.length - 2), 22],
+                          html: '<i></i><i></i><b>' + n + '</b>'});
       }});
     group.addLayers(o.points.map(function (p) {
       return L.marker([p[1], p[2]], {icon: dot, spId: p[0], spRadius: p[3]});

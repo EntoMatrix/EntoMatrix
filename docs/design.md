@@ -1367,7 +1367,8 @@ Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPag
 Explore → Map (between Events and Dashboard) and by the Records sheets: above the specimen list
 on an event, at the end of the left column on a specimen.
 
-- **One dot per specimen.** Dots closer than 20 px form a numbered circle; a click zooms in, and
+- **One dot per specimen.** 12 px; dots closer than 14 px form a numbered 22 px circle
+  (wider from 100 on; small, so that the place names stay readable); a click zooms in, and
   specimens on exactly the same point fan out. Specimens without coordinates are counted below.
 - **Blue with a white ring**, not TaxonPages' red: blue means clickable here, as in the picker.
 - **A clicked dot shows its uncertainty circle**; a sheet always shows it.
