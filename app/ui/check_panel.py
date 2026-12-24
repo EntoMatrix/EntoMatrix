@@ -27,9 +27,10 @@ from nicegui import ui
 
 # Sticks below the fixed app header (--tp-header-h is measured by main.py). Sticky only
 # works here because main.py turns the Digitize tab panel into a non-scroll-container —
-# see ".tp-main-panels" there. Below 1100px there is no room beside the form, so the
-# panel floats over its bottom-right corner instead of being pushed under it, where
-# nobody would see it.
+# see ".tp-main-panels" there. Below 1100px there is no room beside the form: the panel
+# then stands in the page between the form and its Save / Next row, its groups side by
+# side. For that the form column dissolves (display:contents), so that the panel and the
+# form's own cards become items of one column and can be put in order.
 _CSS = """
 <style>
   .tp-check-col   { flex:0 0 300px; width:300px; align-self:flex-start;
@@ -50,10 +51,17 @@ _CSS = """
   .tp-check-text  { flex:1; min-width:0; overflow-wrap:anywhere; }
   .tp-check-link  { color:var(--tp-secondary); cursor:pointer; }
   .tp-check-link:hover { text-decoration:underline; }
+  .tp-check-groups { display:grid; grid-template-columns:minmax(0,1fr); gap:0 24px;
+                     width:100%; }
   @media (max-width: 1100px) {
-    .tp-check-col { position:fixed; top:auto; right:12px; bottom:72px; z-index:5000;
-                    margin-top:0; max-height:45vh;
-                    box-shadow:0 4px 18px rgba(0,0,0,.28); border-radius:8px; }
+    .tp-dig-root { flex-direction:column; align-items:stretch !important;
+                   padding:8px 16px 64px; }
+    .tp-dig-form, .tp-dig-part:not(.hidden) { display:contents; }
+    .tp-check-col   { order:1; position:static; width:100%; flex:none; margin-top:0;
+                      max-height:none; }
+    .tp-dig-actions { order:2; }
+    .tp-dig-recent  { order:3; }
+    .tp-check-groups { grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); }
     .tp-check-col:has(.tp-check-empty) { display:none; }
   }
 </style>
@@ -80,23 +88,29 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]],
             else card.classes(add="tp-check-empty")
         with card:
             ui.label(title).classes("tp-check-title")
-            group = None
+            groups: dict[str, list[dict]] = {}
             for f in findings:
-                if f["group"] != group:
-                    group = f["group"]
-                    ui.label(group).classes("tp-check-group")
-                with ui.element("div").classes("tp-check-row"):
-                    ui.icon("warning", size="xs")
-                    text = ui.label(f["text"]).classes("tp-check-text")
-                    if f.get("on_click"):
-                        text.classes(add="tp-check-link")
-                        text.on("click", lambda _e, fn=f["on_click"]: fn())
-                        if f.get("tooltip"):
-                            text.tooltip(f["tooltip"])
-                    if f.get("fix"):
-                        label, fn = f["fix"]
-                        ui.button(label, on_click=lambda _e, fn=fn: _run_fix(fn)) \
-                            .props("dense unelevated no-caps size=sm color=positive")
+                groups.setdefault(f["group"], []).append(f)
+            with ui.element("div").classes("tp-check-groups"):
+                for group, rows in groups.items():
+                    with ui.element("div"):
+                        ui.label(group).classes("tp-check-group")
+                        for f in rows:
+                            _render_row(f)
+
+    def _render_row(f: dict) -> None:
+        with ui.element("div").classes("tp-check-row"):
+            ui.icon("warning", size="xs")
+            text = ui.label(f["text"]).classes("tp-check-text")
+            if f.get("on_click"):
+                text.classes(add="tp-check-link")
+                text.on("click", lambda _e, fn=f["on_click"]: fn())
+                if f.get("tooltip"):
+                    text.tooltip(f["tooltip"])
+            if f.get("fix"):
+                label, fn = f["fix"]
+                ui.button(label, on_click=lambda _e, fn=fn: _run_fix(fn)) \
+                    .props("dense unelevated no-caps size=sm color=positive")
 
     def _run_fix(fn) -> None:
         fn()

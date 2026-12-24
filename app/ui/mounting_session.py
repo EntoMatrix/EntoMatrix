@@ -531,7 +531,7 @@ def build_mounting_session_section(
 
     # ── save bar ────────────────────────────────────────────────────────────
 
-    with ui.row().classes("w-full items-center gap-4 px-1 mt-2"):
+    with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1 mt-2"):
         ui.space()
         (
             ui.button("Save event only", icon="place", on_click=_do_save_event_only)

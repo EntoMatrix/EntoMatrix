@@ -514,8 +514,10 @@ dialogs would otherwise be the first to say.
 - **Layout.** A 300px column, `position:sticky` below the header (see "Anchored Back/Next"
   for why sticky works here at all). An empty panel is `visibility:hidden`, not removed, so
   the form does not jump sideways when the first finding appears. Below 1100px there is no
-  room beside the form: the column becomes `position:fixed` over the bottom-right corner
-  (and is `display:none` while empty).
+  room beside the form: the panel stands in the page between the form and its Save / Next
+  row (never over the form), its groups side by side as far as they fit, and is
+  `display:none` while empty. The order is CSS `order` on `tp-check-col`,
+  `tp-dig-actions` (Save / Next rows) and `tp-dig-recent` (the "Recent …" cards).
 - **Findings (`digitize_tab._check_findings`):**
   0. *Required inputs missing* — `Identifier code is missing` (standard), `Collection is
      missing` (visiting), `Identification is missing`. They come from

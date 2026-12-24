@@ -35,7 +35,7 @@ def build_recent_events_card(session_factory, *, on_use_event) -> dict:
     Returns ``{"refresh": callable}``."""
     ui.add_head_html(rs.CSS)
 
-    with ui.card().classes("w-full shadow-sm"):
+    with ui.card().classes("tp-dig-recent w-full shadow-sm"):
         with ui.row().classes("items-center gap-2 mb-1"):
             ui.label("Recent events").classes("section-label")
             ui.space()

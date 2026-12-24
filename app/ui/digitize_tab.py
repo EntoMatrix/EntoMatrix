@@ -161,7 +161,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
     # max-w is set by _apply_digitize_layout (max-w-7xl normal / max-w-5xl mounting /
     # max-w-4xl single-card); never hard-coded here.
     with dig_root:
-        dig_container = ui.column().classes("flex-1 min-w-0 px-4 pt-2 pb-16 gap-4")
+        dig_container = ui.column().classes("tp-dig-form flex-1 min-w-0 px-4 pt-2 pb-16 gap-4")
     with dig_container:
 
         # ── STEP HEADER (single-card mode only) ──────────────────
@@ -662,7 +662,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # Built here so it appears below Collecting Event + Bio
         # Associations (the sections shared by both modes).
         # Hidden by default; mode toggle controls visibility.
-        with ui.column().classes("w-full gap-4") as ms_section:
+        with ui.column().classes("tp-dig-part w-full gap-4") as ms_section:
             ms_state = build_mounting_session_section(
                 _sf,
                 collect_event_fields=lambda: ce["collect_fields"](),
@@ -686,7 +686,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         ms_section.set_visibility(False)
 
         # ── SAVE BAR ─────────────────────────────────────────────
-        with ui.row().classes("w-full items-center gap-4 px-1") as std_save_row:
+        with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1") as std_save_row:
             keep_event = ui.checkbox("Keep event")
             keep_det   = ui.checkbox("Keep determination")
             ui.space()
@@ -698,7 +698,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # only before the last step (the last step shows the save bar
         # above, whose Save performs the single real commit). Buttons are
         # wired in the layout-logic block below.
-        with ui.row().classes("tp-sticky-bar w-full items-center gap-3 px-1") \
+        with ui.row().classes("tp-dig-actions tp-sticky-bar w-full items-center gap-3 px-1") \
                 as step_nav_row:
             back_btn = ui.button("Back", icon="chevron_left").props("flat")
             ui.space()
@@ -707,7 +707,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         step_nav_row.set_visibility(False)
 
         # ── RECENT SPECIMENS ──────────────────────────────────────
-        with ui.card().classes("w-full shadow-sm"):
+        with ui.card().classes("tp-dig-recent w-full shadow-sm"):
             with ui.row().classes("items-center gap-2 mb-1"):
                 ui.label("Recent Specimens").classes("section-label")
                 ui.space()
