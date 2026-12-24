@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import sys
 
+from app.ui import dialog_keys
 from nicegui import ui, app, run
 
 from app.database import get_engine, get_session_factory
@@ -113,6 +114,7 @@ def index():
     # ── Tab-to-complete on select dropdowns ─────────────────────────────
     # When a q-select is focused and the filtered dropdown has exactly one
     # visible item, Tab selects it instead of moving focus away.
+    ui.add_head_html(dialog_keys.HEAD_HTML)
     ui.add_head_html(_record_summary.CSS)   # the shared record-summary styles
     ui.add_head_html("""
     <script>
@@ -1724,7 +1726,7 @@ def index():
                             .props('accept=".zip" flat dense').classes("w-full")
 
                     with ui.row().classes("w-full justify-end mt-1"):
-                        ui.button("Close", on_click=dlg.close).props("flat")
+                        ui.button("Close", on_click=dlg.close).props("flat").classes(dialog_keys.ENTER)
 
                 # Per the dialog timer-leak rule: the timer dies with the dialog.
                 dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
@@ -2183,7 +2185,8 @@ def index():
 
             with ui.row().classes("mt-4 gap-2 justify-end w-full"):
                 ui.button("Cancel", on_click=settings_dialog.close).props("flat")
-                ui.button("Save", on_click=_save_settings).props("color=secondary")
+                ui.button("Save", on_click=_save_settings).props("color=secondary") \
+                    .classes(dialog_keys.ENTER)
 
     def _open_settings():
         # Re-read from disk: the cached instance can be stale (edited on disk, or by a

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 
@@ -157,7 +158,7 @@ def build_map_picker(
     # This ensures position:fixed is relative to the viewport with no
     # Quasar/Vue stacking-context parent anywhere in the ancestor chain.
     ui.add_body_html(f"""
-<div id="{uid}ov" style="
+<div id="{uid}ov" class="mp-overlay" style="
     display:none; position:fixed; inset:0; z-index:9999;
     background:rgba(0,0,0,.55);
     align-items:center; justify-content:center;">
@@ -235,7 +236,8 @@ def build_map_picker(
         padding:8px 16px; gap:12px;
         border-top:1px solid var(--tp-base-border,#e2e8f0);">
       <span style="flex:1;"></span>
-      <button onclick="document.getElementById('{uid}ov').style.display='none'"
+      <button class="{dialog_keys.ENTER} {dialog_keys.ESC}"
+        onclick="document.getElementById('{uid}ov').style.display='none'"
         style="background:var(--tp-secondary,#0369a1);color:#fff;
                border:none;cursor:pointer;font-size:.85rem;
                padding:6px 18px;border-radius:6px;">

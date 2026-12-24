@@ -13,6 +13,7 @@ from __future__ import annotations
 import calendar as _calendar
 import html as _html
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.ui.record_summary as rs
@@ -430,7 +431,6 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 # field submits (= Add filter), so the whole dialog is keyboard-only.
                 inp = ui.input(label, placeholder="YYYY-MM-DD").props(
                     "dense outlined" + (" autofocus" if autofocus else "")).classes("w-full")
-                inp.on("keydown.enter", lambda: _do())
                 with ui.menu().props("no-parent-event") as menu:
                     ui.date().bind_value(inp).props("minimal today-btn")
                     with ui.row().classes("justify-end w-full"):
@@ -443,7 +443,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             to_in = _date_field("To (optional)")
             with ui.row().classes("justify-end w-full gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Add filter", on_click=_do).props("dense no-caps unelevated")
+                ui.button("Add filter", on_click=_do).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
@@ -995,10 +996,10 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 dlg.close(); _refresh_favorites()
                 ui.notify("Favorite saved.", type="positive")
 
-            name_in.on("keydown.enter", lambda _: do_save())
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=do_save).props("dense no-caps unelevated")
+                ui.button("Save", on_click=do_save).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
@@ -1016,10 +1017,10 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                     ui.notify(str(e), type="warning"); return
                 dlg.close(); _refresh_favorites()
 
-            name_in.on("keydown.enter", lambda _: do_rename())
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=do_rename).props("dense no-caps unelevated")
+                ui.button("Save", on_click=do_rename).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 

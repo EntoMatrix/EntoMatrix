@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.external_ids as ext_svc
@@ -157,7 +158,7 @@ def build_external_id_button(
 
             with ui.row().classes("w-full justify-end gap-2 mt-2"):
                 ui.button("Abort", on_click=dlg.close).props("flat")
-                ui.button("Save & close", on_click=_save_close).props("color=secondary")
+                ui.button("Save & close", on_click=_save_close).props("color=secondary").classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda ev: (_sync_after_close() if not ev.value else None))
         # #65: rebuilt on every open, so it must be removed on close — otherwise each
         # open leaves a hidden dialog behind, and the person/vocab fields inside it keep

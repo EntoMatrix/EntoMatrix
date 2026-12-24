@@ -15,6 +15,7 @@ Usage:
 """
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services as svc
@@ -198,12 +199,13 @@ def build_mounting_session_section(
                     _rebuild_table()
 
                 with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                    ui.button("Cancel", on_click=dlg.close).props("flat")
+                    ui.button("Cancel", on_click=dlg.close).props("flat").classes(dialog_keys.ESC)
                     (
                         ui.button("Apply to all below", on_click=lambda: _do_apply(True))
                         .props("flat color=secondary")
                     )
-                    ui.button("Apply", on_click=lambda: _do_apply(False)).classes("btn-save")
+                    ui.button("Apply", on_click=lambda: _do_apply(False)) \
+                        .classes(f"btn-save {dialog_keys.ENTER}")
 
         dlg.open()
 

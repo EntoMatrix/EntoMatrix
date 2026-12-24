@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Awaitable, Callable
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.annotations as ann
@@ -513,7 +514,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
 
                 with ui.row().classes("w-full justify-end gap-2 mt-3"):
                     ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-                    ui.button("Save", on_click=_save).props("no-caps color=secondary")
+                    ui.button("Save", on_click=_save).props("no-caps color=secondary").classes(dialog_keys.ENTER)
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
             dlg.open()
 

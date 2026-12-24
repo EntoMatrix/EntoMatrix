@@ -20,6 +20,7 @@ import html as _html_mod
 import re
 from types import SimpleNamespace
 
+from app.ui import dialog_keys
 from nicegui import context as _nicegui_context, ui
 
 import app.services.wcvp as wcvp_svc
@@ -413,11 +414,12 @@ async def _show_import_preview_dialog(
                         ui.html(html_block)
 
             with ui.row().classes("justify-end gap-2 q-mt-md"):
-                ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat no-caps")
+                ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat no-caps") \
+                    .classes(dialog_keys.ESC)
                 ui.button(
                     "Apply import",
                     on_click=lambda: dlg.submit(True),
-                ).props("color=secondary no-caps")
+                ).props("color=secondary no-caps").classes(dialog_keys.ENTER)
 
         dlg.open()
 

@@ -7,6 +7,7 @@ sex / lifeStage / remarks / confidential. Opened from an association row in Reco
 """
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.field_occurrence as fo_svc
@@ -147,7 +148,8 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
 
         with ui.row().classes("w-full justify-end gap-2 mt-3"):
             ui.button("Abort", on_click=dlg.close).props("flat")
-            ui.button("Save & close", icon="save", on_click=_save).classes("btn-save")
+            ui.button("Save & close", icon="save", on_click=_save) \
+                .classes(f"btn-save {dialog_keys.ENTER}")
 
     # Delete the dialog when it closes, per the timer-leak rule.
     dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)

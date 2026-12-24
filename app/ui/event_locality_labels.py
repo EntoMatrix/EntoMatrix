@@ -6,6 +6,7 @@ behind them — e.g. labels for material that is not mounted yet. The write is
 """
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services as svc
@@ -90,5 +91,6 @@ def open_event_locality_dialog(session_factory, event_id: int, *, on_queued=None
 
         with ui.row().classes("w-full justify-end gap-2"):
             ui.button("Cancel", on_click=dlg.close).props("flat")
-            ui.button("Add to print queue", icon="queue", on_click=_add).classes("btn-save")
+            ui.button("Add to print queue", icon="queue", on_click=_add) \
+                .classes(f"btn-save {dialog_keys.ENTER}")
     dlg.open()

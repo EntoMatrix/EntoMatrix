@@ -10,6 +10,7 @@ Settings live.
 """
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 import app.services.person_defaults as pd_svc
 import app.services as svc
@@ -956,6 +957,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                          + "\n\nSaving now would leave this out of the specimen.",
                     options=[("skip", "Save without it", "warning"),
                              ("add", "Add and save", "secondary")],
+                    enter=True,
                 )
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")

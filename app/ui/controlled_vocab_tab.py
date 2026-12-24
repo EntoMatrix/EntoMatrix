@@ -1,6 +1,7 @@
 """Controlled Vocabularies tab — manage people and other reference lists."""
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.labels as lbl_svc
@@ -196,7 +197,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
 
                     with ui.row().classes("w-full justify-end gap-2 mt-3"):
                         ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                        ui.button("Save", on_click=_save_edit).props("no-caps color=secondary")
+                        ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
 
                 def _open_edit(row: dict):
                     edit_state["id"] = int(row["id"])
@@ -568,7 +569,7 @@ def _build_repository_card(session_factory) -> None:
 
             with ui.row().classes("w-full justify-end gap-2 mt-3"):
                 ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary")
+                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
 
         def _open_edit(row: dict):
             edit_state["id"] = int(row["id"])
@@ -734,7 +735,7 @@ def _build_vocab_section(session_factory, spec) -> None:
 
             with ui.row().classes("w-full justify-end gap-2 mt-3"):
                 ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary")
+                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
 
         def _open_edit(row: dict):
             edit_state["id"] = int(row["id"])

@@ -1,0 +1,223 @@
+"""Enter presses a dialog's main button and Esc closes it, driven with real key presses."""
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+REPO = Path(__file__).resolve().parents[1]
+
+_SERVER = """
+import sys
+from nicegui import app as ng_app, ui
+from app.ui import dialog_keys
+from app.ui.confirm_dialog import choose, confirm
+from app.ui.map_picker import add_map_assets, build_map_picker
+
+ng_app.add_static_files('/static', 'app/static')
+
+@ui.page('/')
+def page():
+    ui.add_head_html(dialog_keys.HEAD_HTML)
+    add_map_assets()
+    log = ui.label('').props('id=log')
+    def say(t): log.set_text(log.text + t + ';')
+
+    def form(persistent=False):
+        with ui.dialog().props('persistent' if persistent else '') as dlg, ui.card():
+            name = ui.input('name')
+            name.on('blur', lambda: name.set_value((name.value or '').strip()))
+            ui.textarea('notes')
+            ui.select(['one', 'two'], label='pick')
+            ui.checkbox('tick')
+            ui.button('other', on_click=lambda: say('other'))
+            ui.button('Cancel', on_click=dlg.close).classes(dialog_keys.ESC if persistent else '')
+            def save():
+                say(f'saved[{name.value}]'); dlg.close()
+            ui.button('Save', on_click=save).classes(dialog_keys.ENTER)
+        dlg.open()
+
+    async def ask():
+        say(f"confirm={await confirm(title='Delete?', body='x', action_label='Delete')}")
+    async def pending(enter):
+        r = await choose(title='Entered', body='x', enter=enter,
+                         options=[('skip', 'Skip', 'warning'), ('add', 'Add', 'secondary')])
+        say(f'choice={r}')
+
+    ui.button('open-form', on_click=lambda: form())
+    ui.button('open-persistent', on_click=lambda: form(True))
+    ui.button('open-delete', on_click=ask)
+    ui.button('open-choice', on_click=lambda: pending(True))
+    ui.button('open-question', on_click=lambda: pending(False))
+    picker = build_map_picker(lambda la, lo, u: say(f'unc={u}'))
+    ui.button('open-map', on_click=picker['open'])
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    log_path = tmp_path_factory.mktemp("keys") / "server.log"
+    with log_path.open("w") as log:
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port)],
+                                cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                with socket.socket() as s:
+                    if s.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail("server did not start:\n" + log_path.read_text())
+                time.sleep(0.1)
+            yield f"http://127.0.0.1:{port}/"
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chromium")
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser, url):
+    page = browser.new_page()
+    page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
+    page.goto(url)
+    page.wait_for_function("window.did_handshake")
+    yield page
+    page.close()
+
+
+def _open(page, name):
+    page.get_by_role("button", name=name).click()
+    expect(page.locator(".q-dialog")).to_be_visible()
+    page.wait_for_timeout(500)
+
+
+def _log(page, text):
+    expect(page.locator("#log")).to_have_text(text)
+
+
+def test_enter_in_a_field_saves_once_with_the_tidied_value(page):
+    _open(page, "open-form")
+    page.get_by_label("name").fill("  Curculio ")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")            # a double press must not save twice
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    _log(page, "saved[Curculio];")
+
+
+def test_enter_saves_without_a_focused_field(page):
+    _open(page, "open-form")
+    page.keyboard.press("Enter")
+    _log(page, "saved[];")
+
+
+def test_enter_keeps_its_own_meaning(page):
+    _open(page, "open-form")
+    page.get_by_label("notes").fill("a")
+    page.keyboard.press("Enter")            # a new line
+    page.keyboard.type("b")
+    assert page.get_by_label("notes").input_value() == "a\nb"
+    page.get_by_label("pick").click()       # an open list
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator(".q-menu")).to_have_count(0)
+    page.get_by_label("name").click()
+    for _ in range(4):                      # name → notes → pick → tick → other
+        page.keyboard.press("Tab")
+    page.keyboard.press("Enter")            # the button reached with Tab
+    _log(page, "other;")
+    expect(page.locator(".q-dialog")).to_be_visible()
+
+
+@pytest.mark.parametrize("clicked", ["tick", "other"])
+def test_enter_after_a_mouse_click_means_done(page, clicked):
+    _open(page, "open-form")
+    if clicked == "tick":
+        page.locator(".q-checkbox").click()
+    else:
+        page.get_by_role("button", name="other").click()
+    page.keyboard.press("Enter")
+    _log(page, "saved[];" if clicked == "tick" else "other;saved[];")
+
+
+@pytest.mark.parametrize("name", ["open-form", "open-persistent"])
+def test_esc_closes_without_saving(page, name):
+    _open(page, name)
+    page.get_by_label("pick").click()
+    expect(page.locator(".q-menu")).to_be_visible()
+    page.keyboard.press("Escape")           # first the open list only
+    expect(page.locator(".q-menu")).to_have_count(0)
+    expect(page.locator(".q-dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    _log(page, "")
+
+
+def test_enter_never_confirms_a_deletion_or_answers_a_question(page):
+    for name, answer in (("open-delete", "confirm=False;"), ("open-question", "choice=None;")):
+        _open(page, name)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(600)
+        expect(page.locator(".q-dialog")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("#log")).to_contain_text(answer)
+        expect(page.locator(".q-dialog")).to_have_count(0)
+
+
+def test_enter_takes_the_marked_choice(page):
+    _open(page, "open-choice")
+    page.keyboard.press("Enter")
+    _log(page, "choice=add;")
+
+
+def test_map_closes_with_enter_and_esc(page):
+    done = page.get_by_role("button", name="Done")
+
+    def open_map():
+        page.get_by_role("button", name="open-map").click()
+        expect(page.locator(".leaflet-control-zoom")).to_be_visible()
+        page.wait_for_timeout(500)
+
+    open_map()                              # the cursor is in the empty place search
+    page.keyboard.press("Enter")
+    expect(done).to_be_hidden()
+    open_map()
+    page.keyboard.press("Escape")
+    expect(done).to_be_hidden()
+    open_map()
+    page.get_by_role("button", name="Region").click()
+    page.keyboard.press("Enter")            # done, not "zoom again"
+    expect(done).to_be_hidden()
+
+    open_map()
+    page.locator(".leaflet-container").click(position={"x": 300, "y": 300})
+    page.locator("[id$=uncinput]").fill("1923")
+    page.keyboard.press("Enter")            # takes the number and closes
+    expect(done).to_be_hidden()
+    expect(page.locator("#log")).to_contain_text("unc=1923.0;")
+
+    open_map()                              # in the place search, Enter searches
+    page.locator(".leaflet-control-geocoder-icon").click()
+    page.locator(".leaflet-control-geocoder input").fill("Wien")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    expect(done).to_be_visible()
+    page.keyboard.press("Escape")           # leaves the search ...
+    expect(done).to_be_visible()
+    page.keyboard.press("Escape")           # ... then the map
+    expect(done).to_be_hidden()

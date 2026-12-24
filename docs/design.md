@@ -1359,6 +1359,15 @@ Two build constraints, both learned the hard way:
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
 
+### Enter and Esc in dialogs
+
+Owner: `app/ui/dialog_keys.py`. **Esc closes** every dialog and the map. **Enter presses the
+main button**, which each dialog marks with `.classes(dialog_keys.ENTER)`: Save, Apply, Add,
+or Close where there is nothing to save. Do not mark a red or orange button (delete, merge,
+"Save anyway") or a real either/or question: a stray Enter must not answer those. Never add
+a `keydown.enter` handler to a field in a dialog; it would run the action twice. A `persistent`
+dialog also marks its Cancel button with `dialog_keys.ESC`.
+
 ### Merge dialogs (Persons and the generic vocabulary cards)
 
 **Any merge list can get long**, so the "entry to keep" picker is one shared builder,
