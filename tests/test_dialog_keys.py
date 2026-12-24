@@ -61,6 +61,18 @@ def page():
         dlg.open()
     ui.button('open-listed', on_click=listed)
     ui.button('lag', on_click=lambda: time.sleep(0.7))     # the server answers late
+    def taxon():
+        import asyncio
+        from app.ui import taxon_search
+        async def slow(term):
+            await asyncio.sleep(0.8)
+            raise RuntimeError('late answer')
+        taxon_search.tw_svc.search_taxon_names = slow
+        with ui.dialog().props('persistent') as dlg, ui.card():
+            taxon_search.build_taxon_search(None, sources=('taxonworks',), placeholder='taxon')
+            ui.label('elsewhere')
+        dlg.open()
+    ui.button('open-taxon', on_click=taxon)
     stages = []
     build_life_stage_button(None, staged=True, staged_store=stages, tooltip='stages')
     ui.button('show-stages', on_click=lambda: say(f"stages={[i['life_stage'] for i in stages]}"))
@@ -322,3 +334,50 @@ def test_leaving_a_pick_field_with_unpicked_text_does_not_reopen_its_list(page):
     expect(field).to_have_value("")
     page.wait_for_timeout(300)
     expect(page.locator(".pf-dropdown")).to_be_hidden()
+
+
+def _type_while_the_server_is_busy(page, text):
+    _open(page, "open-listed")
+    page.get_by_label("qualifier").first.click()
+    expect(page.locator(".pf-item").first).to_have_text("cf.")
+    page.evaluate("Array.from(document.querySelectorAll('button'))"
+                  ".find(b => b.innerText.toLowerCase() === 'lag').click()")
+    page.wait_for_timeout(100)
+    page.keyboard.type(text)
+    page.keyboard.press("Enter")
+
+
+@pytest.mark.parametrize("leave", ["tab", "save"])
+def test_leaving_while_enter_waits_does_not_lose_the_pick(page, leave):
+    _type_while_the_server_is_busy(page, "aff")
+    save = page.get_by_role("button", name="Save")
+    if leave == "tab":
+        page.keyboard.press("Tab")
+    else:
+        save.click()
+    expect(page.locator(".pf-selected-content")).to_have_text("aff.")
+    page.wait_for_timeout(300)
+    save.click()
+    expect(page.locator("#log")).to_contain_text("q=aff.;")
+
+
+def test_typing_on_cancels_a_waiting_enter_and_says_so(page):
+    _type_while_the_server_is_busy(page, "a")
+    page.keyboard.type("ff")
+    expect(page.get_by_text("“a” was not picked")).to_be_visible()
+    page.wait_for_timeout(900)
+    expect(page.get_by_label("qualifier").first).to_have_value("aff")
+    expect(page.locator(".pf-selected-content")).to_be_hidden()
+
+
+def test_a_late_taxon_answer_does_not_reopen_a_closed_list(page):
+    _open(page, "open-taxon")
+    field = page.get_by_placeholder("taxon")
+    field.fill("Otiorhynchus")
+    page.wait_for_timeout(300)
+    page.get_by_text("elsewhere").click()
+    page.wait_for_timeout(1200)
+    expect(page.locator(".tw-dropdown")).to_contain_text("late answer")
+    expect(page.locator(".tw-dropdown")).to_be_hidden()
+    field.fill("Otiorhynchus a")                 # searching again shows it again
+    expect(page.locator(".tw-dropdown")).to_be_visible()

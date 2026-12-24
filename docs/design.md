@@ -1002,6 +1002,8 @@ client-side JS event-delegation handler defined in `person_field._NAV_SCRIPT`.
 
 **Enter waits for the list.** Every fill calls `mark_term(dropdown, term)`; while the list still
 answers an older text, Enter is held and replayed, so fast typing never picks from the old list.
+Until then Tab and mouse clicks wait too (max. 1.5 s); typing on cancels the Enter. An Enter
+that is given up says so. A slow source never reopens a taxon list the user has closed.
 
 The JS handler listens on the document in capture phase. On ArrowDown/ArrowUp it moves
 the `dropdown-item--active` class through the visible `.pf-item` children (wrapping at

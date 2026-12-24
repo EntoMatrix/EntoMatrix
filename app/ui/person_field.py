@@ -59,24 +59,51 @@ _NAV_SCRIPT = """<script>
   }
   // Enter typed faster than the server answers must not pick from the list of the text
   // before ("aff" picked "cf."): wait until the list belongs to the text, then replay it.
-  // `data-term` is stamped by mark_term; after 1.5 s without an answer Enter does nothing.
+  // `data-term` is stamped by mark_term; after 1.5 s without an answer Enter gives up and says so.
+  // Until then Tab and the mouse wait too: leaving the field would wipe the text, and a
+  // click on Save would save without it. Typing on cancels the Enter.
   function outdated(el) {
     var field = el && el.closest && el.closest('.custom-dropdown-field, .tw-search-wrap');
     var drop = field && el.tagName === 'INPUT' && !el.readOnly
                && field.querySelector('.pf-dropdown, .tw-dropdown');
     return !!drop && (drop.getAttribute('data-term') || '') !== el.value.trim();
   }
+  var waiting = null;              // the input whose Enter is being held
+  function notPicked(text, why) {
+    if (window.Quasar) Quasar.Notify.create({type: 'warning', position: 'bottom',
+      message: '“' + text + '” was not picked: ' + why});
+  }
+  ['pointerdown', 'mousedown', 'click'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (!waiting || !e.isTrusted) return;
+      var own = waiting.closest('.custom-dropdown-field, .tw-search-wrap');
+      if (own && own.contains(e.target)) return;         // picking a row by hand
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (waiting && e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' || e.isComposing || !outdated(e.target)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     var el = e.target, until = performance.now() + 1500;
-    if (e.repeat || el._enterWaits) return;
-    el._enterWaits = true;
+    if (e.repeat || waiting) return;
+    var text = el.value.trim();
+    waiting = el;
     (function wait() {
       var gone = document.activeElement !== el;
-      if (!gone && outdated(el) && performance.now() < until) { requestAnimationFrame(wait); return; }
-      el._enterWaits = false;
-      if (gone || outdated(el)) return;
+      var changed = el.value.trim() !== text;
+      if (!gone && !changed && outdated(el) && performance.now() < until) {
+        setTimeout(wait, 15); return;
+      }
+      waiting = null;
+      if (gone) return;                                  // Esc, or a row picked by hand
+      if (changed) {
+        if (el.value.trim()) notPicked(text, 'the text changed before the list was ready.');
+        return;
+      }
+      if (outdated(el)) { notPicked(text, 'the list is not ready yet. Press Enter again.'); return; }
       el.dispatchEvent(new KeyboardEvent('keydown',
         {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
     })();

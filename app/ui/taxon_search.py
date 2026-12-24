@@ -498,7 +498,9 @@ def build_taxon_search(
         dropdown.style("display:none")
 
     def _show_dropdown():
-        dropdown.style("display:block")
+        # A slow source must not reopen a list the user has closed (Esc, or left the field).
+        if not state.get("_dismissed"):
+            dropdown.style("display:block")
 
     def _enter_selected(html_content: str, label: str = "") -> None:
         state["label"] = label
@@ -990,6 +992,7 @@ def build_taxon_search(
         if prev and not prev.done():
             prev.cancel()
 
+        state["_dismissed"] = False
         term = (e.value or "").strip()
         if len(term) < 2:
             _hide_dropdown()
@@ -1046,10 +1049,12 @@ def build_taxon_search(
     state["set_query"] = _set_query
 
     async def _on_blur(_):
+        state["_dismissed"] = True
         await asyncio.sleep(0.2)
         _hide_dropdown()
 
     search_inp.on("blur", _on_blur)
+    search_inp.on("focus", lambda _: state.update(_dismissed=False))
 
     state["clear"] = _clear
 
