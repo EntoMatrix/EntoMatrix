@@ -29,6 +29,7 @@ from app.services.dates import parse_dwc_date
 from app.services.biological import check_staged_relationships
 from app.services.validation import validate_event_fields
 from app.ui.card_heading import card_heading
+from app.ui.check_panel import check_strip
 from app.ui.form_section import boxed_button
 from app.ui.identification_list import build_identification_fields
 from app.ui.annotation_panel import build_annotation_button
@@ -532,6 +533,7 @@ def build_mounting_session_section(
     # ── save bar ────────────────────────────────────────────────────────────
 
     with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1 mt-2"):
+        strip = check_strip(own_line=True)
         ui.space()
         (
             ui.button("Save event only", icon="place", on_click=_do_save_event_only)
@@ -570,4 +572,5 @@ def build_mounting_session_section(
         return [i + 1 for i, row in enumerate(rows) if row["det"] is None]
 
     return {"wipe": wipe, "has_content": has_content,
-            "rows_without_identification": rows_without_identification}
+            "rows_without_identification": rows_without_identification,
+            "check_strip": strip}

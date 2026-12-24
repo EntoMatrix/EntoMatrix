@@ -28,9 +28,9 @@ from nicegui import ui
 # Sticks below the fixed app header (--tp-header-h is measured by main.py). Sticky only
 # works here because main.py turns the Digitize tab panel into a non-scroll-container —
 # see ".tp-main-panels" there. Below 1100px there is no room beside the form: the panel
-# then stands in the page between the form and its Save / Next row, its groups side by
-# side. For that the form column dissolves (display:contents), so that the panel and the
-# form's own cards become items of one column and can be put in order.
+# is hidden and the same findings run side by side in the form's Back / Next / Save bars
+# (the "strips"), which then stay in sight at the bottom of the window, or below the header
+# once scrolled past.
 _CSS = """
 <style>
   .tp-check-col   { flex:0 0 300px; width:300px; align-self:flex-start;
@@ -51,26 +51,38 @@ _CSS = """
   .tp-check-text  { flex:1; min-width:0; overflow-wrap:anywhere; }
   .tp-check-link  { color:var(--tp-secondary); cursor:pointer; }
   .tp-check-link:hover { text-decoration:underline; }
-  .tp-check-groups { display:grid; grid-template-columns:minmax(0,1fr); gap:0 24px;
-                     width:100%; }
+  .tp-check-strip { display:none; }
   @media (max-width: 1100px) {
-    .tp-dig-root { flex-direction:column; align-items:stretch !important;
-                   padding:8px 16px 64px; }
-    .tp-dig-form, .tp-dig-part:not(.hidden) { display:contents; }
-    .tp-check-col   { order:1; position:static; width:100%; flex:none; margin-top:0;
-                      max-height:none; }
-    .tp-dig-actions { order:2; }
-    .tp-dig-recent  { order:3; }
-    .tp-check-groups { grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); }
-    .tp-check-col:has(.tp-check-empty) { display:none; }
+    .tp-check-col   { display:none; }
+    .tp-dig-part:not(.hidden) { display:contents; }     /* its bar sticks in the whole form */
+    .tp-dig-actions { position:sticky; z-index:5; bottom:0; top:var(--tp-header-h, 0px);
+                      background:var(--tp-base-background); padding-top:.5rem;
+                      padding-bottom:.5rem; border-top:1px solid var(--tp-base-border); }
+    .tp-check-strip:not(:empty) { display:flex; flex-wrap:wrap; gap:3px 16px;
+                      flex:1 1 0; min-width:0; max-height:30vh; overflow-y:auto; }
+    .tp-check-strip:not(:empty) + .q-space { display:none; }
+    .tp-check-strip--line:not(:empty) { flex-basis:100%; }
+    .tp-check-strip--line:not(:empty) + .q-space { display:block; }
+    .tp-check-strip .tp-check-row { width:auto; margin-top:0; gap:4px; font-size:.82rem; }
+    /* A field reached with Tab scrolls clear of the header and the bar. */
+    html:has(.tp-dig-root) { scroll-padding:calc(var(--tp-header-h, 0px) + 8px) 0 150px; }
   }
 </style>
 """
 
 
-def build_check_panel(*, findings_fn: Callable[[], list[dict]],
+def check_strip(*, own_line: bool = False):
+    """The place for the findings in a Back / Next / Save bar, for ``build_check_panel``'s
+    ``strips``. Put a ``ui.space()`` right after it. ``own_line``: a full line of the bar,
+    where its buttons leave too little room beside them."""
+    return ui.element("div").classes(
+        "tp-check-strip" + (" tp-check-strip--line order-first" if own_line else ""))
+
+
+def build_check_panel(*, findings_fn: Callable[[], list[dict]], strips: tuple = (),
                       title: str = "Checks", interval: float = 1.0) -> dict:
     """Build the panel in the current container and start polling ``findings_fn``.
+    ``strips``: the ``check_strip()`` elements that show the findings in a narrow window.
 
     Returns a handle: ``refresh()`` re-evaluates now (call it from a write path that
     changes what the findings depend on, instead of waiting for the next tick).
@@ -88,15 +100,18 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]],
             else card.classes(add="tp-check-empty")
         with card:
             ui.label(title).classes("tp-check-title")
-            groups: dict[str, list[dict]] = {}
-            for f in findings:
-                groups.setdefault(f["group"], []).append(f)
-            with ui.element("div").classes("tp-check-groups"):
-                for group, rows in groups.items():
-                    with ui.element("div"):
+            with ui.element("div").classes("w-full"):
+                group = None
+                for f in findings:
+                    if f["group"] != group:
+                        group = f["group"]
                         ui.label(group).classes("tp-check-group")
-                        for f in rows:
-                            _render_row(f)
+                    _render_row(f)
+        for strip in strips:
+            strip.clear()
+            with strip:
+                for f in findings:
+                    _render_row(f)
 
     def _render_row(f: dict) -> None:
         with ui.element("div").classes("tp-check-row"):

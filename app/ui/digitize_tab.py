@@ -37,7 +37,7 @@ from app.ui.life_stage_panel import build_life_stage_button
 from app.ui.annotation_panel import (build_annotation_button,
                                      confirm_staged_on_existing_event)
 from app.ui.event_completeness import confirm_incomplete_event
-from app.ui.check_panel import build_check_panel
+from app.ui.check_panel import build_check_panel, check_strip
 from app.ui.confirm_dialog import choose
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
@@ -161,7 +161,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
     # max-w is set by _apply_digitize_layout (max-w-7xl normal / max-w-5xl mounting /
     # max-w-4xl single-card); never hard-coded here.
     with dig_root:
-        dig_container = ui.column().classes("tp-dig-form flex-1 min-w-0 px-4 pt-2 pb-16 gap-4")
+        dig_container = ui.column().classes("flex-1 min-w-0 px-4 pt-2 pb-16 gap-4")
     with dig_container:
 
         # ── STEP HEADER (single-card mode only) ──────────────────
@@ -689,6 +689,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1") as std_save_row:
             keep_event = ui.checkbox("Keep event")
             keep_det   = ui.checkbox("Keep determination")
+            save_strip = check_strip(own_line=True)
             ui.space()
             status_lbl = ui.label("").classes("text-sm italic").style("color:var(--tp-base-soft)")
             save_btn   = ui.button("Save specimen", icon="save").classes("btn-save")
@@ -698,16 +699,17 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # only before the last step (the last step shows the save bar
         # above, whose Save performs the single real commit). Buttons are
         # wired in the layout-logic block below.
-        with ui.row().classes("tp-dig-actions tp-sticky-bar w-full items-center gap-3 px-1") \
+        with ui.row().classes("tp-dig-actions tp-sticky-bar w-full items-center gap-3 px-1 no-wrap") \
                 as step_nav_row:
             back_btn = ui.button("Back", icon="chevron_left").props("flat")
+            nav_strip = check_strip()
             ui.space()
             next_btn = ui.button("Next") \
                 .props("icon-right=chevron_right").classes("btn-save")
         step_nav_row.set_visibility(False)
 
         # ── RECENT SPECIMENS ──────────────────────────────────────
-        with ui.card().classes("tp-dig-recent w-full shadow-sm"):
+        with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-2 mb-1"):
                 ui.label("Recent Specimens").classes("section-label")
                 ui.space()
@@ -1374,7 +1376,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         ui.timer(1.0, _sync_dig_dirty)
 
     with dig_root:
-        _check = build_check_panel(findings_fn=_check_findings)
+        _check = build_check_panel(
+            findings_fn=_check_findings,
+            strips=(save_strip, nav_strip, ms_state["check_strip"]))
 
     def _reset_layout():
         """Re-apply the configured layout from its first step (Settings changed it)."""
