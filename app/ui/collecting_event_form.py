@@ -26,7 +26,6 @@ do not cross-wire. The map picker already uses a per-instance uid.
 from __future__ import annotations
 
 import asyncio
-import math
 import re
 import time
 
@@ -49,112 +48,6 @@ from app.ui.date_input import attach_date_validation
 # by the geocoding logic below).
 # ---------------------------------------------------------------------------
 
-# ── What counts as a collecting locality (decided 2026-07-12) ──────────────────────────
-# Two questions, deliberately answered by two different mechanisms:
-#
-#   1. MAY a named feature be shown at all?  → _locality_eligible()
-#      An ALLOWLIST OF KEYS with a blocklist of values inside them. Every value under an
-#      allowed key is eligible unless it is explicitly excluded, so OSM's long tail
-#      (natural=blowhole, natural=arch, place=archipelago) and anything OSM adds later come
-#      along for free — an allowlist of *values* would drop them silently. Every other key
-#      (shop, amenity, building, highway, railway, tourism, man_made, …) is not a place at
-#      all and never appears, so a new key can never surprise us with a supermarket.
-#
-#   2. MAY it be filled into the field automatically?  → _LOCALITY_KV
-#      An allowlist of (key, value) with a priority. Deciding which name silently lands in
-#      the record is exactly the "silent wrong value" of CLAUDE.md §2, so a tag nobody has
-#      ranked is OFFERED in the menu but never auto-filled: the field stays empty until the
-#      user picks it. Nothing useful is dropped; nothing unvetted is written.
-
-# Keys that can name a place. Anything else is not a locality, full stop.
-_LOCALITY_KEYS = {
-    "natural", "place", "water", "waterway", "leisure", "boundary", "landuse", "geological",
-}
-
-# Within an allowed key, the values that are NOT places.
-_LOCALITY_EXCLUDE: dict[str, set[str]] = {
-    # Individual plants, not places — and natural=tree alone is ~34 M objects, by far the
-    # biggest source of noise Photon can return. coastline is a line, not a place.
-    "natural": {"tree", "tree_row", "tree_group", "tree_stump", "shrub", "coastline",
-                "land", "landform"},
-    # The administrative tiers already have their own fields (country … municipality); a
-    # plot/city_block/square is not a collecting locality.
-    "place": {"municipality", "county", "district", "subdistrict", "state", "province",
-              "region", "country", "borough", "ward", "subward", "zone", "civil_parish",
-              "cadastral_community", "subdivision", "community", "township", "department",
-              "plot", "city_block", "block", "square", "allotments", "yes"},
-}
-
-# Within an allowed key, the ONLY values that are places (the key is mostly not about places).
-_LOCALITY_ONLY: dict[str, set[str]] = {
-    # A named landuse polygon carries the toponym of the wood/meadow itself ("Bodener Wald",
-    # "Neuhüttenwiese") — but only for natural cover. Everything else under landuse is
-    # residential/industrial/sports.
-    "landuse":  {"forest", "wood", "meadow"},
-    "leisure":  {"nature_reserve", "park", "garden", "common", "bird_hide", "fishing"},
-    # The administrative boundaries are the geography fields; only the protective ones name
-    # a place. (The Flugplatzheide is tagged natural=heath AND boundary=protected_area —
-    # Photon indexes it under one of them, so both must be eligible.)
-    "boundary": {"protected_area", "national_park", "forest_compartment"},
-}
-
-
-def _locality_eligible(key: str, value: str) -> bool:
-    """May a named feature with this (key, value) be shown as a locality candidate at all?"""
-    if key not in _LOCALITY_KEYS:
-        return False
-    only = _LOCALITY_ONLY.get(key)
-    if only is not None:
-        return value in only
-    return value not in _LOCALITY_EXCLUDE.get(key, frozenset())
-
-
-# Auto-fill priority. Eligible-but-unranked → offered in the menu, never auto-filled.
-_LOCALITY_KV: dict[tuple[str, str], int] = {
-    # 5 — the point is INSIDE a place that exists to be a place.
-    ("leisure",  "nature_reserve"): 5,
-    ("boundary", "protected_area"): 5,
-    ("boundary", "national_park"):  5,
-    ("natural",  "peak"):           5,
-    # 4 — a distinct natural feature or water body: the classic collecting anchor.
-    **{("natural", v): 4 for v in (
-        "wetland", "moor", "heath", "spring", "hot_spring", "water", "wood", "glacier",
-        "bay", "cape", "peninsula", "isthmus", "valley", "gorge", "saddle", "cliff",
-        "ridge", "hill", "dune", "beach", "cave_entrance", "arete", "volcano")},
-    **{("water", v): 4 for v in ("lake", "pond", "lagoon", "oxbow", "reservoir", "fishpond")},
-    # 3 — vegetation / surface cover.
-    **{("natural", v): 3 for v in (
-        "grassland", "scrub", "shrubbery", "fell", "tundra", "sand", "scree", "shingle",
-        "bare_rock", "rock", "stone", "mud", "sinkhole", "gully")},
-    ("landuse", "forest"): 3,
-    ("landuse", "wood"):   3,
-    ("leisure", "park"):   3,
-    ("leisure", "garden"): 3,
-    ("leisure", "common"): 3,
-    # 2 — a named area or watercourse; real, but broader than a point.
-    ("landuse",  "meadow"):   2,
-    ("waterway", "stream"):   2,
-    ("waterway", "river"):    2,
-    ("place",    "locality"): 2,   # OSM's "named place that is not a settlement" (~2 M uses)
-    ("place",    "island"):   2,
-    ("place",    "islet"):    2,
-    # 1 — a settlement: better than nothing, but the municipality field usually says it.
-    **{("place", v): 1 for v in (
-        "hamlet", "village", "isolated_dwelling", "farm", "suburb", "neighbourhood",
-        "quarter", "town", "city", "archipelago")},
-}
-
-
-def _pick_locality(props_list: list[dict]) -> str:
-    """Return the most meaningful collecting locality name from Photon feature properties."""
-    best, best_pri = "", -1
-    for p in props_list:
-        pri = _LOCALITY_KV.get((p.get("osm_key", ""), p.get("osm_value", "")), -1)
-        if pri > best_pri and p.get("name"):
-            best_pri, best = pri, p["name"]
-    return best
-
-
 # --- Administrative hierarchy from Overpass is_in -------------------------------
 # The state is the relation carrying an ISO3166-2 tag, NOT a fixed admin_level:
 # DE-BY sits at L4, GR-J at L5, CN-YN at L4. The country carries ISO3166-1, which
@@ -164,7 +57,11 @@ def _pick_locality(props_list: list[dict]) -> str:
 # HEURISTIC, verified across DE/GR/KZ/CH/FR/CN only — see CLAUDE.md "Open (do not
 # guess)". They are left empty rather than guessed when the level is absent.
 _COUNTY_LEVEL = 6
-_MUNI_LEVELS = (7, 8)      # prefer L7 (GR Δήμος) over L8 (its municipal unit)
+_MUNI_LEVELS = (7, 8)      # prefer L7 (GR Δήμος, PT município) over L8 (its sub-unit)
+# Where L7 is a GROUPING of municipalities and L8 the municipality itself. Only countries
+# measured (2026-12-24): DE "Bernbeuren (VGem)"/Bernbeuren, IT "Unione Montana dei Comuni del
+# Mugello"/Barberino di Mugello, ES La Jacetania/Jaca, FR arrondissement/commune.
+_MUNI_LEVELS_L8_FIRST = frozenset({"DE", "IT", "ES", "FR"})
 _REGION_LEVEL = 5          # Regierungsbezirk / prefecture tier — only if not the state
 
 
@@ -203,10 +100,12 @@ def _resolve_hierarchy(adm_rows: list[dict]) -> dict:
 
     region = at(_REGION_LEVEL)
     county = at(_COUNTY_LEVEL)
-    muni = next((m for m in (at(lvl) for lvl in _MUNI_LEVELS) if m), None)
+    iso = (country.get("iso1", "") if country else "").upper()
+    levels = _MUNI_LEVELS[::-1] if iso in _MUNI_LEVELS_L8_FIRST else _MUNI_LEVELS
+    muni = next((m for m in (at(lvl) for lvl in levels) if m), None)
     return {
         "country":      _admin_name(country, english=True) if country else "",
-        "country_code": (country.get("iso1", "") if country else "").upper(),
+        "country_code": iso,
         "state":        _admin_name(state, english=True) if state else "",
         # The ISO 3166-2 code of the state — the very tag that identified it above. Carried
         # through (not discarded) and stored on the state_province vocab row: a label has no
@@ -217,10 +116,6 @@ def _resolve_hierarchy(adm_rows: list[dict]) -> dict:
         "municipality": _admin_name(muni) if muni else "",
     }
 
-
-# Cap on nearby point-feature locality candidates (enclosing areas are always shown);
-# keeps the picker a useful shortlist in feature-dense areas, not an exhaustive dump.
-_MAX_LOCALITY_POINTS = 10
 
 # Why a read-only event card is read-only. Callers override it with the specific reason
 # (Records: "shared by N specimens — press Edit all N"); this is the Digitize default.
@@ -247,16 +142,6 @@ _CONF_TOOLTIP = ("Withhold this event's specimens from public export — a confi
                  "drops all its specimens from the DwC export (TaxonWorks). Local-only flag.")
 
 
-def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Great-circle distance in metres (for ranking nearby locality candidates)."""
-    r = 6_371_000.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dphi = math.radians(lat2 - lat1)
-    dlmb = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlmb / 2) ** 2
-    return 2 * r * math.asin(min(1.0, math.sqrt(a)))
-
-
 # Overpass throttles (429) and sheds load (504) on the public instance often enough that a
 # single transient failure must not cost the user the whole lookup — measured: an is_in for
 # 26.015/101.883 returned 504 once, then answered on the retry. Only these statuses and
@@ -274,8 +159,11 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 _OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 _OVERPASS_STATUS_URL = "https://overpass-api.de/api/status"
 _OVERPASS_RETRY_STATUS = (429, 502, 503, 504)
-_OVERPASS_BACKOFF_S = (1.0, 3.0)          # attempt 1 → 1 s → attempt 2 → 3 s → attempt 3
-_OVERPASS_ATTEMPT_TIMEOUT_S = 25.0        # matches the [timeout:25] we ask the server for
+# An attempt either answers in ~0.2 s, is refused at once (502/429) or hangs (measured
+# 2026-12-24), so a hung one is dropped early and asked again. The query carries the same
+# limit: an abandoned query keeps occupying one of this computer's few slots until then.
+_OVERPASS_BACKOFF_S = (1.0, 2.0, 4.0, 8.0)
+_OVERPASS_ATTEMPT_TIMEOUT_S = 5.0
 _OVERPASS_DEADLINE_S = 40.0               # give up rather than retry into a 90 s wait
 _UA = {"User-Agent": "EntomologicalCollection/1.0"}
 
@@ -291,8 +179,8 @@ async def _overpass_post(query: str, *, timeout: float = _OVERPASS_ATTEMPT_TIMEO
     started = time.monotonic()
     reason = "no response"
     for attempt in range(len(_OVERPASS_BACKOFF_S) + 1):
-        # The deadline is a hard cap on the whole call, not just on the sleeps: a fresh
-        # 25 s attempt started at t=26 s would run to 51 s. Shrink it to what is left.
+        # The deadline is a hard cap on the whole call, not just on the sleeps: shrink a
+        # late attempt to the time that is left.
         remaining = deadline - (time.monotonic() - started)
         if remaining <= 0:
             return None, f"{reason} (gave up after {deadline:.0f} s)"
@@ -457,19 +345,18 @@ def build_collecting_event_form(
         # change blanks it too (resolved at runtime — region_in is defined below).
         if level == "country":
             state_in.value = region_in.value = county_in.value = muni_in.value = locality_in.value = ""
-            for _b in (_state_warn, _county_warn, _muni_warn, _locality_warn):
+            for _b in (_state_warn, _county_warn, _muni_warn):
                 _b.classes(add="hidden")
         elif level == "state":
             region_in.value = county_in.value = muni_in.value = locality_in.value = ""
-            for _b in (_county_warn, _muni_warn, _locality_warn):
+            for _b in (_county_warn, _muni_warn):
                 _b.classes(add="hidden")
         elif level == "county":
             muni_in.value = locality_in.value = ""
-            for _b in (_muni_warn, _locality_warn):
+            for _b in (_muni_warn,):
                 _b.classes(add="hidden")
         elif level == "muni":
             locality_in.value = ""
-            _locality_warn.classes(add="hidden")
 
     def _on_country_change(_=None):
         if not _st["populating"]:
@@ -614,292 +501,62 @@ def build_collecting_event_form(
 
     ui.timer(0.3, _inject_coord_paste_js, once=True)
 
-    async def _reverse_geocode(lat: float, lon: float) -> dict | None:
-        """Fill the geography fields from Overpass is_in (containment) + Photon (nearby names).
+    async def _reverse_geocode(lat: float, lon: float) -> bool | None:
+        """Fill the administrative fields and the island from the areas CONTAINING the point.
 
-        The two services answer different questions and must not be swapped (CLAUDE.md
-        "Geocoding: containment vs proximity"):
+        Overpass ``is_in`` for the centre point only: country, stateProvince, admin. region,
+        county, municipality, island. The state is the relation tagged ``ISO3166-2``, not a
+        fixed admin_level. Locality is the user's own field and is never touched. There is no
+        fallback source: a nearest-feature service would fill in a neighbouring place.
 
-        * Overpass ``is_in`` returns the polygons that CONTAIN the point → the whole
-          administrative hierarchy. The state is the relation tagged ``ISO3166-2``, not a
-          fixed admin_level.
-        * Photon ``/reverse`` is a PROXIMITY search: its country/state/county/city describe
-          the NEAREST FEATURE, not the query point, so they are read only as a degraded
-          fallback when Overpass fails. Its features are the locality candidates, filtered
-          to those actually inside the uncertainty circle.
-
-        Returns ``{"photon": props|None}`` — ``None`` only when the lookup truly failed.
-        An empty Photon response is NOT a failure: it means "no named feature nearby"
-        (open sea, steppe, 26.015/101.883), which leaves `locality` blank, not the form.
+        Returns True when something was filled, False when no area contains the point (open
+        sea), None when the lookup failed (already reported).
         """
-        for _b in (_cntry_warn, _state_warn, _county_warn, _muni_warn):
-            _b.classes(add="hidden")
-        _locality_warn.classes(add="hidden")
-
-        # Blank every geocode-owned field before starting. Sources now land one at a time, so
-        # without this the previous point's values sit in the form while the new lookup runs —
-        # and a source that finds nothing (Photon at 26.015/101.883 returns no feature) would
-        # leave them there for good. A locality silently carried over from another specimen's
-        # coordinates is exactly the "silent wrong value" this project refuses (CLAUDE.md §2).
-        # Empty field + spinner = "being looked up"; empty field after = "nothing there".
-        _st["populating"] = True
-        for _f in (country_in, state_in, region_in, county_in, muni_in,
-                   locality_in, island_in):
-            _f.value = ""          # clears the vocab fields' ISO codes with them
-        _st["populating"] = False
-        _fire_edit()
-
-        # The locality circle scales with the coordinate uncertainty: a precise point → only
-        # the very nearest features; a vague one → a wider net. Floor keeps the nearest named
-        # feature reachable; cap keeps it sane when uncertainty is huge.
-        try:
-            _unc = float(uncert_in.value or 0)
-        except (TypeError, ValueError):
-            _unc = 0.0
-        circle_m = int(max(300, min(_unc or 1000, 3000)))
-
-        async def _photon() -> list[dict]:
-            """Nearby named features with a computed distance (Photon carries no distance)."""
-            async with httpx.AsyncClient(timeout=10) as cl:
-                r = await cl.get(
-                    "https://photon.komoot.io/reverse",
-                    # Photon's radius ceiling is ~1.5 km — 3 km and 10 km return the same
-                    # results — so the circle filter below, not this hint, is what binds.
-                    params={"lat": lat, "lon": lon, "lang": "en", "limit": 15,
-                            "radius": circle_m / 1000},
-                    headers={"User-Agent": "EntomologicalCollection/1.0"},
-                )
-                r.raise_for_status()
-                out = []
-                for f in r.json().get("features", []):
-                    props = f["properties"]
-                    geom = (f.get("geometry") or {}).get("coordinates")
-                    props["_dist"] = (_haversine_m(lat, lon, geom[1], geom[0])
-                                      if geom else float("inf"))
-                    out.append(props)
-                return out
-
-        async def _overpass() -> dict | None:
-            """Enclosing admin hierarchy + named areas/islands, in ONE request. None on failure.
-
-            Deliberately one query, not two parallel ones. The public Overpass instance grants
-            an IP only a couple of concurrent slots, so a second request queues behind the
-            first rather than running beside it. Measured (6 runs, alternating, 20 s apart):
-
-                one combined query   median  3.7 s, max 13.8 s, 6/6 succeeded
-                two parallel queries median 29.2 s, max 37.2 s, 0/6 succeeded
-
-            Splitting serialised the work and added retry backoff on top. The `is_in` is
-            evaluated once and both blocks pivot off it, so bundling is also cheaper server-side.
-            """
-            q = (
-                "[out:json][timeout:25];"
-                f"is_in({lat},{lon})->.a;"
-                # `is_in` yields AREAS — relation(pivot.a) is required; rel.a[...] silently
-                # matches nothing. `convert` flattens the tags we need (absent → "").
-                "relation(pivot.a)[boundary=administrative][name];"
-                'convert adm ::id=id(), lvl=t["admin_level"], nm=t["name"], en=t["name:en"],'
-                ' iso1=t["ISO3166-1"], iso2=t["ISO3166-2"];'
-                "out;"
-                "("
-                "  way(pivot.a)[name][boundary=protected_area];"
-                "  way(pivot.a)[name][leisure=nature_reserve];"
-                '  way(pivot.a)[name][landuse~"^(forest|wood)$"];'
-                '  way(pivot.a)[name][place~"^(island|islet)$"];'
-                '  relation(pivot.a)[name][boundary~"^(protected_area|national_park)$"];'
-                "  relation(pivot.a)[name][leisure=nature_reserve];"
-                '  relation(pivot.a)[name][landuse~"^(forest|wood)$"];'
-                '  relation(pivot.a)[name][place~"^(island|islet)$"];'
-                ");"
-                "out tags;"
-            )
-            elements, err = await _overpass_post(q)
-            if elements is None:
-                _geo["overpass_error"] = err
-                return None
-            adm_rows, areas, islands, seen = [], [], [], set()
-            for el in elements:
-                tags = el.get("tags", {})
-                if el.get("type") == "adm":          # converted admin relation
-                    adm_rows.append(tags)
-                    continue
-                n = tags.get("name", "")
-                if not n or n in seen:
-                    continue
-                seen.add(n)
-                if tags.get("place") in ("island", "islet"):
-                    islands.append(n)
-                    continue
-                kind = (tags.get("leisure") or tags.get("boundary")
-                        or tags.get("landuse") or "area")
-                areas.append({"name": n, "kind": kind})
-            return {"hier": _resolve_hierarchy(adm_rows),
-                    "areas": areas, "islands": islands}
-
-        # ── progressive fill ────────────────────────────────────────────────────
-        # Photon answers in ~0.15 s, Overpass in ~3.7 s (median). Each writes its own fields
-        # the moment it lands rather than both being gathered and applied together, so the
-        # locality appears immediately instead of waiting on the containment query.
-        _geo: dict = {"best": None, "areas": [], "points": [], "auto": "",
-                      "photon_done": False, "areas_done": False, "overpass_error": ""}
-
-        def _fmt_dist(d: float) -> str:
-            return f"{round(d)} m" if d < 1000 else f"{d / 1000:.1f} km"
-
-        def _apply_locality() -> None:
-            """Recompute locality from whatever has arrived; never clobber the user's typing.
-
-            Order-independent: a Photon feature outranks an enclosing area, whichever landed
-            first. Re-running with more data can only improve the value.
-            """
-            val = ((_geo["best"]["name"] if _geo["best"] else "")
-                   or (_geo["areas"][0]["name"] if _geo["areas"] else ""))
-            if not val or locality_in.value not in ("", _geo["auto"]):
-                return
+        # Blank the looked-up fields first, so the previous point's values can neither sit
+        # there during the lookup nor survive one that finds nothing (CLAUDE.md §2).
+        def _write(hier: dict, island: str) -> None:
             _st["populating"] = True
-            locality_in.value = val
+            # The ISO codes ride along with the names: the geocoder identified *these* rows
+            # (Bavaria = DE-BY), so the save must not resolve to a same-named uncoded row.
+            country_in.set_value(hier.get("country"), hier.get("country_code"))
+            state_in.set_value(hier.get("state"), hier.get("state_code"))
+            region_in.value = hier.get("region", "")
+            county_in.value = hier.get("county", "")
+            muni_in.value = hier.get("municipality", "")
+            island_in.value = island
             _st["populating"] = False
-            _geo["auto"] = val
             _fire_edit()
 
-        def _rebuild_picker() -> None:
-            """"Also nearby" menu: enclosing areas (no distance) then nearby points."""
-            _alts: list[tuple[str, str]] = []
-            _seen_locs: set[str] = {locality_in.value}
-            for c in _geo["areas"]:
-                if c["name"] not in _seen_locs:
-                    _seen_locs.add(c["name"])
-                    _alts.append((f"{c['name']}  ·  {c['kind']}", c["name"]))
-            for c in _geo["points"]:
-                if c["name"] not in _seen_locs:
-                    _seen_locs.add(c["name"])
-                    _alts.append((f"{c['name']}  ·  {c['kind']}  ·  {_fmt_dist(c['dist'])}", c["name"]))
-            if not _alts:
-                return
-            _locality_items.clear()
-            with _locality_items:
-                for _label, _name in _alts:
-                    async def _pick_alt(nm=_name):
-                        locality_in.value = nm
-                        _geo["auto"] = nm
-                        _fire_edit()
-                        _locality_warn.classes(add="hidden")
-                    ui.menu_item(_label, on_click=_pick_alt)
-            _locality_tip.text = "Also nearby: " + ", ".join(lbl for lbl, _ in _alts[:8])
-            _locality_tip.update()
-            _locality_warn.classes(remove="hidden")
-
-        def _locality_settled() -> None:
-            """Stop the locality spinner only once both of its sources have reported."""
-            if _geo["photon_done"] and _geo["areas_done"]:
-                _spin([_locality_sp], False)
-
-        async def _fill_photon() -> list[dict]:
-            try:
-                props = await _photon()
-            except Exception:
-                props = []
-            # Only features genuinely INSIDE the uncertainty circle. Photon happily returns a
-            # road 2.8 km away when nothing is near (26.015/101.883) — not a collecting
-            # locality, and an empty locality is the correct answer there.
-            inside = [p for p in props if p["_dist"] <= circle_m and p.get("name")]
-
-            # FILTER, THEN CAP — never the other way round. Cutting to the nearest N first let
-            # noise evict the real locality from the candidate set before it was ever ranked: at
-            # the Flugplatzheide (48.3255, 10.8995) Photon returns the heath plus TEN
-            # building=dormitory blocks (C8, C9, B3 …) and four information=board panels, which
-            # is the whole budget. A named heath 200 m away, with a dorm between, would have
-            # vanished from both the menu and the auto-fill, silently.
-            eligible = [p for p in inside
-                        if _locality_eligible(p.get("osm_key", ""), p.get("osm_value", ""))]
-            near = sorted(eligible, key=lambda p: p["_dist"])[:_MAX_LOCALITY_POINTS]
-
-            # Auto-fill: highest priority wins, distance only breaks ties. An ELIGIBLE tag with
-            # no ranked priority is offered below but never auto-filled (§2 — do not silently
-            # write a value nobody decided on).
-            ranked = sorted(
-                ((_LOCALITY_KV.get((p.get("osm_key", ""), p.get("osm_value", "")), -1),
-                  -p["_dist"], p) for p in near),
-                key=lambda t: (t[0], t[1]), reverse=True)
-            _geo["best"] = next((p for pri, _, p in ranked if pri > 0), None)
-            _geo["points"] = [
-                {"name": p["name"], "kind": p.get("osm_value") or p.get("osm_key") or "place",
-                 "dist": p["_dist"]} for p in near]
-            _geo["photon_done"] = True
-            _apply_locality()
-            _rebuild_picker()
-            _locality_settled()
-            return props
-
-        async def _fill_overpass() -> dict | None:
-            """One wave: the containment hierarchy, the island, and the enclosing areas."""
-            res = await _overpass()
-            _geo["areas"] = res["areas"] if res else []
-            _geo["areas_done"] = True
-            if res is not None:
-                hier = res["hier"]
-                _st["populating"] = True
-                # The ISO codes ride along with the names: the geocoder identified *these*
-                # rows (Bavaria = DE-BY), so the save must resolve to them and not to a
-                # same-named uncoded row.
-                country_in.set_value(hier["country"], hier["country_code"])
-                state_in.set_value(hier["state"], hier["state_code"])
-                region_in.value  = hier["region"]
-                county_in.value  = hier["county"]
-                muni_in.value    = hier["municipality"]
-                # Written unconditionally: no enclosing island means the island field is
-                # empty for *this* point, not left showing the previous one.
-                island_in.value  = res["islands"][0] if res["islands"] else ""
-                _st["populating"] = False
-                _fire_edit()
-            _spin(_admin_spinners + [_island_sp], False)
-            _apply_locality()
-            _rebuild_picker()
-            _locality_settled()
-            return res["hier"] if res else None
-
-        _spin(_admin_spinners + _locality_spinners, True)
+        _write({}, "")
+        # `is_in` yields AREAS, so relation(pivot.a) is required; rel.a[...] silently matches
+        # nothing. `convert` flattens the tags we need (absent → "").
+        query = (
+            f"[out:json][timeout:{_OVERPASS_ATTEMPT_TIMEOUT_S:.0f}];"
+            f"is_in({lat},{lon})->.a;"
+            "relation(pivot.a)[boundary=administrative][name];"
+            'convert adm ::id=id(), lvl=t["admin_level"], nm=t["name"], en=t["name:en"],'
+            ' iso1=t["ISO3166-1"], iso2=t["ISO3166-2"];'
+            "out;"
+            '(way(pivot.a)[name][place~"^(island|islet)$"];'
+            ' relation(pivot.a)[name][place~"^(island|islet)$"];);'
+            "out tags;"
+        )
+        _spin(_geocode_spinners, True)
         try:
-            all_props, hier = await asyncio.gather(_fill_photon(), _fill_overpass())
+            elements, err = await _overpass_post(query)
         finally:
-            _spin(_admin_spinners + _locality_spinners, False)
-
-        if hier is None and not all_props:
-            # Both sources silent. Say which one failed and why — "geocoding failed" alone
-            # leaves the user with nothing to act on (wait? fix coordinates? check the net?).
-            msg = await _overpass_failure_message(_geo["overpass_error"] or "no response")
-            ui.notify(f"Reverse geocoding failed. {msg} Photon returned nothing either.",
+            _spin(_geocode_spinners, False)
+        if elements is None:
+            msg = await _overpass_failure_message(err or "no response")
+            ui.notify(f"The location could not be looked up, the fields are left empty. {msg}",
                       type="negative", multi_line=True, timeout=12000,
                       classes="text-left", close_button="OK")
             return None
-
-        if hier is None:
-            # Degraded fallback: Photon's hierarchy describes its nearest feature, so it can
-            # name a neighbouring municipality — and in Greece a different admin tier entirely.
-            # Loud, and it says *why*, because the values may be wrong.
-            p0 = all_props[0]
-            msg = await _overpass_failure_message(_geo["overpass_error"] or "no response")
-            ui.notify(f"{msg} The administrative fields below were taken from the nearest "
-                      "named feature instead of the areas containing the point, so they may "
-                      "be wrong (and admin. region is left empty). Please check them.",
-                      type="warning", multi_line=True, timeout=15000,
-                      classes="text-left", close_button="OK")
-            _st["populating"] = True
-            country_in.set_value(p0.get("country", ""),
-                                 (p0.get("countrycode", "") or "").upper())
-            # No state code: Photon names the nearest feature's tier, which in Greece is the
-            # Decentralized Administration, not the ISO region. Claiming an ISO code for it
-            # would be a lie; the field stays uncoded.
-            state_in.set_value(p0.get("state", "") or None, None)
-            region_in.value  = ""
-            county_in.value  = p0.get("county", "")
-            muni_in.value    = p0.get("city") or p0.get("locality") or ""
-            _st["populating"] = False
-            _fire_edit()
-
-        # The boundary check compares Photon perimeter samples; with no Photon centre props
-        # there is nothing to compare against, so the caller skips it rather than guess.
-        return {"photon": all_props[0] if all_props else None}
+        hier = _resolve_hierarchy([e.get("tags", {}) for e in elements if e.get("type") == "adm"])
+        island = next((e["tags"]["name"] for e in elements
+                       if e.get("tags", {}).get("place") in ("island", "islet")), "")
+        _write(hier, island)
+        return bool(island or any(hier.values()))
 
     def _on_map_change(lat: float, lon: float, unc):
         lat_in.value    = str(round(lat, 7))
@@ -956,17 +613,16 @@ def build_collecting_event_form(
                 unc = float(uncert_in.value) if uncert_in.value else None
             except ValueError:
                 pass
-            # The lookup can take 25 s (measured: the Overpass hierarchy query varies from
-            # 2 s to 24 s), so say so plainly. `loading` on a flat button is easy to miss;
-            # the label change + disabled state + the per-field spinners are not.
+            # Usually well under a second, but retries can take up to 40 s, so say so plainly.
+            # `loading` on a flat button is easy to miss; the label change + disabled state +
+            # the per-field spinners are not.
             _lookup_btn.props("loading=true disable")
             _lookup_btn.set_text("Detecting…")
-            _lookup_status.set_text("Looking up nearby features and the enclosing "
-                                    "administrative areas…")
+            _lookup_status.set_text("Looking up the administrative areas containing "
+                                    "this point…")
             _lookup_status.classes(remove="hidden")
             for _ok in _geocode_ok_icons:
                 _ok.classes(add="hidden", remove="lookup-ok-fade")
-            _locality_warn.classes(add="hidden")
             try:
                 res = await _reverse_geocode(lat, lon)
             finally:
@@ -974,6 +630,10 @@ def build_collecting_event_form(
                 _lookup_btn.set_text("Detect Locations from Coordinates")
                 _lookup_status.classes(add="hidden")
             if res is None:
+                return
+            if not res:
+                ui.notify("No administrative area contains this point (open sea?).",
+                          type="warning")
                 return
             ui.notify("Location fields filled from coordinates.", type="positive")
             # NO boundary-crossing check (#110 reverted, 2026-07-12). Both implementations were
@@ -996,8 +656,8 @@ def build_collecting_event_form(
         _lookup_btn = (
             ui.button("Detect Locations from Coordinates", icon="auto_fix_high", on_click=_fill_from_coords)
             .props("flat dense size=sm")
-            .tooltip("Fill the administrative hierarchy (Overpass) and locality (Photon) "
-                     "from the coordinates")
+            .tooltip("Fill country, stateProvince, admin. region, county, municipality "
+                     "and island from the centre point")
         )
         _lookup_status = (
             ui.label("").classes("hidden text-xs text-grey-6 italic")
@@ -1030,20 +690,15 @@ def build_collecting_event_form(
     _geocode_ok_icons = [_cntry_ok, _state_ok, _county_ok, _muni_ok]
 
     with ui.grid(columns=3).classes("w-full gap-3 mt-3"):
-        locality_in, _locality_warn, _locality_tip, _locality_items, _locality_ok, _locality_sp = \
-            _geocode_input("locality", on_change=_fire_edit)
+        locality_in = ui.input("locality", on_change=_fire_edit).classes("col-span-1")
         with ui.row().classes("col-span-1 items-center gap-0 w-full"):
             island_in = _VocabInput(build_vocab_field(
                 session_factory, island_vocab, "island",
                 on_change=_fire_edit, classes="flex-1 min-w-0"))
             _island_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
         verblocal_in = ui.input("verbatimLocality", on_change=_fire_edit).classes("col-span-1")
-    _geocode_ok_icons.append(_locality_ok)
 
-    # Which spinner belongs to which source — the hierarchy fields come from the Overpass
-    # admin query, island/locality from the (slower) enclosing-areas query + Photon.
-    _admin_spinners    = [_cntry_sp, _state_sp, _region_sp, _county_sp, _muni_sp]
-    _locality_spinners = [_locality_sp, _island_sp]
+    _geocode_spinners = [_cntry_sp, _state_sp, _region_sp, _county_sp, _muni_sp, _island_sp]
 
     # ── Date ────────────────────────────────────────────────────────────────
     ui.label("Date").classes("text-xs font-semibold uppercase tracking-wider text-grey-6 mt-4")
@@ -1238,7 +893,7 @@ def build_collecting_event_form(
         _lookup_btn.set_enabled(editable)
         _set_tooltip(
             _lookup_btn,
-            "Fill country / state / county from coordinates via Photon"
+            "Fill the administrative fields and island from the coordinates"
             if editable else _st["ro_reason"],
         )
         _clear_coords_btn.set_enabled(editable)

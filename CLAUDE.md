@@ -12,7 +12,7 @@ linked file before working in that area**; the summaries here are not a substitu
 |------|------|
 | `docs/workflows.md` | Specimen workflows 1–3, the catalog-number exception for foreign collections, bulk import (#39), print-queue policy by create mode, plain identification labels, label editing/overrides (#37, #45/#46, #67) |
 | `docs/data_model.md` | Core tables, media store (#48, #63), external identifiers (#49), life-stage history (#50), confidential/consent flags, why person defaults live in the DB, removed columns |
-| `docs/vocabularies_geography.md` | The generic controlled-vocabulary pattern, `(name, iso_code)` identity, label geo prefix, geocoding (Overpass/Photon) with all measured dead ends, locality eligibility, the reverted boundary check |
+| `docs/vocabularies_geography.md` | The generic controlled-vocabulary pattern, `(name, iso_code)` identity, label geo prefix, geocoding (Overpass) with all measured dead ends, locality eligibility, the reverted boundary check |
 | `docs/taxonomy.md` | Synonym integrity, synonym-aware search (#151), merging names, offline name sources/datasets, code-specific ranks, parent-rank rows, taxon search widget (#152) |
 | `docs/taxonworks.md` | §5 integration constraints, §5b importer gaps, §5c export contract (#149: eligibility, name pre-flight, OTU ids, verified API facts, emitted file), institutionCode/collectionCode namespace |
 | `docs/app_structure.md` | Tab table, Digitize layout modes, service-layer module table, data safety (#41) |
@@ -119,8 +119,9 @@ Schema is in production use (migrations through 0074). Rules that apply everywhe
 - **Geography rows are identified by `(name, iso_code)`**, never by name. Exact match → reuse;
   otherwise create. No existing row is ever mutated to carry a code, and no save is refused;
   duplicates are folded with the merge tool. `events._resolve_geo_fields` is the single owner.
-- **Geocoding:** Overpass `is_in` owns the administrative hierarchy (containment; state
-  identified by its `ISO3166-2` tag); Photon supplies locality candidates only (proximity).
+- **Geocoding:** the centre point only, from Overpass `is_in` (containment; state identified
+  by its `ISO3166-2` tag): country, stateProvince, admin. region, county, municipality, island.
+  Never `locality`, and no nearest-feature fallback: a failed lookup leaves the fields empty.
   **One** Overpass request per lookup, one endpoint, no mirror failover, no Nominatim.
   Country and stateProvince in English, lower tiers in the local name. There is currently
   **no boundary-crossing check** — deliberately. Read the measured dead ends before touching
