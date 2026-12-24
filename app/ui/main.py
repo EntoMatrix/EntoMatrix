@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import sys
 
+from app.ui import step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
 
@@ -115,6 +116,7 @@ def index():
     # When a q-select is focused and the filtered dropdown has exactly one
     # visible item, Tab selects it instead of moving focus away.
     ui.add_head_html(dialog_keys.HEAD_HTML)
+    ui.add_head_html(step_keys.HEAD_HTML)
     ui.add_head_html(_record_summary.CSS)   # the shared record-summary styles
     ui.add_head_html("""
     <script>
@@ -237,10 +239,8 @@ def index():
     })();
     </script>""")
 
-    # ── Digitize single-card stepper: chip styling + arrow-key nav ───────
-    # The stepper header (.tp-stepper-bar) is shown only in single-card mode;
-    # ←/→ move between cards, but only when the bar is visible and the user is
-    # not typing in a field (so arrow keys still work inside inputs/selects).
+    # ── Digitize single-card stepper: chip styling (arrow keys: step_keys) ───────
+    # The stepper header (.tp-stepper-bar) is shown only in single-card mode.
     ui.add_head_html("""
     <style>
       .tp-step-chip {
@@ -290,24 +290,6 @@ def index():
       }
       bind();
     })();
-    document.addEventListener('keydown', function(e){
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      var a = document.activeElement;
-      if (a) {
-        var tag = (a.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || tag === 'select'
-            || a.isContentEditable) return;
-        if (a.closest && a.closest('.q-field, .q-select, .q-editor, .q-menu')) return;
-      }
-      var bar = document.querySelector('.tp-stepper-bar');
-      if (!bar) return;
-      var st = window.getComputedStyle(bar);
-      if (st.display === 'none' || st.visibility === 'hidden') return;
-      if (window.emitEvent) {
-        e.preventDefault();
-        emitEvent('tp-step-nav', e.key === 'ArrowRight' ? 1 : -1);
-      }
-    }, true);
     </script>""")
 
     # ── Favicons ─────────────────────────────────────────────────────────

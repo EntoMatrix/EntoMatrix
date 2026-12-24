@@ -1,6 +1,7 @@
 """Controlled Vocabularies tab — manage people and other reference lists."""
 from __future__ import annotations
 
+from app.ui import step_keys
 from app.ui import dialog_keys
 from nicegui import ui
 
@@ -27,10 +28,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
     # states) grow without bound. Always on — unlike the Digitize stepper, which is a
     # layout preference, this is the only layout.
     #
-    # NiceGUI's own tabs, deliberately NOT the Digitize `.tp-stepper-bar` chips: that bar
-    # is driven by a global keydown handler that grabs `document.querySelector(
-    # '.tp-stepper-bar')` — the FIRST such bar on the page. Reusing the class in this
-    # single-page app would let one bar steal the other's ←/→ keys.
+    # NiceGUI's own tabs; ←/→ press Prev/Next (step_keys).
     _sections: list[tuple[str, str]] = (
         [("people", "People"), ("repository", "Collections / Institutions"),
          ("annotations", "Tags & data attributes"),
@@ -60,6 +58,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
 
     prev_btn.on_click(lambda: _cycle(-1))
     next_btn.on_click(lambda: _cycle(+1))
+    step_keys.mark("vocabularies", section_tabs, prev_btn, next_btn)
 
     with ui.tab_panels(section_tabs, value=_keys[0]).classes("w-full").props("keep-alive"):
         with ui.tab_panel("people").classes("p-0"):

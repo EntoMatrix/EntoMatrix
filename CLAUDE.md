@@ -256,6 +256,9 @@ and the GeoPandas habitat enrichment are **not**.
 
 - **Empty/blank option is always last** in every `ui.select`.
 - **Tab-to-complete** on all selects (global JS listener in `main.py`).
+- **Keyboard:** in every dialog Enter presses the marked main button and Esc closes
+  (`dialog_keys.py`; never mark a destructive one). Every Back/Next pair answers to ←/→
+  (`step_keys.mark`).
 - **Cross-tab refresh:** each tab registers a callable in `_refreshers`; `_on_save` runs all.
 - **Tree updates:** `tree._props['nodes'] = new_nodes; tree.update()` — never assign
   `tree.nodes`.

@@ -481,13 +481,13 @@ changes. Anything that sticks *below* the fixed header offsets by `--tp-header-h
 "Add identification & Next" whenever a taxon is staged in the add row
 (`det_state["has_pending"]`, polled by a `ui.timer` — picking a taxon fires no event the tab
 sees) and then runs the list's own `add_pending` before advancing; a failed add keeps the
-step. The separate "Add identification" button stays for further determinations. Chip clicks
-and ←/→ do **not** add — the check panel and the Save stop cover a row left behind that way.
+step. The separate "Add identification" button stays for further determinations. → is
+the same as Next. Chip clicks do **not** add — the check panel and the Save stop cover a row left behind that way.
 
-**Arrow keys:** a global `keydown` head-script emits a `tp-step-nav` event (handled by
-`ui.on("tp-step-nav", …)` → `_step_nav`) on ←/→, but only when the stepper bar is visible
-and focus is **not** in an input/textarea/select/`.q-field`/`.q-menu` (so arrows still work
-inside fields and dropdowns).
+**Arrow keys:** wherever there is a Back/Next pair, ←/→ press those buttons (Digitize steps,
+Controlled Vocabularies, TaxonWorks). Owner: `app/ui/step_keys.py`; a new pair calls
+`step_keys.mark(name, bar, prev_btn, next_btn)`. Not in a field or open list, not with a
+modifier key, and not behind an open dialog or map.
 
 ---
 
@@ -1350,12 +1350,8 @@ Next** buttons that wrap around, so the sections form a ring. Always enabled —
 Digitize stepper (a layout *preference*), this is the only layout here, because the lists
 (people, countries, states) grow without bound.
 
-Two build constraints, both learned the hard way:
+Build constraint, learned the hard way:
 
-- **Do not reuse the Digitize `.tp-stepper-bar` chip bar.** Its ←/→ handler is a *global*
-  `keydown` listener doing `document.querySelector('.tp-stepper-bar')` — the **first** such
-  bar in the document. This is a single-page app, so a second bar with that class lets one
-  steal the other's arrow keys. NiceGUI's own tabs need no JS.
 - **Label the Prev / Next buttons.** Quasar draws its own `‹ ›` arrows *inside* the tab strip
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.

@@ -10,6 +10,7 @@ Settings live.
 """
 from __future__ import annotations
 
+from app.ui import step_keys
 from app.ui import dialog_keys
 from nicegui import ui
 import app.services.person_defaults as pd_svc
@@ -1389,7 +1390,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # Value-based, like the unsaved-changes poll: picking a taxon fires no event
         # this tab sees.
         ui.timer(0.5, _sync_next_label)
-        ui.on("tp-step-nav", lambda e: _step_nav(int(e.args)))
+        step_keys.mark("digitize", step_header_row, back_btn, next_btn)
 
         # Apply the configured layout now (also re-applied on mode switch
         # and after saving the Settings dialog).

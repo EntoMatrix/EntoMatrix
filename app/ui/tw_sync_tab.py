@@ -71,9 +71,7 @@ bulk action):
 - De-emphasised helper text: `.classes("text-sm").style("color:var(--tp-base-soft)")`.
 - **One step (card) visible at a time.** Reuses NiceGUI's own `ui.tabs()` /
   `ui.tab_panels()` with a Prev/Next pair, exactly `controlled_vocab_tab.py`'s own section
-  list — **not** the Digitize stepper's `.tp-stepper-bar` chip bar: that file's own comment
-  rules out reusing that class for a second, unrelated bar on the same page (a global
-  keydown handler grabs the *first* `.tp-stepper-bar` on the page).
+  list; ←/→ press Prev/Next (`step_keys`).
 - Nothing here touches the network while the page is being built (no data comes from a
   network call at import/build time), and there is no `ui.timer` — nothing on this tab is
   a DB-backed select that can go stale.
@@ -96,6 +94,7 @@ from collections.abc import Callable
 from datetime import datetime
 from urllib.parse import urlsplit
 
+from app.ui import step_keys
 from nicegui import ui
 from sqlalchemy.orm import selectinload
 
@@ -632,8 +631,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         new_tab=True,
                     ).classes("text-xs")
 
-    # ── Step navigation — one card visible at a time (NiceGUI tabs, see module docstring
-    # for why this is not the Digitize `.tp-stepper-bar` chip bar) ─────────────────────
+    # ── Step navigation — one card visible at a time (NiceGUI tabs) ─────────────────────
     with ui.row().classes("w-full max-w-5xl mx-auto items-center gap-2 mb-2 flex-nowrap"):
         prev_btn = ui.button("Prev", icon="chevron_left") \
             .props("flat dense no-caps").tooltip("Previous step (wraps around)")
@@ -651,6 +649,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
 
     prev_btn.on_click(lambda: _cycle(-1))
     next_btn.on_click(lambda: _cycle(+1))
+    step_keys.mark("taxonworks", step_tabs, prev_btn, next_btn)
 
     with ui.tab_panels(step_tabs, value=_STEP_KEYS[0]).classes("w-full").props("keep-alive"):
 
