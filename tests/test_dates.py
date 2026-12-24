@@ -130,6 +130,13 @@ def test_roman_bad_numeral_any_order():bad("1987-IIII-5")
 def test_roman_two_digit_year_still_refused(): bad("5.VI.87")
 def test_roman_extra_part_refused():  bad("1987 VI 5 6")
 def test_roman_uncertain_refused():   bad("5.VI.1987?")
+
+@pytest.mark.parametrize("raw", ["10.IV.2020/", "/10.IV.2020", "10.IV.2020 -", "-10.IV.2020",
+                                 "10 June 2020/"])
+@pytest.mark.parametrize("interval", [False, True])
+def test_roman_open_ended_range_still_refused(raw, interval):
+    bad(raw, allow_interval=interval)
+
 def test_roman_future_any_order():    bad("2099-VI-5", no_future=True)
 
 def test_roman_day_hyphen_month_is_a_date_not_a_month_range():
@@ -151,6 +158,30 @@ def test_interval_month_names():
 
 def test_interval_roman():
     ok("10.IV.2020/20.IV.2020", "2020-04-10/2020-04-20", allow_interval=True)
+
+
+# ── Year first with slashes or dots is always year-month-day ──────────────────
+
+@pytest.mark.parametrize("interval", [False, True])
+def test_year_first_slash_and_dot(interval):
+    ok("2020/10/07", "2020-10-07", allow_interval=interval)
+    ok("2020/1/7",   "2020-01-07", allow_interval=interval)
+    ok("2020.10.07", "2020-10-07", allow_interval=interval)
+
+def test_year_first_slash_interval():
+    ok("2020/10/07/2020/10/09",   "2020-10-07/2020-10-09", allow_interval=True)
+    ok("2020/10/07 / 9.10.2020",  "2020-10-07/2020-10-09", allow_interval=True)
+
+def test_year_first_slash_impossible_date():
+    bad("2020/13/07", allow_interval=True)
+    bad("2020/02/30", allow_interval=True)
+
+def test_slashes_elsewhere_keep_their_meaning():
+    ok("2019/2020", "2019/2020", allow_interval=True)
+    ok("2015/12.5.2016", "2015/2016-05-12", allow_interval=True)
+    bad("5.6.2020/10/07", allow_interval=True)
+    bad("07/10/2020", allow_interval=True)          # DD/MM or MM/DD: unknowable
+    bad("2020/10", allow_interval=True)             # October 2020, or 2020 to 2010?
 
 
 # ── Risk cases: refuse, never guess ───────────────────────────────────────────

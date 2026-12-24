@@ -2,6 +2,7 @@
 
 Accepted, all normalised to ISO 8601 (YYYY, YYYY-MM, or YYYY-MM-DD):
     ISO         : YYYY, YYYY-MM, YYYY-MM-DD
+    Year first  : YYYY/MM/DD, YYYY.MM.DD, YYYY MM DD   (year first is always year-month-day)
     European    : DD.MM.YYYY, MM.YYYY            (dot-separated; NOT US MM/DD)
     Spelled     : "10. Juni 2026", "June 2026"  (English + German month names, day-first, #95)
     US/spelled  : "Aug 11, 2026", "August 11 2026" (month-first, comma optional; the
@@ -30,6 +31,9 @@ _ISO_YEAR_MONTH = re.compile(r'^\d{4}-\d{1,2}$')
 _ISO_FULL       = re.compile(r'^\d{4}-\d{1,2}-\d{1,2}$')
 _EU_FULL        = re.compile(r'^(\d{1,2})\.(\d{1,2})\.(\d{4})$')   # DD.MM.YYYY
 _EU_MONTH_YEAR  = re.compile(r'^(\d{1,2})\.(\d{4})$')              # MM.YYYY
+# YYYY/MM/DD or YYYY.MM.DD, also as either end of an interval. Both separators must be the same
+# and the year must start its date, so "2015/12.5.2016" and "5.6.2020/10/07" are not touched.
+_YEAR_FIRST     = re.compile(r'(?<![\d.])(\d{4})([/.])(\d{1,2})\2(\d{1,2})(?!\d)')
 _SPACE_FULL     = re.compile(r'^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$') # YYYY MM DD
 
 # Month names, English + German, full and common abbreviations (#95). Values are the month
@@ -62,7 +66,12 @@ _ONLY_SEPARATORS = re.compile(r'[\s.,/_\-–—]*')
 
 def _unambiguous_parts(raw: str) -> str | None:
     """``D.M.YYYY`` when *raw* is exactly a 4-digit year, a lettered month and a 1–2 digit day,
-    in any order; else None. An impossible day (31.VI) is left for the caller to report."""
+    in any order; else None. An impossible day (31.VI) is left for the caller to report.
+
+    A dash or slash at either end is not a separator but half a range ("10.IV.2020/"), which
+    must stay an error (#69) and not lose its open end."""
+    if re.search(r'^[\s.,]*[/_\-–—]|[/_\-–—][\s.,]*$', raw):
+        return None
     if not _ONLY_SEPARATORS.fullmatch(_TOKENS.sub("", raw)):
         return None
     tokens = _TOKENS.findall(raw)
@@ -184,7 +193,7 @@ def parse_dwc_date(
 
     Accepted input:
       ISO 8601  : YYYY, YYYY-MM, YYYY-MM-DD  (zero-padding normalised)
-      Space-sep : YYYY MM DD             → YYYY-MM-DD
+      Year first: YYYY/MM/DD, YYYY.MM.DD, YYYY MM DD → YYYY-MM-DD
       European  : DD.MM.YYYY, D.M.YYYY  → YYYY-MM-DD
                   MM.YYYY               → YYYY-MM
       Interval  : <date>/<date>  (when allow_interval=True; eventDate only)
@@ -194,6 +203,9 @@ def parse_dwc_date(
     raw = raw.strip()
     if not raw:
         return ("", None)
+
+    # Year-first dates to YYYY-MM-DD, before "/" is read as an interval separator below.
+    raw = _YEAR_FIRST.sub(r"\1-\3-\4", raw)
 
     # Normalize YYYY MM DD (space-separated) to YYYY-MM-DD before further checks.
     m = _SPACE_FULL.match(raw)
