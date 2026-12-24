@@ -726,13 +726,40 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             ui.label("No matching specimen has coordinates." if rows else "No specimens match.") \
                 .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
             return
-        build_specimen_map(
-            [(r.co_id, r.lat, r.lon, r.uncertainty_m) for r in by_id.values()],
-            lambda co_id: rs.explore_row_html(by_id[co_id]),
-            height="max(420px, 70vh)", on_open=on_open_specimen, key="explore")
-        if missing:
-            ui.html('<span class="text-xs" style="color:var(--tp-base-soft)">Not shown: '
-                    f'{missing} specimen{"s" if missing != 1 else ""} without coordinates.</span>')
+        points = [(r.co_id, r.lat, r.lon, r.uncertainty_m) for r in by_id.values()]
+        note = (f'Not shown: {missing} specimen{"s" if missing != 1 else ""} without coordinates.'
+                if missing else "")
+
+        def _map(height, on_open):          # one key: the large map opens where this one is
+            build_specimen_map(points, lambda co_id: rs.explore_row_html(by_id[co_id]),
+                               height=height, on_open=on_open, key="explore")
+
+        def _note():
+            if note:
+                ui.label(note).classes("text-xs").style("color:var(--tp-base-soft)")
+
+        def _open_large():
+            with ui.dialog().props("persistent") as dlg, \
+                    ui.card().classes("p-3 gap-2").style("width:96vw; max-width:96vw; height:94vh; max-height:94vh"):
+                with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                    ui.label(count_lbl.text).classes("text-sm")
+                    _note()
+                    ui.space()
+                    ui.button(icon="close", on_click=dlg.close).classes(dialog_keys.ESC) \
+                        .props('flat round dense aria-label="Close"').tooltip("Close (Esc)")
+
+                def _open_record(co_id):
+                    dlg.close()
+                    on_open_specimen(co_id)
+                _map("calc(94vh - 72px)", _open_record)
+            dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+            dlg.open()
+
+        _map("max(420px, 70vh)", on_open_specimen)
+        with ui.row().classes("w-full items-center gap-3"):
+            ui.button("Large map", icon="open_in_full", on_click=_open_large) \
+                .props("flat dense no-caps size=sm")
+            _note()
 
     def _effective_dates():
         """(show_collecting, show_identification) — the explicit Dates selection if the

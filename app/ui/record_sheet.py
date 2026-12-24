@@ -16,7 +16,7 @@ import json
 from nicegui import ui
 
 import app.ui.record_summary as rs
-from app.ui.map_picker import build_map_picker, add_map_assets
+from app.ui.map_picker import ZOOM_BUTTONS, build_map_picker, add_map_assets
 from app.ui.specimen_map import build_specimen_map
 from app.config import get_config
 
@@ -544,10 +544,16 @@ def _sheet_map(ev: dict, ids: list[int], popup_html, *, on_open=None) -> None:
     if ev["lat"] is None or ev["lon"] is None:
         return
     with ui.card().classes("w-full shadow-sm"):
-        ui.html('<div class="rsheet-hd">Map</div>')
-        build_specimen_map([(i, ev["lat"], ev["lon"], ev["unc"]) for i in ids], popup_html,
-                           height="340px", on_open=on_open, one_place=True,
-                           max_zoom=10, wheel_zoom=False)
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.html('<div class="rsheet-hd">Map</div>')
+            zooms = ui.row().classes("items-center gap-1")
+        zoom_to = build_specimen_map([(i, ev["lat"], ev["lon"], ev["unc"]) for i in ids], popup_html,
+                                     height="340px", on_open=on_open, one_place=True,
+                                     max_zoom=10, wheel_zoom=False)
+        with zooms:
+            for label, icon, level, tip in ZOOM_BUTTONS:
+                ui.button(label, icon=icon, on_click=lambda _, z=level: zoom_to(z)) \
+                    .props("flat dense no-caps size=sm").tooltip(tip)
 
 
 def _coord_map(lat, lon, unc) -> None:

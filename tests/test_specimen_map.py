@@ -33,8 +33,13 @@ def page():
                                on_open=lambda i: log.set_text(f'open {i}'), **kw)
     ui.button('all', on_click=lambda: show(FAR + SAME, key='k'))
     ui.button('many', on_click=lambda: show([(i, 45.8, 16.0, None) for i in range(1234)]))
-    ui.button('event', on_click=lambda: show([(7, 44.4, 11.8, 2500.0)], one_place=True,
-                                             max_zoom=10, wheel_zoom=False))
+    def event():
+        box.clear()
+        with box:
+            zoom_to = build_specimen_map([(7, 44.4, 11.8, 2500.0)], lambda i: '', height='500px',
+                                         one_place=True, max_zoom=10, wheel_zoom=False)
+            ui.button('site', on_click=lambda: zoom_to(15))
+    ui.button('event', on_click=event)
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -145,3 +150,13 @@ def test_a_large_count_fits_into_its_circle(page):
       return [el.getBoundingClientRect().width, r.getBoundingClientRect().width]; }""")
     assert text + 6 < circle
     assert max(page.evaluate(_OFFSETS)) < 2
+
+
+def test_zoom_button_centres_on_the_point(page):
+    page.get_by_role("button", name="event").click()
+    expect(page.locator(".sp-dot")).to_have_count(1)
+    page.get_by_role("button", name="site").click()
+    page.wait_for_function("Object.values(spMap.maps).pop().getZoom() === 15")
+    lat, lon = page.evaluate(
+        "(c => [c.lat, c.lng])(Object.values(spMap.maps).pop().getCenter())")
+    assert abs(lat - 44.4) < 0.001 and abs(lon - 11.8) < 0.001

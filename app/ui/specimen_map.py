@@ -148,7 +148,10 @@ window.spMap = (function () {
     var p = maps[id] && maps[id]._spPopup;
     if (p && p._spId === spId) p.setContent(html);      // not one opened in the meantime
   }
-  return {draw: draw, popup: popup, maps: maps};
+  function zoomTo(id, lat, lon, level) {
+    if (maps[id]) maps[id].setView([lat, lon], level);
+  }
+  return {draw: draw, popup: popup, zoomTo: zoomTo, maps: maps};
 })();
 </script>"""
 
@@ -163,13 +166,15 @@ def build_specimen_map(
     max_zoom: int = 8,
     wheel_zoom: bool = True,
     key: str | None = None,
-) -> None:
+) -> Callable[[int], None]:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
 
     ``popup_html(id)`` must return escaped html (``record_summary``). ``on_open`` adds an
     "Open record" button to the popup. ``one_place`` (all points share one event)
     shows the uncertainty circle from the start. ``max_zoom`` limits the opening view, not
-    the user. ``key`` keeps the view when the same points are drawn again."""
+    the user. ``key`` keeps the view when the same points are drawn again.
+
+    Returns ``zoom_to(level)``, which centres on the first point."""
     box = ui.element("div").classes("sp-map").style(f"height:{height}")
 
     def _pick(e) -> None:
@@ -186,6 +191,12 @@ def build_specimen_map(
                "onePlace": one_place, "maxZoom": max_zoom,
                "wheel": wheel_zoom, "key": key}
     ui.run_javascript(f"spMap.draw('c{box.id}', {_js(options)})")
+
+    def _zoom_to(level: int) -> None:
+        _, lat, lon, _ = points[0]
+        ui.run_javascript(f"spMap.zoomTo('c{box.id}', {lat}, {lon}, {level})")
+
+    return _zoom_to
 
 
 def _js(value) -> str:
