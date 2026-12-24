@@ -291,17 +291,12 @@ def build_collecting_event_form(
                 var nset = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
                 nset.call(latEl, String(lat));
                 if (lonEl) nset.call(lonEl, String(lon));
-                // Held until the handshake, as NiceGUI does for its own events: the server
-                // drops what arrives before it (services/session_resume.py).
-                (function send() {{
-                    if (!window.did_handshake) {{ setTimeout(send, 10); return; }}
-                    window.socket.emit('event', {{
-                        id: {_csink_id},
-                        client_id: window.clientId,
-                        listener_id: '{_clid}',
-                        args: [JSON.stringify({{lat: String(lat), lon: String(lon)}})]
-                    }});
-                }})();
+                window.socket.emit('event', {{
+                    id: {_csink_id},
+                    client_id: window.clientId,
+                    listener_id: '{_clid}',
+                    args: [JSON.stringify({{lat: String(lat), lon: String(lon)}})]
+                }});
             }});
         }})();
         """, timeout=5.0)
@@ -423,9 +418,11 @@ def build_collecting_event_form(
                 ui.notify("No administrative area contains this point (open sea?).",
                           type="warning")
                 return
-            # Nominatim rarely knows these two; say so rather than let the gap pass unseen.
-            _open = [label for key, label in (("region", "admin. region"), ("island", "island"))
-                     if not res[key]]
+            # Name every gap rather than let one pass unseen (region and island are common).
+            _open = [label for key, label in (
+                ("country", "country"), ("state", "stateProvince"), ("region", "admin. region"),
+                ("county", "county"), ("municipality", "municipality"), ("island", "island"))
+                if not res[key]]
             ui.notify("Location fields filled from coordinates."
                       + (f" Not supplied: {', '.join(_open)}." if _open else ""), type="positive")
             # NO boundary-crossing check (#110 reverted, 2026-07-12). Both implementations were

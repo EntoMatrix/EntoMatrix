@@ -154,7 +154,7 @@ def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(ser
         await fetch('/_window_closed/' + window.clientId, {method: 'POST'});
         window.socket.connect();
     }""")
-    page.wait_for_function("window.did_handshake")
+    expect(page.locator("#popup")).to_have_attribute("aria-hidden", "true")
     ctx.close()
     proc.wait(timeout=20)
     assert "Last window closed" in log.read_text()

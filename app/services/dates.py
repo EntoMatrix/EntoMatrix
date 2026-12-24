@@ -31,9 +31,7 @@ _ISO_YEAR_MONTH = re.compile(r'^\d{4}-\d{1,2}$')
 _ISO_FULL       = re.compile(r'^\d{4}-\d{1,2}-\d{1,2}$')
 _EU_FULL        = re.compile(r'^(\d{1,2})\.(\d{1,2})\.(\d{4})$')   # DD.MM.YYYY
 _EU_MONTH_YEAR  = re.compile(r'^(\d{1,2})\.(\d{4})$')              # MM.YYYY
-# YYYY/MM/DD or YYYY.MM.DD, also as either end of an interval. Both separators must be the same
-# and the year must start its date, so "2015/12.5.2016" and "5.6.2020/10/07" are not touched.
-_YEAR_FIRST     = re.compile(r'(?<![\d.])(\d{4})([/.])(\d{1,2})\2(\d{1,2})(?!\d)')
+_YEAR_FIRST     = re.compile(r'(\d{4})([/.])(\d{1,2})\2(\d{1,2})')    # YYYY/MM/DD, YYYY.MM.DD
 _SPACE_FULL     = re.compile(r'^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$') # YYYY MM DD
 
 # Month names, English + German, full and common abbreviations (#95). Values are the month
@@ -83,6 +81,26 @@ def _unambiguous_parts(raw: str) -> str | None:
     if not (len(years) == len(days) == len(months) == 1):
         return None
     return f"{days[0]}.{months[0]}.{years[0]}"
+
+
+def _normalise_year_first(raw: str) -> str:
+    """``YYYY/MM/DD`` (or dots) → ``YYYY-MM-DD``, alone or as the start of an interval (an end
+    is reached through the caller's split at the first "/").
+
+    As a start, the other end must be a complete date too: "2020/1/2/2021" could be
+    2020/1/2 to 2021 or 2020 to 1/2/2021, so it stays as it is and is refused.
+    """
+    def iso(m: re.Match) -> str:
+        return f"{m[1]}-{m[3]}-{m[4]}"
+
+    def complete(part: str) -> bool:
+        return len(parse_dwc_date(part)[0]) == 10
+
+    if m := _YEAR_FIRST.fullmatch(raw):
+        return iso(m)
+    if (m := re.match(_YEAR_FIRST.pattern + r"\s*/\s*(.+)$", raw)) and complete(m[5]):
+        return f"{iso(m)}/{m[5]}"
+    return raw
 
 
 def _normalise_month_name(raw: str) -> str:
@@ -205,7 +223,7 @@ def parse_dwc_date(
         return ("", None)
 
     # Year-first dates to YYYY-MM-DD, before "/" is read as an interval separator below.
-    raw = _YEAR_FIRST.sub(r"\1-\3-\4", raw)
+    raw = _normalise_year_first(raw)
 
     # Normalize YYYY MM DD (space-separated) to YYYY-MM-DD before further checks.
     m = _SPACE_FULL.match(raw)

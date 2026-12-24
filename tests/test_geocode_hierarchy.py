@@ -129,6 +129,7 @@ CRETE = dict(country='Greece', country_code='GR', state='Region of Crete', state
 
 async def fake(lat, lon):
     if lat == 1.0: raise cef.geocoding.LookupFailed('HTTP 502')
+    if lat == 3.0: return dict(CRETE, state='', state_code='', region='Mesara')
     return None if lat == 2.0 else CRETE
 cef.geocoding.lookup = fake
 ng_app.add_static_files('/static', 'app/static')
@@ -206,23 +207,45 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     shows("-|-|-|-|-|-|my oak")
     look_up("2.0")          # open sea
     expect(page.get_by_text("No administrative area contains")).to_be_visible()
+    look_up("3.0")          # a gap in a field that is normally there must be named
+    expect(page.get_by_text("Not supplied: stateProvince.")).to_be_visible()
 
 
 def _while_disconnected(page, act):
     page.evaluate("window.socket.disconnect()")
     act()
     page.evaluate("window.socket.connect()")
-    page.wait_for_function("window.did_handshake")
+    expect(page.locator("#popup")).to_have_attribute("aria-hidden", "true")
+
+
+def _paste(page, text):
+    page.get_by_label("latitude").evaluate("""(el, text) => {
+        const dt = new DataTransfer(); dt.setData('text', text);
+        el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, cancelable: true}));
+    }""", text)
+
+
+def test_input_made_while_disconnected_arrives_in_order(form_page):
+    """A Save must not overtake the coordinates pasted before it, nor an old paste win.
+    Repeated, because the order used to depend on which 10 ms timer fired first."""
+    page = form_page
+    page.wait_for_timeout(1000)                      # the paste hook installs itself
+    for n in range(10, 22):
+        def act():
+            _paste(page, f"{n}.5, 1.5")
+            page.wait_for_timeout(3 + n % 7)
+            _paste(page, f"{n}.25, 2.25")
+            page.wait_for_timeout(n % 5)
+            page.get_by_role("button", name="coords").evaluate("b => b.click()")
+        _while_disconnected(page, act)
+        expect(page.get_by_text(f"server has {n}.25 2.25", exact=True)).to_be_visible()
 
 
 def test_coordinates_entered_while_disconnected_reach_the_server(form_page):
-    """Paste and map pin talk to the socket directly, so they must wait for the handshake."""
+    """Paste and map pin talk to the socket directly, so they must be held as well."""
     page = form_page
     page.wait_for_timeout(1000)                      # the paste hook installs itself
-    _while_disconnected(page, lambda: page.get_by_label("latitude").evaluate("""el => {
-        const dt = new DataTransfer(); dt.setData('text', '35.25, 24.75');
-        el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, cancelable: true}));
-    }"""))
+    _while_disconnected(page, lambda: _paste(page, "35.25, 24.75"))
     page.get_by_role("button", name="coords").click()
     expect(page.get_by_text("server has 35.25 24.75", exact=True)).to_be_visible()
 

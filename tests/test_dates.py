@@ -172,6 +172,16 @@ def test_year_first_slash_interval():
     ok("2020/10/07/2020/10/09",   "2020-10-07/2020-10-09", allow_interval=True)
     ok("2020/10/07 / 9.10.2020",  "2020-10-07/2020-10-09", allow_interval=True)
 
+    ok("7.10.2020/2020/10/09",    "2020-10-07/2020-10-09", allow_interval=True)
+    ok("2020-10-07/2020.10.09",   "2020-10-07/2020-10-09", allow_interval=True)
+
+def test_year_then_year_first_date_has_one_reading():
+    ok("2019/2020/10/07", "2019/2020-10-07", allow_interval=True)
+
+def test_year_first_beside_an_incomplete_date_is_refused():
+    for raw in ("2020/1/2/2021", "2020/10/07 / 2021", "2020/1/2/3.2021"):
+        bad(raw, allow_interval=True)
+
 def test_year_first_slash_impossible_date():
     bad("2020/13/07", allow_interval=True)
     bad("2020/02/30", allow_interval=True)

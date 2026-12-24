@@ -24,8 +24,10 @@ that with a version that spares sessions still inside their reconnect window.
 **Input made while disconnected must not get lost.** The socket sends what it queued as soon
 as it reconnects, *before* the page's handshake, and the server drops events from a page
 without one (nicegui.py ``_on_event``): the field showed the new text, the server kept the
-old and would have saved it. NiceGUI holds events back until ``window.did_handshake`` but
-never clears that flag on a disconnect, so the page script does.
+old and would have saved it. So the page script holds every event at the one call they all go
+through, ``window.socket.emit`` (NiceGUI's own, the coordinate paste hook, the map pin), and
+releases them after the handshake **in the order they were made**: separate retry loops let a
+Save overtake the coordinates pasted just before it.
 """
 from __future__ import annotations
 
@@ -47,8 +49,22 @@ window.addEventListener('pagehide', function(){{
   if (window.clientId) navigator.sendBeacon('{_CLOSED_ROUTE}/' + window.clientId);
 }});
 (function holdInputWhileDisconnected(){{
-  if (!window.socket) {{ setTimeout(holdInputWhileDisconnected, 20); return; }}
-  window.socket.on('disconnect', function(){{ window.did_handshake = false; }});
+  var s = window.socket;
+  if (!s) {{ setTimeout(holdInputWhileDisconnected, 20); return; }}
+  var send = s.emit.bind(s), away = false, held = [];
+  s.on('disconnect', function(){{ away = true; }});
+  s.emit = function(name, data, ack){{
+    if (name === 'event' && away) {{ held.push(data); return s; }}
+    if (name === 'handshake' && ack) {{
+      return send(name, data, function(ok){{
+        ack(ok);
+        if (!ok) return;            // unknown session: the page reloads
+        away = false;
+        held.splice(0).forEach(function(d){{ send('event', d); }});
+      }});
+    }}
+    return send.apply(null, arguments);
+  }};
 }})();
 </script>"""
 
