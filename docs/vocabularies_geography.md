@@ -118,87 +118,42 @@ in `create`/`update_collecting_event`), so the event form keeps its geocode-inpu
 boundary-warning UI **unchanged** — only the service + the model-read sites resolve by FK.
 Language policy: country + stateProvince in English (`name:en`), the rest local.
 
-**Geocoding: the centre point's containing areas, nothing else (decided 2026-12-24;
-`collecting_event_form._reverse_geocode`, #40).** A lookup fills country, stateProvince, admin.
-region, county, municipality and island. It never fills or clears `locality`, which is the user's
-own field: the nearby-feature candidates from Photon (2026-07) were removed. (The map's place
-*search* box still uses Photon.)
+**Geocoding: Nominatim only, centre point only (decided 2026-12-24; `app/services/geocoding.py`,
+#40).** A lookup fills country, stateProvince, admin. region, county, municipality and island, and
+never touches `locality`, which is the user's own field. (The map's place *search* box uses Photon.)
 
-- **Overpass `is_in` owns the hierarchy.** It returns the polygons that actually *contain* the
-  point. The **state is identified by its `ISO3166-2` tag**, never by `admin_level` — the level
-  differs by country (`DE-BY` sits at L4, `GR-J` at L5), so a positional rule is wrong. The
-  country relation carries `ISO3166-1`, which supplies `dwc:countryCode` from the data (see
-  "No hardcoded country codes"). English names come from `name:en`, present on country/state
-  everywhere tested; the lower tiers have none and are stored with their local `name`, which is
-  the language policy anyway. `administrative_region` (Regierungsbezirk) is an L5 that is *not*
-  itself the ISO state.
-- **No nearest-feature fallback.** Photon's `/reverse` is a *proximity* search: its city / county /
-  state describe the nearest feature, not the point (measured: at 47.68,11.12 it reports `Seehausen
-  am Staffelsee`; the point is inside `Uffing am Staffelsee`). When Overpass fails, the fields stay
-  empty and the message says why.
-- **Municipality level is per country (measured 2026-12-24).** L7 is the municipality in GR and PT,
-  but a grouping of municipalities in DE (VGem), IT (Unione dei Comuni), ES (comarca) and FR
+- **Two requests**, spaced to Nominatim's limit of 1 per second (~2 s in all): `jsonv2` in English
+  (country, state, ISO tags) and `geocodejson` in the local language (`admin.levelN`). Only the
+  button triggers a lookup, never a pin drag, which is what earned 429s before.
+- **`zoom=14`, not a street zoom.** There Nominatim looks up the area *containing* the point.
+  Measured on Uffing am Staffelsee's own polygon: 14 of 14 points ~80 m inside / outside the
+  boundary were right.
+- **The state is the lowest-level `ISO3166-2-lvlN` tag**, never a fixed level (`DE-BY` L4, `GR-M`
+  L5, `PT-11` L6; IT also codes its provinces at L6).
+- **Municipality level is per country (measured).** L7 is the municipality in GR and PT, but a
+  grouping of municipalities in DE (VGem), IT (Unione dei Comuni), ES (comarca) and FR
   (arrondissement), where L8 is the municipality (`_MUNI_LEVELS_L8_FIRST`). Extend that set only
   after checking a real point.
+- **Known gap:** Nominatim leaves out the German Regierungsbezirk and usually the island (Crete,
+  Elba and Hiddensee gave none). Those fields stay empty and the message says so. Its `/details`
+  endpoint is for debugging, not for programs.
+- **All looked-up fields are blanked before a lookup**, so the previous point's values cannot
+  survive one that fails or finds nothing. A failure says why; a 403/429 is never retried.
+
+**Dead ends (measured, do not retry):**
+
+- **Overpass `is_in`** (used until 2026-12-24) had every field including region and island, but the
+  public server answered in 0.2 s, refused (`502 at capacity`) or hung, and then refused all
+  connections from this computer after ~60 test requests in half an hour. Its mirrors time out or
+  hold regional data only (`overpass.osm.ch`: HTTP 200 with zero rows for Germany).
+- **Photon `/reverse`** is a *proximity* search: its city / county / state describe the nearest
+  feature (at 47.68,11.12 it says `Seehausen am Staffelsee`; the point is in `Uffing`).
 
 **Language policy is per tier, and `name:en` is not the default (fixed 2026-07-12).** `_admin_name`
 preferred `name:en` for *every* tier, so an Augsburg lookup filed the Regierungsbezirk as **Swabia**
 instead of **Schwaben** — a tier with no English exonym any German label would use. Only **country
 and stateProvince** are English (`english=True`); admin. region / county / municipality / island are
 the **local** name, by policy and not merely because OSM often lacks a `name:en` for them.
-
-**One Overpass request per lookup — never two in parallel (measured 2026-07-10; dead end, do
-not retry).** The hierarchy and the enclosing-areas blocks look separable (`is_in` admin ≈ 2–24 s,
-areas ≈ 1.2 s), and splitting them into two concurrent requests to fill the island/locality fields
-sooner is the obvious move. It is **8× slower and fails outright** — the public instance grants an
-IP only a couple of concurrent slots, so the second request queues behind the first, times out, and
-the retry backoff compounds. Six runs, alternating, 20 s apart:
-
-| shape | median | max | succeeded |
-|---|---|---|---|
-| one combined query | **3.72 s** | 13.75 s | 6/6 |
-| two parallel queries | 29.19 s | 37.18 s | **0/6** |
-
-`is_in` is evaluated once and both blocks pivot off it, so bundling is cheaper server-side too.
-
-**All looked-up fields are blanked before a lookup starts**, so the previous point's values cannot
-survive one that fails or finds nothing. Empty + spinner = being looked up; empty after = nothing
-there.
-
-**Nominatim is not used** (rejected for per-IP rate limiting after 429s from firing on every pin
-drag; the manual Lookup button removed that condition, but the `ISO3166-2` tag makes its only
-remaining advantage — per-country level→field mapping — unnecessary). Its 1 req/s policy also
-rules it out for the 4-point perimeter boundary check.
-
-**Overpass retries** (`_overpass_post`): 429/502/503/504, timeouts and transport errors; five
-attempts of at most **5 s** each, backoff 1/2/4/8 s, under a **hard 40 s deadline**. Measured
-2026-12-24: the public server answers in ~0.2 s, refuses at once (`502 at capacity`) or hangs, so
-waiting 25 s on one attempt only wastes the deadline. The query carries the same 5 s limit, because
-an abandoned query keeps holding one of this computer's slots and causes 429s. Other 4xx are **not**
-retried: that is a bug in our query.
-
-**No mirror failover (measured 2026-07-10; dead end, do not add).** `overpass-api.de` allows only
-**2 concurrent queries per IP** (`/api/status`), and it load-balances between two backends
-(`gall.` / `lambert.openstreetmap.de`) — which is why one `is_in` costs 1.2 s or 24 s. Adding
-mirrors looks like the obvious hedge. It is not, on the Augsburg point:
-
-| endpoint | result |
-|---|---|
-| `overpass-api.de` | 1.13 s, 6 admin rows ✓ |
-| `overpass.kumi.systems` | ReadTimeout at 35 s |
-| `overpass.private.coffee` | ReadTimeout at 35 s |
-| `overpass.osm.jp` | ConnectError |
-| `overpass.osm.ch` | **HTTP 200, zero admin rows** — regional (Swiss) data only |
-
-`osm.ch` is the trap: it *succeeds* with an empty result for a German point, so a failover would
-silently report "this point lies in no administrative area" and blank the hierarchy — a silent
-wrong value (§2), which is worse than the honest failure. One endpoint, honest errors.
-
-**Errors must say why** (`_overpass_status` / `_overpass_failure_message`). "Overpass unavailable"
-gives the user nothing to act on. On failure, read `/api/status` (plain text; needs a `User-Agent`
-or Apache answers 406) and report the slot budget: *0 of 2 query slots free for this computer*
-(rate-limited — wait), or *2 of 2 free, so this looks like server load* (retry now). If the status
-page is unreachable too, **suggest** a rate limit, never assert one.
 
 **Boundary-crossing check — one combined `is_in` (measured 2026-07-10).** Whether the uncertainty
 *circle* crosses a boundary cannot be answered by any single query at the centre. Two dead ends are

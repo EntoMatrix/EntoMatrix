@@ -1,64 +1,89 @@
 """Coordinates → administrative fields + island, from the areas containing the centre point."""
+import asyncio
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
-from app.ui.collecting_event_form import _admin_name, _resolve_hierarchy
+from app.services import geocoding
+from app.services.geocoding import resolve_fields
 
 REPO = Path(__file__).resolve().parents[1]
 
 
-def _rows(iso, l7, l8):
-    return [{"lvl": "2", "nm": iso, "iso1": iso}, {"lvl": "4", "nm": "S", "iso2": iso + "-X"},
-            *({"lvl": lvl, "nm": nm} for lvl, nm in (("7", l7), ("8", l8)) if nm)]
-
-
 @pytest.mark.parametrize("iso,l7,l8,expected", [      # all measured 2026-12-24
-    ("IT", "Unione Montana dei Comuni del Mugello", "Barberino di Mugello", "Barberino di Mugello"),
-    ("DE", "Bernbeuren (VGem)", "Bernbeuren", "Bernbeuren"),
-    ("ES", "La Jacetania", "Jaca", "Jaca"),
-    ("FR", "Arrondissement", "Commune", "Commune"),
-    ("PT", "Sintra", "Sintra (Santa Maria e São Miguel)", "Sintra"),
-    ("GR", "Δήμος Ανωγείων", "", "Δήμος Ανωγείων"),
-    ("CH", "", "Zermatt", "Zermatt"),
+    ("it", "Unione Montana dei Comuni del Mugello", "Barberino di Mugello", "Barberino di Mugello"),
+    ("de", "Bernbeuren (VGem)", "Bernbeuren", "Bernbeuren"),
+    ("es", "La Jacetania", "Jaca", "Jaca"),
+    ("fr", "Arrondissement", "Commune", "Commune"),
+    ("pt", "Sintra", "Sintra (Santa Maria e São Miguel)", "Sintra"),
+    ("gr", "Δήμος Ανωγείων", "", "Δήμος Ανωγείων"),
+    ("ch", "", "Zermatt", "Zermatt"),
 ])
 def test_municipality_is_not_a_grouping_of_municipalities(iso, l7, l8, expected):
-    assert _resolve_hierarchy(_rows(iso, l7, l8))["municipality"] == expected
+    admin = {k: v for k, v in (("level7", l7), ("level8", l8)) if v}
+    assert resolve_fields({"country_code": iso}, admin)["municipality"] == expected
 
 
-class TestAdminLanguagePolicy:
-    """CLAUDE.md: country + stateProvince in ENGLISH, everything below in the LOCAL name.
-    _admin_name preferred name:en for every tier, so Augsburg's Regierungsbezirk came out as
-    'Swabia' — a tier with no English exonym any German label would use."""
-
-    ROWS = [
-        {"lvl": "2", "nm": "Deutschland", "en": "Germany", "iso1": "DE", "iso2": ""},
-        {"lvl": "4", "nm": "Bayern", "en": "Bavaria", "iso1": "", "iso2": "DE-BY"},
-        {"lvl": "5", "nm": "Regierungsbezirk Schwaben", "en": "Swabia", "iso1": "", "iso2": ""},
-        {"lvl": "6", "nm": "Augsburg", "en": "", "iso1": "", "iso2": ""},
-    ]
-
-    def test_country_and_state_are_english(self):
-        h = _resolve_hierarchy(self.ROWS)
-        assert h["country"] == "Germany" and h["country_code"] == "DE"
-        assert h["state"] == "Bavaria" and h["state_code"] == "DE-BY"
-
-    def test_the_regierungsbezirk_stays_local(self):
-        h = _resolve_hierarchy(self.ROWS)
-        assert h["region"] == "Regierungsbezirk Schwaben"
-        assert h["region"] != "Swabia"
-
-    def test_admin_name_falls_back_when_the_asked_for_language_is_missing(self):
-        assert _admin_name({"nm": "Augsburg", "en": ""}, english=True) == "Augsburg"
-        assert _admin_name({"nm": "", "en": "Swabia"}) == "Swabia"
+def test_country_and_state_english_the_rest_local():
+    f = resolve_fields(
+        {"city": "Barberino di Mugello", "county": "Florence", "ISO3166-2-lvl6": "IT-FI",
+         "state": "Tuscany", "ISO3166-2-lvl4": "IT-52", "country": "Italy", "country_code": "it"},
+        {"level8": "Barberino di Mugello", "level6": "Firenze", "level4": "Toscana"})
+    assert (f["country"], f["country_code"]) == ("Italy", "IT")
+    assert (f["state"], f["state_code"]) == ("Tuscany", "IT-52")      # not the coded province
+    assert f["county"] == "Firenze"
 
 
-# The real form on a throw-away database, with only the Overpass answer replaced.
+def test_state_is_found_by_its_iso_tag_not_its_level():
+    gr = resolve_fields({"county": "Rethymno Regional Unit", "state": "Region of Crete",
+                         "ISO3166-2-lvl5": "GR-M", "country": "Greece", "country_code": "gr"},
+                        {"level5": "Περιφέρεια Κρήτης", "level4": "Αποκεντρωμένη Διοίκηση"})
+    assert (gr["state"], gr["state_code"], gr["region"]) == ("Region of Crete", "GR-M", "")
+    pt = resolve_fields({"municipality": "Sintra", "county": "Lisbon", "ISO3166-2-lvl6": "PT-11",
+                         "country": "Portugal", "country_code": "pt"},
+                        {"level7": "Sintra", "level6": "Lisboa"})
+    assert (pt["state"], pt["state_code"], pt["county"]) == ("Lisbon", "PT-11", "")
+
+
+def _run_lookup(monkeypatch, handler):
+    real = httpx.AsyncClient
+    monkeypatch.setattr(geocoding.httpx, "AsyncClient",
+                        lambda **k: real(transport=httpx.MockTransport(handler), **k))
+    monkeypatch.setattr(geocoding, "_MIN_GAP_S", 0)
+    monkeypatch.setattr(geocoding, "_RETRY_AFTER_S", 0)
+    monkeypatch.setattr(geocoding, "_lock", asyncio.Lock())
+    return asyncio.run(geocoding.lookup(1, 2))
+
+
+def test_open_sea_is_not_a_failure(monkeypatch):
+    assert _run_lookup(monkeypatch,
+                       lambda r: httpx.Response(200, json={"error": "Unable to geocode"})) is None
+
+
+@pytest.mark.parametrize("status,calls", [(503, 2), (429, 1), (403, 1), (400, 1)])
+def test_refusals_are_loud_and_a_block_is_not_hammered(monkeypatch, status, calls):
+    seen = []
+    with pytest.raises(geocoding.LookupFailed, match=str(status)):
+        _run_lookup(monkeypatch, lambda r: seen.append(r) or httpx.Response(status))
+    assert len(seen) == calls
+
+
+def test_half_an_answer_is_refused(monkeypatch):
+    def handler(request):
+        if request.url.params["format"] == "jsonv2":
+            return httpx.Response(200, json={"address": {"country": "Italy", "country_code": "it"}})
+        return httpx.Response(200, json={"error": "x"})
+    with pytest.raises(geocoding.LookupFailed):
+        _run_lookup(monkeypatch, handler)
+
+
+# The real form on a throw-away database, with only the service's answer replaced.
 _SERVER = """
 import asyncio, sys
 from nicegui import app as ng_app, ui
@@ -70,19 +95,13 @@ import app.ui.collecting_event_form as cef
 
 url = 'sqlite:///' + sys.argv[2]
 cfg = Config('alembic.ini'); cfg.set_main_option('sqlalchemy.url', url); upgrade(cfg, 'head')
-adm = lambda **t: {'type': 'adm', 'tags': t}
-CRETE = [adm(lvl='2', nm='Ellas', en='Greece', iso1='GR'),
-         adm(lvl='5', nm='Kriti', en='Region of Crete', iso2='GR-M'),
-         adm(lvl='6', nm='Rethymno'), adm(lvl='7', nm='Anogia'),
-         {'type': 'relation', 'tags': {'name': 'Kreta', 'place': 'island'}}]
+CRETE = dict(country='Greece', country_code='GR', state='Region of Crete', state_code='GR-M',
+             region='', county='Rethymno', municipality='Anogia', island='Kreta')
 
-async def fake(query, **_):
-    if 'is_in(1.0' in query: return None, 'HTTP 502'
-    if 'is_in(2.0' in query: return [], ''
-    return CRETE, ''
-async def why(reason): return 'Overpass did not answer (' + reason + ').'
-cef._overpass_post = fake
-cef._overpass_failure_message = why
+async def fake(lat, lon):
+    if lat == 1.0: raise cef.geocoding.LookupFailed('HTTP 502')
+    return None if lat == 2.0 else CRETE
+cef.geocoding.lookup = fake
 ng_app.add_static_files('/static', 'app/static')
 
 @ui.page('/')

@@ -25,13 +25,11 @@ do not cross-wire. The map picker already uses a per-instance uid.
 """
 from __future__ import annotations
 
-import asyncio
 import re
-import time
 
-import httpx
 from nicegui import ui
 
+from app.services import geocoding
 from app.config import get_config
 from app.services.vocabularies import (
     administrative_region_vocab, country_vocab, county_vocab, habitat_vocab,
@@ -41,80 +39,6 @@ from app.ui.map_picker import build_map_picker
 from app.ui.person_field import build_person_field
 from app.ui.vocab_field import build_vocab_field
 from app.ui.date_input import attach_date_validation
-
-
-# ---------------------------------------------------------------------------
-# Locality ranking + coordinate-paste parsing (moved from main.py — used only
-# by the geocoding logic below).
-# ---------------------------------------------------------------------------
-
-# --- Administrative hierarchy from Overpass is_in -------------------------------
-# The state is the relation carrying an ISO3166-2 tag, NOT a fixed admin_level:
-# DE-BY sits at L4, GR-J at L5, CN-YN at L4. The country carries ISO3166-1, which
-# also yields dwc:countryCode from the data (never a hand-rolled dict).
-#
-# Below the first-order subdivision there is no ISO tag, so these two levels are a
-# HEURISTIC, verified across DE/GR/KZ/CH/FR/CN only — see CLAUDE.md "Open (do not
-# guess)". They are left empty rather than guessed when the level is absent.
-_COUNTY_LEVEL = 6
-_MUNI_LEVELS = (7, 8)      # prefer L7 (GR Δήμος, PT município) over L8 (its sub-unit)
-# Where L7 is a GROUPING of municipalities and L8 the municipality itself. Only countries
-# measured (2026-12-24): DE "Bernbeuren (VGem)"/Bernbeuren, IT "Unione Montana dei Comuni del
-# Mugello"/Barberino di Mugello, ES La Jacetania/Jaca, FR arrondissement/commune.
-_MUNI_LEVELS_L8_FIRST = frozenset({"DE", "IT", "ES", "FR"})
-_REGION_LEVEL = 5          # Regierungsbezirk / prefecture tier — only if not the state
-
-
-def _admin_name(row: dict, *, english: bool = False) -> str:
-    """The tier's name. English (`name:en`) ONLY where the language policy says so.
-
-    CLAUDE.md: **country + stateProvince in English, everything below in the local name.**
-    This used to prefer `name:en` for every tier, so an Augsburg lookup filed the
-    Regierungsbezirk as "Swabia" instead of "Schwaben" — a tier that has no English exonym any
-    German label would use. The lower tiers are local by policy, not merely by accident of OSM
-    lacking a name:en for them.
-    """
-    if english:
-        return row.get("en") or row.get("nm") or ""
-    return row.get("nm") or row.get("en") or ""
-
-
-def _admin_level(row: dict) -> int | None:
-    try:
-        return int(row.get("lvl") or "")
-    except ValueError:
-        return None
-
-
-def _resolve_hierarchy(adm_rows: list[dict]) -> dict:
-    """Map converted Overpass admin relations onto the collecting-event geography fields."""
-    country = next((r for r in adm_rows if r.get("iso1")), None) \
-        or next((r for r in adm_rows if _admin_level(r) == 2), None)
-    state = next((r for r in adm_rows if r.get("iso2")), None)
-    state_lvl = _admin_level(state) if state else None
-
-    def at(level: int) -> dict | None:
-        if level == state_lvl:
-            return None                      # the state itself is never also a sub-tier
-        return next((r for r in adm_rows if _admin_level(r) == level), None)
-
-    region = at(_REGION_LEVEL)
-    county = at(_COUNTY_LEVEL)
-    iso = (country.get("iso1", "") if country else "").upper()
-    levels = _MUNI_LEVELS[::-1] if iso in _MUNI_LEVELS_L8_FIRST else _MUNI_LEVELS
-    muni = next((m for m in (at(lvl) for lvl in levels) if m), None)
-    return {
-        "country":      _admin_name(country, english=True) if country else "",
-        "country_code": iso,
-        "state":        _admin_name(state, english=True) if state else "",
-        # The ISO 3166-2 code of the state — the very tag that identified it above. Carried
-        # through (not discarded) and stored on the state_province vocab row: a label has no
-        # room for "Baden-Württemberg" but "DE-BW" fits. Migration 0055.
-        "state_code":   (state.get("iso2", "") if state else "").upper(),
-        "region":       _admin_name(region) if region else "",
-        "county":       _admin_name(county) if county else "",
-        "municipality": _admin_name(muni) if muni else "",
-    }
 
 
 # Why a read-only event card is read-only. Callers override it with the specific reason
@@ -140,126 +64,6 @@ def _set_tooltip(el, text: str) -> None:
 
 _CONF_TOOLTIP = ("Withhold this event's specimens from public export — a confidential event "
                  "drops all its specimens from the DwC export (TaxonWorks). Local-only flag.")
-
-
-# Overpass throttles (429) and sheds load (504) on the public instance often enough that a
-# single transient failure must not cost the user the whole lookup — measured: an is_in for
-# 26.015/101.883 returned 504 once, then answered on the retry. Only these statuses and
-# transport errors are retried; a 400 (bad query) is a bug in us and fails immediately.
-#
-# There is deliberately NO mirror failover. Measured 2026-07-10 on the Augsburg point:
-# overpass.kumi.systems and overpass.private.coffee both ReadTimeout at 35 s, overpass.osm.jp
-# refuses the connection, and overpass.osm.ch answers **200 OK with zero admin rows** because
-# it carries only regional (Swiss) data. Failing over to it would not raise — it would report
-# "this point lies in no administrative area" and silently blank the hierarchy, which is the
-# exact failure this project forbids (CLAUDE.md §2). One endpoint, honest errors.
-#
-# `overpass-api.de` itself load-balances between two backends (the status page announces
-# `gall.` or `lambert.openstreetmap.de`), which is why the same query costs 1.2 s or 24 s.
-_OVERPASS_URL = "https://overpass-api.de/api/interpreter"
-_OVERPASS_STATUS_URL = "https://overpass-api.de/api/status"
-_OVERPASS_RETRY_STATUS = (429, 502, 503, 504)
-# An attempt either answers in ~0.2 s, is refused at once (502/429) or hangs (measured
-# 2026-12-24), so a hung one is dropped early and asked again. The query carries the same
-# limit: an abandoned query keeps occupying one of this computer's few slots until then.
-_OVERPASS_BACKOFF_S = (1.0, 2.0, 4.0, 8.0)
-_OVERPASS_ATTEMPT_TIMEOUT_S = 5.0
-_OVERPASS_DEADLINE_S = 40.0               # give up rather than retry into a 90 s wait
-_UA = {"User-Agent": "EntomologicalCollection/1.0"}
-
-
-async def _overpass_post(query: str, *, timeout: float = _OVERPASS_ATTEMPT_TIMEOUT_S,
-                         deadline: float = _OVERPASS_DEADLINE_S) -> tuple[list[dict] | None, str]:
-    """POST an Overpass QL query.
-
-    Returns ``(elements, "")`` on success, or ``(None, reason)`` where *reason* is a short
-    human-readable cause ("timed out", "HTTP 429", …) for the message shown to the user —
-    "Overpass unavailable" alone tells them nothing they can act on.
-    """
-    started = time.monotonic()
-    reason = "no response"
-    for attempt in range(len(_OVERPASS_BACKOFF_S) + 1):
-        # The deadline is a hard cap on the whole call, not just on the sleeps: shrink a
-        # late attempt to the time that is left.
-        remaining = deadline - (time.monotonic() - started)
-        if remaining <= 0:
-            return None, f"{reason} (gave up after {deadline:.0f} s)"
-        try:
-            async with httpx.AsyncClient(timeout=min(timeout, remaining)) as cl:
-                r = await cl.post(_OVERPASS_URL, data={"data": query}, headers=_UA)
-            if r.status_code in _OVERPASS_RETRY_STATUS:
-                reason = f"HTTP {r.status_code}"
-                if attempt < len(_OVERPASS_BACKOFF_S):
-                    if time.monotonic() - started + _OVERPASS_BACKOFF_S[attempt] < deadline:
-                        await asyncio.sleep(_OVERPASS_BACKOFF_S[attempt])
-                        continue
-                    return None, f"{reason} (gave up after {deadline:.0f} s)"
-            r.raise_for_status()
-            return r.json().get("elements", []), ""
-        except httpx.TimeoutException:
-            reason = "timed out"
-        except httpx.TransportError as ex:
-            reason = f"network error ({type(ex).__name__})"
-        except httpx.HTTPStatusError as ex:
-            code = ex.response.status_code
-            if code not in _OVERPASS_RETRY_STATUS:
-                # A 4xx is our bug (a malformed query), not a busy server: fail fast.
-                return None, f"HTTP {code}"
-            reason = f"HTTP {code}"
-        except Exception as ex:                       # malformed JSON, etc.
-            return None, f"{type(ex).__name__}"
-        if attempt >= len(_OVERPASS_BACKOFF_S):
-            break
-        if time.monotonic() - started + _OVERPASS_BACKOFF_S[attempt] >= deadline:
-            return None, f"{reason} (gave up after {deadline:.0f} s)"
-        await asyncio.sleep(_OVERPASS_BACKOFF_S[attempt])
-    return None, reason
-
-
-async def _overpass_status() -> str | None:
-    """Ask Overpass why it is unhappy: the slot budget for this IP.
-
-    `/api/status` is plain text and reports the per-IP rate limit and free slots, e.g.
-
-        Rate limit: 2
-        2 slots available now.
-        Slot available after: 2026-07-10T11:42:29Z, in 14 seconds.
-
-    Returns a short phrase for the notification, or None if the status page is unreachable
-    (in which case the caller must *suggest* a rate limit rather than assert one).
-    """
-    try:
-        async with httpx.AsyncClient(timeout=8) as cl:
-            r = await cl.get(_OVERPASS_STATUS_URL, headers=_UA)
-        r.raise_for_status()
-        text = r.text
-    except Exception:
-        return None
-
-    limit = re.search(r"Rate limit:\s*(\d+)", text)
-    free = re.search(r"(\d+)\s+slots? available now", text)
-    wait = re.search(r"in\s+(\d+)\s+seconds", text)
-    if free and limit:
-        if int(free.group(1)) > 0:
-            return (f"{free.group(1)} of {limit.group(1)} query slots are free, so this looks "
-                    "like server load rather than a rate limit")
-        return f"0 of {limit.group(1)} query slots are free for this computer"
-    if wait:
-        return (f"all query slots for this computer are in use — "
-                f"the next frees up in about {wait.group(1)} s")
-    if limit:
-        return f"the server allows {limit.group(1)} concurrent queries from this computer"
-    return None
-
-
-async def _overpass_failure_message(reason: str) -> str:
-    """Compose an actionable 'why did Overpass not answer' sentence."""
-    status = await _overpass_status()
-    if status is None:
-        return (f"Overpass did not answer ({reason}); its status page is unreachable too. "
-                "The per-computer query-rate limit may have been exceeded — wait a minute "
-                "and try again.")
-    return f"Overpass did not answer ({reason}): {status}."
 
 
 class _VocabInput:
@@ -501,62 +305,41 @@ def build_collecting_event_form(
 
     ui.timer(0.3, _inject_coord_paste_js, once=True)
 
-    async def _reverse_geocode(lat: float, lon: float) -> bool | None:
-        """Fill the administrative fields and the island from the areas CONTAINING the point.
+    async def _reverse_geocode(lat: float, lon: float) -> dict | None:
+        """Fill the administrative fields and island for the centre point (services/geocoding).
 
-        Overpass ``is_in`` for the centre point only: country, stateProvince, admin. region,
-        county, municipality, island. The state is the relation tagged ``ISO3166-2``, not a
-        fixed admin_level. Locality is the user's own field and is never touched. There is no
-        fallback source: a nearest-feature service would fill in a neighbouring place.
-
-        Returns True when something was filled, False when no area contains the point (open
-        sea), None when the lookup failed (already reported).
+        Locality is the user's own field and is never touched. Returns the looked-up fields
+        ({} when no area contains the point), or None when the lookup failed (reported here).
         """
-        # Blank the looked-up fields first, so the previous point's values can neither sit
-        # there during the lookup nor survive one that finds nothing (CLAUDE.md §2).
-        def _write(hier: dict, island: str) -> None:
+        def _write(f: dict) -> None:
             _st["populating"] = True
             # The ISO codes ride along with the names: the geocoder identified *these* rows
             # (Bavaria = DE-BY), so the save must not resolve to a same-named uncoded row.
-            country_in.set_value(hier.get("country"), hier.get("country_code"))
-            state_in.set_value(hier.get("state"), hier.get("state_code"))
-            region_in.value = hier.get("region", "")
-            county_in.value = hier.get("county", "")
-            muni_in.value = hier.get("municipality", "")
-            island_in.value = island
+            country_in.set_value(f.get("country"), f.get("country_code"))
+            state_in.set_value(f.get("state"), f.get("state_code"))
+            region_in.value = f.get("region", "")
+            county_in.value = f.get("county", "")
+            muni_in.value = f.get("municipality", "")
+            island_in.value = f.get("island", "")
             _st["populating"] = False
             _fire_edit()
 
-        _write({}, "")
-        # `is_in` yields AREAS, so relation(pivot.a) is required; rel.a[...] silently matches
-        # nothing. `convert` flattens the tags we need (absent → "").
-        query = (
-            f"[out:json][timeout:{_OVERPASS_ATTEMPT_TIMEOUT_S:.0f}];"
-            f"is_in({lat},{lon})->.a;"
-            "relation(pivot.a)[boundary=administrative][name];"
-            'convert adm ::id=id(), lvl=t["admin_level"], nm=t["name"], en=t["name:en"],'
-            ' iso1=t["ISO3166-1"], iso2=t["ISO3166-2"];'
-            "out;"
-            '(way(pivot.a)[name][place~"^(island|islet)$"];'
-            ' relation(pivot.a)[name][place~"^(island|islet)$"];);'
-            "out tags;"
-        )
+        # Blank first, so the previous point's values can neither sit there during the lookup
+        # nor survive one that fails or finds nothing (CLAUDE.md §2).
+        _write({})
         _spin(_geocode_spinners, True)
         try:
-            elements, err = await _overpass_post(query)
-        finally:
-            _spin(_geocode_spinners, False)
-        if elements is None:
-            msg = await _overpass_failure_message(err or "no response")
-            ui.notify(f"The location could not be looked up, the fields are left empty. {msg}",
+            fields = await geocoding.lookup(lat, lon)
+        except geocoding.LookupFailed as ex:
+            ui.notify("The location could not be looked up, the fields are left empty. "
+                      f"OpenStreetMap's Nominatim service: {ex}",
                       type="negative", multi_line=True, timeout=12000,
                       classes="text-left", close_button="OK")
             return None
-        hier = _resolve_hierarchy([e.get("tags", {}) for e in elements if e.get("type") == "adm"])
-        island = next((e["tags"]["name"] for e in elements
-                       if e.get("tags", {}).get("place") in ("island", "islet")), "")
-        _write(hier, island)
-        return bool(island or any(hier.values()))
+        finally:
+            _spin(_geocode_spinners, False)
+        _write(fields or {})
+        return fields or {}
 
     def _on_map_change(lat: float, lon: float, unc):
         lat_in.value    = str(round(lat, 7))
@@ -613,7 +396,7 @@ def build_collecting_event_form(
                 unc = float(uncert_in.value) if uncert_in.value else None
             except ValueError:
                 pass
-            # Usually well under a second, but retries can take up to 40 s, so say so plainly.
+            # Usually about 2 s (two requests, one per second), longer with a retry.
             # `loading` on a flat button is easy to miss; the label change + disabled state +
             # the per-field spinners are not.
             _lookup_btn.props("loading=true disable")
@@ -635,7 +418,11 @@ def build_collecting_event_form(
                 ui.notify("No administrative area contains this point (open sea?).",
                           type="warning")
                 return
-            ui.notify("Location fields filled from coordinates.", type="positive")
+            # Nominatim rarely knows these two; say so rather than let the gap pass unseen.
+            _open = [label for key, label in (("region", "admin. region"), ("island", "island"))
+                     if not res[key]]
+            ui.notify("Location fields filled from coordinates."
+                      + (f" Not supplied: {', '.join(_open)}." if _open else ""), type="positive")
             # NO boundary-crossing check (#110 reverted, 2026-07-12). Both implementations were
             # unacceptable and a third design is needed:
             #   * Photon perimeter samples answered a DIFFERENT question (proximity, not
@@ -676,7 +463,7 @@ def build_collecting_event_form(
         state_in, _state_warn, _state_tip, _state_items, _state_ok, _state_sp = _geocode_input(
             "stateProvince", on_change=_on_state_change, vocab=state_province_vocab)
         # administrative region (Regierungsbezirk tier) — a controlled vocab too, but no DwC
-        # term. Filled from the enclosing admin_level-5 boundary (Overpass is_in), when that
+        # term. Filled from the enclosing admin_level-5 boundary when Nominatim names one and that
         # L5 is not itself the ISO state. Resolved name→id in the events service.
         with ui.row().classes("col-span-1 items-center gap-0 w-full"):
             region_in = _VocabInput(build_vocab_field(
