@@ -316,7 +316,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     _close_search()
                     return
                 _show_search_mode(mode)
-                event_sel.props["label"] = _REUSE_MODES[mode][3]
+                event_sel.set_label(_REUSE_MODES[mode][3])
                 _set_search(state["event_id"] if mode == "reuse" else None)
                 ui.timer(0.25, lambda: event_sel.run_method("showPopup"), once=True)
 
@@ -447,16 +447,19 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 """Fill only the Place section from event `eid`; what is entered stays a new
                 event. A linked event is let go together with its data: its date and
                 collector were never entered for this one."""
-                snap = _with_session(lambda s: ev_svc.place_snapshot(s, eid))
-                if snap is None:
+                def _read(s):
+                    place = ev_svc.place_snapshot(s, eid)
+                    return place and (place, ev_svc.place_is_confidential(s, eid))
+
+                found = _with_session(_read)
+                if found is None:
                     return False
+                snap, conf = found
                 if state["event_id"] is not None:
                     state["event_id"] = None
                     ce["set_readonly"](False)
                     _hide_reuse_banner()
                     ce["reset"]()
-                conf = next((o.confidential for o in _with_session(ev_svc.locality_options)
-                             if o.event_id == eid), False)
                 ce["load_place"](snap, confidential=conf)
                 event_status.set_content("· new event (locality reused)")
                 event_status.classes(remove="event-linked", add="event-new")

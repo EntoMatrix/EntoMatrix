@@ -89,13 +89,42 @@ def test_place_snapshot_has_the_place_and_nothing_else(session):
     assert ev_svc.place_snapshot(session, 10**9) is None
 
 
-def test_confidential_place_is_marked_even_if_its_latest_event_is_not(session):
-    _event(session, "2031-01-01", **PLACE, confidential=1)
-    _event(session, "2031-02-01", **PLACE)
-    (opt,) = _mine(session)
-    assert opt.confidential
+def test_confidential_place_is_known_from_any_of_its_events(session):
+    old = _event(session, "2031-01-01", **PLACE, confidential=1)
+    new = _event(session, "2031-02-01", **PLACE)
+    other = _event(session, "2031-02-01", **{**PLACE, "locality": "Rl vale"})
+    assert ev_svc.place_is_confidential(session, old)
+    assert ev_svc.place_is_confidential(session, new)      # whichever of them is offered
+    assert not ev_svc.place_is_confidential(session, other)
+    with pytest.raises(ValueError):
+        ev_svc.place_is_confidential(session, 10**9)
 
 
 def test_event_without_a_place_offers_nothing(session):
     eid = _event(session, "2031-01-01", event_date="2020-01-01")
     assert eid not in {o.event_id for o in ev_svc.locality_options(session)}
+
+
+def test_collection_picker_opens_empty_without_the_own_collection(session):
+    from app.services import repositories as repo_svc
+    from app.ui.repository_field import _RepositoryVocab
+    for n in ("Rl B coll", "Rl A coll"):
+        repo_svc.get_or_create_by_name(session, n)
+    vocab = _RepositoryVocab(exclude_default=True)
+    got = vocab.recent_entries(session)
+    assert sorted(got, key=str) == sorted(vocab.entries(session), key=str)
+    assert _names([n for n, _ in got], {"Rl A coll", "Rl B coll"}) == ["Rl A coll", "Rl B coll"]
+
+
+def test_last_used_stays_fast_without_an_index():
+    import time
+    from sqlalchemy import create_engine
+    from app.services.recency import last_used
+    with create_engine("sqlite://").connect() as c:
+        c.execute(text("CREATE TABLE t (id INTEGER PRIMARY KEY, p INTEGER, updated_at TEXT)"))
+        c.execute(text("INSERT INTO t (p, updated_at) VALUES (:p, :a)"),
+                  [{"p": i % 20, "a": f"{i:06d}"} for i in range(20000)])
+        start = time.perf_counter()
+        got = last_used(c, (("t", "p"),))
+        assert time.perf_counter() - start < 1        # a per-row lookup took 13 s
+    assert got[19] == ("019999", 20000) and len(got) == 20

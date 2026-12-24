@@ -130,6 +130,7 @@ CRETE = dict(country='Greece', country_code='GR', state='Region of Crete', state
 async def fake(lat, lon):
     if lat == 1.0: raise cef.geocoding.LookupFailed('HTTP 502')
     if lat == 3.0: return dict(CRETE, state='', state_code='', region='Mesara')
+    if lat == 4.0: await asyncio.sleep(1.5)
     return None if lat == 2.0 else CRETE
 cef.geocoding.lookup = fake
 ng_app.add_static_files('/static', 'app/static')
@@ -147,6 +148,8 @@ def page():
         out.set_text('|'.join(str(f.get(k) or '-') for k in ('country', 'state_province',
             'administrative_region', 'county', 'municipality', 'island', 'locality')))
     ui.button('show', on_click=show)
+    ui.button('reuse', on_click=lambda: form['load_place'](
+        dict.fromkeys(cef.PLACE_FIELDS) | dict(country='Germany', locality='Uffing')))
     ui.button('coords', on_click=lambda: out.set_text('server has {decimal_latitude} '
               '{decimal_longitude}'.format(**form['collect_fields']())))
 
@@ -209,6 +212,17 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     expect(page.get_by_text("No administrative area contains")).to_be_visible()
     look_up("3.0")          # a gap in a field that is normally there must be named
     expect(page.get_by_text("Not supplied: stateProvince.")).to_be_visible()
+
+
+def test_a_late_lookup_never_lands_in_a_place_filled_meanwhile(form_page):
+    page = form_page
+    page.get_by_label("latitude").fill("4.0")
+    page.get_by_label("longitude").fill("24.9")
+    page.get_by_role("button", name="Detect location").click()
+    page.get_by_role("button", name="reuse").click()
+    expect(page.get_by_text("its result was not used")).to_be_visible()
+    page.get_by_role("button", name="show").click()
+    expect(page.get_by_text("Germany|-|-|-|-|-|Uffing", exact=True)).to_be_visible()
 
 
 def _while_disconnected(page, act):

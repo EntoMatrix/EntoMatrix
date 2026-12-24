@@ -18,10 +18,12 @@ def last_used(session: Session, refs) -> dict[int, tuple[str, int]]:
     out: dict[int, tuple[str, int]] = {}
     for table, col in refs:
         for entry_id, at, row_id in session.execute(text(
-            f'SELECT "{col}", updated_at, MAX(id) FROM "{table}" AS t '
-            f'WHERE "{col}" IS NOT NULL AND updated_at = '
-            f'(SELECT MAX(updated_at) FROM "{table}" WHERE "{col}" = t."{col}") '
-            f'GROUP BY "{col}"'
+            # One pass: these FK columns have no index, so a lookup per row would be
+            # quadratic (seconds from a few thousand records on).
+            f'SELECT "{col}", updated_at, id FROM ('
+            f'SELECT "{col}", updated_at, id, ROW_NUMBER() OVER '
+            f'(PARTITION BY "{col}" ORDER BY updated_at DESC, id DESC) AS n '
+            f'FROM "{table}" WHERE "{col}" IS NOT NULL) WHERE n = 1'
         )):
             out[entry_id] = max(out.get(entry_id, ("", 0)), (at, row_id))
     return out

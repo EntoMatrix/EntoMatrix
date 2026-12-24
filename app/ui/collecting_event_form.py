@@ -187,7 +187,9 @@ def build_collecting_event_form(
       recby_refresh()     : refresh the recordedBy options from the DB.
       recby_get()         : current recordedBy value.
     """
-    _st = {"populating": False, "editable": True}
+    # "filled" counts load / load_place / reset: a location lookup still running then belongs
+    # to what was there before, and its answer must not land in the new data.
+    _st = {"populating": False, "editable": True, "filled": 0}
 
     def _fire_edit():
         if not _st["populating"] and on_field_edit:
@@ -388,9 +390,16 @@ def build_collecting_event_form(
         # nor survive one that fails or finds nothing (CLAUDE.md §2).
         _write({})
         _spin(_geocode_spinners, True)
+        asked = (_st["filled"], lat_in.value, lon_in.value)
+
+        def _outdated() -> bool:
+            return asked != (_st["filled"], lat_in.value, lon_in.value)
+
         try:
             fields = await geocoding.lookup(lat, lon)
         except geocoding.LookupFailed as ex:
+            if _outdated():
+                return None
             ui.notify("The location could not be looked up, the fields are left empty. "
                       f"OpenStreetMap's Nominatim service: {ex}",
                       type="negative", multi_line=True, timeout=12000,
@@ -398,6 +407,10 @@ def build_collecting_event_form(
             return None
         finally:
             _spin(_geocode_spinners, False)
+        if _outdated():
+            ui.notify("The coordinates changed during the lookup, so its result was not "
+                      "used.", type="info")
+            return None
         _write(fields or {})
         return fields or {}
 
@@ -656,6 +669,7 @@ def build_collecting_event_form(
         )
 
     def _reset() -> None:
+        _st["filled"] += 1
         for w in _event_widgets.values():
             w.value = ""
         conf_chk.value = False
@@ -667,6 +681,7 @@ def build_collecting_event_form(
         """Populate every field from a snapshot dict (suppresses on_field_edit)."""
         def _s(v):
             return "" if v is None else str(v)
+        _st["filled"] += 1
         _st["populating"] = True
         for name, w in _event_widgets.items():
             w.value = _s(snapshot.get(name))
@@ -687,6 +702,7 @@ def build_collecting_event_form(
         """Replace the Place section with another event's place (events.place_snapshot) and
         leave every other field as it is. `confidential` can only SET the flag: the place of
         a confidential event must not reach the export through a new, unmarked event."""
+        _st["filled"] += 1
         _st["populating"] = True
         for name in PLACE_FIELDS:
             if name in _event_widgets:

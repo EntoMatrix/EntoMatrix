@@ -186,7 +186,6 @@ PLACE_FIELDS = (
 class LocalityOption:
     event_id: int          # the latest event at this place; the copy is taken from it
     summary: str
-    confidential: bool     # some event at this place is confidential
 
 
 def _place_summary(ev: CollectingEvent) -> str:
@@ -208,6 +207,31 @@ def _place_summary(ev: CollectingEvent) -> str:
     return f"{out} ({'; '.join(extra)})".strip() if extra else out
 
 
+# Two events share a place only when all of these are equal.
+_PLACE_COLUMNS = (
+    "country_id", "state_province_id", "administrative_region_id", "county_id", "island_id",
+    "municipality", "locality", "verbatim_locality", "decimal_latitude", "decimal_longitude",
+    "coordinate_uncertainty_in_meters", "minimum_elevation_in_meters",
+    "maximum_elevation_in_meters",
+)
+
+
+def _place_key(ev: CollectingEvent) -> tuple:
+    return tuple(getattr(ev, c) for c in _PLACE_COLUMNS)
+
+
+def place_is_confidential(session: Session, event_id: int) -> bool:
+    """True if any event at the place of ``event_id`` (itself included) is confidential."""
+    ev = session.get(CollectingEvent, event_id)
+    if ev is None:
+        raise ValueError(f"CollectingEvent {event_id} not found")
+    return session.query(CollectingEvent.id).filter(
+        CollectingEvent.confidential == 1,
+        *(getattr(CollectingEvent, c).is_not_distinct_from(v)
+          for c, v in zip(_PLACE_COLUMNS, _place_key(ev))),
+    ).first() is not None
+
+
 def locality_options(session: Session) -> list[LocalityOption]:
     """Every distinct place among the events, the most recently used first.
 
@@ -217,19 +241,14 @@ def locality_options(session: Session) -> list[LocalityOption]:
     places: dict[tuple, list[CollectingEvent]] = {}
     for ev in session.query(CollectingEvent).order_by(
             CollectingEvent.updated_at.desc(), CollectingEvent.id.desc()):
-        key = (ev.country_id, ev.state_province_id, ev.administrative_region_id,
-               ev.county_id, ev.island_id, ev.municipality, ev.locality,
-               ev.verbatim_locality, ev.decimal_latitude, ev.decimal_longitude,
-               ev.coordinate_uncertainty_in_meters, ev.minimum_elevation_in_meters,
-               ev.maximum_elevation_in_meters)
+        key = _place_key(ev)
         if any(v not in (None, "") for v in key):
             places.setdefault(key, []).append(ev)
     texts = [_place_summary(evs[0]) for evs in places.values()]
     return [
         LocalityOption(
             event_id=evs[0].id,
-            summary=(f"{txt} — event #{evs[0].id}" if texts.count(txt) > 1 else txt),
-            confidential=any(ev.confidential for ev in evs))
+            summary=(f"{txt} — event #{evs[0].id}" if texts.count(txt) > 1 else txt))
         for txt, evs in zip(texts, places.values())
     ]
 
