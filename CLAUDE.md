@@ -280,6 +280,7 @@ and the GeoPandas habitat enrichment are **not**.
   flagged `is_default` (Mounting forces `pinned`). **`disposition` has no create default.**
 - **Tier 2 — one-click default:** field starts empty; a `push_pin` button inserts the
   configured default (`identifiedBy`, `recordedBy`, `dateIdentified`). Never applied silently.
+  Exception: Mounting's identification dialog starts with `identifiedBy` + today filled in.
 - **Tier 3 — invisible default:** the default collection supplies `repository_id` at save.
 
 ## 9. Open questions

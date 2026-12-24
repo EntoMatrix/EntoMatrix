@@ -264,6 +264,12 @@ inside it), for every Tier 2 field without exception.
 | `recordedBy` | user's full name |
 | `dateIdentified` | today's full date (e.g. `"2026-10-06"`, `date_input.append_today_pin`) — the full date, not the year, so identification activity is countable per day/month; the determination label still prints only the year |
 
+**Exception — Mounting:** a new identification starts with `identifiedBy` (the configured
+default) and `dateIdentified` (today) already filled in; the user removes them with the ✕.
+A stored identification opens as it was saved, so a removed value stays removed.
+
+Every `dateIdentified` field shows a ✕ at the right while it holds a value (`append_today_pin`).
+
 **Placement (mandatory):** the button must be a **sibling adjacent** to the field (in a flex
 row), **not** inside the field's `add_slot("append")`. Quasar QSelect intercepts all events
 inside its append slot and opens the dropdown, so `on_click` never fires independently. For
@@ -1253,7 +1259,7 @@ Each row represents one specimen. Rows are added/removed dynamically. Per-row fi
 | `basisOfRecord` | 1 | `PreservedSpecimen` (hardcoded at save) |
 | `institutionCode` | 3 | from config |
 | `collectionCode` | 3 | from config |
-| identification | per-row modal | none (required before save) |
+| identification | per-row modal | taxon: none (required before save); `identifiedBy` and `dateIdentified`: the configured person and today |
 
 The catalog number is shown as `[auto]` and assigned at save time.
 

@@ -15,6 +15,8 @@ Usage:
 """
 from __future__ import annotations
 
+from datetime import date
+
 from app.ui import dialog_keys
 from nicegui import ui
 
@@ -92,7 +94,17 @@ def build_mounting_session_section(
 
     def _open_det_dialog(row_idx: int) -> None:
         """Open a dialog to set (or change) the identification for rows[row_idx]."""
-        prefill = rows[row_idx].get("det") or {}
+
+        def _default_idby() -> str | None:
+            with session_factory() as s:
+                return pd_svc.get_defaults(s)[0]
+
+        # At the mounting table it is nearly always the user, today: a new identification
+        # starts with both. A stored one is shown as it is, so a removed value stays removed.
+        prefill = rows[row_idx].get("det") or {
+            "identified_by_name": _default_idby(),
+            "date_identified":    date.today().isoformat(),
+        }
 
         with ui.dialog().props("persistent") as dlg:
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
@@ -108,10 +120,6 @@ def build_mounting_session_section(
                     initial_label=prefill.get("taxon_label") or "",
                     autofocus=True,
                 )
-
-                def _default_idby() -> str | None:
-                    with session_factory() as s:
-                        return pd_svc.get_defaults(s)[0]
 
                 with ui.row().classes("w-full items-center gap-1 mt-3"):
                     idby_state = build_person_field(
