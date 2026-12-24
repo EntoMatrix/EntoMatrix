@@ -112,15 +112,26 @@ def test_radius_comes_in_round_steps_but_typed_values_stay_exact(offline_page, p
     def radius():
         return int(field.input_value())
 
+    page.mouse.click(x, y)                  # all of Europe in view: the largest step
+    assert radius() == steps[-1] == 10000
+    slider.focus()
+    page.keyboard.press("Home")             # no uncertainty at all ...
+    assert field.input_value() == ""
+    page.keyboard.press("ArrowRight")       # ... and the smallest one offered
+    assert radius() == 5
+    page.keyboard.press("Home")
+
+    for _ in range(6):                      # close enough to grab the circle's handle
+        page.locator(".leaflet-control-zoom-in").click()
+        page.wait_for_timeout(400)
     page.mouse.click(x, y)
     first = radius()
-    assert first in steps
+    assert first in steps[1:-1]
     slider.focus()
     page.keyboard.press("ArrowLeft")
     assert radius() == steps[steps.index(first) - 1]
 
-    for _ in range(3):                      # a circle large enough to grab its handle
-        page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
     before = radius()
     handle = page.locator(".leaflet-marker-icon").nth(1).bounding_box()
     hx, hy = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
@@ -130,12 +141,9 @@ def test_radius_comes_in_round_steps_but_typed_values_stay_exact(offline_page, p
     page.mouse.up()
     assert radius() in steps and radius() > before
 
-    slider.focus()
-    page.keyboard.press("Home")             # no uncertainty at all ...
-    assert field.input_value() == ""
-    page.keyboard.press("ArrowRight")       # ... and the smallest one offered
-    assert radius() == 5
-
+    field.fill("62500")                     # beyond the slider's end
+    field.press("Enter")
+    assert radius() == 62500
     field.fill("1923")
     field.press("Enter")
     assert radius() == 1923
@@ -143,7 +151,7 @@ def test_radius_comes_in_round_steps_but_typed_values_stay_exact(offline_page, p
     assert radius() == 1923
     slider.focus()
     page.keyboard.press("ArrowRight")       # from the nearest step (2000) to the next
-    assert radius() == 2500
+    assert radius() == 3000
 
 
 def test_every_step_prints_short():
