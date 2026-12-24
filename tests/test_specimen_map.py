@@ -14,7 +14,7 @@ _SERVER = """
 import sys
 from nicegui import app as ng_app, ui
 from app.ui.map_picker import add_map_assets
-from app.ui.specimen_map import HEAD_HTML, build_specimen_map, zoom_buttons
+from app.ui.specimen_map import HEAD_HTML, build_specimen_map
 
 ng_app.add_static_files('/static', 'app/static')
 FAR = [(1, 38.25, -8.66, 70000.0), (2, 55.0, 10.0, None), (3, 45.0, 25.0, 5.0)]
@@ -36,9 +36,9 @@ def page():
     def event(unc):
         box.clear()
         with box:
-            zoom_to = build_specimen_map([(7, 44.4, 11.8, unc)], lambda i: '', height='500px',
-                                         one_place=True, max_zoom=10, wheel_zoom=False)
-            zoom_buttons(zoom_to)
+            zooms = ui.row().props('role=group')
+            build_specimen_map([(7, 44.4, 11.8, unc)], lambda i: '', height='500px',
+                               zooms=zooms, wheel_zoom=False)
     ui.button('event', on_click=lambda: event(2500.0))
     ui.button('exact', on_click=lambda: event(5.0))
     ui.button('vague', on_click=lambda: event(71000.0))
@@ -182,7 +182,8 @@ def test_the_pressed_zoom_button_is_marked_until_zoomed_otherwise(page):
     page.get_by_role("button", name="exact").click()
     expect(page.locator(".sp-dot")).to_have_count(1)
     on = page.locator('[data-zoom][aria-pressed="true"]')
-    expect(on).to_have_count(0)
+    expect(on).to_contain_text("Country")                 # how it opens
+    assert page.evaluate("Object.values(spMap.maps).pop().getZoom()") == 5
     for name in ("Site", "Country"):
         page.get_by_role("button", name=name).click()
         page.wait_for_timeout(700)

@@ -196,13 +196,13 @@ def test_zoom_buttons_go_to_the_point(offline_page, picker_url):
         assert levels[-1] == level
 
     zoom("Region", 10)                      # works before a point is set
-    zoom("Country", 6)
+    zoom("Country", 5)
     page.mouse.click(cx - 150, cy + 90)
     radius = page.locator('input[type=number]').first       # exact enough for Site
     radius.fill('5')
     radius.press('Tab')
     on = page.locator('[data-zoom][aria-pressed="true"]')
-    for name, level in (("Site", 15), ("Country", 6), ("Region", 10)):
+    for name, level in (("Site", 15), ("Country", 5), ("Region", 10)):
         zoom(name, level)
         expect(on).to_have_count(1)
         expect(on).to_contain_text(name)
@@ -216,16 +216,17 @@ def test_no_automatic_zoom_goes_into_the_uncertainty_circle(offline_page, picker
     page = offline_page
     page.goto(picker_url)
 
-    def whole_circle_visible():
+    def whole_circle_visible(share):
         page.wait_for_timeout(1000)
         c = page.locator(".leaflet-overlay-pane path").first.bounding_box()
         m = page.locator(".leaflet-container").bounding_box()
         assert c["x"] >= m["x"] and c["x"] + c["width"] <= m["x"] + m["width"]
         assert c["y"] >= m["y"] and c["y"] + c["height"] <= m["y"] + m["height"]
-        assert c["height"] > m["height"] / 4
+        assert c["height"] > m["height"] * share
 
     page.get_by_role("button", name="fly-vague").click()
     expect(page.locator(".leaflet-control-zoom")).to_be_visible()
-    whole_circle_visible()                          # opening on a saved point
+    whole_circle_visible(0.05)                      # opening on a saved point: at Country
+    expect(page.locator('[data-zoom][aria-pressed="true"]')).to_contain_text("Country")
     page.get_by_role("button", name="Site").click()
-    whole_circle_visible()
+    whole_circle_visible(0.25)

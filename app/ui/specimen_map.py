@@ -17,7 +17,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from app.config import get_config
-from app.ui.map_picker import ZOOM_BUTTONS
+from app.ui.map_picker import DEFAULT_ZOOM, ZOOM_BUTTONS
 
 HEAD_HTML = """<style>
 .sp-map { position: relative; z-index: 0; isolation: isolate; width: 100%;
@@ -110,16 +110,15 @@ window.spMap = (function () {
       return circle;
     }
     var place, radius;
-    if (o.onePlace && o.points.length) {
+    if (o.zooms && o.points.length) {
       place = L.latLng(o.points[0][1], o.points[0][2]); radius = o.points[0][3];
-      if (radius > 0) bounds.extend(place.toBounds(2 * radius));
     }
     group.on('click', function (e) {
       var spId = e.layer.options.spId;
       map._spPopup = L.popup({maxWidth: 440, minWidth: 220, offset: [0, -2]})
         .setLatLng(e.layer.getLatLng()).setContent('…');
       map._spPopup._spId = spId;
-      if (!o.onePlace) {
+      if (!o.zooms) {
         var shown = showCircle(e.layer.getLatLng(), e.layer.options.spRadius);
         map._spPopup.on('remove', function () {
           if (shown && circle === shown) showCircle(null, 0);
@@ -136,7 +135,8 @@ window.spMap = (function () {
     // Redrawn with the same points (a save elsewhere in the app): stay where the user was.
     var sig = JSON.stringify(o.points), last = o.key && views[o.key];
     if (last && last.sig === sig) map.setView(last.center, last.zoom);
-    else if (o.points.length) map.fitBounds(bounds, {maxZoom: o.maxZoom, padding: [30, 30]});
+    else if (place) tpZoomTo(map, place, o.zoom, radius, document.getElementById(o.zooms));
+    else if (o.points.length) map.fitBounds(bounds, {maxZoom: 8, padding: [30, 30]});
     else map.setView([48.5, 13.5], 4);
     map.addLayer(group);                                // after the view: both need one
     if (place) showCircle(place, radius);
@@ -157,12 +157,10 @@ window.spMap = (function () {
 </script>"""
 
 
-def zoom_buttons(zoom_to: Callable[[int, ui.element], None]) -> None:
-    """The picker's Country / Region / Site buttons, for the map `zoom_to` belongs to."""
-    with ui.row().classes("items-center gap-1").props('role=group aria-label="Zoom"') as group:
-        for label, icon, level, tip in ZOOM_BUTTONS:
-            ui.button(label, icon=icon, on_click=lambda _, z=level: zoom_to(z, group)) \
-                .props(f"flat dense no-caps size=sm data-zoom={level}").tooltip(tip)
+def _zoom_buttons(zoom_to: Callable[[int], None]) -> None:
+    for label, icon, level, tip in ZOOM_BUTTONS:
+        ui.button(label, icon=icon, on_click=lambda _, z=level: zoom_to(z)) \
+            .props(f"flat dense no-caps size=sm data-zoom={level}").tooltip(tip)
 
 
 def build_specimen_map(
@@ -171,20 +169,19 @@ def build_specimen_map(
     *,
     height: str,
     on_open: Callable[[int], None] | None = None,
-    one_place: bool = False,
-    max_zoom: int = 8,
+    zooms: ui.element | None = None,
     wheel_zoom: bool = True,
     key: str | None = None,
-) -> Callable[[int, ui.element], None]:
+) -> None:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
 
     ``popup_html(id)`` must return escaped html (``record_summary``). ``on_open`` adds an
-    "Open record" button to the popup. ``one_place`` (all points share one event)
-    shows the uncertainty circle from the start. ``max_zoom`` limits the opening view, not
-    the user. ``key`` keeps the view when the same points are drawn again.
+    "Open record" button to the popup. ``key`` keeps the view when the same points are
+    drawn again. The view opens on all points.
 
-    Returns ``zoom_to(level, group)`` for ``zoom_buttons``, which centres on the first point and never goes closer than
-    its whole uncertainty circle fits."""
+    ``zooms``: only when all points share one place. The element that gets the picker's
+    Country / Region / Site buttons; the map then opens at Country, with the uncertainty
+    circle."""
     box = ui.element("div").classes("sp-map").style(f"height:{height}")
 
     def _pick(e) -> None:
@@ -198,16 +195,16 @@ def build_specimen_map(
     if on_open is not None:
         box.on("spopen", lambda e: on_open(int(e.args["detail"])), args=["detail"])
     options = {"points": points, "layer": get_config().map_default_layer,
-               "onePlace": one_place, "maxZoom": max_zoom,
+               "zooms": f"c{zooms.id}" if zooms is not None else None, "zoom": DEFAULT_ZOOM,
                "wheel": wheel_zoom, "key": key}
     ui.run_javascript(f"spMap.draw('c{box.id}', {_js(options)})")
 
-    def _zoom_to(level: int, group: ui.element) -> None:
+    if zooms is not None:
         _, lat, lon, radius = points[0]
-        ui.run_javascript(f"spMap.zoomTo('c{box.id}', {lat}, {lon}, {level}, "
-                          f"{radius or 0}, 'c{group.id}')")
-
-    return _zoom_to
+        with zooms:
+            _zoom_buttons(lambda level: ui.run_javascript(
+                f"spMap.zoomTo('c{box.id}', {lat}, {lon}, {level}, "
+                f"{radius or 0}, 'c{zooms.id}')"))
 
 
 def _js(value) -> str:

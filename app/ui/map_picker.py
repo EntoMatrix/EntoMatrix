@@ -45,10 +45,11 @@ UNCERTAINTY_STEPS = (0, 5, 10, 25, 50, 100, 250, 500, 1000, 1500, 2000, 3000, 50
 
 # Header buttons: label, icon, Leaflet zoom level, tooltip.
 ZOOM_BUTTONS = (
-    ("Country", "public", 6, "Zoom out to the country"),
+    ("Country", "public", 5, "Zoom out to the country"),
     ("Region", "terrain", 10, "Zoom to the region around the point"),
     ("Site", "place", 15, "Zoom in to the collecting site"),
 )
+DEFAULT_ZOOM = ZOOM_BUTTONS[0][2]        # a map of one place opens at Country
 
 
 # The base maps, shared by the picker and `specimen_map`. A layer belongs to one map, so each
@@ -575,7 +576,8 @@ def build_map_picker(
             }},
             setPosition: function(lat, lng, u) {{
                 placeAt(L.latLng(lat, lng), u != null ? u : unc);
-                tpZoomTo(map, [lat, lng], Math.max(map.getZoom(), 10), unc);
+                tpZoomTo(map, [lat, lng], {DEFAULT_ZOOM}, unc,
+                         document.querySelector('#' + uid + 'ov [role="group"]'));
             }},
             setUncertainty: function(u) {{
                 if (marker) placeAt(marker.getLatLng(), u || 0);
