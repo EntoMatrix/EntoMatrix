@@ -545,6 +545,10 @@ fieldNumber). `verbatimLabel`, Confidential and the caller's buttons share the l
 Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
 columns. A new event field goes into the section it belongs to, never below the frame.
 
+**Detect location** is greyed out until latitude and longitude are both valid, and its
+tooltip says what is wrong (`_refresh_lookup_btn` owns that state). General rule: a control
+that cannot work yet is disabled *with the reason in its tooltip*, not left to fail on click.
+
 **Three buttons instead of a standing search field** (Digitize, `_REUSE_MODES`). No search
 field is visible until one is clicked; clicking the active one again closes it.
 

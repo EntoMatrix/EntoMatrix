@@ -116,6 +116,10 @@ _CONF_TOOLTIP = ("Withhold this event's specimens from public export — a confi
                  "drops all its specimens from the DwC export (TaxonWorks). Local-only flag.")
 
 
+_LOOKUP_TOOLTIP = ("Fill country, stateProvince, admin. region, county, municipality and "
+                   "island from the centre point")
+
+
 class _VocabInput:
     """Adapts a ``build_vocab_field`` handle to the ``ui.input`` interface this form uses.
 
@@ -189,7 +193,8 @@ def build_collecting_event_form(
     """
     # "filled" counts load / load_place / reset: a location lookup still running then belongs
     # to what was there before, and its answer must not land in the new data.
-    _st = {"populating": False, "editable": True, "filled": 0}
+    _st = {"populating": False, "editable": True, "ro_reason": "", "looking_up": False,
+           "filled": 0}
 
     def _fire_edit():
         if not _st["populating"] and on_field_edit:
@@ -457,13 +462,34 @@ def build_collecting_event_form(
             .tooltip("Remove marker and clear coordinate fields")
         )
 
+        def _coords_problem() -> str:
+            """Why the coordinates cannot be looked up; "" when they can."""
+            lat, lon = (str(w.value or "").strip() for w in (lat_in, lon_in))
+            missing = [n for n, v in (("latitude", lat), ("longitude", lon)) if not v]
+            if missing:
+                return f"No {' and '.join(missing)} set. Enter coordinates or pick them on the map."
+            for name, v, limit in (("latitude", lat, 90), ("longitude", lon, 180)):
+                try:
+                    ok = -limit <= float(v) <= limit
+                except ValueError:
+                    ok = False
+                if not ok:
+                    return (f"The {name} “{v}” is not valid. Use decimal degrees with a "
+                            f"point, from -{limit} to {limit}.")
+            return ""
+
+        def _refresh_lookup_btn(_=None) -> None:
+            """Single owner of the button's state: clickable only with usable coordinates on
+            an editable form, and its tooltip says what is wrong otherwise."""
+            problem = "" if _st["editable"] else _st["ro_reason"]
+            problem = problem or _coords_problem()
+            _lookup_btn.set_enabled(not problem and not _st["looking_up"])
+            _set_tooltip(_lookup_btn, problem or _LOOKUP_TOOLTIP)
+
         async def _fill_from_coords():
-            try:
-                lat = float(lat_in.value)
-                lon = float(lon_in.value)
-            except (TypeError, ValueError):
-                ui.notify("Enter valid coordinates first.", type="warning")
-                return
+            if _coords_problem():
+                return                          # changed between the click and its arrival
+            lat, lon = float(lat_in.value), float(lon_in.value)
             unc: float | None = None
             try:
                 unc = float(uncert_in.value) if uncert_in.value else None
@@ -472,7 +498,9 @@ def build_collecting_event_form(
             # Usually about 3 s (three requests, one per second), longer with a retry.
             # `loading` on a flat button is easy to miss; the label change + disabled state +
             # the per-field spinners are not.
-            _lookup_btn.props("loading=true disable")
+            _st["looking_up"] = True
+            _refresh_lookup_btn()
+            _lookup_btn.props("loading=true")
             _lookup_btn.set_text("Detecting…")
             _lookup_status.set_text("Looking up this point…")
             _lookup_status.classes(remove="hidden")
@@ -481,7 +509,9 @@ def build_collecting_event_form(
             try:
                 res = await _reverse_geocode(lat, lon)
             finally:
-                _lookup_btn.props(remove="loading disable")
+                _st["looking_up"] = False
+                _lookup_btn.props(remove="loading")
+                _refresh_lookup_btn()
                 _lookup_btn.set_text("Detect location")
                 _lookup_status.classes(add="hidden")
             if res is None:
@@ -517,9 +547,10 @@ def build_collecting_event_form(
         _lookup_btn = (
             ui.button("Detect location", icon="auto_fix_high", on_click=_fill_from_coords)
             .props("flat dense size=sm")
-            .tooltip("Fill country, stateProvince, admin. region, county, municipality "
-                     "and island from the centre point")
         )
+        for _w in (lat_in, lon_in):
+            _w.on_value_change(_refresh_lookup_btn)
+        _refresh_lookup_btn()
         _lookup_status = (
             ui.label("").classes("hidden text-xs text-grey-6 italic")
         )
@@ -765,12 +796,7 @@ def build_collecting_event_form(
                 btn.set_enabled(editable)
                 _set_tooltip(btn, _footer_tips.setdefault(id(btn), _first_tooltip(btn))
                              if editable else _st["ro_reason"])
-        _lookup_btn.set_enabled(editable)
-        _set_tooltip(
-            _lookup_btn,
-            "Fill the administrative fields and island from the coordinates"
-            if editable else _st["ro_reason"],
-        )
+        _refresh_lookup_btn()
         _clear_coords_btn.set_enabled(editable)
         _map["set_readonly"](readonly)
 

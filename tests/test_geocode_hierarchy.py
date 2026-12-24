@@ -225,6 +225,35 @@ def test_a_late_lookup_never_lands_in_a_place_filled_meanwhile(form_page):
     expect(page.get_by_text("Germany|-|-|-|-|-|Uffing", exact=True)).to_be_visible()
 
 
+def test_detect_is_disabled_without_usable_coordinates_and_says_why(form_page):
+    page = form_page
+    button = page.get_by_role("button", name="Detect location")
+
+    def why(text):
+        expect(button).to_be_disabled()
+        page.mouse.move(5, 700)
+        expect(page.locator(".q-tooltip")).to_have_count(0)
+        box = button.bounding_box()             # a real mouse move, as over a dead button
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        expect(page.locator(".q-tooltip")).to_contain_text(text)
+
+    why("No latitude and longitude set")
+    page.get_by_label("latitude").fill("35.2")
+    why("No longitude set")
+    page.get_by_label("longitude").fill("24,9")
+    why("“24,9” is not valid")
+    page.get_by_label("longitude").fill("24.9")
+    expect(button).to_be_enabled()
+    page.get_by_label("latitude").fill("95")
+    why("“95” is not valid")
+    page.get_by_label("latitude").fill("35.2")
+    button.click()
+    expect(page.get_by_text("Location fields filled")).to_be_visible()
+    expect(button).to_be_enabled()
+    page.get_by_role("button", name="Clear").click()
+    why("No latitude and longitude set")
+
+
 def _while_disconnected(page, act):
     page.evaluate("window.socket.disconnect()")
     act()
