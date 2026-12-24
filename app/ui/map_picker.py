@@ -246,13 +246,25 @@ def build_map_picker(
     var uid         = "{uid}";
     var _done = false;
 
+    // While disconnected the latest position is held until the handshake (the server drops
+    // what arrives before it, services/session_resume.py); dropping it here would leave the
+    // pin and the form fields with different coordinates.
+    var _pending = null;
     function emitCoords(lat, lng, unc) {{
-        if (!window.socket || !window.did_handshake) return;
+        var waiting = _pending !== null;
+        _pending = {{lat:lat, lng:lng, uncertainty:unc||null}};
+        if (!waiting) sendPending();
+    }}
+    function sendPending() {{
+        if (_pending === null) return;
+        if (!window.socket || !window.did_handshake) {{ setTimeout(sendPending, 10); return; }}
+        var args = [JSON.stringify(_pending)];
+        _pending = null;
         window.socket.emit("event", {{
             id:          SINK,
             client_id:   window.clientId,
             listener_id: LISTENER_ID,
-            args:        [JSON.stringify({{lat:lat, lng:lng, uncertainty:unc||null}})]
+            args:        args
         }});
     }}
 

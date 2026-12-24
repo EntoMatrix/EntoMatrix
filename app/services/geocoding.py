@@ -1,9 +1,11 @@
 """Coordinates → administrative fields, from Nominatim (OpenStreetMap), centre point only.
 
-Two requests per lookup, because the language policy is per tier: country and stateProvince
-in English, everything below in the local name.
+Three requests per lookup, because the language policy is per tier (country and stateProvince
+in English, everything below in the local name) and no single format has both names by level
+and ISO tags:
 
-* ``jsonv2`` in English: country, its code, and the ISO 3166-2 tags with their level.
+* ``jsonv2`` in the local language: the ISO 3166-2 tags with their level, and the island.
+* ``geocodejson`` in English: country, and the state's name at the level its tag gives.
 * ``geocodejson`` in the local language: ``admin`` = the name at every admin level.
 
 ``zoom=14`` matters. At street zooms Nominatim answers with the nearest road or house, which
@@ -48,30 +50,31 @@ class LookupFailed(Exception):
     """The service gave no usable answer; the message says why, for the user."""
 
 
-def _state(address: dict) -> tuple[str, str, int | None]:
-    """(English name, ISO code, level) of the first-order subdivision.
+def _state(address: dict) -> tuple[str, int | None]:
+    """(ISO code, level) of the first-order subdivision.
 
-    Nominatim writes each ``ISO3166-2-lvlN`` right after the entry it belongs to, and that
-    entry's key varies (``state``, but ``county`` for PT-11), so the name is the entry before
-    it. Lower tiers can carry a code too (IT-FI at L6 under IT-52 at L4): the lowest level wins.
+    Lower tiers can carry a code too (IT-FI at L6 under IT-52 at L4): the lowest level wins.
+    The name must be looked up by that level, never taken from the entry before the tag:
+    Nominatim drops a second entry with the same label but keeps its tag, so central Tokyo
+    reads ``city: Minato, ISO3166-2-lvl4: JP-13`` (measured 2026-12-24).
     """
-    found, previous = [], ""
-    for key, value in address.items():
-        m = re.fullmatch(r"ISO3166-2-lvl(\d+)", key)
-        if m:
-            found.append((int(m.group(1)), previous, value))
-        else:
-            previous = value
+    found = [(int(m.group(1)), value) for key, value in address.items()
+             if (m := re.fullmatch(r"ISO3166-2-lvl(\d+)", key))]
     if not found:
-        return "", "", None
-    level, name, code = min(found)
-    return name, code.upper(), level
+        return "", None
+    level, code = min(found)
+    return code.upper(), level
 
 
-def resolve_fields(address_en: dict, admin_local: dict) -> dict[str, str]:
-    """Map the two Nominatim answers onto the collecting-event fields ("" = not given)."""
-    code = address_en.get("country_code", "").upper()
-    state, state_code, state_level = _state(address_en)
+def resolve_fields(address: dict, english: dict, admin_local: dict) -> dict[str, str]:
+    """Map the Nominatim answers onto the collecting-event fields ("" = not given).
+
+    *address*: ``jsonv2``, local language. *english*: the ``geocodejson`` properties in
+    English. *admin_local*: ``geocodejson``'s names by level, local language.
+    """
+    code = address.get("country_code", "").upper()
+    state_code, state_level = _state(address)
+    state = english.get("admin", {}).get(f"level{state_level}", "")
 
     def at(level: int) -> str:
         # the state itself is never also a sub-tier
@@ -79,14 +82,14 @@ def resolve_fields(address_en: dict, admin_local: dict) -> dict[str, str]:
 
     levels = _MUNI_LEVELS[::-1] if code in _MUNI_LEVELS_L8_FIRST else _MUNI_LEVELS
     return {
-        "country": address_en.get("country", ""),
+        "country": english.get("country", ""),
         "country_code": code,
         "state": state,
-        "state_code": state_code,
+        "state_code": state_code if state else "",      # never a code without its name
         "region": at(_REGION_LEVEL),
         "county": at(_COUNTY_LEVEL),
         "municipality": next((n for n in map(at, levels) if n), ""),
-        "island": address_en.get("island", "") or address_en.get("islet", ""),
+        "island": address.get("island", "") or address.get("islet", ""),
     }
 
 
@@ -130,13 +133,14 @@ async def lookup(lat: float, lon: float) -> dict[str, str] | None:
     Raises ``LookupFailed``. All or nothing: half an answer is never returned.
     """
     async with httpx.AsyncClient(timeout=_TIMEOUT_S, headers=_UA) as client:
-        english = await _get(client, lat=lat, lon=lon, format="jsonv2",
-                             **{"accept-language": "en"})
-        if english.get("error") == "Unable to geocode":
+        tagged = await _get(client, lat=lat, lon=lon, format="jsonv2")
+        if tagged.get("error") == "Unable to geocode":
             return None
+        english = await _get(client, lat=lat, lon=lon, format="geocodejson",
+                             **{"accept-language": "en"})
         local = await _get(client, lat=lat, lon=lon, format="geocodejson")
     try:
-        admin = local["features"][0]["properties"]["geocoding"].get("admin", {})
-        return resolve_fields(english["address"], admin)
+        english, local = (a["features"][0]["properties"]["geocoding"] for a in (english, local))
+        return resolve_fields(tagged["address"], english, local.get("admin", {}))
     except (KeyError, IndexError, TypeError):
         raise LookupFailed("it sent an answer in an unexpected form.") from None

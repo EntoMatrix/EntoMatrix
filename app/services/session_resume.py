@@ -56,7 +56,10 @@ _closed_handlers: list[Callable[[str], None]] = []
 
 
 def on_window_closed(handler: Callable[[str], None]) -> None:
-    """Call *handler* with the client id when a page reports that it was really left."""
+    """Call *handler* with the client id when a page reports that it was really left.
+
+    It is called again once the page's session is dropped, so it must tolerate repeats.
+    """
     _closed_handlers.append(handler)
 
 
@@ -83,6 +86,12 @@ async def _drop_closed(client_id: str) -> None:
     for document_id in list(client._delete_tasks):
         client._cancel_delete_task(document_id)
     client.delete()
+    # A handshake still under way when the page closed can arrive after its report and count
+    # the page as open again. NiceGUI's own disconnect handlers will not correct that (their
+    # task was just cancelled), so report the close once more: without this, close-to-quit
+    # would wait for the vanished page for good.
+    for handler in _closed_handlers:
+        handler(client_id)
 
 
 def install(app) -> None:

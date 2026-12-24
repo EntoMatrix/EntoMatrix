@@ -291,12 +291,17 @@ def build_collecting_event_form(
                 var nset = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
                 nset.call(latEl, String(lat));
                 if (lonEl) nset.call(lonEl, String(lon));
-                window.socket.emit('event', {{
-                    id: {_csink_id},
-                    client_id: window.clientId,
-                    listener_id: '{_clid}',
-                    args: [JSON.stringify({{lat: String(lat), lon: String(lon)}})]
-                }});
+                // Held until the handshake, as NiceGUI does for its own events: the server
+                // drops what arrives before it (services/session_resume.py).
+                (function send() {{
+                    if (!window.did_handshake) {{ setTimeout(send, 10); return; }}
+                    window.socket.emit('event', {{
+                        id: {_csink_id},
+                        client_id: window.clientId,
+                        listener_id: '{_clid}',
+                        args: [JSON.stringify({{lat: String(lat), lon: String(lon)}})]
+                    }});
+                }})();
             }});
         }})();
         """, timeout=5.0)
@@ -396,7 +401,7 @@ def build_collecting_event_form(
                 unc = float(uncert_in.value) if uncert_in.value else None
             except ValueError:
                 pass
-            # Usually about 2 s (two requests, one per second), longer with a retry.
+            # Usually about 3 s (three requests, one per second), longer with a retry.
             # `loading` on a flat button is easy to miss; the label change + disabled state +
             # the per-field spinners are not.
             _lookup_btn.props("loading=true disable")

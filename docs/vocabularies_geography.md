@@ -122,14 +122,17 @@ Language policy: country + stateProvince in English (`name:en`), the rest local.
 #40).** A lookup fills country, stateProvince, admin. region, county, municipality and island, and
 never touches `locality`, which is the user's own field. (The map's place *search* box uses Photon.)
 
-- **Two requests**, spaced to Nominatim's limit of 1 per second (~2 s in all): `jsonv2` in English
-  (country, state, ISO tags) and `geocodejson` in the local language (`admin.levelN`). Only the
-  button triggers a lookup, never a pin drag, which is what earned 429s before.
+- **Three requests**, spaced to Nominatim's limit of 1 per second (~3 s in all): `jsonv2` in the
+  local language (ISO tags, island), `geocodejson` in English (country, state) and `geocodejson` in
+  the local language (`admin.levelN`). Only the button triggers a lookup, never a pin drag, which is
+  what earned 429s before.
 - **`zoom=14`, not a street zoom.** There Nominatim looks up the area *containing* the point.
   Measured on Uffing am Staffelsee's own polygon: 14 of 14 points ~80 m inside / outside the
   boundary were right.
 - **The state is the lowest-level `ISO3166-2-lvlN` tag**, never a fixed level (`DE-BY` L4, `GR-M`
-  L5, `PT-11` L6; IT also codes its provinces at L6).
+  L5, `PT-11` L6; IT also codes its provinces at L6). Its **name is read by that level** from
+  `geocodejson`, not from the `jsonv2` entry before the tag: `jsonv2` drops a second entry with the
+  same label but keeps its tag, so central Tokyo (35.6586, 139.7454) gave `Minato` / `JP-13`.
 - **Municipality level is per country (measured).** L7 is the municipality in GR and PT, but a
   grouping of municipalities in DE (VGem), IT (Unione dei Comuni), ES (comarca) and FR
   (arrondissement), where L8 is the municipality (`_MUNI_LEVELS_L8_FIRST`). Extend that set only

@@ -143,6 +143,23 @@ def test_window_lost_without_a_word_quits_after_the_timeout(serve, browser):
     assert "did not reconnect" in log.read_text()
 
 
+def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(serve, browser):
+    proc, url, log = serve(reconnect=600)
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.add_init_script("navigator.sendBeacon = () => true")    # reported by hand below
+    _fill(page, url)
+    page.evaluate("""async () => {
+        window.socket.disconnect();
+        await fetch('/_window_closed/' + window.clientId, {method: 'POST'});
+        window.socket.connect();
+    }""")
+    page.wait_for_function("window.did_handshake")
+    ctx.close()
+    proc.wait(timeout=20)
+    assert "Last window closed" in log.read_text()
+
+
 def test_app_page_keeps_sessions_for_minutes():
     src = (REPO / "app" / "ui" / "main.py").read_text(encoding="utf-8")
     assert '@ui.page("/", reconnect_timeout=RECONNECT_SECONDS)' in src

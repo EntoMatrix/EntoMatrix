@@ -27,28 +27,41 @@ REPO = Path(__file__).resolve().parents[1]
 ])
 def test_municipality_is_not_a_grouping_of_municipalities(iso, l7, l8, expected):
     admin = {k: v for k, v in (("level7", l7), ("level8", l8)) if v}
-    assert resolve_fields({"country_code": iso}, admin)["municipality"] == expected
+    assert resolve_fields({"country_code": iso}, {}, admin)["municipality"] == expected
 
 
 def test_country_and_state_english_the_rest_local():
     f = resolve_fields(
-        {"city": "Barberino di Mugello", "county": "Florence", "ISO3166-2-lvl6": "IT-FI",
-         "state": "Tuscany", "ISO3166-2-lvl4": "IT-52", "country": "Italy", "country_code": "it"},
+        {"city": "Barberino di Mugello", "county": "Firenze", "ISO3166-2-lvl6": "IT-FI",
+         "state": "Toscana", "ISO3166-2-lvl4": "IT-52", "island": "Isola", "country": "Italia",
+         "country_code": "it"},
+        {"country": "Italy", "admin": {"level6": "Florence", "level4": "Tuscany"}},
         {"level8": "Barberino di Mugello", "level6": "Firenze", "level4": "Toscana"})
     assert (f["country"], f["country_code"]) == ("Italy", "IT")
     assert (f["state"], f["state_code"]) == ("Tuscany", "IT-52")      # not the coded province
-    assert f["county"] == "Firenze"
+    assert (f["county"], f["island"]) == ("Firenze", "Isola")
 
 
 def test_state_is_found_by_its_iso_tag_not_its_level():
-    gr = resolve_fields({"county": "Rethymno Regional Unit", "state": "Region of Crete",
-                         "ISO3166-2-lvl5": "GR-M", "country": "Greece", "country_code": "gr"},
+    gr = resolve_fields({"ISO3166-2-lvl5": "GR-M", "country_code": "gr"},
+                        {"admin": {"level5": "Region of Crete",
+                                   "level4": "Decentralized Administration"}},
                         {"level5": "Περιφέρεια Κρήτης", "level4": "Αποκεντρωμένη Διοίκηση"})
     assert (gr["state"], gr["state_code"], gr["region"]) == ("Region of Crete", "GR-M", "")
-    pt = resolve_fields({"municipality": "Sintra", "county": "Lisbon", "ISO3166-2-lvl6": "PT-11",
-                         "country": "Portugal", "country_code": "pt"},
+    pt = resolve_fields({"ISO3166-2-lvl6": "PT-11", "country_code": "pt"},
+                        {"admin": {"level7": "Sintra", "level6": "Lisbon"}},
                         {"level7": "Sintra", "level6": "Lisboa"})
     assert (pt["state"], pt["state_code"], pt["county"]) == ("Lisbon", "PT-11", "")
+
+
+def test_state_name_is_not_the_entry_before_its_tag():
+    # Measured 2026-12-24 at 35.6586, 139.7454: jsonv2 leaves Tokyo itself out.
+    jp = {"quarter": "芝公園", "city": "港区", "ISO3166-2-lvl4": "JP-13", "country_code": "jp"}
+    f = resolve_fields(jp, {"country": "Japan", "admin": {"level7": "Minato", "level4": "Tokyo"}},
+                       {"level7": "港区", "level4": "東京都"})
+    assert (f["state"], f["state_code"], f["municipality"]) == ("Tokyo", "JP-13", "港区")
+    f = resolve_fields(jp, {"country": "Japan"}, {})         # name not given: no code either
+    assert (f["state"], f["state_code"]) == ("", "")
 
 
 def _run_lookup(monkeypatch, handler):
@@ -72,6 +85,22 @@ def test_refusals_are_loud_and_a_block_is_not_hammered(monkeypatch, status, call
     with pytest.raises(geocoding.LookupFailed, match=str(status)):
         _run_lookup(monkeypatch, lambda r: seen.append(r) or httpx.Response(status))
     assert len(seen) == calls
+
+
+def test_each_language_comes_from_its_own_request(monkeypatch):
+    def handler(request):
+        if request.url.params["format"] == "jsonv2":
+            assert "accept-language" not in request.url.params
+            return httpx.Response(200, json={"address": {
+                "island": "Κρήτη", "ISO3166-2-lvl5": "GR-M", "country_code": "gr"}})
+        en = request.url.params.get("accept-language") == "en"
+        return httpx.Response(200, json={"features": [{"properties": {"geocoding": {
+            "country": "Greece" if en else "Ελλάς",
+            "admin": {"level5": "Region of Crete" if en else "Περιφέρεια Κρήτης",
+                      "level7": "Municipality of Anogia" if en else "Δήμος Ανωγείων"}}}}]})
+    f = _run_lookup(monkeypatch, handler)
+    assert (f["country"], f["state"], f["municipality"], f["island"]) == (
+        "Greece", "Region of Crete", "Δήμος Ανωγείων", "Κρήτη")
 
 
 def test_half_an_answer_is_refused(monkeypatch):
@@ -103,6 +132,8 @@ async def fake(lat, lon):
     return None if lat == 2.0 else CRETE
 cef.geocoding.lookup = fake
 ng_app.add_static_files('/static', 'app/static')
+from app.services import session_resume
+session_resume.install(ng_app)
 
 @ui.page('/')
 def page():
@@ -115,12 +146,16 @@ def page():
         out.set_text('|'.join(str(f.get(k) or '-') for k in ('country', 'state_province',
             'administrative_region', 'county', 'municipality', 'island', 'locality')))
     ui.button('show', on_click=show)
+    ui.button('coords', on_click=lambda: out.set_text('server has {decimal_latitude} '
+              '{decimal_longitude}'.format(**form['collect_fields']())))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
 
 
-def test_lookup_fills_only_the_admin_fields_and_never_the_locality(tmp_path):
+@pytest.fixture
+def form_page(tmp_path):
+    """The form in a real browser; fails on any traceback in the server log."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -142,27 +177,61 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(tmp_path):
             page = browser.new_page()
             page.goto(f"http://127.0.0.1:{port}/")
             page.wait_for_function("window.did_handshake")
-
-            def look_up(lat):
-                page.get_by_label("latitude").fill(lat)
-                page.get_by_label("longitude").fill("24.9")
-                page.get_by_role("button", name="Detect Locations").click()
-
-            def shows(text):
-                page.get_by_role("button", name="show").click()
-                expect(page.get_by_text(text, exact=True)).to_be_visible()
-
-            page.get_by_label("locality", exact=True).fill("my oak")
-            look_up("35.2")
-            expect(page.get_by_text("Location fields filled")).to_be_visible()
-            shows("Greece|Region of Crete|-|Rethymno|Anogia|Kreta|my oak")
-            look_up("1.0")          # service down: say so, leave nothing of the last point
-            expect(page.get_by_text("fields are left empty")).to_be_visible()
-            shows("-|-|-|-|-|-|my oak")
-            look_up("2.0")          # open sea
-            expect(page.get_by_text("No administrative area contains")).to_be_visible()
+            yield page
             browser.close()
     finally:
         proc.terminate()
         proc.wait(timeout=10)
     assert "Traceback" not in log_path.read_text()
+
+
+def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
+    page = form_page
+
+    def look_up(lat):
+        page.get_by_label("latitude").fill(lat)
+        page.get_by_label("longitude").fill("24.9")
+        page.get_by_role("button", name="Detect Locations").click()
+
+    def shows(text):
+        page.get_by_role("button", name="show").click()
+        expect(page.get_by_text(text, exact=True)).to_be_visible()
+
+    page.get_by_label("locality", exact=True).fill("my oak")
+    look_up("35.2")
+    expect(page.get_by_text("Location fields filled")).to_be_visible()
+    shows("Greece|Region of Crete|-|Rethymno|Anogia|Kreta|my oak")
+    look_up("1.0")          # service down: say so, leave nothing of the last point
+    expect(page.get_by_text("fields are left empty")).to_be_visible()
+    shows("-|-|-|-|-|-|my oak")
+    look_up("2.0")          # open sea
+    expect(page.get_by_text("No administrative area contains")).to_be_visible()
+
+
+def _while_disconnected(page, act):
+    page.evaluate("window.socket.disconnect()")
+    act()
+    page.evaluate("window.socket.connect()")
+    page.wait_for_function("window.did_handshake")
+
+
+def test_coordinates_entered_while_disconnected_reach_the_server(form_page):
+    """Paste and map pin talk to the socket directly, so they must wait for the handshake."""
+    page = form_page
+    page.wait_for_timeout(1000)                      # the paste hook installs itself
+    _while_disconnected(page, lambda: page.get_by_label("latitude").evaluate("""el => {
+        const dt = new DataTransfer(); dt.setData('text', '35.25, 24.75');
+        el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, cancelable: true}));
+    }"""))
+    page.get_by_role("button", name="coords").click()
+    expect(page.get_by_text("server has 35.25 24.75", exact=True)).to_be_visible()
+
+    page.get_by_role("button", name="Map", exact=True).click()
+    canvas = page.locator(".leaflet-container")
+    expect(canvas).to_be_visible()
+    page.wait_for_timeout(1000)
+    _while_disconnected(page, lambda: canvas.click(position={"x": 150, "y": 150}))
+    page.wait_for_timeout(500)
+    page.get_by_role("button", name="coords").evaluate("b => b.click()")
+    expect(page.get_by_text("server has ")).to_be_visible()
+    expect(page.get_by_text("server has 35.25 24.75", exact=True)).not_to_be_visible()
