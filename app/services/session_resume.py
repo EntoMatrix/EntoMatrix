@@ -20,6 +20,12 @@ So silence and closing are told apart:
 NiceGUI 2.24.2 also deletes every disconnected session older than 60 s in a 10 s timer,
 whatever the reconnect timeout is (client.py ``prune_instances``). ``install`` replaces
 that with a version that spares sessions still inside their reconnect window.
+
+**Input made while disconnected must not get lost.** The socket sends what it queued as soon
+as it reconnects, *before* the page's handshake, and the server drops events from a page
+without one (nicegui.py ``_on_event``): the field showed the new text, the server kept the
+old and would have saved it. NiceGUI holds events back until ``window.did_handshake`` but
+never clears that flag on a disconnect, so the page script does.
 """
 from __future__ import annotations
 
@@ -36,10 +42,14 @@ RECONNECT_SECONDS = 600.0    # how long a silent page may come back to its form
 _CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
 
 _CLOSED_ROUTE = "/_window_closed"
-_BEACON = f"""<script>
+_HEAD = f"""<script>
 window.addEventListener('pagehide', function(){{
   if (window.clientId) navigator.sendBeacon('{_CLOSED_ROUTE}/' + window.clientId);
 }});
+(function holdInputWhileDisconnected(){{
+  if (!window.socket) {{ setTimeout(holdInputWhileDisconnected, 20); return; }}
+  window.socket.on('disconnect', function(){{ window.did_handshake = false; }});
+}})();
 </script>"""
 
 _closed_handlers: list[Callable[[str], None]] = []
@@ -78,7 +88,7 @@ async def _drop_closed(client_id: str) -> None:
 def install(app) -> None:
     """Wire this onto the NiceGUI *app*. Call before ``ui.run()``."""
     Client.prune_instances = classmethod(_prune_instances)
-    ui.add_head_html(_BEACON, shared=True)
+    ui.add_head_html(_HEAD, shared=True)
 
     @app.post(_CLOSED_ROUTE + "/{client_id}", status_code=204)
     async def _window_closed(client_id: str) -> None:

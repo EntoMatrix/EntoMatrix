@@ -101,12 +101,13 @@ def test_open_leave_dialog_keeps_server_and_form(serve, browser):
         page.wait_for_timeout(500)
     assert len(dialogs) == 1
     dialogs[0].dismiss()                         # "stay on page"
-    expect(page.locator("#popup")).to_have_attribute("aria-hidden", "true", timeout=15000)
+    # Typed at once, before the page has reconnected: must reach the server all the same.
     page.get_by_label("locality").click()
     page.keyboard.press("End")
     page.keyboard.type("!")
     page.get_by_role("button", name="echo").click()
-    expect(page.get_by_text("server has: Barberino di Mugello!")).to_be_visible()
+    expect(page.get_by_text("server has: Barberino di Mugello!")).to_be_visible(timeout=15000)
+    expect(page.locator("#popup")).to_have_attribute("aria-hidden", "true")
     assert len(dialogs) == 1, "the page tried to reload again"
 
 

@@ -144,7 +144,9 @@ The durability guarantee and the three mechanisms that back it (#41):
   session is kept for `RECONNECT_SECONDS` (10 min) and the page resumes it with the form intact,
   while a real close is reported by the page itself (`pagehide` beacon) and quits after 8 s. The
   timeout is set on the page, not in `ui.run` (NiceGUI derives its ping interval from the global
-  one), and NiceGUI's own prune of disconnected sessions older than 60 s is replaced. Restarting
+  one), and NiceGUI's own prune of disconnected sessions older than 60 s is replaced. Input made while
+  disconnected is held until the page has identified itself again (NiceGUI dropped it silently,
+  leaving the screen and the server with different values). Restarting
   the server still loses unsaved forms. Tested in `tests/test_session_resume.py`.
 - **Logging:** `alembic/env.py` must not apply the ini's logging inside the app (it silenced all
   INFO lines), and `httpx` stays at WARNING because its INFO lines contain the TaxonWorks token.
