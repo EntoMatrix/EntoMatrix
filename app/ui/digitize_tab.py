@@ -248,7 +248,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     ui.space()
                     ui.button("Clear", icon="clear",
                               on_click=lambda: det_state["clear"]()) \
-                        .props("flat dense no-caps size=sm color=grey") \
+                        .props("flat dense no-caps size=sm") \
                         .tooltip("Clear unsaved identifications")
                 ui.separator().classes("mb-3")
                 det_state = build_identification_list(_sf)
@@ -277,7 +277,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 ui.space()
                 ui.button("Clear", icon="clear",
                           on_click=lambda: _clear_event_card()) \
-                    .props("flat dense no-caps size=sm color=grey") \
+                    .props("flat dense no-caps size=sm") \
                     .tooltip("Clear the event selection and fields")
             event_summary = ui.html("").classes("ev-summary")
             event_summary.set_visibility(False)
@@ -542,7 +542,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 ui.space()
                 ui.button("Clear", icon="clear",
                           on_click=lambda: _clear_bio_card()) \
-                    .props("flat dense no-caps size=sm color=grey") \
+                    .props("flat dense no-caps size=sm") \
                     .tooltip("Clear staged associations")
             ui.separator().classes("mb-3")
 

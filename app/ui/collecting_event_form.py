@@ -56,6 +56,8 @@ _SECTION_CSS = """<style>
 .ce-section .q-field__control, .ce-section .pf-selected-display {
     background: var(--tp-base-foreground);
 }
+/* Quasar only fades a disabled button, which leaves it blue like the clickable ones. */
+.ce-section .q-btn.disabled { color: var(--tp-base-soft) !important; opacity: .55 !important; }
 .ce-title {
     font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
     color: var(--tp-secondary);

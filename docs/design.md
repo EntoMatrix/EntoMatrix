@@ -548,6 +548,7 @@ columns. A new event field goes into the section it belongs to, never below the 
 **Detect location** is greyed out until latitude and longitude are both valid, and its
 tooltip says what is wrong (`_refresh_lookup_btn` owns that state). General rule: a control
 that cannot work yet is disabled *with the reason in its tooltip*, not left to fail on click.
+Blue means clickable, grey means not available (so the cards' Clear buttons are blue too).
 
 **Three buttons instead of a standing search field** (Digitize, `_REUSE_MODES`). No search
 field is visible until one is clicked; clicking the active one again closes it.

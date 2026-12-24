@@ -144,7 +144,7 @@ def build_specimen_form(
             if not is_edit:
                 ui.space()
                 ui.button("Clear", icon="clear", on_click=lambda: reset()) \
-                    .props("flat dense no-caps size=sm color=grey") \
+                    .props("flat dense no-caps size=sm") \
                     .tooltip("Clear this card's unsaved fields")
         ui.separator().classes("mb-3")
 
