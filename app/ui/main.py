@@ -8,6 +8,7 @@ All DB access goes through app.services — no ORM queries in this file.
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 
@@ -21,7 +22,8 @@ import app.services.taxonworks as tw_svc
 import app.services.wcvp as wcvp_svc
 import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
-from app.config import get_config, reload_config, save_config, media_dir
+from app import config as app_config
+from app.config import get_config, reload_config, save_config, save_theme, media_dir
 from app.services.session_resume import RECONNECT_SECONDS
 
 # Serve the managed media store so attached images/files render in the browser
@@ -79,24 +81,27 @@ def index():
     def _remember_theme(stored) -> None:
         # Copy the browser's choice into config.json for the start-up splash, a local
         # file that cannot read browser storage (boot_screen.py). No choice → "auto".
+        # Called after the theme is applied: a file that cannot be written must not stop that.
         theme = stored if stored in ("dark", "light") else "auto"
-        cfg = get_config()
-        if cfg.theme != theme:
-            cfg.theme = theme
-            save_config(cfg)
+        try:
+            save_theme(theme)
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Theme not saved: %s", exc)
+            ui.notify(f"The theme could not be saved for the start-up screen: {exc}",
+                      type="warning")
 
     async def _init_theme():
         is_dark, stored = await ui.run_javascript(
             "[document.documentElement.classList.contains('dark'),"
             " localStorage.getItem('tp-theme')]"
         )
-        _remember_theme(stored)
         if is_dark:
             dark_mode.enable()
             theme_btn.props("icon=light_mode")
         else:
             dark_mode.disable()
             theme_btn.props("icon=dark_mode")
+        _remember_theme(stored)
 
     async def _toggle_theme():
         is_dark = await ui.run_javascript("""
@@ -104,13 +109,13 @@ def index():
             localStorage.setItem('tp-theme', d ? 'dark' : 'light');
             return d;
         """)
-        _remember_theme("dark" if is_dark else "light")
         if is_dark:
             dark_mode.enable()
             theme_btn.props("icon=light_mode")
         else:
             dark_mode.disable()
             theme_btn.props("icon=dark_mode")
+        _remember_theme("dark" if is_dark else "light")
 
     # ── Tab-to-complete on select dropdowns ─────────────────────────────
     # When a q-select is focused and the filtered dropdown has exactly one
@@ -1030,6 +1035,14 @@ def index():
                 ).classes("text-sm font-medium")
 
     ui.timer(0.1, _init_theme, once=True)
+
+    # ── Unreadable settings file ─────────────────────────────────────────
+    if app_config.load_problem:
+        ui.timer(0.6, lambda m=app_config.load_problem: ui.notify(
+            f"data/config.json cannot be read, so the default settings are in use: {m}. "
+            "Correct the file and restart the app. Saving in Settings writes a new file; "
+            "the old one is kept beside it.",
+            type="negative", multi_line=True, timeout=0, close_button="OK"), once=True)
 
     # ── App-mode fallback notice ─────────────────────────────────────────
     # The launcher (in this same process) sets launcher.app_mode_fallback when

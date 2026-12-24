@@ -62,7 +62,8 @@ def _already_serving() -> bool:
 # Every launcher-opened window starts on the splash, even when the server is already
 # up, so a Chromium app window always carries the same taskbar identity, the one the
 # app-menu entry names (desktop_entry.py). If the splash cannot be written, fall back
-# to opening the app's address once the server listens (below), loudly.
+# to opening the app's address once the server listens (below), loudly. The same where a
+# local file might open in a text editor instead of the browser (launcher.opens_local_files).
 _splash_opened = False
 if not _cli.no_browser:
     import app.services.launcher as _launcher
@@ -70,14 +71,17 @@ if not _cli.no_browser:
 
     _launch_cfg = _early_config.get_config()
     try:
-        _splash = _boot_screen.write_splash(_early_config.splash_path(), _launch_cfg.theme)
+        _splash = None
+        if _launcher.opens_local_files(_launch_cfg.launch_mode):
+            _splash = _boot_screen.write_splash(_early_config.splash_path(), _launch_cfg.theme)
     except (OSError, ValueError) as _exc:
         logging.getLogger(__name__).warning(
             "Could not write the start-up splash (%s); opening the app once the "
             "server is up instead.", _exc)
     else:
-        _launcher.open_ui(_splash.as_uri(), _launch_cfg.launch_mode)
-        _splash_opened = True
+        if _splash is not None:
+            _launcher.open_ui(_splash.as_uri(), _launch_cfg.launch_mode)
+            _splash_opened = True
 
 # If a server is already running on our port — the launcher was clicked while the
 # app is already open, or a previous instance is still up — do NOT try to bind a
@@ -85,8 +89,10 @@ if not _cli.no_browser:
 # error, so the launch appears to do nothing). The splash just opened switches to the
 # running server at once; exit. Makes launching idempotent. Skipped under
 # --no-browser so a debug/headless run still surfaces a bind clash. Checked before
-# any DB work, so we never touch the file another instance owns.
-if not _cli.no_browser and _already_serving():
+# any DB work, so we never touch the file another instance owns. An instance that is still
+# starting (migrations, the first-launch download) has no port yet: wait_for_turn waits for it.
+if not _cli.no_browser and not _launcher.wait_for_turn(
+        _early_config.start_lock_path(), _already_serving):
     logging.getLogger(__name__).info("Server already running — opened a window.")
     if not _splash_opened:
         _launcher.open_ui(_APP_URL, _launch_cfg.launch_mode)

@@ -75,7 +75,8 @@ from one source:
   Even when the server is already running the window opens on the splash, because a
   Chromium app window keeps the taskbar identity of the address it opened with, and the
   app-menu entry's `StartupWMClass` names the splash's (`launcher.app_window_id`, measured).
-  If the splash cannot be written, `run.py` waits for the port and opens the app directly.
+  If the splash cannot be written, or a local file might open in a text editor instead of a
+  browser (`launcher.opens_local_files`), `run.py` waits for the port and opens the app directly.
 - **Overlay** — `index()` adds the same screen before NiceGUI's `#app`. Arriving from the
   splash it starts on that same still picture (and strips the marker from the address),
   waits until `#app` has drawn its layout and the browser is idle, then plays the jump
@@ -1385,7 +1386,7 @@ on an event, at the end of the left column on a specimen.
 - **A map of one place opens at Country** (`DEFAULT_ZOOM`), sheet and picker alike; Explore opens
   on all its dots.
 - **No automatic zoom goes into the uncertainty circle** (`tpZoomTo`, both maps): Site stops
-  where the whole circle still fits. Only the user's own zooming goes closer.
+  where the whole circle still fits, and so does a click on a numbered circle, which then fans out. Only the user's own zooming goes closer.
 - **The pressed zoom button stays filled** (`aria-pressed`) until the map is zoomed another way.
 - Explore's **Large map** opens the same map, at the same place, in a dialog that only Esc, its
   X or "Open record" closes.

@@ -119,9 +119,10 @@ _MARKUP = """
   <div class="tp-boot-card">
     <div class="tp-boot-badge">__BADGE__</div>
     <div class="tp-boot-title">Entering Weevilspace</div>
-    <div class="tp-boot-note">The app has not started after a minute. Close this window and
-      start it again. If it keeps failing, start it from a terminal (start.sh, or
-      Start-Collection.bat on Windows) to see the error.</div>
+    <div class="tp-boot-note">The app is still starting. The first start can take several
+      minutes, because a component for printing labels is downloaded. Please leave this window
+      open. If nothing happens for ten minutes, close it and start the app from a terminal
+      (start.sh, or Start-Collection.bat on Windows) to see the error.</div>
   </div>
 </div>
 """.replace("__BADGE__", _BADGE_SVG)

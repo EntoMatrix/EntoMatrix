@@ -5,6 +5,7 @@ Load once at startup via get_config().  Mutate and persist via save_config().
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -169,6 +170,11 @@ def printed_pdf_dir() -> Path:
     return path
 
 
+def start_lock_path() -> Path:
+    """Held by the running launcher, so a second start waits for it (launcher.wait_for_turn)."""
+    return _DATA_DIR / "start.lock"
+
+
 def splash_path() -> Path:
     """Where the launcher writes the start-up splash page (rewritten on every launch).
 
@@ -258,6 +264,9 @@ def wcvp_archive_path() -> Path:
 
 _instance: AppConfig | None = None
 
+# Why config.json could not be read, for the notice in the app; None = it was read.
+load_problem: str | None = None
+
 
 def get_config() -> AppConfig:
     global _instance
@@ -280,8 +289,50 @@ def reload_config() -> AppConfig:
     return _instance
 
 
+def _read_file() -> dict | None:
+    """The settings on disk, None when there is no file. ValueError when it is unreadable."""
+    if not _CONFIG_PATH.exists():
+        return None
+    data = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("it does not hold a settings object")
+    return data
+
+
+def _keep_unreadable() -> None:
+    """Copy a config.json that cannot be read aside before it is overwritten: it may hold
+    the TaxonWorks token and folders, one typing mistake away from being fine."""
+    try:
+        _read_file()
+    except ValueError:
+        n = 1
+        while (kept := _CONFIG_PATH.with_name(f"config.unreadable-{n}.json")).exists():
+            n += 1
+        kept.write_bytes(_CONFIG_PATH.read_bytes())
+        logging.getLogger(__name__).warning("Unreadable config.json kept as %s", kept)
+
+
+def save_theme(theme: str) -> None:
+    """Write only the theme, leaving every other value in the file as it is: this runs on
+    page load, so it must not write back cached values or defaults. An unreadable file is
+    not touched. OSError when it cannot be written."""
+    get_config().theme = theme
+    try:
+        data = _read_file()
+    except ValueError:
+        return
+    if data is None:
+        if theme != "auto":
+            save_config(get_config())
+    elif data.get("theme", "auto") != theme:
+        data["theme"] = theme
+        _CONFIG_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
 def save_config(cfg: AppConfig) -> None:
-    global _instance
+    global _instance, load_problem
+    _keep_unreadable()
+    load_problem = None
     _instance = cfg
     # encoding is explicit so config.json round-trips identically on every platform
     # (the Windows default is cp1252, which would choke on any non-ASCII value).
@@ -289,10 +340,13 @@ def save_config(cfg: AppConfig) -> None:
 
 
 def _load() -> AppConfig:
-    if _CONFIG_PATH.exists():
-        try:
-            data = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
-            return AppConfig(**{k: v for k, v in data.items() if k in AppConfig.__dataclass_fields__})
-        except Exception:
-            pass
-    return AppConfig()
+    global load_problem
+    load_problem = None
+    try:
+        data = _read_file() or {}
+    except (OSError, ValueError) as exc:
+        load_problem = str(exc)
+        logging.getLogger(__name__).error(
+            "Settings file %s cannot be read, using defaults: %s", _CONFIG_PATH, exc)
+        data = {}
+    return AppConfig(**{k: v for k, v in data.items() if k in AppConfig.__dataclass_fields__})
