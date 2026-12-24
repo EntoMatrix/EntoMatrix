@@ -11,9 +11,10 @@ Why ui.add_body_html() instead of NiceGUI elements:
   whose transition/overflow CSS interferes with position:fixed.
 
 Interaction model (after iNaturalist):
-  - Click map   → place / move marker; initial radius from zoom level
+  - Click map   → place / move marker; initial radius from zoom level, a round step
   - Drag marker → move point, circle + handle follow
-  - Drag handle → resize uncertainty circle
+  - Drag handle → resize uncertainty circle, in round steps (so does the slider);
+                  the number field takes any exact value
   - Geocoder    → Nominatim search, flies to result
   - Layer ctrl  → Street map | Satellite | Satellite + labels
 
@@ -31,6 +32,15 @@ from __future__ import annotations
 from typing import Callable
 
 from nicegui import ui
+
+
+# The radii (m) the map offers by slider, handle and first click; 0 = no uncertainty. Each
+# prints short on a label (at most one decimal in km).
+UNCERTAINTY_STEPS = (
+    0, 1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750,
+    1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 25000, 30000,
+    40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000,
+)
 
 
 def add_map_assets() -> None:
@@ -176,9 +186,9 @@ def build_map_picker(
             -moz-appearance:textfield;"
           title="Uncertainty radius in metres">
         <span style="flex-shrink:0;">m</span>
-        <input id="{uid}uncslider" type="range" min="0" max="2000" value="0" step="1"
+        <input id="{uid}uncslider" type="range" min="0" max="{len(UNCERTAINTY_STEPS) - 1}" value="0" step="1"
           style="flex:1; min-width:0; accent-color:var(--tp-secondary,#0369a1); cursor:pointer;"
-          title="Uncertainty radius (0–2000 m)">
+          title="Uncertainty radius in round steps (type an exact value in the field)">
       </span>
       <!-- Copy sits right after the coordinates so it is clear WHAT it copies. -->
       <button id="{uid}copy" class="_mp-btn" style="display:none;"
@@ -344,11 +354,25 @@ def build_map_picker(
             if (uncRow)      uncRow.style.flex         = 'none';
         }}
 
+        /* Round radii only: an odd one (62500, 1923) says more than is known and takes
+           space on the label. The slider's position is an index into STEPS. */
+        var STEPS = {list(UNCERTAINTY_STEPS)};
+        function stepIndex(u) {{            // the nearest step by ratio; 0 only for "none"
+            if (!(u > 0)) return 0;
+            var best = 1;
+            for (var i = 2; i < STEPS.length; i++) {{
+                if (Math.abs(Math.log(STEPS[i] / u)) < Math.abs(Math.log(STEPS[best] / u)))
+                    best = i;
+            }}
+            return best;
+        }}
+        function snap(u) {{ return STEPS[stepIndex(Math.max(u, 1))]; }}
+
         function updateDisplay(lat, lng, u) {{
             if (coordEl)   coordEl.textContent    = lat.toFixed(6) + ', ' + lng.toFixed(6);
             if (uncRow)    uncRow.style.display   = 'flex';
             if (uncInput)  uncInput.value         = u ? Math.round(u) : '';
-            if (uncSlider) uncSlider.value        = Math.min(u ? Math.round(u) : 0, 2000);
+            if (uncSlider) uncSlider.value        = stepIndex(u);
             if (uncText)   uncText.textContent    = (u ? Math.round(u) : 0);
             if (copyBtn)   copyBtn.style.display  = 'inline-flex';
         }}
@@ -418,8 +442,7 @@ def build_map_picker(
                     handle.on('drag', function(ev) {{
                         if (!marker) return;
                         if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
-                        unc = Math.max(1, Math.round(
-                            map.distance(marker.getLatLng(), ev.target.getLatLng())));
+                        unc = snap(map.distance(marker.getLatLng(), ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         updateDisplay(marker.getLatLng().lat, marker.getLatLng().lng, unc);
                     }});
@@ -427,8 +450,7 @@ def build_map_picker(
                         if (!marker) return;
                         if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
                         var c = marker.getLatLng();
-                        unc = Math.max(1, Math.round(
-                            map.distance(c, ev.target.getLatLng())));
+                        unc = snap(map.distance(c, ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         handle.setLatLng(eastOf(c, unc));
                         emitCoords(c.lat, c.lng, unc);
@@ -449,7 +471,7 @@ def build_map_picker(
         map.on('click', function(ev) {{
             if (ro) return;
             var r = unc > 0 ? unc
-                  : Math.round((1 / Math.pow(2, map.getZoom())) * 2000000);
+                  : snap((1 / Math.pow(2, map.getZoom())) * 2000000);
             placeAt(ev.latlng, r);
             emitCoords(ev.latlng.lat, ev.latlng.lng, r);
         }});
@@ -471,7 +493,7 @@ def build_map_picker(
         if (uncSlider) {{
             uncSlider.addEventListener('input', function() {{
                 if (ro || !marker) return;
-                var v = parseInt(this.value, 10);
+                var v = STEPS[parseInt(this.value, 10)];
                 placeAt(marker.getLatLng(), v);
                 emitCoords(marker.getLatLng().lat, marker.getLatLng().lng, v || null);
             }});

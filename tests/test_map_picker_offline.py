@@ -96,3 +96,55 @@ def test_failed_map_can_be_closed(offline_page, picker_url):
     done.click()
     offline_page.wait_for_timeout(500)       # the retry loop runs every 100 ms
     expect(done).to_be_hidden()
+
+
+def test_radius_comes_in_round_steps_but_typed_values_stay_exact(offline_page, picker_url):
+    from app.ui.map_picker import UNCERTAINTY_STEPS as steps
+    page = offline_page
+    page.goto(picker_url)
+    page.get_by_role("button", name="open-map").click()
+    expect(page.locator(".leaflet-control-zoom")).to_be_visible()
+    page.wait_for_timeout(500)
+    field, slider = page.locator("[id$=uncinput]"), page.locator("[id$=uncslider]")
+    box = page.locator(".leaflet-container").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def radius():
+        return int(field.input_value())
+
+    page.mouse.click(x, y)
+    first = radius()
+    assert first in steps
+    slider.focus()
+    page.keyboard.press("ArrowLeft")
+    assert radius() == steps[steps.index(first) - 1]
+
+    for _ in range(3):                      # a circle large enough to grab its handle
+        page.keyboard.press("ArrowRight")
+    before = radius()
+    handle = page.locator(".leaflet-marker-icon").nth(1).bounding_box()
+    hx, hy = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    page.mouse.move(hx, hy)
+    page.mouse.down()
+    page.mouse.move(hx + 83, hy, steps=7)
+    page.mouse.up()
+    assert radius() in steps and radius() > before
+
+    field.fill("1923")
+    field.press("Enter")
+    assert radius() == 1923
+    page.mouse.click(x - 60, y + 40)        # moving the point keeps the typed radius
+    assert radius() == 1923
+    slider.focus()
+    page.keyboard.press("ArrowRight")       # from the nearest step (2000) to the next
+    assert radius() == 2500
+
+
+def test_every_step_prints_short():
+    from app.services.label_text import format_coords
+    from app.ui.map_picker import UNCERTAINTY_STEPS as steps
+    assert list(steps) == sorted(set(steps))
+    for m in steps[1:]:
+        printed = format_coords(48.0, 11.0, m).split("±")[1]
+        metres = (float(printed[:-2]) * 1000 if printed.endswith("km") else float(printed[:-1]))
+        assert metres == m, (m, printed)
