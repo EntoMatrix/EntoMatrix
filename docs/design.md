@@ -231,7 +231,7 @@ SpeciesFileGroup/taxonpages). Grey text uses one of two tokens, by purpose:
 | Token | Light | For |
 |---|---|---|
 | `--tp-base-soft` | `107,114,128` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
-| `--tp-base-faint` | `156,163,175` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, "· new event", rank labels, separators, ✕, scrollbar |
+| `--tp-base-faint` | `156,163,175` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, rank labels, separators, ✕, scrollbar |
 
 A note that tells the user what to do or what will happen is `soft`, even beside an empty
 list. In dark mode both are the same grey. Never hard-code a grey for text.
@@ -562,6 +562,12 @@ field is visible until one is clicked; clicking the active one again closes it.
 - The place of a confidential event sets **Confidential** on the new event (with a notice);
   otherwise the withheld place would reach the export through an unmarked event.
 - One place = all place columns equal. Places that read the same carry their event number.
+
+**Origin chip** (`_set_origin`, card header). A new event is the normal case and shows
+nothing. Otherwise a chip names the source: *Linked to #99* (filled, with the event's summary
+line below the title), *Copied from #99*, *Locality from #99*. Clicking it opens that event in
+Records, except over unsaved changes there. The locality chip goes as soon as the place no
+longer matches. No "· text" status notes beside a title: a state worth showing gets a chip.
 
 Switching from one reused event to another unlocks the form before loading: a locked
 dropdown refuses to be emptied and would keep the first event's value.

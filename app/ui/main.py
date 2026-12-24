@@ -747,8 +747,6 @@ def index():
       .app-tabs .q-tabs__indicator  { background:var(--tp-secondary) !important; }
       .section-label    { font-size:.75rem; font-weight:700; letter-spacing:.1em;
                           text-transform:uppercase; color:var(--tp-base-soft); }
-      .event-linked     { color:var(--tp-secondary); font-size:.875rem; font-style:italic; }
-      .event-new        { color:var(--tp-base-faint);  font-size:.875rem; font-style:italic; }
       /* Quasar dense input / select — make field text and labels readable */
       .q-field__native,
       .q-field__input   { font-size:15px !important; }

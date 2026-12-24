@@ -59,7 +59,29 @@ _REUSE_MODES = {
 _REUSE_CSS = """<style>
 .ev-reuse-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
 .ev-reuse-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
+.ev-chip {
+    display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px;
+    padding: 3px 6px 3px 8px; font-size: 12px; font-weight: 500; line-height: 18px;
+    white-space: nowrap; cursor: pointer;
+    background: color-mix(in srgb, var(--tp-secondary) 14%, transparent);
+    color: var(--tp-secondary);
+}
+.ev-chip .q-icon { font-size: 14px; }
+.ev-chip:hover { background: color-mix(in srgb, var(--tp-secondary) 26%, transparent); }
+.ev-chip:focus-visible { outline: 2px solid var(--tp-secondary); outline-offset: 2px; }
+.ev-chip--link { background: var(--mode-standard); color: #fff; }
+.ev-chip--link:hover {
+    background: color-mix(in srgb, var(--mode-standard) 85%, #000);
+}
+.ev-summary { font-size: 13px; color: var(--tp-base-soft); }
 </style>"""
+
+# origin → (chip text, icon); icons as on the button that leads there
+_ORIGIN_CHIPS = {
+    "link": ("Linked to #{}", "link"),
+    "copy": ("Copied from #{}", "fork_right"),
+    "locality": ("Locality from #{}", "place"),
+}
 
 
 def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_clean, bio_codes,
@@ -251,12 +273,45 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         with ui.card().classes("w-full shadow-sm") as event_card:
             with ui.row().classes("items-center gap-3 mb-1 w-full"):
                 ui.label("Collecting Event").classes("section-label")
-                event_status = ui.html("· new event").classes("event-new")
+                event_chip = ui.row().classes("items-center")
                 ui.space()
                 ui.button("Clear", icon="clear",
                           on_click=lambda: _clear_event_card()) \
                     .props("flat dense no-caps size=sm color=grey") \
                     .tooltip("Clear the event selection and fields")
+            event_summary = ui.html("").classes("ev-summary")
+            event_summary.set_visibility(False)
+
+            # Where the event data came from. A new event is the normal case and shows
+            # nothing; otherwise a chip names the source event and opens it in Records.
+            # "place" is the reused locality as filled in: once it differs, the chip goes.
+            _origin: dict = {"place": None}
+
+            def _place_now() -> dict:
+                fields = ce["collect_fields"]()
+                return {k: fields.get(k) for k in ev_svc.PLACE_FIELDS}
+
+            def _set_origin(kind, eid=None, summary: str = "") -> None:
+                _origin["place"] = _place_now() if kind == "locality" else None
+                event_chip.clear()
+                event_summary.set_content(summary)
+                event_summary.set_visibility(bool(summary))
+                if kind is None:
+                    return
+                text, icon = _ORIGIN_CHIPS[kind]
+                with event_chip, ui.element("button").props("type=button") \
+                        .classes(f"ev-chip ev-chip--{kind}") as chip:
+                    ui.icon(icon)
+                    ui.label(text.format(eid))
+                    ui.icon("chevron_right")
+                    ui.tooltip(f"View event #{eid} in Records")
+                chip.on("click", lambda: _view_origin(eid))
+
+            def _view_origin(eid: int) -> None:
+                if _with_session(lambda s: svc.get_event(s, eid)) is None:
+                    ui.notify("That event no longer exists.", type="warning")
+                    return
+                on_open_event(eid)
 
             ui.separator().classes("mb-3")
 
@@ -295,6 +350,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         _with_session(lambda s: svc.get_event(s, linked)) is None:
                     _close_search()
                     _select_event(None)         # deleted or merged away elsewhere
+                    _set_origin(None)
                     ui.notify("The reused event no longer exists. Its data stay in the form "
                               "as a new event.", type="warning", multi_line=True)
                 elif _search["mode"] is not None:
@@ -347,9 +403,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
             def _on_event_field_edit(_=None):
                 if not state["populating"] and state["event_id"] is not None:
-                    state["event_id"] = None
-                    event_status.set_content("· new event (edited)")
-                    event_status.classes(remove="event-linked", add="event-new")
+                    source, state["event_id"] = state["event_id"], None
+                    _set_origin("copy", source)
+                elif _origin["place"] is not None and _place_now() != _origin["place"]:
+                    _set_origin(None)       # no longer that event's locality
 
             # Event media (staged; committed to the event on Save). Built
             # into the form's footer so it shares the Confidential line.
@@ -382,9 +439,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
             def _select_event(eid):
                 if eid is None:
+                    # Unlinked: its data stay in the form, as a copy.
+                    if state["event_id"] is not None:
+                        _set_origin("copy", state["event_id"])
                     state["event_id"] = None
-                    event_status.set_content("· new event")
-                    event_status.classes(remove="event-linked", add="event-new")
                     ce["set_readonly"](False)
                     _hide_reuse_banner()
                     return
@@ -436,8 +494,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 ce["set_readonly"](False)
                 ce["load"](snapshot)
                 state["event_id"] = eid
-                event_status.set_content(ev_preview)
-                event_status.classes(remove="event-new", add="event-linked")
+                _set_origin("link", eid, ev_preview)
                 ce["set_readonly"](True)
                 _show_reuse_banner(eid, ev_n)
 
@@ -461,8 +518,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     _hide_reuse_banner()
                     ce["reset"]()
                 ce["load_place"](snap, confidential=conf)
-                event_status.set_content("· new event (locality reused)")
-                event_status.classes(remove="event-linked", add="event-new")
+                _set_origin("locality", eid)
                 if conf:
                     ui.notify("This locality belongs to a confidential event, so this event "
                               "was marked Confidential too.", type="warning",
@@ -708,11 +764,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
         def _detach_to_edit():
             _close_search()
+            source = state["event_id"]
             state["event_id"] = None
             ce["set_readonly"](False)
             _hide_reuse_banner()
-            event_status.set_content("· new event (editable copy)")
-            event_status.classes(remove="event-linked", add="event-new")
+            _set_origin("copy", source)
 
         def _show_reuse_banner(eid: int, n: int):
             event_banner.clear()
@@ -803,8 +859,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             if not keep_event.value:
                 _close_search()
                 state["event_id"] = None
-                event_status.set_content("· new event")
-                event_status.classes(remove="event-linked", add="event-new")
+                _set_origin(None)
                 ce["set_readonly"](False)
                 _hide_reuse_banner()
                 ce["reset"]()
@@ -817,8 +872,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         def _clear_event_card():
             _close_search()
             state["event_id"] = None
-            event_status.set_content("· new event")
-            event_status.classes(remove="event-linked", add="event-new")
+            _set_origin(None)
             ce["set_readonly"](False)
             _hide_reuse_banner()
             ce["reset"]()
@@ -1199,8 +1253,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
             _close_search()
             state["event_id"] = None
-            event_status.set_content("· new event")
-            event_status.classes(remove="event-linked", add="event-new")
+            _set_origin(None)
             ce["set_readonly"](False)
             _hide_reuse_banner()
             ce["reset"]()
