@@ -62,6 +62,18 @@ HEAD_HTML = """<script>
   function menuOpen() {
     return Array.from(document.querySelectorAll('.q-menu')).some(shown);
   }
+  // Text typed into a pick-from-list field but not picked would be lost by saving now.
+  function unpicked(t) {
+    return (t.value || '').trim() && !!t.closest('.custom-dropdown-field');
+  }
+  function sayUnpicked(t) {        // later: the list may still be on its way
+    var text = t.value.trim();
+    setTimeout(function () {
+      if (t.value.trim() !== text || !shown(t) || listOpen(t) || !window.Quasar) return;
+      Quasar.Notify.create({type: 'warning', position: 'bottom',
+        message: '“' + text + '” is not in the list. Pick an entry or empty the field.'});
+    }, 500);
+  }
   function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
 
   document.addEventListener('pointerdown', function () { tabbed = false; }, true);
@@ -73,7 +85,8 @@ HEAD_HTML = """<script>
     if (!m || !t.closest) return;
     if (e.key === 'Escape') {
       if (searching(t)) { t.blur(); stop(e); return; }
-      if (!m.querySelector('.""" + ESC + """') || menuOpen() || listOpen(t)) return;
+      if (listOpen(t)) { t.blur(); stop(e); return; }    // first only the list
+      if (!m.querySelector('.""" + ESC + """') || menuOpen()) return;
       stop(e); press(m, '""" + ESC + """');
       return;
     }
@@ -93,7 +106,8 @@ HEAD_HTML = """<script>
     if (!m || !t.closest) return;
     if (t.closest(CTRL) || t.closest('textarea, .q-select, .q-menu') || searching(t)
         || t.isContentEditable) return;
-    if ((t.value || '').trim() && (listOpen(t) || t.closest('.tw-search-wrap'))) return;
+    if ((t.value || '').trim() && t.closest('.tw-search-wrap')) return;
+    if (unpicked(t)) { sayUnpicked(t); return; }
     if (press(m, '""" + ENTER + """')) e.preventDefault();
   });
 })();

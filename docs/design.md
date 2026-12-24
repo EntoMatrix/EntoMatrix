@@ -1363,7 +1363,9 @@ main button**, which each dialog marks with `.classes(dialog_keys.ENTER)`: Save,
 or Close where there is nothing to save. Do not mark a red or orange button (delete, merge,
 "Save anyway") or a real either/or question: a stray Enter must not answer those. Never add
 a `keydown.enter` handler to a field in a dialog; it would run the action twice. A `persistent`
-dialog also marks its Cancel button with `dialog_keys.ESC`.
+dialog also marks its Cancel button with `dialog_keys.ESC`. Since Enter saves, an "add" row in
+a dialog must start empty: a prefilled one would be saved by just closing. Text typed into a
+pick-from-list field but not picked holds Enter back, with a message; Esc closes an open list first.
 
 ### Merge dialogs (Persons and the generic vocabulary cards)
 

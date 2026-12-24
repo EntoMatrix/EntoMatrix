@@ -14,6 +14,9 @@ _SERVER = """
 import sys
 from nicegui import app as ng_app, ui
 from app.ui import dialog_keys
+from app.ui.choice_field import build_choice_field
+from app.ui.person_field import _NAV_SCRIPT
+from app.ui.life_stage_panel import build_life_stage_button
 from app.ui.confirm_dialog import choose, confirm
 from app.ui.map_picker import add_map_assets, build_map_picker
 
@@ -22,6 +25,7 @@ ng_app.add_static_files('/static', 'app/static')
 @ui.page('/')
 def page():
     ui.add_head_html(dialog_keys.HEAD_HTML)
+    ui.add_head_html(_NAV_SCRIPT)           # as in the app: loaded with the page
     add_map_assets()
     log = ui.label('').props('id=log')
     def say(t): log.set_text(log.text + t + ';')
@@ -46,6 +50,18 @@ def page():
         r = await choose(title='Entered', body='x', enter=enter,
                          options=[('skip', 'Skip', 'warning'), ('add', 'Add', 'secondary')])
         say(f'choice={r}')
+
+    def listed():
+        with ui.dialog().props('persistent') as dlg, ui.card():
+            q = build_choice_field(['cf.', 'aff.'], 'qualifier')
+            ui.button('Cancel', on_click=dlg.close).classes(dialog_keys.ESC)
+            ui.button('Save', on_click=lambda: (say(f"q={q['get_value']()}"), dlg.close())) \\
+                .classes(dialog_keys.ENTER)
+        dlg.open()
+    ui.button('open-listed', on_click=listed)
+    stages = []
+    build_life_stage_button(None, staged=True, staged_store=stages, tooltip='stages')
+    ui.button('show-stages', on_click=lambda: say(f"stages={[i['life_stage'] for i in stages]}"))
 
     ui.button('open-form', on_click=lambda: form())
     ui.button('open-persistent', on_click=lambda: form(True))
@@ -221,3 +237,55 @@ def test_map_closes_with_enter_and_esc(page):
     expect(done).to_be_visible()
     page.keyboard.press("Escape")           # ... then the map
     expect(done).to_be_hidden()
+
+
+def test_enter_does_not_drop_text_that_was_not_picked(page):
+    _open(page, "open-listed")
+    field = page.get_by_label("qualifier").first
+    field.fill("cff")                       # a typo: nothing in the list
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("“cff” is not in the list")).to_be_visible()
+    expect(page.locator(".q-dialog")).to_be_visible()
+    _log(page, "")
+    field.fill("cf")
+    expect(page.locator(".pf-item")).to_be_visible()
+    page.keyboard.press("Enter")            # picks
+    expect(page.locator(".pf-selected-display")).to_be_visible()
+    page.wait_for_timeout(300)
+    page.keyboard.press("Enter")            # saves
+    _log(page, "q=cf.;")
+
+
+def test_esc_closes_an_open_pick_list_first(page):
+    _open(page, "open-listed")
+    page.get_by_label("qualifier").first.click()
+    expect(page.locator(".pf-item").first).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".pf-item").first).to_be_hidden()
+    expect(page.locator(".q-dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".q-dialog")).to_have_count(0)
+
+
+def test_closing_the_life_stage_dialog_adds_nothing_by_itself(page):
+    def open_stages():
+        page.locator("button").filter(has_text="timeline").click()
+        expect(page.locator(".q-dialog")).to_be_visible()
+        page.wait_for_timeout(500)
+
+    open_stages()
+    page.keyboard.press("Enter")
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    page.get_by_role("button", name="show-stages").click()
+    _log(page, "stages=[];")
+
+    open_stages()                           # a date without a stage is not dropped either
+    page.get_by_label("eventDate").fill("2026-05-01")
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("Pick a lifeStage for this date")).to_be_visible()
+    page.get_by_label("lifeStage").click()
+    page.locator(".q-menu .q-item").filter(has_text="larva").click()
+    page.get_by_role("button", name="Save & close").click()
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    page.get_by_role("button", name="show-stages").click()
+    _log(page, "stages=[];stages=['larva'];")

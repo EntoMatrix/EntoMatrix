@@ -144,7 +144,7 @@ def build_life_stage_button(
             ui.separator().classes("my-1")
             ui.label("Add a life stage").classes("text-sm font-medium")
             with ui.row().classes("items-end gap-2 w-full"):
-                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage", value="larva") \
+                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage") \
                     .props("dense").classes("w-32")
                 basis_sel = ui.select(BASIS_OPTIONS, label="basisOfRecord",
                                       value="HumanObservation").props("dense").classes("w-48")
@@ -152,7 +152,12 @@ def build_life_stage_button(
                 attach_date_validation(date_in, allow_interval=True)
 
             def _save_close():
-                if (stage_sel.value or "").strip():
+                # The stage starts empty: a prefilled one was saved by just closing.
+                if not stage_sel.value and (date_in.value or "").strip():
+                    ui.notify("Pick a lifeStage for this date, or empty the date.",
+                              type="warning")
+                    return
+                if stage_sel.value:
                     _add(stage_sel.value, basis_sel.value, date_in.value)
                 dlg.close()
 

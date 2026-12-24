@@ -144,6 +144,19 @@ def test_radius_comes_in_round_steps_but_typed_values_stay_exact(offline_page, p
     field.fill("62500")                     # beyond the slider's end
     field.press("Enter")
     assert radius() == 62500
+    page.locator(".leaflet-control-zoom-out").click()
+    page.wait_for_timeout(400)
+    page.locator(".leaflet-control-zoom-out").click()
+    page.wait_for_timeout(400)
+    field.fill("22000")                     # beyond the last step: a small drag outwards ...
+    field.press("Enter")
+    handle = page.locator(".leaflet-marker-icon").nth(1).bounding_box()
+    hx, hy = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    page.mouse.move(hx, hy)
+    page.mouse.down()
+    page.mouse.move(hx + 12, hy, steps=4)
+    page.mouse.up()
+    assert radius() == 22000                # ... must not shrink it to 10 km
     field.fill("1923")
     field.press("Enter")
     assert radius() == 1923

@@ -448,7 +448,8 @@ def build_taxon_search(
 ) -> dict:
     """Build the taxon-search widget in the current NiceGUI context.
 
-    ``autofocus``: in a dialog, put the cursor here when it opens.
+    ``autofocus``: in a dialog, put the cursor here when it opens (not with an initial
+    taxon: the search field is hidden then).
 
     Returns {'taxon_id': int|None, 'label': str, 'clear': callable}.
 
@@ -480,7 +481,7 @@ def build_taxon_search(
 
         search_inp = (
             ui.input(placeholder=placeholder)
-            .props("outlined dense" + (" autofocus" if autofocus else ""))
+            .props("outlined dense" + (" autofocus" if autofocus and not initial_taxon_id else ""))
             .classes("w-full")
         )
 

@@ -384,6 +384,13 @@ def build_map_picker(
             return best;
         }}
         function snap(u) {{ return STEPS[stepIndex(Math.max(u, 1))]; }}
+        /* Dragging the handle: the radius it started from counts as a step too, so a typed
+           or loaded one beyond the last step does not collapse to it. */
+        var dragFrom = 0;
+        function snapDrag(u) {{
+            var s = snap(u), far = function(r) {{ return Math.abs(Math.log(r / Math.max(u, 1))); }};
+            return dragFrom > 0 && far(dragFrom) < far(s) ? dragFrom : s;
+        }}
 
         function updateDisplay(lat, lng, u) {{
             if (coordEl)   coordEl.textContent    = lat.toFixed(6) + ', ' + lng.toFixed(6);
@@ -456,10 +463,11 @@ def build_map_picker(
                 if (!handle) {{
                     handle = L.marker(east,
                         {{icon:hdIcon, draggable:true, zIndexOffset:200}}).addTo(map);
+                    handle.on('dragstart', function() {{ dragFrom = unc; }});
                     handle.on('drag', function(ev) {{
                         if (!marker) return;
                         if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
-                        unc = snap(map.distance(marker.getLatLng(), ev.target.getLatLng()));
+                        unc = snapDrag(map.distance(marker.getLatLng(), ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         updateDisplay(marker.getLatLng().lat, marker.getLatLng().lng, unc);
                     }});
@@ -467,7 +475,7 @@ def build_map_picker(
                         if (!marker) return;
                         if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
                         var c = marker.getLatLng();
-                        unc = snap(map.distance(c, ev.target.getLatLng()));
+                        unc = snapDrag(map.distance(c, ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         handle.setLatLng(eastOf(c, unc));
                         emitCoords(c.lat, c.lng, unc);
