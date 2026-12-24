@@ -19,6 +19,7 @@ import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
 from app.services.label_text import format_event_preview_html
+from app.ui.live_select import set_options_if_changed
 from app.ui.taxon_search import build_taxon_search
 from app.ui.choice_field import build_choice_field
 from app.ui.identification_list import build_identification_list
@@ -39,9 +40,26 @@ from app.ui.confirm_dialog import choose
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
 import app.services.annotations as ann_svc
-from app.services.biological import check_staged_relationships, get_relationship_options
+from app.services.biological import check_staged_relationships, get_relationship_options, recent_relationship_names
 from app.services.validation import validate_event_fields, missing_event_fields
 from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
+
+
+# mode → (button, icon, tooltip, search-field label)
+_REUSE_MODES = {
+    "reuse": ("Reuse existing event", "link",
+              "Link this specimen to an existing event", "Search events to reuse…"),
+    "copy": ("Detach and copy", "fork_right",
+             "Copy everything from an event into a new, editable one",
+             "Search events to copy…"),
+    "locality": ("Reuse locality", "place",
+                 "Copy only the place (coordinates, administrative fields, island, locality)",
+                 "Search localities…"),
+}
+_REUSE_CSS = """<style>
+.ev-reuse-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
+.ev-reuse-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
+</style>"""
 
 
 def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_clean, bio_codes,
@@ -71,6 +89,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             lambda s: {o.id: o.summary
                        for o in svc.search_collecting_events(s, "")}
         )
+
+    def _locality_opts() -> dict:
+        return _with_session(
+            lambda s: {o.event_id: o.summary for o in ev_svc.locality_options(s)})
 
     # Recent specimens are shown as a compact, fully-visible list (the old
     # 10-column table truncated everything) — last 8, rendered through the SAME
@@ -238,13 +260,86 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
             ui.separator().classes("mb-3")
 
+            # Three ways to start from an existing record; each opens the one search field
+            # below in its own mode (label, options, what a pick does). No search field is
+            # shown until a button is clicked.
+            ui.add_head_html(_REUSE_CSS)
+            _search: dict = {"mode": None, "quiet": False}
+            _search_btns: dict = {}
+            with ui.row().classes("items-center gap-2 w-full mb-2"):
+                for _m, (_text, _icon, _tip, _) in _REUSE_MODES.items():
+                    _search_btns[_m] = (
+                        ui.button(_text, icon=_icon, on_click=lambda m=_m: _toggle_search(m))
+                        .props("flat no-caps dense").classes("ev-reuse-btn").tooltip(_tip))
             event_sel = (
-                ui.select(options=_event_opts(), with_input=True,
-                           clearable=True, label="Search existing events…")
-                .classes("w-full mb-4")
-                .tooltip("Type any locality, date, or collector name")
+                ui.select(options={}, with_input=True, clearable=True, label=" ")
+                .props("outlined dense hide-bottom-space")
+                .classes("w-full mb-2")
             )
-            ui.timer(2.0, lambda: event_sel.set_options(_event_opts()))
+            event_sel.set_visibility(False)
+
+            def _set_search(value=None) -> None:
+                """Offer the current mode's options and show `value`, without that counting
+                as a pick."""
+                _search["quiet"] = True
+                try:
+                    opts = _locality_opts() if _search["mode"] == "locality" else _event_opts()
+                    set_options_if_changed(event_sel, opts)
+                    event_sel.value = value if value in opts else None
+                finally:
+                    _search["quiet"] = False
+
+            def _refresh_search() -> None:
+                linked = state["event_id"]
+                if linked is not None and \
+                        _with_session(lambda s: svc.get_event(s, linked)) is None:
+                    _close_search()
+                    _select_event(None)         # deleted or merged away elsewhere
+                    ui.notify("The reused event no longer exists. Its data stay in the form "
+                              "as a new event.", type="warning", multi_line=True)
+                elif _search["mode"] is not None:
+                    _set_search(event_sel.value)
+
+            def _show_search_mode(mode) -> None:
+                _search["mode"] = mode
+                for m, btn in _search_btns.items():
+                    btn.classes(add="active") if m == mode else btn.classes(remove="active")
+                event_sel.set_visibility(mode is not None)
+
+            def _close_search() -> None:
+                """Hide the search. Never touches the linked event or the fields."""
+                _set_search(None)
+                _show_search_mode(None)
+
+            def _toggle_search(mode: str) -> None:
+                if _search["mode"] == mode:
+                    _close_search()
+                    return
+                _show_search_mode(mode)
+                event_sel.props["label"] = _REUSE_MODES[mode][3]
+                _set_search(state["event_id"] if mode == "reuse" else None)
+                ui.timer(0.25, lambda: event_sel.run_method("showPopup"), once=True)
+
+            def _on_search_pick(eid) -> None:
+                if _search["quiet"]:
+                    return
+                if _search["mode"] == "reuse":
+                    _select_event(eid)          # None (the ✕) unlinks
+                    return
+                if eid is None:
+                    return
+                if _search["mode"] == "copy":
+                    _select_event(eid)
+                    if state["event_id"] == eid:
+                        _detach_to_edit()
+                        return
+                elif _reuse_locality(eid):
+                    _close_search()
+                    return
+                ui.notify("That event no longer exists.", type="warning")
+                _refresh_search()
+
+            ui.timer(2.0, _refresh_search)
 
             # Reuse banner (orange "shared by N" + Detach-&-copy); populated
             # when an existing event is reused, cleared otherwise.
@@ -335,6 +430,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     return
                 snapshot, ev_preview, ev_n = loaded
                 state["event_n"] = ev_n
+                # Unlock first: a locked dropdown refuses to be emptied, so switching from one
+                # reused event to another would keep the first one's collector / habitat
+                # wherever the second has none.
+                ce["set_readonly"](False)
                 ce["load"](snapshot)
                 state["event_id"] = eid
                 event_status.set_content(ev_preview)
@@ -342,18 +441,35 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 ce["set_readonly"](True)
                 _show_reuse_banner(eid, ev_n)
 
-            event_sel.on_value_change(lambda e: _select_event(e.value))
+            event_sel.on_value_change(lambda e: _on_search_pick(e.value))
+
+            def _reuse_locality(eid: int) -> bool:
+                """Fill only the Place section from event `eid`; what is entered stays a new
+                event. A linked event is let go together with its data: its date and
+                collector were never entered for this one."""
+                snap = _with_session(lambda s: ev_svc.place_snapshot(s, eid))
+                if snap is None:
+                    return False
+                if state["event_id"] is not None:
+                    state["event_id"] = None
+                    ce["set_readonly"](False)
+                    _hide_reuse_banner()
+                    ce["reset"]()
+                conf = next((o.confidential for o in _with_session(ev_svc.locality_options)
+                             if o.event_id == eid), False)
+                ce["load_place"](snap, confidential=conf)
+                event_status.set_content("· new event (locality reused)")
+                event_status.classes(remove="event-linked", add="event-new")
+                if conf:
+                    ui.notify("This locality belongs to a confidential event, so this event "
+                              "was marked Confidential too.", type="warning",
+                              multi_line=True, timeout=8000)
+                return True
 
             def _use_event(eid: int) -> None:
-                """Reuse an existing event (check-panel suggestion). Through the picker
-                when it lists the event, so the picker shows what is linked; directly
-                otherwise (the picker holds only the most recent events)."""
-                if eid in event_sel.options and event_sel.value != eid:
-                    event_sel.value = eid       # its change handler links the event
-                else:
-                    # The picker already shows this id (e.g. after Detach & copy), so
-                    # assigning it again fires no change — link directly.
-                    _select_event(eid)
+                """Reuse an existing event (check-panel suggestion, Mounting's recent events)."""
+                _close_search()
+                _select_event(eid)
                 if state["event_id"] != eid:
                     # Deleted or merged away since it was suggested: say so, and drop
                     # the cached suggestion rather than leave a dead "Use" button.
@@ -377,7 +493,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             rel_options_list = _with_session(get_relationship_options)
             _rel_name_to_id = {r.name: r.id for r in rel_options_list}
             rel_field = build_choice_field(
-                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2")
+                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2",
+                recent_fn=lambda: _with_session(recent_relationship_names))
 
             def _refresh_rel_options() -> None:
                 """Relationships can be created / renamed / merged / deleted in
@@ -587,6 +704,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             event_banner.clear()
 
         def _detach_to_edit():
+            _close_search()
             state["event_id"] = None
             ce["set_readonly"](False)
             _hide_reuse_banner()
@@ -680,7 +798,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             bio_qual["set_value"](None)
             _refresh_assoc_list()
             if not keep_event.value:
-                event_sel.value = None
+                _close_search()
                 state["event_id"] = None
                 event_status.set_content("· new event")
                 event_status.classes(remove="event-linked", add="event-new")
@@ -694,7 +812,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # own card's uncommitted fields — used to discard a typo or a
         # wrong pick without touching the other cards or saving.
         def _clear_event_card():
-            event_sel.value = None
+            _close_search()
             state["event_id"] = None
             event_status.set_content("· new event")
             event_status.classes(remove="event-linked", add="event-new")
@@ -925,7 +1043,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                     target_id=_ba.object_field_occurrence_id,
                                     value=_ex["value"],
                                 )
-                event_sel.set_options(_event_opts())
+                _refresh_search()
                 spec["refresh_codes"]()
                 ui.notify(f"Saved — specimen #{saved_id}  [{id_svc.catalog_label(code)}]",
                           type="positive")
@@ -1036,7 +1154,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
         def _ms_on_saved():
             event_ann["clear"]()
-            event_sel.set_options(_event_opts())
+            _refresh_search()
             _refresh_table()
             _mark_form_clean("Specimen Digitization")
             for fn in _refreshers.values():
@@ -1047,7 +1165,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # the form to the saved event (read-only + reuse banner) so a later "Save
             # Specimens" reuses it rather than creating a second, identical event.
             event_ann["clear"]()
-            event_sel.set_options(_event_opts())
+            _refresh_search()
             _use_event(eid)
             _mark_form_clean("Specimen Digitization")
             for fn in _refreshers.values():
@@ -1076,7 +1194,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_extid["clear"](); spec_extid_v["clear"]()
             spec_ls["clear"](); spec_ls_v["clear"]()
             spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
-            event_sel.value = None
+            _close_search()
             state["event_id"] = None
             event_status.set_content("· new event")
             event_status.classes(remove="event-linked", add="event-new")

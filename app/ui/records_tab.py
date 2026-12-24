@@ -793,7 +793,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             rel_opts = _with_session(bio_svc.get_relationship_options)
             _rel_name_to_id = {r.name: r.id for r in rel_opts}
             assoc_rel = build_choice_field(
-                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2")
+                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2",
+                recent_fn=lambda: _with_session(bio_svc.recent_relationship_names))
 
             bio_codes_local: list[str] = list(get_config().bio_assoc_default_codes)
             bio_state = build_taxon_search(

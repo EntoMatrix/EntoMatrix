@@ -127,6 +127,7 @@ _CSS = """<style>
 }
 .dark .pf-new-badge { background: rgba(14,165,233,.15); color: rgb(14,165,233); }
 .pf-selected-display {
+    position: relative;
     align-items: center; gap: 8px;
     border: 1px solid rgba(0,0,0,0.24); border-radius: 4px;
     min-height: 40px; padding: 4px 8px 4px 12px;
@@ -135,7 +136,11 @@ _CSS = """<style>
 .dark .pf-selected-display { border-color: rgba(255,255,255,0.24); }
 .pf-selected-display:hover { border-color: rgba(0,0,0,0.38); }
 .dark .pf-selected-display:hover { border-color: rgba(255,255,255,0.38); }
-.pf-selected-content { flex: 1; min-width: 0; font-size: .9rem; }
+.pf-selected-content { flex: 1; min-width: 0; font-size: .9rem; line-height: 18px; padding-top: 12px; }
+.pf-selected-label {
+    position: absolute; top: 3px; left: 12px; right: 28px; font-size: 10px; line-height: 12px;
+    opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .pf-clear-btn {
     cursor: pointer; color: rgb(156,163,175);
     padding: 2px 4px; flex-shrink: 0; line-height: 1;
@@ -148,6 +153,7 @@ def build_person_field(
     session_factory,
     label: str,
     *,
+    used_in,
     default_fn=None,
     initial_value: str | None = None,
     on_change=None,
@@ -157,6 +163,9 @@ def build_person_field(
 
     Parameters
     ----------
+    used_in:
+        The FK columns this field stands for (``persons.USED_AS_…``). Clicking into the
+        empty field lists the persons most recently used there first.
     default_fn:
         Zero-argument callable returning the push_pin default string. Called
         at click time.  If None, no push_pin button is rendered.
@@ -192,6 +201,7 @@ def build_person_field(
             .style("display:none")
         )
         with sel_display:
+            ui.label(label).classes("pf-selected-label")
             sel_content = ui.html("").classes("pf-selected-content")
             clear_btn = ui.html('<span class="pf-clear-btn" title="Clear">✕</span>')
             clear_btn.on("click", lambda _: _clear())
@@ -262,7 +272,12 @@ def build_person_field(
         with dropdown:
             # Existing matches first, so the auto-highlighted top row is the best
             # match — Enter takes it directly (no ArrowDown needed).
-            for name in sorted(_known):
+            if f:
+                names = sorted(_known)
+            else:
+                with session_factory() as s:
+                    names = persons_svc.recent_person_names(s, used_in)
+            for name in names:
                 if not f or f in name.lower():
                     item = ui.element("div").classes("pf-item")
                     with item:

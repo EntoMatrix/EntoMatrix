@@ -46,6 +46,7 @@ from app.services.taxa import (
 )
 from app.ui.taxon_search import build_taxon_search, _local_item_html
 from app.ui.date_input import AUTO_CHANGED_CSS, attach_date_validation, append_today_pin
+from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
 from app.ui.choice_field import build_choice_field
 import app.services.specimens as sp_svc
@@ -375,7 +376,7 @@ def build_identification_list(
                 with ui.grid(columns=3).classes("w-full gap-2 mb-2"):
                     with ui.element("div").classes("col-span-1 flex items-center gap-1"):
                         e_idby_state = build_person_field(
-                            session_factory, "identifiedBy",
+                            session_factory, "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
                             default_fn=_default_idby,
                             initial_value=d["identified_by"],
                         )
@@ -539,7 +540,7 @@ def build_identification_list(
     with ui.row().classes("w-full flex-wrap gap-3 items-end mt-2"):
         with ui.row().classes("flex-1 min-w-40 items-center gap-1"):
             add_idby_state = build_person_field(
-                session_factory, "identifiedBy",
+                session_factory, "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
                 default_fn=_default_idby,
             )
         add_dtid = ui.input("dateIdentified", placeholder="YYYY-MM-DD").classes("w-36")

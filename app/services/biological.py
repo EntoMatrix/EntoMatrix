@@ -112,6 +112,13 @@ def get_relationship_options(session: Session) -> list[RelationshipOption]:
     return [RelationshipOption(r.id, r.name, r.taxonworks_id) for r in rows]
 
 
+def recent_relationship_names(session: Session) -> list[str]:
+    """The names of ``get_relationship_options``, most recently used first."""
+    from app.services.recency import by_recency, last_used
+    used = last_used(session, (("biological_association", "biological_relationship_id"),))
+    return [r.name for r in by_recency(get_relationship_options(session), used)]
+
+
 def check_staged_relationships(session: Session, associations: list[dict]) -> None:
     """Refuse a Save whose staged association names a relationship that was merged or
     deleted since it was staged (the live set is ``get_relationship_options``). Shared by

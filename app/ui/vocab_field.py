@@ -80,6 +80,7 @@ def build_vocab_field(
         )
         sel_display = ui.element("div").classes("pf-selected-display").style("display:none")
         with sel_display:
+            ui.label(label).classes("pf-selected-label")
             sel_content = ui.html("").classes("pf-selected-content")
             clear_btn = ui.html('<span class="pf-clear-btn" title="Clear">✕</span>')
             clear_btn.on("click", lambda _: _clear())
@@ -163,7 +164,13 @@ def build_vocab_field(
             # match — Enter takes it directly (no ArrowDown needed). One row per vocab
             # ROW, not per name: "Limburg (BE-VLI)" and "Limburg (NL-LI)" are separate
             # picks, and choosing one must be unambiguous at save time.
-            for name, code in sorted(_entries, key=lambda e: (e[0], e[1] or "")):
+            # An empty field opens with the most recently used entry first.
+            if f:
+                entries = sorted(_entries, key=lambda e: (e[0], e[1] or ""))
+            else:
+                with session_factory() as s:
+                    entries = vocab.recent_entries(s)
+            for name, code in entries:
                 if not f or f in name.lower():
                     item = ui.element("div").classes("pf-item")
                     with item:

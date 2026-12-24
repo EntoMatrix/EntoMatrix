@@ -10,6 +10,7 @@ from nicegui import ui
 
 import app.services as svc
 import app.services.print_queue as pq_svc
+from app.ui.live_select import set_options_if_changed
 
 
 def _queue(session_factory, event_id: int, raw_count) -> int | None:
@@ -47,7 +48,7 @@ def build_event_locality_labels_card(session_factory, *, on_queued=None) -> None
             .tooltip("Type any locality, date, or collector name")
         )
         # DB-backed select: keep it live (CLAUDE.md UI conventions).
-        ui.timer(2.0, lambda: event_sel.set_options(_opts()))
+        ui.timer(2.0, lambda: set_options_if_changed(event_sel, _opts()))
 
         with ui.row().classes("mt-4 gap-4 items-center"):
             count = ui.number("Number of labels", value=1, min=1,

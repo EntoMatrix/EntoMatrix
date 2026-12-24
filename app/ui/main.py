@@ -28,12 +28,14 @@ app.add_media_files("/media", media_dir())
 import app.services.person_defaults as pd_svc
 import app.services.db_safety as db_safety
 import app.services.launcher as launcher
+from app.ui.live_select import set_options_if_changed
 from app.ui.import_assign import build_import_assign_tab
 from app.ui.controlled_vocab_tab import build_controlled_vocab_tab
 from app.ui.batch_tab import build_batch_tab
 from app.ui.bulk_import_tab import build_bulk_import_tab
 from app.ui.tw_sync_tab import build_tw_sync_tab
 from app.ui.map_picker import add_map_assets
+from app.services.persons import USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY, USED_AS_RIGHTS_HOLDER
 from app.ui.person_field import build_person_field
 from app.ui.digitize_tab import build_digitize_tab
 from app.ui.taxonomy_tab import build_taxonomy_tab
@@ -1942,7 +1944,7 @@ def index():
                 label="Default collection (from Collections vocabulary)",
                 with_input=True,
             ).classes("w-full mt-1")
-            ui.timer(2.0, lambda: default_collection_sel.set_options(_repo_opts()))
+            ui.timer(2.0, lambda: set_options_if_changed(default_collection_sel, _repo_opts()))
 
             # Read-only echo of the selected collection's codes — edited in the
             # Collections vocabulary card, never here.
@@ -2076,17 +2078,17 @@ def index():
             with _sf() as _s_init:
                 _idby_init, _recby_init, _rights_init = pd_svc.get_defaults(_s_init)
             idby_state = build_person_field(
-                _sf, "Default identifiedBy",
+                _sf, "Default identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
                 initial_value=_idby_init,
                 classes="w-full mt-1",
             )
             recby_state_cfg = build_person_field(
-                _sf, "Default recordedBy",
+                _sf, "Default recordedBy", used_in=USED_AS_RECORDED_BY,
                 initial_value=_recby_init,
                 classes="w-full mt-1",
             )
             rights_state_cfg = build_person_field(
-                _sf, "Default media rightsHolder",
+                _sf, "Default media rightsHolder", used_in=USED_AS_RIGHTS_HOLDER,
                 initial_value=_rights_init,
                 classes="w-full mt-1",
             )

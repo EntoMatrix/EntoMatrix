@@ -63,6 +63,7 @@ def build_type_status_field(
             .style("display:none")
         )
         with sel_display:
+            ui.label(label).classes("pf-selected-label")
             sel_content = ui.html("").classes("pf-selected-content")
             ui.html('<span class="pf-clear-btn" title="Clear">✕</span>').on(
                 "click", lambda _: _clear()

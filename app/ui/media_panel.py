@@ -19,6 +19,7 @@ import app.services.media as media_svc
 import app.services.person_defaults as pd_svc
 from app.config import get_config
 from app.vocab import LICENSE_OPTIONS
+from app.services.persons import USED_AS_RIGHTS_HOLDER
 from app.ui.person_field import build_person_field
 from app.models import Person
 
@@ -396,7 +397,7 @@ def build_media_button(
             # rightsHolder (person field, Tier-2 push_pin inside the field)
             _rh = {}
             _rh["field"] = build_person_field(
-                session_factory, "rightsHolder",
+                session_factory, "rightsHolder", used_in=USED_AS_RIGHTS_HOLDER,
                 default_fn=_default_rights_holder,
                 initial_value=it["rights_name"] or None,
                 on_change=lambda e=it: _set_rights(e, _rh["field"]),

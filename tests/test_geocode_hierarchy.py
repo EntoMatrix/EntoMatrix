@@ -192,7 +192,7 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     def look_up(lat):
         page.get_by_label("latitude").fill(lat)
         page.get_by_label("longitude").fill("24.9")
-        page.get_by_role("button", name="Detect Locations").click()
+        page.get_by_role("button", name="Detect location").click()
 
     def shows(text):
         page.get_by_role("button", name="show").click()

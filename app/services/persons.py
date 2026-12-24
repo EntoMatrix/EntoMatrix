@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.person import Person
 from app.models.base import _utcnow
+from app.services.recency import by_recency, last_used
 
 
 def _check_consent_exclusive(confidential: bool, consent_approved: bool) -> None:
@@ -40,6 +41,21 @@ def person_options(session: Session) -> dict[str, str]:
     Abbreviated name is accessible via Person.label_name for label printing only.
     """
     return {p.dwc_name: p.display_label for p in list_persons(session)}
+
+
+# Where a person's use counts, per field (see recent_person_names).
+USED_AS_RECORDED_BY = (("collecting_event", "recorded_by_id"),)
+USED_AS_IDENTIFIED_BY = (("taxon_determination", "identified_by_id"),
+                         ("print_queue", "identified_by_id"))     # plain det. labels
+USED_AS_RIGHTS_HOLDER = (("media", "rights_holder_id"),)
+USED_AS_CONTACT = (("repository", "person_id"),)
+
+
+def recent_person_names(session: Session, used_in) -> list[str]:
+    """All full names, the ones most recently used in ``used_in`` first, the rest
+    alphabetically — the list an empty person field opens with."""
+    return [p.dwc_name for p in by_recency(list_persons(session),
+                                           last_used(session, used_in))]
 
 
 def get_or_create_person(

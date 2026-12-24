@@ -308,6 +308,10 @@ def _refresh_field_display():
 ui.timer(2.0, _refresh_field_display)
 ```
 
+**A searchable select (`with_input=True`) on a timer goes through
+`live_select.set_options_if_changed`**: pushing even an equal list resets the typed filter, so
+the full list reappears under the typed text and a click takes the wrong record.
+
 The `ui.timer(2.0, ...)` is mandatory. NiceGUI renders each page once at load time;
 any field whose value comes from mutable state (config, database) will be stale without
 a periodic refresh. The timer fires every 2 seconds, re-reads the source, and updates
@@ -518,6 +522,39 @@ dialogs would otherwise be the first to say.
   importing) rather than saving without it. It runs before validation so "Add at least one
   identification" is never shown for an identification that is merely waiting to be added.
 
+### Collecting event form (`collecting_event_form.py`) and starting from an existing record
+
+**Four framed sections** (`_section(title, icon)`: accent bar, icon, title, own actions top
+right). *Place* spans the width: coordinates, then country … municipality, then locality |
+verbatimLocality | island; Map / Clear / Detect location sit in its header. Below it, three
+equal columns: *Date*, *Ecology* (habitat, samplingProtocol), *Recorded by* (recordedBy,
+fieldNumber). `verbatimLabel`, Confidential and the caller's buttons share the last line.
+Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
+columns. A new event field goes into the section it belongs to, never below the frame.
+
+**Three buttons instead of a standing search field** (Digitize, `_REUSE_MODES`). No search
+field is visible until one is clicked; clicking the active one again closes it.
+
+| Button | Searches | A pick |
+|---|---|---|
+| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
+| Detach and copy | events | everything copied into a new, editable event; search closes |
+| Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
+
+"Reuse locality" rules:
+- It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
+  has several habitats, and a wrong one is easy to miss), nor are date, collector or labels.
+- Fields already entered stay. If an event was *linked*, it is let go together with its data:
+  its date and collector were never entered for the new event.
+- The place of a confidential event sets **Confidential** on the new event (with a notice);
+  otherwise the withheld place would reach the export through an unmarked event.
+- One place = all place columns equal. Places that read the same carry their event number.
+
+Switching from one reused event to another unlocks the form before loading: a locked
+dropdown refuses to be emptied and would keep the first event's value.
+
+---
+
 ## 4. Date input widget (date_input.py)
 
 `attach_date_validation(inp, *, allow_interval=False, no_future=False)` — call once on any
@@ -668,12 +705,17 @@ build_person_field(
     session_factory,
     label: str,
     *,
+    used_in,
     default_fn=None,
     initial_value: str | None = None,
     on_change=None,
     classes: str = "flex-1",
 ) -> dict
 ```
+
+**`used_in`** — required: the FK columns the field stands for (`persons.USED_AS_RECORDED_BY`,
+`…_IDENTIFIED_BY`, `…_RIGHTS_HOLDER`, `…_CONTACT`). It decides what "recently used" means for
+this field — see §6b "Order of the list".
 
 **`default_fn`** — zero-argument callable returning the push_pin default string. Called at
 click time, never at render time (so the default is always current even if config changes
@@ -950,6 +992,22 @@ inp.on("focus", lambda _: _update_dropdown(inp.value or ""))
 This is present in `person_field.py` and `type_status_field.py`. Omit it for async
 widgets (e.g. taxon search) where showing results on every focus would trigger unwanted
 API calls.
+
+### Order of the list
+
+An **empty** field on a DB-backed vocabulary (persons, every `Vocabulary`, biological
+relationships) opens with the **most recently used entry first**; never-used entries follow
+alphabetically. As soon as something is typed, the matches are alphabetical. The first row is
+highlighted, so click + Enter takes the last used entry.
+
+"Used" is derived, never stored (`services/recency.py`): the latest `updated_at` among the
+records pointing at the entry, queried when the field opens. For persons it counts per field.
+Closed standard lists (sex, qualifier, typeStatus) keep their fixed order.
+
+### Label of a filled field
+
+The selected display carries the field's name in small type (`.pf-selected-label`), as a
+filled text input does. Every custom dropdown must render it.
 
 ### Blur guard — orphaned input text
 

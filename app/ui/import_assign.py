@@ -37,6 +37,7 @@ import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
 from app.services.biological import get_relationship_options
 from app.config import get_config
+from app.ui.live_select import set_options_if_changed
 from app.ui.date_input import attach_date_validation
 from app.ui.event_completeness import confirm_incomplete_event
 from app.ui.taxon_search import build_taxon_search, _render_tw_label
@@ -229,7 +230,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         label="Relationship",
                         clearable=True,
                     ).classes("w-full")
-                    ui.timer(2.0, lambda: host_rel_sel.set_options(
+                    ui.timer(2.0, lambda: set_options_if_changed(host_rel_sel, 
                         {r.id: r.name for r in _with_session(get_relationship_options)}))
                     host_ts = build_taxon_search(
                         session_factory,

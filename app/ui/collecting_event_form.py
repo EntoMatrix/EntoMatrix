@@ -4,7 +4,7 @@ Renders the full collecting-event field block (coordinates + map, location with
 reverse-geocode + boundary warnings, date, ecology, recordedBy, verbatim) into
 the caller's NiceGUI context. The widget owns the fields, the map picker, the
 geocoding, the cascade-wipe, and the read-only toggle; the calling tab owns the
-chrome around it — the "Collecting Event" card, the event-search select, the
+chrome around it — the "Collecting Event" card, the three reuse buttons + search, the
 reuse / detach banner — and the save (create vs update).
 
 This is the single source for the event form (previously hand-built inline in
@@ -17,6 +17,7 @@ Boundary (see build_collecting_event_form):
             load()/geocode populate fields).
   handle  — collect_fields(); commit(session) → {recorded_by_id, habitat_id,
             sampling_protocol_id}; load(snapshot);
+            load_place(place) → only the Place section;
             reset(); set_readonly(bool); plus recby helpers for the tab.
 
 Reuse note: the coordinate-paste JS interceptor is scoped to a per-instance CSS
@@ -30,15 +31,64 @@ import re
 from nicegui import ui
 
 from app.services import geocoding
+from app.services.events import PLACE_FIELDS
 from app.config import get_config
 from app.services.vocabularies import (
     administrative_region_vocab, country_vocab, county_vocab, habitat_vocab,
     island_vocab, sampling_protocol_vocab, state_province_vocab,
 )
 from app.ui.map_picker import build_map_picker
+from app.services.persons import USED_AS_RECORDED_BY
 from app.ui.person_field import build_person_field
 from app.ui.vocab_field import build_vocab_field
 from app.ui.date_input import attach_date_validation
+
+
+_SECTION_CSS = """<style>
+/* ── collecting event form: framed sections ── */
+.ce-form { display: grid; gap: 8px; width: 100%; }
+.ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-section {
+    border: 1px solid var(--tp-base-border); border-left: 3px solid var(--tp-secondary);
+    border-radius: 8px; background: var(--tp-base-background);
+    padding: 6px 12px 12px; min-width: 0;
+}
+.ce-section .q-field__control, .ce-section .pf-selected-display {
+    background: var(--tp-base-foreground);
+}
+.ce-title {
+    font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--tp-secondary);
+}
+.ce-grid { display: grid; gap: 8px; }
+.ce-grid > * { min-width: 0; }
+.ce-g1 { grid-template-columns: minmax(0, 1fr); }
+.ce-g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ce-g221 { grid-template-columns: 2fr 2fr 1fr; }
+@media (max-width: 900px) {
+    .ce-trio { grid-template-columns: minmax(0, 1fr); }
+    .ce-g5, .ce-g221 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>"""
+
+
+def _section(title: str, icon: str) -> tuple:
+    """A framed form section in the current context. Returns (header, body): the header row
+    takes the section's own actions (right-aligned), the body its field grids."""
+    with ui.element("div").classes("ce-section"):
+        with ui.row().classes("w-full items-center gap-2 no-wrap") \
+                .style("min-height:30px; margin-bottom:4px"):
+            ui.icon(icon, size="18px").style("color:var(--tp-secondary)")
+            ui.label(title).classes("ce-title")
+            ui.space()
+            header = ui.row().classes("items-center gap-1 no-wrap")
+        body = ui.element("div").classes("ce-grid ce-g1")
+    return header, body
+
+
+def _text(label: str, **kwargs):
+    """A plain text field in the form's one look (outlined, like the dropdown fields)."""
+    return ui.input(label, **kwargs).props("outlined dense")
 
 
 # Why a read-only event card is read-only. Callers override it with the specific reason
@@ -202,7 +252,7 @@ def build_collecting_event_form(
                     session_factory, vocab, label,
                     on_change=on_change, classes="flex-1 min-w-0"))
             else:
-                inp = ui.input(label, on_change=on_change,
+                inp = _text(label, on_change=on_change,
                                placeholder=placeholder).classes("flex-1 min-w-0")
             with (
                 ui.button(icon="warning_amber")
@@ -241,14 +291,24 @@ def build_collecting_event_form(
                 lon_in.value = nums[1]
         _fire_edit()
 
-    # ── Coordinates (coordinates-first) ─────────────────────────────────────
-    ui.label("Coordinates").classes("text-xs font-semibold uppercase tracking-wider text-grey-6 mt-2")
-    with ui.grid(columns=5).classes("w-full gap-3 mt-1"):
-        lat_in      = ui.input("latitude",      on_change=_on_lat_change)
-        lon_in      = ui.input("longitude",     on_change=_fire_edit)
-        uncert_in   = ui.input("uncertainty m", on_change=_fire_edit)
-        elev_min_in = ui.input("elev min m",    on_change=_fire_edit).classes("col-span-1")
-        elev_max_in = ui.input("elev max m",    on_change=_fire_edit).classes("col-span-1")
+    # ── Sections ────────────────────────────────────────────────────────────
+    # Place on top, then Date | Ecology | Recorded by side by side. "Reuse locality" fills
+    # exactly the Place section (events.PLACE_FIELDS), so what belongs to it is a rule.
+    ui.add_head_html(_SECTION_CSS)
+    with ui.element("div").classes("ce-form"):
+        place_header, place_body = _section("Place", "place")
+        with ui.element("div").classes("ce-trio"):
+            _, date_body = _section("Date", "event")
+            _, ecology_body = _section("Ecology", "eco")
+            _, recorded_body = _section("Recorded by", "person")
+
+    # ── Place: coordinates first ────────────────────────────────────────────
+    with place_body, ui.element("div").classes("ce-grid ce-g5"):
+        lat_in      = _text("latitude",      on_change=_on_lat_change)
+        lon_in      = _text("longitude",     on_change=_fire_edit)
+        uncert_in   = _text("uncertainty m", on_change=_fire_edit)
+        elev_min_in = _text("elev min m",    on_change=_fire_edit).classes("col-span-1")
+        elev_max_in = _text("elev max m",    on_change=_fire_edit).classes("col-span-1")
 
     # Per-instance JS hook classes so two instances on one page don't collide.
     _coord_sink = ui.element('span').style('display:none')
@@ -349,7 +409,7 @@ def build_collecting_event_form(
 
     _map = build_map_picker(_on_map_change, default_layer=get_config().map_default_layer)
 
-    with ui.row().classes("items-center gap-2 mt-2"):
+    with place_header:
         def _open_map():
             ro = not _st["editable"]
             try:
@@ -401,8 +461,7 @@ def build_collecting_event_form(
             # the per-field spinners are not.
             _lookup_btn.props("loading=true disable")
             _lookup_btn.set_text("Detecting…")
-            _lookup_status.set_text("Looking up the administrative areas containing "
-                                    "this point…")
+            _lookup_status.set_text("Looking up this point…")
             _lookup_status.classes(remove="hidden")
             for _ok in _geocode_ok_icons:
                 _ok.classes(add="hidden", remove="lookup-ok-fade")
@@ -410,7 +469,7 @@ def build_collecting_event_form(
                 res = await _reverse_geocode(lat, lon)
             finally:
                 _lookup_btn.props(remove="loading disable")
-                _lookup_btn.set_text("Detect Locations from Coordinates")
+                _lookup_btn.set_text("Detect location")
                 _lookup_status.classes(add="hidden")
             if res is None:
                 return
@@ -443,7 +502,7 @@ def build_collecting_event_form(
             ], once=True)
 
         _lookup_btn = (
-            ui.button("Detect Locations from Coordinates", icon="auto_fix_high", on_click=_fill_from_coords)
+            ui.button("Detect location", icon="auto_fix_high", on_click=_fill_from_coords)
             .props("flat dense size=sm")
             .tooltip("Fill country, stateProvince, admin. region, county, municipality "
                      "and island from the centre point")
@@ -452,14 +511,13 @@ def build_collecting_event_form(
             ui.label("").classes("hidden text-xs text-grey-6 italic")
         )
 
-    # ── Location ────────────────────────────────────────────────────────────
-    ui.label("Location").classes("text-xs font-semibold uppercase tracking-wider text-grey-6 mt-4")
+    # ── Place: administrative levels, then the locality ─────────────────────
     # The five administrative levels are FK-backed controlled vocabularies (migration 0041),
     # so they get the vocab dropdown; municipality / locality / verbatimLocality are
     # deliberately free text and stay plain inputs. There is no countryCode field: the
     # code belongs to the country vocab row (pill in its dropdown) and is derived at
     # export/label time — a second editable copy drifted (migration 0057).
-    with ui.grid(columns=4).classes("w-full gap-3 mt-1"):
+    with place_body, ui.element("div").classes("ce-grid ce-g5"):
         country_in, _cntry_warn, _cntry_tip, _cntry_items, _cntry_ok, _cntry_sp = _geocode_input(
             "country", on_change=_on_country_change, vocab=country_vocab)
         state_in, _state_warn, _state_tip, _state_items, _state_ok, _state_sp = _geocode_input(
@@ -478,55 +536,51 @@ def build_collecting_event_form(
             "municipality", on_change=_on_muni_change)
     _geocode_ok_icons = [_cntry_ok, _state_ok, _county_ok, _muni_ok]
 
-    with ui.grid(columns=3).classes("w-full gap-3 mt-3"):
-        locality_in = ui.input("locality", on_change=_fire_edit).classes("col-span-1")
-        with ui.row().classes("col-span-1 items-center gap-0 w-full"):
+    with place_body, ui.element("div").classes("ce-grid ce-g221"):
+        locality_in = _text("locality", on_change=_fire_edit)
+        verblocal_in = _text("verbatimLocality", on_change=_fire_edit)
+        with ui.row().classes("items-center gap-0 w-full"):
             island_in = _VocabInput(build_vocab_field(
                 session_factory, island_vocab, "island",
                 on_change=_fire_edit, classes="flex-1 min-w-0"))
             _island_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
-        verblocal_in = ui.input("verbatimLocality", on_change=_fire_edit).classes("col-span-1")
 
     _geocode_spinners = [_cntry_sp, _state_sp, _region_sp, _county_sp, _muni_sp, _island_sp]
 
     # ── Date ────────────────────────────────────────────────────────────────
-    ui.label("Date").classes("text-xs font-semibold uppercase tracking-wider text-grey-6 mt-4")
-    with ui.grid(columns=3).classes("w-full gap-3 mt-1"):
-        edate_in = ui.input("eventDate", placeholder="YYYY-MM-DD or YYYY-MM-DD/YYYY-MM-DD",
-                            on_change=_fire_edit).classes("col-span-2")
+    with date_body:
+        edate_in = _text("eventDate", placeholder="YYYY-MM-DD or YYYY-MM-DD/YYYY-MM-DD",
+                            on_change=_fire_edit)
         attach_date_validation(edate_in, allow_interval=True)
-        verbdate_in = ui.input("verbatimEventDate", on_change=_fire_edit).classes("col-span-1")
+        verbdate_in = _text("verbatimEventDate", on_change=_fire_edit)
 
     # ── Ecology ─────────────────────────────────────────────────────────────
-    ui.label("Ecology").classes("text-xs font-semibold uppercase tracking-wider text-grey-6 mt-4")
-    with ui.grid(columns=2).classes("w-full gap-3 mt-1"):
+    with ecology_body:
         # habitat + samplingProtocol are controlled vocabularies (same dropdown as
         # the person/preparation fields). They are NOT in _event_widgets — their
         # values are FK ids resolved at commit (like recordedBy), not text.
         habitat_field  = build_vocab_field(
             session_factory, habitat_vocab, "habitat",
-            on_change=_fire_edit, classes="col-span-1")
+            on_change=_fire_edit, classes="w-full")
         protocol_field = build_vocab_field(
             session_factory, sampling_protocol_vocab, "samplingProtocol",
-            on_change=_fire_edit, classes="col-span-1")
+            on_change=_fire_edit, classes="w-full")
 
     # ── Recorded by ─────────────────────────────────────────────────────────
-    ui.label("Recorded by").classes("text-xs font-semibold uppercase tracking-wider text-grey-6 mt-4")
-    with ui.grid(columns=2).classes("w-full gap-3 mt-1"):
-        with ui.row().classes("col-span-1 items-center gap-1"):
+    with recorded_body:
+        with ui.row().classes("w-full items-center gap-1"):
             recby_state = build_person_field(
-                session_factory, "recordedBy",
+                session_factory, "recordedBy", used_in=USED_AS_RECORDED_BY,
                 default_fn=default_recby_fn,
                 on_change=_fire_edit,
             )
-        fieldnum_in = ui.input("fieldNumber", on_change=_fire_edit).classes("col-span-1")
+        fieldnum_in = _text("fieldNumber", on_change=_fire_edit)
 
-    verblabel_in = ui.input("verbatimLabel", on_change=_fire_edit).classes("w-full mt-4")
-
-    # Footer: the Confidential flag (left) shares one line with the caller's
-    # widgets (event media button, right) to save vertical space. A confidential
+    # Footer: verbatimLabel, the Confidential flag and the caller's widgets (event media
+    # button, right) share one line to save vertical space. A confidential
     # event withholds all its specimens from the DwC export. Local-only flag.
-    with ui.row().classes("w-full items-center justify-between mt-2"):
+    with ui.row().classes("w-full items-center gap-3 no-wrap mt-2"):
+        verblabel_in = _text("verbatimLabel", on_change=_fire_edit).classes("grow")
         conf_chk = (
             ui.checkbox("Confidential")
             .props("dense")
@@ -629,6 +683,22 @@ def build_collecting_event_form(
         protocol_field["set_value"](snapshot.get("sampling_protocol") or None)
         _st["populating"] = False
 
+    def _load_place(place: dict, *, confidential: bool = False) -> None:
+        """Replace the Place section with another event's place (events.place_snapshot) and
+        leave every other field as it is. `confidential` can only SET the flag: the place of
+        a confidential event must not reach the export through a new, unmarked event."""
+        _st["populating"] = True
+        for name in PLACE_FIELDS:
+            if name in _event_widgets:
+                v = place[name]
+                _event_widgets[name].value = "" if v is None else str(v)
+        # With their codes, for the reason given in _load.
+        country_in.set_value(place["country"], place["country_iso"])
+        state_in.set_value(place["state_province"], place["state_province_iso"])
+        if confidential:
+            conf_chk.value = True
+        _st["populating"] = False
+
     _footer_tips: dict[int, str] = {}   # footer button → its own tooltip, restored on unlock
 
     def _first_tooltip(el) -> str:
@@ -693,6 +763,7 @@ def build_collecting_event_form(
         "has_content":    _has_content,
         "commit":         _commit,
         "load":           _load,
+        "load_place":     _load_place,
         "reset":          _reset,
         "set_readonly":   _set_readonly,
         "recby_refresh":  recby_state["refresh"],

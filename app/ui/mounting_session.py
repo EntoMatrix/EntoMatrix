@@ -29,6 +29,7 @@ from app.ui.annotation_panel import build_annotation_button
 from app.ui.event_completeness import confirm_incomplete_event
 import app.services.person_defaults as pd_svc
 from app.ui.date_input import attach_date_validation, append_today_pin
+from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
 from app.ui.vocab_field import build_vocab_field
 from app.services.vocabularies import preparation_vocab
@@ -113,7 +114,7 @@ def build_mounting_session_section(
                 with ui.row().classes("w-full items-center gap-1 mt-3"):
                     idby_state = build_person_field(
                         session_factory,
-                        "identifiedBy",
+                        "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
                         default_fn=_default_idby,
                         initial_value=prefill.get("identified_by_name"),
                     )

@@ -9,6 +9,7 @@ import app.services.repositories as repo_svc
 from app.services.vocabularies import VOCAB_REGISTRY
 from app.ui.confirm_dialog import confirm
 from app.ui.merge_target_list import build_merge_target_list
+from app.services.persons import USED_AS_CONTACT
 from app.ui.person_field import build_person_field
 from app.ui.tw_vocab_section import build_annotation_terms_section, build_relationships_section
 
@@ -533,7 +534,7 @@ def _build_repository_card(session_factory) -> None:
             e_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional").classes("w-full mt-2")
             with ui.row().classes("w-full mt-2"):
                 e_person = build_person_field(
-                    session_factory, "Contact / owner (person)", classes="w-full")
+                    session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
             e_icode = ui.input("dwc:institutionCode").classes("w-full mt-2")
             e_iname = ui.input("Institution full name").classes("w-full mt-2")
             with ui.row().classes("w-full gap-2 mt-2"):
@@ -597,7 +598,7 @@ def _build_repository_card(session_factory) -> None:
             a_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection")
             a_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional")
             a_person = build_person_field(
-                session_factory, "Contact / owner (person)", classes="w-full")
+                session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
             a_icode = ui.input("dwc:institutionCode")
             a_iname = ui.input("Institution full name")
             a_twi = ui.input("TW institution id")

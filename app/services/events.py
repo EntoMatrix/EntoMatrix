@@ -172,6 +172,74 @@ def search_collecting_events(
     return [EventOption(id=e.id, summary=format_event_summary(e)) for e in q]
 
 
+# What "Reuse locality" copies, by form field name: where, never when / who / how.
+PLACE_FIELDS = (
+    "country", "country_iso", "state_province", "state_province_iso",
+    "administrative_region", "county", "municipality", "island",
+    "locality", "verbatim_locality",
+    "decimal_latitude", "decimal_longitude", "coordinate_uncertainty_in_meters",
+    "minimum_elevation_in_meters", "maximum_elevation_in_meters",
+)
+
+
+@dataclass(frozen=True)
+class LocalityOption:
+    event_id: int          # the latest event at this place; the copy is taken from it
+    summary: str
+    confidential: bool     # some event at this place is confidential
+
+
+def _place_summary(ev: CollectingEvent) -> str:
+    parts = [o.name for o in (ev.country_obj, ev.state_province_obj,
+                              ev.administrative_region_obj, ev.county_obj) if o]
+    parts += [ev.municipality, ev.island_obj.name if ev.island_obj else None,
+              ev.locality, ev.verbatim_locality]
+    out = ", ".join(p for p in parts if p)
+    extra = []
+    if ev.decimal_latitude is not None and ev.decimal_longitude is not None:
+        coords = f"{ev.decimal_latitude:.4f}, {ev.decimal_longitude:.4f}"
+        if ev.coordinate_uncertainty_in_meters is not None:
+            coords += f" ±{ev.coordinate_uncertainty_in_meters:g} m"
+        extra.append(coords)
+    elev = [f"{e:g}" for e in (ev.minimum_elevation_in_meters,
+                               ev.maximum_elevation_in_meters) if e is not None]
+    if elev:
+        extra.append(f"elev. {'–'.join(dict.fromkeys(elev))} m")
+    return f"{out} ({'; '.join(extra)})".strip() if extra else out
+
+
+def locality_options(session: Session) -> list[LocalityOption]:
+    """Every distinct place among the events, the most recently used first.
+
+    Two events share a place only when ALL place columns are equal; two places that read
+    the same (they differ in a far decimal, or an ISO code) are told apart by event number.
+    An event with no place data at all offers nothing to reuse."""
+    places: dict[tuple, list[CollectingEvent]] = {}
+    for ev in session.query(CollectingEvent).order_by(
+            CollectingEvent.updated_at.desc(), CollectingEvent.id.desc()):
+        key = (ev.country_id, ev.state_province_id, ev.administrative_region_id,
+               ev.county_id, ev.island_id, ev.municipality, ev.locality,
+               ev.verbatim_locality, ev.decimal_latitude, ev.decimal_longitude,
+               ev.coordinate_uncertainty_in_meters, ev.minimum_elevation_in_meters,
+               ev.maximum_elevation_in_meters)
+        if any(v not in (None, "") for v in key):
+            places.setdefault(key, []).append(ev)
+    texts = [_place_summary(evs[0]) for evs in places.values()]
+    return [
+        LocalityOption(
+            event_id=evs[0].id,
+            summary=(f"{txt} — event #{evs[0].id}" if texts.count(txt) > 1 else txt),
+            confidential=any(ev.confidential for ev in evs))
+        for txt, evs in zip(texts, places.values())
+    ]
+
+
+def place_snapshot(session: Session, event_id: int) -> dict | None:
+    """Only the PLACE_FIELDS of ``event_form_snapshot``; None if the event is gone."""
+    snap = event_form_snapshot(session, event_id)
+    return None if snap is None else {k: snap[k] for k in PLACE_FIELDS}
+
+
 @dataclass(frozen=True)
 class RecentEventRow:
     id: int
