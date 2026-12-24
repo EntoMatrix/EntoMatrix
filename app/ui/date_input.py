@@ -47,8 +47,8 @@ AUTO_CHANGED_CSS = """
 
 
 _FORMAT_HINT = {
-    False: "Expected: YYYY, YYYY-MM, YYYY-MM-DD, YYYY MM DD, or European DD.MM.YYYY / MM.YYYY.",
-    True:  "Expected: YYYY-MM-DD, YYYY-MM-DD/YYYY-MM-DD, YYYY MM DD, or European equivalents.",
+    False: "Expected: YYYY, YYYY-MM, YYYY-MM-DD, YYYY MM DD, European DD.MM.YYYY / MM.YYYY, or a Roman month (5.VI.1987).",
+    True:  "Expected: YYYY-MM-DD, YYYY-MM-DD/YYYY-MM-DD, YYYY MM DD, European equivalents, or a Roman month (5.VI.1987).",
 }
 
 

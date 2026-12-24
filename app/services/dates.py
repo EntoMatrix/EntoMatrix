@@ -7,6 +7,9 @@ Accepted, all normalised to ISO 8601 (YYYY, YYYY-MM, or YYYY-MM-DD):
     US/spelled  : "Aug 11, 2026", "August 11 2026" (month-first, comma optional; the
                   iNaturalist copy-paste format, #174)
     Roman month : "10.IV.2020", "IV.2020"       (I–XII, the entomological convention)
+    Any order   : 4-digit year + month as a word or Roman numeral + 1–2 digit day, with any
+                  separators or none: "2020-IV-10", "IV/10/2020", "10IV2020". Each part can
+                  only be one thing, so there is nothing to guess.
 
 Intervals (ISO 8601 `<date>/<date>`) are accepted when allow_interval=True — eventDate,
 dateIdentified, and life-stage dates.
@@ -53,13 +56,24 @@ _MONTH_NAME_DATE = re.compile(
     r'^(?:(\d{1,2})[.\s]+)?([A-Za-zäöüÄÖÜ]+)\.?[.\s]+(\d{4})$'
 )
 
-# `MonthName DD, YYYY` — the US order, day AFTER the month name, comma optional: "Aug 11,
-# 2026", "August 11 2026" (#174, the format iNaturalist shows on an observation page, so a
-# copy-paste needs it accepted). Distinct from `_MONTH_NAME_DATE` above (day-before-month)
-# by requiring the month word FIRST — the two never both match the same string.
-_MONTH_DAY_YEAR = re.compile(
-    r'^([A-Za-zäöüÄÖÜ]+)\.?\s+(\d{1,2}),?\s+(\d{4})$'
-)
+_TOKENS = re.compile(r'\d+|[A-Za-zäöüÄÖÜ]+')
+_ONLY_SEPARATORS = re.compile(r'[\s.,/_\-–—]*')
+
+
+def _unambiguous_parts(raw: str) -> str | None:
+    """``D.M.YYYY`` when *raw* is exactly a 4-digit year, a lettered month and a 1–2 digit day,
+    in any order; else None. An impossible day (31.VI) is left for the caller to report."""
+    if not _ONLY_SEPARATORS.fullmatch(_TOKENS.sub("", raw)):
+        return None
+    tokens = _TOKENS.findall(raw)
+    if len(tokens) != 3:
+        return None
+    years = [t for t in tokens if t.isdigit() and len(t) == 4]
+    days = [t for t in tokens if t.isdigit() and len(t) <= 2]
+    months = [_MONTHS[t.lower()] for t in tokens if t.lower() in _MONTHS]
+    if not (len(years) == len(days) == len(months) == 1):
+        return None
+    return f"{days[0]}.{months[0]}.{years[0]}"
 
 
 def _normalise_month_name(raw: str) -> str:
@@ -70,6 +84,9 @@ def _normalise_month_name(raw: str) -> str:
     month name or the word is not a known month, so the caller's existing branches (and their
     error messages) still apply.
     """
+    if (parts := _unambiguous_parts(raw)) is not None:
+        return parts
+
     m = _MONTH_NAME_DATE.match(raw)
     if m:
         day, word, year = m.group(1), m.group(2).lower(), m.group(3)
@@ -77,14 +94,6 @@ def _normalise_month_name(raw: str) -> str:
         if num is None:
             return raw
         return f"{day}.{num}.{year}" if day else f"{num}.{year}"
-
-    m = _MONTH_DAY_YEAR.match(raw)
-    if m:
-        word, day, year = m.group(1).lower(), m.group(2), m.group(3)
-        num = _MONTHS.get(word)
-        if num is None:
-            return raw
-        return f"{day}.{num}.{year}"
 
     return raw
 
@@ -138,6 +147,9 @@ def _expand_abbreviated_range(raw: str) -> str | None:
     iso_right, err = parse_dwc_date(right)
     if err:
         return None
+
+    if _unambiguous_parts(left) is not None:      # both ends complete → nothing to share
+        return f"{left}/{right}"
 
     tokens = [t for t in left.split(".") if t]
     y, m = iso_right[:4], iso_right[5:7]

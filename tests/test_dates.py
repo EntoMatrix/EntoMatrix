@@ -1,4 +1,7 @@
 """Tests for app.services.dates.parse_dwc_date."""
+import re
+from itertools import permutations
+
 import pytest
 from datetime import date as _date
 from app.services.dates import parse_dwc_date
@@ -102,6 +105,43 @@ def test_roman_xii():              ok("10.XII.2020",  "2020-12-10")
 def test_roman_i():                ok("I.2020",       "2020-01")
 def test_roman_invalid_iiii():     bad("10.IIII.2020")
 def test_roman_invalid_xx():       bad("10.XX.2020")
+
+
+# ── Year + Roman month + day resolves in ANY order, with any separator ────────
+
+@pytest.mark.parametrize("sep", [".", ". ", " ", "-", " - ", "–", "/", "_", ", ", ""])
+@pytest.mark.parametrize("order", list(permutations(["1987", "VI", "5"])))
+@pytest.mark.parametrize("interval", [False, True])
+def test_roman_any_order(order, sep, interval):
+    raw = sep.join(order)
+    if not sep and not re.fullmatch(r"\d+VI\d+", raw):
+        pytest.skip("year and day run together: not separable")
+    ok(raw, "1987-06-05", allow_interval=interval)
+
+@pytest.mark.parametrize("n,roman", enumerate(
+    "I II III IV V VI VII VIII IX X XI XII".split(), start=1))
+def test_every_roman_month_year_first(n, roman):
+    ok(f"1987-{roman}-05", f"1987-{n:02d}-05")
+    ok(f"1987 {roman.lower()} 5", f"1987-{n:02d}-05")
+
+def test_roman_trailing_dot():        ok("5.VI.1987.", "1987-06-05")
+def test_roman_bad_day_any_order():   bad("1987-VI-31")
+def test_roman_bad_numeral_any_order():bad("1987-IIII-5")
+def test_roman_two_digit_year_still_refused(): bad("5.VI.87")
+def test_roman_extra_part_refused():  bad("1987 VI 5 6")
+def test_roman_uncertain_refused():   bad("5.VI.1987?")
+def test_roman_future_any_order():    bad("2099-VI-5", no_future=True)
+
+def test_roman_day_hyphen_month_is_a_date_not_a_month_range():
+    ok("5-VI.1987", "1987-06-05", allow_interval=True)
+
+def test_roman_month_range_stays_a_range():
+    ok("V-VI.1987", "1987-05/1987-06", allow_interval=True)
+
+def test_roman_ranges_with_complete_ends():
+    ok("1987 VI 5 - 1987 VII 3", "1987-06-05/1987-07-03", allow_interval=True)
+    ok("1987.VI.5/1987.VII.3", "1987-06-05/1987-07-03", allow_interval=True)
+    ok("5.-12.VI.1987", "1987-06-05/1987-06-12", allow_interval=True)
 
 
 # ── Intervals with names / roman (allow_interval=True) ────────────────────────
