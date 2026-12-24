@@ -151,7 +151,9 @@ def build_specimen_form(
         ui.separator()
 
         def _count():
-            return ui.number("n", value=v_count, min=0, precision=0).props("outlined dense")
+            return ui.number("specimens", value=v_count, min=0, precision=0) \
+                .props("outlined dense") \
+                .tooltip("Number of specimens under this identifier (individualCount)")
 
         def _preparations() -> dict:
             return build_vocab_field(session_factory, preparation_vocab, "preparations",

@@ -757,6 +757,7 @@ def index():
       /* dark: Quasar input / select */
       .dark .q-field__control   { background:var(--tp-base-foreground) !important; }
       .dark .q-field__label     { color:var(--tp-base-soft) !important; }
+      .dark input[type=number]  { color-scheme:dark; }     /* the up / down arrows */
       .dark .q-field__native,
       .dark .q-field__input     { color:var(--tp-base-content) !important; }
       .dark .q-separator        { background:var(--tp-base-border); }

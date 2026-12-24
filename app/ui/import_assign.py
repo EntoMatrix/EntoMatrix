@@ -181,7 +181,9 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         clearable=True,
                         label="identifier *",
                     ).classes("w-48")   # wide enough for a full code, e.g. JJPC-00304
-                    count_in  = ui.number("n", value=1, min=0, precision=0).classes("w-20")
+                    count_in  = ui.number("specimens", value=1, min=0, precision=0) \
+                        .classes("w-24") \
+                        .tooltip("Number of specimens under this identifier (individualCount)")
                     sex_sel   = ui.select(SEX_OPTIONS, label="sex").classes("w-28")
                     prep_field = build_vocab_field(
                         session_factory, preparation_vocab, "preparations",

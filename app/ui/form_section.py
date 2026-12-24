@@ -34,9 +34,9 @@ CSS = """<style>
 .ce-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .ce-g221 { grid-template-columns: 2fr 2fr 1fr; }
-.ce-g212 { grid-template-columns: 2fr 1fr 2fr; }
+.ce-g212 { grid-template-columns: 2fr minmax(92px, 1fr) 2fr; }
 .ce-g32 { grid-template-columns: 3fr 2fr; }
-.ce-g14 { grid-template-columns: 1fr 4fr; }
+.ce-g14 { grid-template-columns: minmax(92px, 1fr) 4fr; }
 .ce-g241 { grid-template-columns: 2fr 4fr 1fr; }
 .ce-name { grid-template-columns: minmax(0, 1fr) 110px; }
 @media (max-width: 900px) {

@@ -231,8 +231,9 @@ def build_mounting_session_section(
                         .tooltip("Code assigned on save")
                     )
                     # n
-                    n_in = ui.number("n", value=row["n"], min=1, precision=0) \
-                        .props("outlined dense").classes("w-16")
+                    n_in = ui.number("specimens", value=row["n"], min=1, precision=0) \
+                        .props("outlined dense").classes("w-24") \
+                        .tooltip("Number of specimens under this identifier (individualCount)")
                     n_in.on_value_change(lambda e, idx=i: rows[idx].update({"n": int(e.value or 1)}))
                     # preparations (controlled vocab — same dropdown as the main forms)
                     _prep_holder: dict = {}

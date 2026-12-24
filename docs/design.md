@@ -1256,7 +1256,7 @@ Each row represents one specimen. Rows are added/removed dynamically. Per-row fi
 
 | Field | Tier | Default |
 |---|---|---|
-| `n` (individual count) | 1 | `1` |
+| `specimens` (individualCount) | 1 | `1` |
 | `preparations` | 1 | `pinned` |
 | `lifeStage` | 1 | `adult` |
 | `disposition` | 1 | `in collection` (hardcoded at save) |
