@@ -35,9 +35,10 @@ from nicegui import ui
 
 
 # The radii (m) the map offers by slider, handle and first click; 0 = no uncertainty. Each
-# prints short on a label (at most one decimal in km).
+# prints short on a label (at most one decimal in km). Nothing below 5 m: GPS is not that
+# good, so such a point is given without an uncertainty instead.
 UNCERTAINTY_STEPS = (
-    0, 1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750,
+    0, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750,
     1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 25000, 30000,
     40000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 400000, 500000,
 )

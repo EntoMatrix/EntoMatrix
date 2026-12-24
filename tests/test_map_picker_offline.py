@@ -130,6 +130,12 @@ def test_radius_comes_in_round_steps_but_typed_values_stay_exact(offline_page, p
     page.mouse.up()
     assert radius() in steps and radius() > before
 
+    slider.focus()
+    page.keyboard.press("Home")             # no uncertainty at all ...
+    assert field.input_value() == ""
+    page.keyboard.press("ArrowRight")       # ... and the smallest one offered
+    assert radius() == 5
+
     field.fill("1923")
     field.press("Enter")
     assert radius() == 1923
