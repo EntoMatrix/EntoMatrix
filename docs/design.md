@@ -1372,7 +1372,7 @@ Build constraint, learned the hard way:
 
 `card_heading(title)` (`app/ui/card_heading.py`) gives the form cards in Digitize and Records
 their icon: Collecting Event = `place`, blue · Biological Associations = `eco`, green ·
-Identifications = `label`, violet. In Digitize the first card and the check panel start level.
+Identifications and Specimens to be labeled = `label`, black (white in dark mode). In Digitize the first card and the check panel start level.
 Hide a container that has nothing to show: empty, it still takes the parent's gap.
 
 ### Specimen map

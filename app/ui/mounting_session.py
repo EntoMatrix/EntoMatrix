@@ -28,6 +28,7 @@ import app.services.repositories as repo_svc
 from app.services.dates import parse_dwc_date
 from app.services.biological import check_staged_relationships
 from app.services.validation import validate_event_fields
+from app.ui.card_heading import card_heading
 from app.ui.annotation_panel import build_annotation_button
 from app.ui.event_completeness import confirm_incomplete_event
 import app.services.person_defaults as pd_svc
@@ -222,7 +223,7 @@ def build_mounting_session_section(
 
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-center gap-3 mb-1"):
-            ui.label("Specimens to be labeled").classes("section-label")
+            card_heading("Specimens to be labeled")
             ui.space()
             (
                 ui.button("Add row", icon="add_circle_outline", on_click=lambda: _add_row())
