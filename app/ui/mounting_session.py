@@ -106,6 +106,7 @@ def build_mounting_session_section(
                     placeholder="Enter genus or species name…",
                     initial_taxon_id=prefill.get("taxon_id"),
                     initial_label=prefill.get("taxon_label") or "",
+                    autofocus=True,
                 )
 
                 def _default_idby() -> str | None:
