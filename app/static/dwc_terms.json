@@ -1,0 +1,195 @@
+{
+ "source": "https://github.com/tdwg/dwc vocabulary/term_versions.csv, CC BY 4.0",
+ "terms": {
+  "basisOfRecord": {
+   "definition": "The specific nature of the data record.",
+   "examples": "`MaterialEntity`; `PreservedSpecimen`; `FossilSpecimen`; `LivingSpecimen`; `MaterialSample`; `Event`; `HumanObservation`; `MachineObservation`; `Taxon`; `Occurrence`; `MaterialCitation`",
+   "issued": "2023-09-13"
+  },
+  "catalogNumber": {
+   "definition": "An identifier (preferably unique) for a resource within a collection.",
+   "examples": "`145732`; `145732a`; `2008.1334`; `R-4313`",
+   "issued": "2026-05-26"
+  },
+  "collectionCode": {
+   "definition": "A name, acronym, coden, or initialism identifying a collection.",
+   "examples": "`Mammals`; `Hildebrandt`; `EBIRD`; `VP`",
+   "issued": "2026-05-26"
+  },
+  "coordinateUncertaintyInMeters": {
+   "definition": "A horizontal distance (in meters) from a given dwc:decimalLatitude and dwc:decimalLongitude describing the smallest circle containing the whole of the dcterms:Location. Zero is not a valid value for this term.",
+   "examples": "`30` (reasonable lower limit on or after 2000-05-01 of a GPS reading under good conditions if the actual precision was not recorded at the time); `100` (reasonable lower limit before 2000-05-01 of a GPS reading under good conditions if the actual precision was not recorded at the time); `71` (uncertainty for a UTM coordinate having 100 meter precision and a known spatial reference system)",
+   "issued": "2026-05-26"
+  },
+  "country": {
+   "definition": "The name of the country or major administrative unit in which the dcterms:Location occurs.",
+   "examples": "`Denmark`; `Colombia`; `España`",
+   "issued": "2023-06-28"
+  },
+  "county": {
+   "definition": "The full, unabbreviated name of the next smaller administrative region than stateProvince (county, shire, department, etc.) in which the dcterms:Location occurs.",
+   "examples": "`Missoula`; `Los Lagos`; `Mataró`",
+   "issued": "2023-06-28"
+  },
+  "dateIdentified": {
+   "definition": "The date on which the dwc:Identification was made.",
+   "examples": "`1963-03-08T14:07-06:00` (8 Mar 1963 at or after 2:07pm and before 2:08pm in the time zone six hours earlier than UTC); `2009-02-20T08:40Z` (20 February 2009 at or after 8:40am and before 8:41 UTC); `2018-08-29T15:19` (29 August 2018 at or after 3:19pm and before 3:20pm local time); `1809-02-12` (within the day 12 February 1809); `1906-06` (in the month of June 1906); `1971` (in the year 1971); `2007-03-01T13:00:00Z/2008-05-11T15:30:00Z` (some time within the interval beginning 1 March 2007 at 1pm UTC and before 11 May 2008 at 3:30pm UTC); `1900/1909` (some time within the interval between the beginning of the year 1900 and before the year 1909); `2007-11-13/15` (some time in the interval between the beginning of 13 November 2007 and before 15 November 2007)",
+   "issued": "2026-10-13"
+  },
+  "decimalLatitude": {
+   "definition": "A geographic latitude (in decimal degrees, using the spatial reference system given in dwc:geodeticDatum) of a dcterms:Location.",
+   "examples": "`-41.0983423`",
+   "issued": "2026-05-26"
+  },
+  "decimalLongitude": {
+   "definition": "A geographic longitude (in decimal degrees, using the spatial reference system given in dwc:geodeticDatum) of a dcterms:Location.",
+   "examples": "`-121.1761111`",
+   "issued": "2026-05-26"
+  },
+  "disposition": {
+   "definition": "A current state of a dwc:MaterialEntity with respect to where it can be found.",
+   "examples": "`in collection`; `missing`; `on loan`; `used up`; `destroyed`; `deaccessioned`",
+   "issued": "2026-05-26"
+  },
+  "eventDate": {
+   "definition": "A date-time or time interval during which a dwc:Event occurred.",
+   "examples": "`1963-03-08T14:07-06:00` (8 Mar 1963 at or after 2:07pm and before 2:08pm in the time zone six hours earlier than UTC); `2009-02-20T08:40Z` (20 February 2009 at or after 8:40am and before 8:41 UTC); `2018-08-29T15:19` (29 August 2018 at or after 3:19pm and before 3:20pm local time); `1809-02-12` (within the day 12 February 1809); `1906-06` (in the month of June 1906); `1971` (in the year 1971); `2007-03-01T13:00:00Z/2008-05-11T15:30:00Z` (some time within the interval beginning 1 March 2007 at 1pm UTC and before 11 May 2008 at 3:30pm UTC); `1900/1909` (some time within the interval between the beginning of the year 1900 and before the year 1909); `2007-11-13/15` (some time in the interval between the beginning of 13 November 2007 and before 15 November 2007)",
+   "issued": "2026-05-26"
+  },
+  "fieldNumber": {
+   "definition": "An identifier given to a dwc:Event in the field.",
+   "examples": "`RV Sol 87-03-08`",
+   "issued": "2026-05-26"
+  },
+  "habitat": {
+   "definition": "A category or description of the habitat in which the dwc:Event occurred.",
+   "examples": "`oak savanna`; `pre-cordilleran steppe`",
+   "issued": "2023-06-28"
+  },
+  "identificationQualifier": {
+   "definition": "A brief phrase or a standard term (\"cf.\", \"aff.\") to express the determiner's doubts about the dwc:Identification.",
+   "examples": "`aff. agrifolia var. oxyadenia` (for `Quercus aff. agrifolia var. oxyadenia` with accompanying values `Quercus` in genus, `agrifolia`  in specificEpithet, `oxyadenia`  in infraspecificEpithet, and `var.` in taxonRank); `cf. var. oxyadenia` (for `Quercus agrifolia cf. var. oxyadenia` with accompanying values `Quercus` in genus, `agrifolia` in specificEpithet, `oxyadenia` in infraspecificEpithet, and `var.` in taxonRank)",
+   "issued": "2023-06-28"
+  },
+  "identificationRemarks": {
+   "definition": "Comments or notes about the dwc:Identification.",
+   "examples": "`Distinguished between Anthus correndera and Anthus hellmayri based on the comparative lengths of the uñas.`",
+   "issued": "2023-06-28"
+  },
+  "identifiedBy": {
+   "definition": "A name for a dcterms:Agent responsible for making a dwc:Identification.",
+   "examples": "`James L. Patton`; `Theodore Pappenfuss | Robert Macey`; `MegaDetector V5`",
+   "issued": "2026-05-26"
+  },
+  "individualCount": {
+   "definition": "The number of individuals present at the time of the dwc:Occurrence.",
+   "examples": "`0`; `1`; `25`",
+   "issued": "2023-06-28"
+  },
+  "institutionCode": {
+   "definition": "A name (or acronym) in use by an institution having custody of a resource.",
+   "examples": "`MVZ`; `FMNH`; `CLO`; `UCMP`; `National Museum of Kenya`; `Kew Gardens`",
+   "issued": "2026-05-26"
+  },
+  "island": {
+   "definition": "The name of the island on or near which the dcterms:Location occurs.",
+   "examples": "`Nosy Be`; `Bikini Atoll`; `Vancouver`; `Viti Levu`; `Zanzibar`",
+   "issued": "2023-06-28"
+  },
+  "lifeStage": {
+   "definition": "An age class or life stage of a dwc:Organism.",
+   "examples": "`zygote`; `larva`; `juvenile`; `adult`; `seedling`; `flowering`; `fruiting`",
+   "issued": "2026-05-26"
+  },
+  "locality": {
+   "definition": "The specific description of the place.",
+   "examples": "`Bariloche, 25 km NNE via Ruta Nacional 40 (=Ruta 237)`; `Queets Rainforest, Olympic National Park`",
+   "issued": "2023-06-28"
+  },
+  "materialEntityRemarks": {
+   "definition": "Comments or notes about a dwc:MaterialEntity.",
+   "examples": "`found in association with charred remains`; `some original fragments missing`",
+   "issued": "2026-05-26"
+  },
+  "maximumElevationInMeters": {
+   "definition": "The greatest elevation within a range of elevations, measured relative to the vertical reference surface indicated by the value of dwc:verticalDatum.",
+   "examples": "`-205`; `1236`",
+   "issued": "2026-05-26"
+  },
+  "minimumElevationInMeters": {
+   "definition": "The least elevation within a range of elevations, measured relative to the vertical reference surface indicated by the value of dwc:verticalDatum.",
+   "examples": "`-100`; `802`",
+   "issued": "2026-05-26"
+  },
+  "municipality": {
+   "definition": "The full, unabbreviated name of the next smaller administrative region than county (city, municipality, etc.) in which the dcterms:Location occurs. Do not use this term for a nearby named place that does not contain the actual dcterms:Location.",
+   "examples": "`Holzminden`; `Araçatuba`; `Ga-Segonyana`",
+   "issued": "2023-06-28"
+  },
+  "otherCatalogNumbers": {
+   "definition": "A list (concatenated and separated) of previous or alternate fully qualified catalog numbers or other human-used identifiers for the same dwc:MaterialEntity, whether in the current or any other data set or collection.",
+   "examples": "`FMNH:Mammal:1234`; `NPS YELLO6778 | MBG 33424`",
+   "issued": "2026-05-26"
+  },
+  "preparations": {
+   "definition": "A list (concatenated and separated) of preparations and preservation methods for a dwc:MaterialEntity.",
+   "examples": "`fossil`; `cast`; `photograph`; `DNA extract`; `skin | skull | skeleton`; `whole animal (EtOH) | tissue (EDTA)`",
+   "issued": "2026-05-26"
+  },
+  "recordedBy": {
+   "definition": "A name for a dcterms:Agent responsible for recording a dwc:Event.",
+   "examples": "`José E. Crespo`; `Oliver P. Pearson | Anita K. Pearson`; `Megatherium Club`; `The Natural History Society of Northumbria`; `ROV SuBastian`",
+   "issued": "2026-10-13"
+  },
+  "relationshipOfResource": {
+   "definition": "The relationship of the subject (identified by dwc:resourceID) to the object (identified by dwc:relatedResourceID).",
+   "examples": "`same as`; `duplicate of`; `mother of`; `offspring of`; `sibling of`; `parasite of`; `host of`; `valid synonym of`; `located within`; `pollinator of members of taxon`; `pollinated specific plant`; `pollinated by members of taxon`; `on slab with`",
+   "issued": "2023-06-28"
+  },
+  "samplingProtocol": {
+   "definition": "The names of, references to, or descriptions of the methods or protocols used during an eco:Survey.",
+   "examples": "`UV light trap`; `mist net`; `bottom trawl`; `ad hoc observation | point count`; `Penguins from space: faecal stains reveal the location of emperor penguin colonies, https://doi.org/10.1111/j.1466-8238.2009.00467.x`; `Takats et al. 2001. Guidelines for Nocturnal Owl Monitoring in North America. Beaverhill Bird Observatory and Bird Studies Canada, Edmonton, Alberta. 32 pp., http://www.bsc-eoc.org/download/Owl.pdf`",
+   "issued": "2026-10-13"
+  },
+  "scientificName": {
+   "definition": "The full scientific name, with authorship and date information if known. When forming part of a dwc:Identification, this should be the name in lowest level taxonomic rank that can be determined.",
+   "examples": "`Coleoptera` (order); `Vespertilionidae` (family); `Manis` (genus); `Ctenomys sociabilis` (genus + specificEpithet); `Ambystoma tigrinum diaboli` (genus + specificEpithet + infraspecificEpithet); `Roptrocerus typographi (Györfi, 1952)` (genus + specificEpithet + scientificNameAuthorship); `Quercus agrifolia var. oxyadenia (Torr.) J.T. Howell` (genus + specificEpithet + taxonRank + infraspecificEpithet + scientificNameAuthorship); `×Agropogon littoralis (Sm.) C. E. Hubb.`; `Mentha ×smithiana R. A. Graham`; `Agrostis stolonifera L. × Polypogon monspeliensis (L.) Desf.`",
+   "issued": "2026-05-26"
+  },
+  "sex": {
+   "definition": "A sex of a dwc:Organism.",
+   "examples": "`female`; `male`; `hermaphrodite`",
+   "issued": "2026-05-26"
+  },
+  "stateProvince": {
+   "definition": "The name of the next smaller administrative region than country (state, province, canton, department, region, etc.) in which the dcterms:Location occurs.",
+   "examples": "`Montana`; `Minas Gerais`; `Córdoba`",
+   "issued": "2023-06-28"
+  },
+  "typeStatus": {
+   "definition": "A list (concatenated and separated) of nomenclatural types (type status, typified scientific name, publication) applied to the subject.",
+   "examples": "`holotype of Ctenomys sociabilis. Pearson O. P., and M. I. Christie. 1985. Historia Natural, 5(37):388`; `holotype of Pinus abies | holotype of Picea abies`",
+   "issued": "2023-06-28"
+  },
+  "verbatimEventDate": {
+   "definition": "The verbatim original representation of the date and time information for a dwc:Event.",
+   "examples": "`spring 1910`; `Marzo 2002`; `1999-03-XX`; `17IV1934`",
+   "issued": "2023-06-28"
+  },
+  "verbatimIdentification": {
+   "definition": "A string representing the classification as it appeared in the original record.",
+   "examples": "`Peromyscus sp.`; `Ministrymon sp. nov. 1`; `Anser anser × Branta canadensis`; `Pachyporidae?`; `Potentilla × pantotricha Soják`; `Aconitum pilipes × A. variegatum`; `Lepomis auritus x cyanellus`",
+   "issued": "2026-10-13"
+  },
+  "verbatimLabel": {
+   "definition": "A verbatim original representation of the written information affixed or related to a dwc:MaterialEntity.",
+   "examples": "",
+   "issued": "2026-05-26"
+  },
+  "verbatimLocality": {
+   "definition": "An original textual description of a dcterms:Location.",
+   "examples": "`25 km NNE Bariloche por R. Nac. 237`",
+   "issued": "2026-05-26"
+  }
+ }
+}

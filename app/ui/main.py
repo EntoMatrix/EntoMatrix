@@ -12,7 +12,7 @@ import logging
 import os
 import sys
 
-from app.ui import form_section, specimen_map, step_keys
+from app.ui import dwc_help, form_section, specimen_map, step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
 
@@ -123,6 +123,7 @@ def index():
     ui.add_head_html(dialog_keys.HEAD_HTML)
     ui.add_head_html(step_keys.HEAD_HTML)
     ui.add_head_html(form_section.CSS)
+    ui.add_head_html(dwc_help.HEAD_HTML)
     ui.add_head_html(_record_summary.CSS)   # the shared record-summary styles
     ui.add_head_html("""
     <script>
@@ -907,6 +908,13 @@ def index():
                 "font-size:1.1rem; font-weight:300; letter-spacing:.12em;"
             )
             ui.space()
+            (
+                ui.button(icon="help_outline")
+                .props("flat round dense").classes("dwc-help-btn")
+                .style("color:rgb(156,163,175)")
+                .tooltip("Explain the Darwin Core fields (Alt+Shift+/)")
+                .on("click", js_handler="() => window.dwcHelp.toggle()")
+            )
             (
                 ui.button(icon="settings", on_click=lambda: _open_settings())
                 .props("flat round dense")

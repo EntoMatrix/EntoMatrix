@@ -18,6 +18,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import BiologicalRelationship, Taxon
+from app.ui import dwc_help
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -26,7 +27,7 @@ import json, sys
 from nicegui import ui
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.ui import form_section, taxon_search
+from app.ui import dwc_help, form_section, taxon_search
 from app.ui.association_entry import build_association_entry
 from app.ui.identification_list import build_identification_list
 from app.ui.specimen_form import build_specimen_form
@@ -39,6 +40,7 @@ factory = sessionmaker(create_engine(sys.argv[2]))
 @ui.page('/')
 def page():
     ui.add_head_html(form_section.CSS)
+    ui.add_head_html(dwc_help.HEAD_HTML)
     build_specimen_form(factory, identifier_policy='edit', initial={
         'individual_count': 1, 'life_stage': 'adult', 'basis_of_record': 'PreservedSpecimen',
         'catalog_number': 'X-1', 'other_catalog_numbers': 'OLD 7'})
@@ -164,3 +166,37 @@ def test_closed_details_say_what_they_hold(page):
     page.get_by_label("otherCatalogNumbers").fill("OLD 8")
     toggle.click()
     expect(page.get_by_text("adult · PreservedSpecimen · OLD 8")).to_be_visible()
+
+
+def test_every_mapped_label_has_an_official_text():
+    assert {*dwc_help.LABELS.values(), "scientificName"} == set(dwc_help.TERMS)
+    assert all(t["definition"] for t in dwc_help.TERMS.values())
+
+
+def test_help_mode_explains_the_fields(page):
+    pop, shade = page.locator("#dwc-pop"), page.locator("#dwc-shade")
+    bubbles = page.locator(".dwc-bubble")
+    expect(bubbles).to_have_count(0)
+
+    page.keyboard.press("Alt+Shift+Slash")
+    page.locator(".dwc-bubble[data-dwc=individualCount]").hover()
+    expect(pop).to_contain_text("The number of individuals present")
+    expect(page.locator(".dwc-bubble[data-dwc=preparations]")).to_have_css("opacity", "0")
+    link = pop.get_by_role("link")
+    expect(link).to_have_attribute("href", "https://dwc.tdwg.org/terms/#dwc:individualCount")
+    link.hover()
+    page.wait_for_timeout(400)
+    expect(pop).to_be_visible()                              # the link can be reached
+
+    page.mouse.move(0, 0)
+    expect(pop).to_be_hidden()
+    page.get_by_label("specimens").fill("3")                 # an explained field stays usable
+    expect(shade).to_be_visible()
+    page.mouse.click(2, 2)                                   # beside the fields: ends it
+    expect(shade).to_have_count(0)
+    expect(bubbles).to_have_count(0)
+
+    page.evaluate("dwcHelp.toggle()")
+    expect(shade).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(shade).to_have_count(0)

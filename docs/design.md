@@ -1394,6 +1394,18 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
   `build_association_entry` (Digitize, Records).
 
+### Help mode for Darwin Core fields (`dwc_help.py`)
+
+Works like the help of TaxonWorks: the "?" in the header (or Alt+Shift+/, also inside a
+dialog) shades the page, leaves every field that is a Darwin Core term bright and puts a
+bubble on its top left corner. Pointing at a bubble hides the others and shows the official
+definition, up to four examples and a link to `dwc.tdwg.org`. A click on the shaded page, Esc,
+the "?" or the shortcut ends it; the bright fields stay usable. It runs
+in the browser on the fields' labels, so **a new or renamed DwC field needs a line in
+`dwc_help.LABELS`**. The texts are the standard's own (CC BY 4.0), stored in
+`app/static/dwc_terms.json` and built by `scripts/build_dwc_terms.py`, so it works offline.
+Fields that are not Darwin Core (admin. region, Collection) get no badge.
+
 ### Specimen map
 
 Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
