@@ -18,7 +18,7 @@ import html as _html
 from nicegui import ui
 
 # Reuse the person field's dropdown CSS + keyboard-nav script (single source).
-from app.ui.person_field import _CSS, _NAV_SCRIPT
+from app.ui.person_field import _CSS, _NAV_SCRIPT, mark_term
 
 
 def build_choice_field(
@@ -79,6 +79,7 @@ def build_choice_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         f = term.strip().lower()
         items: list = []
         with dropdown:
@@ -102,9 +103,9 @@ def build_choice_field(
 
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)               # let a click on a row register first
-        dropdown.style("display:none")
         if _value[0] is None and inp.value:
-            inp.value = ""
+            inp.value = ""                     # shows the whole list, so before hiding it
+        dropdown.style("display:none")
 
     inp.on("blur", _on_blur)
 

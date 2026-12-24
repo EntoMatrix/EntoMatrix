@@ -1000,6 +1000,9 @@ client-side JS event-delegation handler defined in `person_field._NAV_SCRIPT`.
    .dark .pf-item.dropdown-item--active { background: rgb(30,41,59) !important; }
    ```
 
+**Enter waits for the list.** Every fill calls `mark_term(dropdown, term)`; while the list still
+answers an older text, Enter is held and replayed, so fast typing never picks from the old list.
+
 The JS handler listens on the document in capture phase. On ArrowDown/ArrowUp it moves
 the `dropdown-item--active` class through the visible `.pf-item` children (wrapping at
 both ends). On Enter it clicks the active item; if no item is active but exactly one item

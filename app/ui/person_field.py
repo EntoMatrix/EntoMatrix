@@ -57,6 +57,30 @@ _NAV_SCRIPT = """<script>
     var items = Array.from(drop.querySelectorAll(sel));
     return items.length ? { items: items, field: field } : null;
   }
+  // Enter typed faster than the server answers must not pick from the list of the text
+  // before ("aff" picked "cf."): wait until the list belongs to the text, then replay it.
+  // `data-term` is stamped by mark_term; after 1.5 s without an answer Enter does nothing.
+  function outdated(el) {
+    var field = el && el.closest && el.closest('.custom-dropdown-field, .tw-search-wrap');
+    var drop = field && el.tagName === 'INPUT' && !el.readOnly
+               && field.querySelector('.pf-dropdown, .tw-dropdown');
+    return !!drop && (drop.getAttribute('data-term') || '') !== el.value.trim();
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing || !outdated(e.target)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    var el = e.target, until = performance.now() + 1500;
+    if (e.repeat || el._enterWaits) return;
+    el._enterWaits = true;
+    (function wait() {
+      var gone = document.activeElement !== el;
+      if (!gone && outdated(el) && performance.now() < until) { requestAnimationFrame(wait); return; }
+      el._enterWaits = false;
+      if (gone || outdated(el)) return;
+      el.dispatchEvent(new KeyboardEvent('keydown',
+        {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
+    })();
+  }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
     var c = ctx(document.activeElement);
@@ -91,6 +115,12 @@ _NAV_SCRIPT = """<script>
   }, true);
 })();
 </script>"""
+
+def mark_term(dropdown, term: str) -> None:
+    """Record which text `dropdown` now answers; Enter waits for it (see _NAV_SCRIPT)."""
+    dropdown.props["data-term"] = (term or "").strip()
+    dropdown.update()
+
 
 _CSS = """<style>
 /* ── person field ── */
@@ -265,6 +295,7 @@ def build_person_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         real = term.strip()
         f = real.lower()
         items: list = []
@@ -313,6 +344,7 @@ def build_person_field(
         term = (e.value or "").strip()
         if not term:
             dropdown.style("display:none")
+            mark_term(dropdown, "")
             return
         _update_dropdown(term)
 

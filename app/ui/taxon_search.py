@@ -30,7 +30,7 @@ import app.services.taxonworks as tw_svc
 import app.services.taxa as svc_taxa
 import app.services.import_preview as import_preview_svc
 from app.services.import_preview import PREVIEW_FIELDS, TaxonChangeRecord
-from app.ui.person_field import _NAV_SCRIPT
+from app.ui.person_field import _NAV_SCRIPT, mark_term
 
 
 # ── label helpers ─────────────────────────────────────────────────────────────
@@ -993,6 +993,7 @@ def build_taxon_search(
         term = (e.value or "").strip()
         if len(term) < 2:
             _hide_dropdown()
+            mark_term(dropdown, term)
             return
 
         async def _do():
@@ -1000,6 +1001,7 @@ def build_taxon_search(
                 await asyncio.sleep(0.15)
 
                 dropdown.clear()
+                mark_term(dropdown, term)
 
                 if "local" in sources:
                     local = _with_session(

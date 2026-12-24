@@ -18,7 +18,7 @@ import html as _html
 
 from nicegui import ui
 
-from app.ui.person_field import _NAV_SCRIPT
+from app.ui.person_field import _NAV_SCRIPT, mark_term
 
 PREDEFINED = [
     "Holotype", "Paratype", "Lectotype", "Paralectotype", "Neotype", "Syntype",
@@ -102,6 +102,7 @@ def build_type_status_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         f = term.strip().lower()
         has_items = False
 
@@ -136,10 +137,11 @@ def build_type_status_field(
 
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)
-        dropdown.style("display:none")
-        # If user typed but didn't pick from dropdown, discard the text.
+        # If user typed but didn't pick from dropdown, discard the text. Emptying shows the
+        # whole list, so hide it afterwards.
         if _value[0] is None and inp.value:
             inp.value = ""
+        dropdown.style("display:none")
 
     inp.on("blur", _on_blur)
     inp.on("focus", lambda _: _update_dropdown(inp.value or ""))

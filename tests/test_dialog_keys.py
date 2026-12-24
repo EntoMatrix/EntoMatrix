@@ -12,6 +12,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 _SERVER = """
 import sys
+import time
 from nicegui import app as ng_app, ui
 from app.ui import dialog_keys
 from app.ui.choice_field import build_choice_field
@@ -59,6 +60,7 @@ def page():
                 .classes(dialog_keys.ENTER)
         dlg.open()
     ui.button('open-listed', on_click=listed)
+    ui.button('lag', on_click=lambda: time.sleep(0.7))     # the server answers late
     stages = []
     build_life_stage_button(None, staged=True, staged_store=stages, tooltip='stages')
     ui.button('show-stages', on_click=lambda: say(f"stages={[i['life_stage'] for i in stages]}"))
@@ -289,3 +291,34 @@ def test_closing_the_life_stage_dialog_adds_nothing_by_itself(page):
     expect(page.locator(".q-dialog")).to_have_count(0)
     page.get_by_role("button", name="show-stages").click()
     _log(page, "stages=[];stages=['larva'];")
+
+
+@pytest.mark.parametrize("typed, picked", [("aff", "aff."), ("cff", None)])
+def test_fast_enter_never_picks_from_the_list_of_the_text_before(page, typed, picked):
+    _open(page, "open-listed")
+    field = page.get_by_label("qualifier").first
+    field.click()
+    expect(page.locator(".pf-item").first).to_have_text("cf.")      # highlighted
+    page.evaluate("Array.from(document.querySelectorAll('button'))"
+                  ".find(b => b.innerText.toLowerCase() === 'lag').click()")
+    page.wait_for_timeout(100)
+    page.keyboard.type(typed)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(1500)
+    if picked:
+        expect(page.locator(".pf-selected-content")).to_have_text(picked)
+    else:
+        expect(field).to_have_value(typed)
+        expect(page.get_by_text("“cff” is not in the list")).to_be_visible()
+    expect(page.locator(".q-dialog")).to_be_visible()
+
+
+def test_leaving_a_pick_field_with_unpicked_text_does_not_reopen_its_list(page):
+    _open(page, "open-listed")
+    field = page.get_by_label("qualifier").first
+    field.fill("aff")
+    expect(page.locator(".pf-item")).to_have_count(1)
+    page.locator(".q-dialog .q-card").click(position={"x": 4, "y": 4})
+    expect(field).to_have_value("")
+    page.wait_for_timeout(300)
+    expect(page.locator(".pf-dropdown")).to_be_hidden()

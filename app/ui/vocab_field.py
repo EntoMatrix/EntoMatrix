@@ -21,7 +21,7 @@ import html as _html
 from nicegui import ui
 
 # Reuse the person field's dropdown CSS + keyboard-nav script (single source).
-from app.ui.person_field import _CSS, _NAV_SCRIPT
+from app.ui.person_field import _CSS, _NAV_SCRIPT, mark_term
 
 # The ISO-code chip on a code-bearing vocab row ("Limburg  NL-LI"). It lives here, not in
 # person_field's shared _CSS: a person has no ISO code, and only this widget renders one.
@@ -156,6 +156,7 @@ def build_vocab_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         real = term.strip()
         f = real.lower()
         items: list = []
@@ -196,6 +197,7 @@ def build_vocab_field(
         term = (e.value or "").strip()
         if not term:
             dropdown.style("display:none")
+            mark_term(dropdown, "")
             return
         _update_dropdown(term)
 
