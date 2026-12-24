@@ -171,6 +171,10 @@ def _expand_abbreviated_range(raw: str) -> str | None:
     if not left or not right:
         return None
 
+    # Year first: nothing shared stands at its end, so a left end without a year means nothing.
+    if re.match(r'\d{4}\D', right) and not re.search(r'\d{4}', left):
+        return None
+
     iso_right, err = parse_dwc_date(right)
     if err:
         return None

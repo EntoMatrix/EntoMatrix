@@ -278,3 +278,10 @@ def test_iso_year_month_is_not_read_as_a_range():
 def test_unparseable_stays_unparseable():
     for raw in ("<2021", "ca. 2006?", "?", "1.-15-vi.2001"):
         bad(raw, allow_interval=True)
+
+
+@pytest.mark.parametrize("raw", ["10-2020.11.30", "10-2020-11-30", "10 - 2020.XI.30"])
+def test_lone_number_before_a_year_first_date_is_refused(raw):
+    """Year first, nothing shared stands at the end: 10 could be a month, a day or a slip."""
+    value, err = parse_dwc_date(raw, allow_interval=True)
+    assert err and not value
