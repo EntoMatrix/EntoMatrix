@@ -145,6 +145,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 })
             return out
 
+        _recent_box: list = [None]     # the start list, while it is on the page
         _rows_cache: list[dict] = []   # the rows behind the options; see the wrapper below
 
         def _apply_specimen_rows() -> None:
@@ -173,6 +174,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 return                      # unchanged → don't clobber the user's filter typing
             _rows_cache[:] = new_rows
             spec_select.set_options({r["value"]: r["label"] for r in _rows_cache})
+            if _recent_box[0] is not None:       # None while the tab is being built
+                _redraw_recent_list()
 
         def _attach_option_html() -> None:
             for opt, row in zip(spec_select._props.get("options", []), _rows_cache):
@@ -231,6 +234,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 return                      # unchanged → keep the user's typed event filter
             _ev_opts_cache.clear(); _ev_opts_cache.update(opts)
             ev_select.set_options(opts)
+            if _recent_box[0] is not None:
+                _redraw_recent_list()
 
         _apply_event_opts()
         ui.timer(2.0, _apply_event_opts)
@@ -246,6 +251,14 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     _dirty = {"fn": None}
     _mode = {"kind": "specimen"}
     _RECENT_LIMIT = 10
+
+    def _redraw_recent_list() -> None:
+        """A record was added or changed elsewhere: the start list must show it."""
+        box = _recent_box[0]
+        if not box.is_deleted:                   # deleted: a record is open instead
+            box.clear()
+            with box:
+                _render_recent_list()
 
     def _render_recent_list() -> None:
         """Shown when nothing is selected (#145/#176): a clickable list of the 10
@@ -293,7 +306,9 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         detail.clear()
         _dirty["fn"] = None
         with detail:
-            _render_recent_list()
+            _recent_box[0] = ui.column().classes("w-full")
+            with _recent_box[0]:
+                _render_recent_list()
 
     # ── Mode toggle ──────────────────────────────────────────────────────────
     def _set_mode_specimen():
