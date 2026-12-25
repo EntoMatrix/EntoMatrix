@@ -545,3 +545,42 @@ def test_the_archive_is_staged_in_the_target_folder_not_a_temp_dir(tmp_path, mon
     monkeypatch.setattr(wcvp, "build_index", spy)
     wcvp.install(folder, archive=_archive(tmp_path, [_row("1", "Quercus robur")]))
     assert seen and seen[0] == folder / "wcvp_dwca.zip.part", seen
+
+
+@pytest.mark.parametrize("blocked", ["wcvp_dwca.zip", "wcvp.sqlite"])
+def test_archive_index_and_readme_stay_together(tmp_path, monkeypatch, blocked):
+    """#108: Windows refuses to replace an open file. Whichever of the two is open, the
+    README must keep describing the bytes the index was built from."""
+    folder = tmp_path / "wcvp"
+    wcvp.install(folder, archive=_archive(tmp_path, [_row("1", "Quercus robur")]))
+    before = {f.name: f.read_bytes() for f in folder.iterdir()}
+    (tmp_path / "new").mkdir()
+    new = _archive(tmp_path / "new", [_row("2", "Fagus sylvatica")])
+
+    replace, held = Path.replace, [True]
+
+    def refuse(self, target):
+        if held[0] and blocked in (self.name, Path(target).name) \
+                and not self.name.endswith(".old"):
+            raise PermissionError(f"{blocked} is open")
+        return replace(self, target)
+    monkeypatch.setattr(Path, "replace", refuse)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    with pytest.raises(wcvp.WcvpError, match="open in another program"):
+        wcvp.install(folder, archive=new)
+    assert {f.name: f.read_bytes() for f in folder.iterdir()} == before
+
+    held[0] = False
+    wcvp.install(folder, archive=new)
+    assert sorted(f.name for f in folder.iterdir()) == sorted(before)
+    assert (folder / "wcvp_dwca.zip").read_bytes() == new.read_bytes()
+
+
+def test_an_install_interrupted_between_the_renames_is_repaired(tmp_path):
+    folder = tmp_path / "wcvp"
+    archive = _archive(tmp_path, [_row("1", "Quercus robur")])
+    wcvp.install(folder, archive=archive)
+    (folder / "wcvp_dwca.zip").rename(folder / "wcvp_dwca.zip.old")
+    with pytest.raises(FileNotFoundError):
+        wcvp.install(folder, archive=tmp_path / "gone.zip")
+    assert (folder / "wcvp_dwca.zip").read_bytes() == archive.read_bytes()

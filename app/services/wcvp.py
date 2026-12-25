@@ -808,8 +808,11 @@ def install(folder: Path | None = None, *, url: str = WCVP_DWCA_URL,
     * It avoids Windows' temp-dir cleanup, MAX_PATH, and antivirus scanning of %TEMP%.
 
     A good archive is never clobbered: the partial file has a different name until a valid
-    index has been built from it. On any failure the `.part` is removed and the existing
-    archive, index and README are left exactly as they were.
+    index has been built from it. On any failure the new files are removed and the existing
+    archive, index and README are left exactly as they were: archive and index are replaced
+    together, and if one of them cannot be (Windows, open in another program), the old
+    archive is put back. Otherwise the README would describe bytes the index was not built
+    from (#108).
 
     `archive` builds from an existing file instead of downloading (it is staged the same way,
     so the folder still contains the source it was built from).
@@ -821,8 +824,13 @@ def install(folder: Path | None = None, *, url: str = WCVP_DWCA_URL,
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "wcvp_dwca.zip"
     part = folder / "wcvp_dwca.zip.part"
+    old = folder / "wcvp_dwca.zip.old"
+    index, new_index = folder / "wcvp.sqlite", folder / "wcvp.sqlite.new"
 
-    part.unlink(missing_ok=True)          # a leftover from an interrupted run
+    if old.exists() and not target.exists():        # interrupted between the two renames
+        old.replace(target)
+    for leftover in (part, old, new_index):
+        leftover.unlink(missing_ok=True)
     try:
         if archive is not None:
             size = archive.stat().st_size
@@ -838,14 +846,29 @@ def install(folder: Path | None = None, *, url: str = WCVP_DWCA_URL,
 
         if progress:
             progress("build", 0, None)
-        report = build_index(part, folder / "wcvp.sqlite")
+        report = build_index(part, new_index)
         # Only now is the archive worth keeping: it built a valid index. Same directory, so
-        # this is a rename, not an 88 MB copy.
-        _replace_with_retry(part, target)
+        # these are renames, not 88 MB copies.
+        if target.exists():
+            _replace_with_retry(target, old)
+        try:
+            _replace_with_retry(part, target)
+            _replace_with_retry(new_index, index)
+        except BaseException:
+            if old.exists():
+                _replace_with_retry(old, target)
+            else:
+                target.unlink(missing_ok=True)
+            raise
     except BaseException:
         part.unlink(missing_ok=True)
+        new_index.unlink(missing_ok=True)
         raise
 
+    try:
+        old.unlink(missing_ok=True)
+    except OSError:                       # held open: the next install removes it
+        pass
     write_readme(folder, report, archive=target, source=source)
     return report
 
