@@ -62,7 +62,7 @@ def from_file(data: bytes, filename: str) -> AreaInfo:
             raise AreaError(f"{filename} cannot be read: {exc}") from exc
     frames = {n: f for n, f in frames.items()
               if getattr(f, "geometry", None) is not None
-              and any(g is not None and "Polygon" in g.geom_type for g in f.geometry)} \
+              and any(isinstance(p, Polygon) for g in f.geometry for p in _pieces(g))} \
         if frames else {}
     if not frames:
         raise AreaError(f"{filename} contains no polygon.")
@@ -74,11 +74,12 @@ def from_file(data: bytes, filename: str) -> AreaInfo:
             or "unknown" in frame.crs.name.lower():
         raise AreaError(f"{filename} does not say which coordinate system it uses. "
                         "A Shapefile needs its .prj file; or export it again as GeoPackage.")
+    converted = not frame.crs.equals(_WGS84, ignore_axis_order=True)
     try:
         frame = frame.to_crs(_WGS84)
     except Exception as exc:
         raise AreaError(f"{filename}: its coordinate system cannot be converted ({exc}).") from exc
-    return _finish([g for g in frame.geometry if g is not None], filename)
+    return _finish(list(frame.geometry), filename, converted=converted)
 
 
 def from_wkt(text: str) -> AreaInfo:
@@ -95,17 +96,35 @@ def from_wkt(text: str) -> AreaInfo:
         except Exception as exc:
             raise AreaError(f"Unknown coordinate system SRID={match[1]}.") from exc
         geom = shapely.transform(geom, lambda c: _xy(to_wgs, c))
-    return _finish([geom], "pasted WKT")
+    return _finish([geom], "pasted WKT", converted=bool(match))
 
 
-def _finish(geoms: list[BaseGeometry], name: str) -> AreaInfo:
+def _pieces(geom: BaseGeometry | None) -> list[BaseGeometry]:
+    """The single polygons, lines and points of a geometry, however deeply collected."""
+    if geom is None:
+        return []
+    return [p for g in geom.geoms for p in _pieces(g)] if hasattr(geom, "geoms") else [geom]
+
+
+def _refuse_across_180(polygon: Polygon, name: str) -> None:
+    """Converting goes corner by corner, so an area across the 180° meridian turns into a band
+    around the rest of the world. Its longitudes jump from one corner to the next."""
+    for ring in (polygon.exterior, *polygon.interiors):
+        lons = [c[0] for c in ring.coords]
+        if any(abs(b - a) > 180 for a, b in zip(lons, lons[1:])):
+            raise AreaError(f"{name}: the area crosses the 180° meridian. Cut it there into two "
+                            "polygons and export it in WGS 84.")
+
+
+def _finish(geoms: list[BaseGeometry], name: str, *, converted: bool) -> AreaInfo:
     parts, others = [], 0
-    for g in geoms:
-        for piece in getattr(g, "geoms", [g]):
-            if isinstance(piece, (Polygon, MultiPolygon)):
-                parts.append(piece if piece.is_valid else shapely.make_valid(piece))
-            else:
-                others += 1
+    for piece in (p for g in geoms for p in _pieces(g)):
+        if isinstance(piece, Polygon):
+            if converted:
+                _refuse_across_180(piece, name)
+            parts.append(piece if piece.is_valid else shapely.make_valid(piece))
+        else:
+            others += 1
     merged = shapely.union_all(parts) if parts else Polygon()
     polygons = [p for p in getattr(merged, "geoms", [merged])
                 if isinstance(p, Polygon) and not p.is_empty]

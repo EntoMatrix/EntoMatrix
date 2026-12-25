@@ -132,3 +132,18 @@ def test_db_refuses_a_further_collector_without_or_equal_to_the_first(session):
                 f"UPDATE collecting_event SET recorded_by_id = NULL WHERE id = {both.id}"):
         with pytest.raises(IntegrityError), session.begin_nested():
             session.execute(text(sql))
+
+
+def test_a_name_with_a_bar_stays_whole_beside_others(session):
+    old = persons.create_person(session, full_name="Old | Entry", confidential=True)
+    ids = persons.recorded_by_ids(session, "C Person | Old | Entry")
+    assert ids["further_recorded_by_ids"] == [old.id]
+    assert session.query(Person).filter(Person.full_name.in_(["Old", "Entry"])).count() == 0
+
+
+def test_merging_leaves_no_gap_between_the_collectors(session):
+    ev = _event(session, "Keep | Absorb | Zoe", locality="Gap")
+    ids = {p.full_name: p.id for p in session.query(Person)}
+    persons.merge_persons(session, ids["Keep"], ids["Absorb"])
+    assert events.get_or_create_exact_event(
+        session, locality="Gap", **persons.recorded_by_ids(session, "Keep | Zoe")) == (ev, False)

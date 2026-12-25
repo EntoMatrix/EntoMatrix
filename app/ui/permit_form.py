@@ -6,6 +6,7 @@ even an uploaded document.
 from __future__ import annotations
 
 from nicegui import ui
+from sqlalchemy.exc import IntegrityError
 
 import app.services.media as media_svc
 from app.models import Permit
@@ -299,11 +300,14 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                     if "data" in doc:
                         svc.add_document(s, saved.id, doc["data"], doc["name"])
                 saved_id = saved.id
-        except ValueError as exc:
-            ui.notify(str(exc), type="negative", timeout=8000)
+        except IntegrityError:
+            ui.notify("Not saved: a taxon or person of this permit was merged or deleted in the "
+                      "meantime. Pick it again.", type="negative", timeout=8000)
             return
-        for path in filter(None, unlink):
-            media_svc.delete_stored_file(path)
+        except Exception as exc:
+            ui.notify(f"Not saved: {exc}", type="negative", timeout=8000)
+            return
+        media_svc.delete_unused_files(session_factory, unlink)
         ui.notify("Saved.", type="positive")
         on_saved(saved_id)
 
@@ -314,8 +318,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             return
         with session_factory() as s, s.begin():
             files = svc.delete_permit(s, permit_id)
-        for path in files:
-            media_svc.delete_stored_file(path)
+        media_svc.delete_unused_files(session_factory, files)
         on_deleted()
 
     _set_mode(mode[0])

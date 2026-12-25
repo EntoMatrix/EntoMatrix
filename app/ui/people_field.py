@@ -89,16 +89,15 @@ def build_people_field(session_factory, label: str, *, used_in, further_label: s
             entry["row"].delete()
         further.clear()
         with session_factory() as s:
-            whole = bool(value) and value in persons_svc.person_options(s)
-        names = [value] if whole else \
-            [n for n in (p.strip() for p in (value or "").split("|")) if n]
+            names = persons_svc.split_people(s, value)
         first["set_value"](names[0] if names else None)
         for name in names[1:]:
             _add(name)
         _refresh_button()
 
     def commit(session) -> list[int]:
-        return [p.id for p in persons_svc.resolve_people(session, get_value())]
+        # Field by field, never through the joined text: a name can have a "|" in it.
+        return [persons_svc.get_or_create_person(session, full_name=n).id for n in _names()]
 
     def refresh() -> None:
         for f in [first, *(x["field"] for x in further)]:

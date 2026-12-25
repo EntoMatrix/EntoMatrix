@@ -7,7 +7,7 @@ import zipfile
 import geopandas
 import pytest
 from pyproj import Geod
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Point, Polygon, box
 
 from app.services import permit_area as pa
 
@@ -126,3 +126,16 @@ def test_geojson_text_with_z(tmp_path):
                                                 [11, 47.1, 5], [11, 47, 5]]]}
     info = pa.from_file(json.dumps(data).encode(), "z.geojson")
     assert _same_place(info) and "Z" not in info.wkt
+
+
+def test_an_area_across_the_180_degree_meridian_is_refused(tmp_path):
+    fiji = _file(tmp_path, [box(2.9e6, -2.0e6, 3.6e6, -1.6e6)], 3832, "fiji.gpkg").read_bytes()
+    with pytest.raises(pa.AreaError, match="180° meridian"):
+        pa.from_file(fiji, "fiji.gpkg")
+    assert pa.from_wkt("POLYGON((-180 -80, 180 -80, 180 80, -180 80, -180 -80))").n_polygons == 1
+
+
+def test_a_polygon_collected_with_a_label_point(tmp_path):
+    both = GeometryCollection([SQUARE, Point(11.1, 47.05)])
+    info = pa.from_file(_file(tmp_path, [both], 4326, "c.geojson").read_bytes(), "c.geojson")
+    assert _same_place(info) and "1 other object" in info.summary

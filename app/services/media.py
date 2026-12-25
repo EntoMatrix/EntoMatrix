@@ -392,6 +392,15 @@ def drop_media_if_unused(session: Session, media_id: int) -> Optional[str]:
     return rel
 
 
+def delete_unused_files(session_factory, paths) -> None:
+    """Unlink what ``drop_media_if_unused`` returned, after the commit. A file that was added
+    again in the same save has a new Media row with the same path (content-addressed): it stays."""
+    with session_factory() as s:
+        for path in filter(None, paths):
+            if s.scalar(select(Media.id).where(Media.relative_path == path).limit(1)) is None:
+                delete_stored_file(path)
+
+
 def delete_attachment_and_file(session_factory, attachment_id: int) -> None:
     """Delete an attachment, committing the DB change *before* unlinking the bytes.
 

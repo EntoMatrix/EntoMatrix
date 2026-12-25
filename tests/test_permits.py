@@ -2,6 +2,7 @@
 import dataclasses
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
 
 from app.models import (CollectionObject, Permit, PermitPerson, PermitSpecimen, Repository, Taxon,
@@ -262,6 +263,11 @@ def test_checker_judges_what_is_being_typed(session, names, world):
     assert checker.check([Facts(taxon_id=names["Otiora"])]) == []
     assert checker.check([Facts()], chosen=[auto.id])[0].reasons == ()     # not entered yet
     doubtful, = checker.check([Facts(taxon_id=ground), Facts(taxon_id=ground, qualifier="cf.")])
+    year = permits.save_permit(session, None, PermitInput(
+        title="Year", date_from="2024-01-01", date_to="2024-12-31", people=[_holder(session)]))
+    late, = [m for m in permits.Checker(session).check(
+        [Facts(event_date="2025-06-01", people=frozenset({-1}))], chosen=[year.id]) if m.chosen]
+    assert late.reasons == ("Outside the time frame", "Not one of the collectors")
     assert doubtful.covered == 1
     assert doubtful.reasons == ("Row 2: The identification is uncertain (cf.)",)
     assert checker.knows(ground) and not checker.knows(99999)
@@ -288,7 +294,7 @@ def test_set_added_leaves_exclusions_alone(session, world):
     one, two, three = (permits.save_permit(session, None, PermitInput(title=t)).id for t in "ABC")
     permits.decide(session, one, [a], ADDED)
     permits.decide(session, three, [a], EXCLUDED)
-    permits.set_added(session, a, [two])
+    permits.set_added(session, a, [two], loaded=[one])
     assert permits.added_to(session, a) == [two]
     assert permits._decisions(session, three) == {a: EXCLUDED}
 
@@ -343,7 +349,12 @@ def test_documents_and_deleting_a_permit(media_env, tmp_path):
     assert permits.remove_document(session, doc.id) is None            # the other still has it
     assert permits.delete_permit(session, two.id) == [path]
     assert session.get(Permit, two.id) is None
-    media.delete_stored_file(path)
+    factory = sessionmaker(bind=session.connection())
+    again = permits.add_document(session, one.id, b"%PDF scan", "again.pdf")   # same bytes: new row
+    media.delete_unused_files(factory, [path])
+    assert (store / path).exists()
+    assert permits.remove_document(session, again.id) == path
+    media.delete_unused_files(factory, [path, None])
     assert not (store / path).exists()
     session.rollback()
 
@@ -365,3 +376,11 @@ def test_db_refuses_bad_rows(session, bad):
     with pytest.raises(IntegrityError), session.begin_nested():
         session.add(Permit(**row))
         session.flush()
+
+
+def test_a_form_leaves_decisions_made_elsewhere_alone(session, world):
+    a = world("PTC-1")
+    one, two = (permits.save_permit(session, None, PermitInput(title=t)).id for t in "AB")
+    permits.decide(session, two, [a], ADDED)          # while the form was open
+    permits.set_added(session, a, [one], loaded=[])
+    assert set(permits.added_to(session, a)) == {one, two}

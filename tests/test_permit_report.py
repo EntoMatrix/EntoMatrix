@@ -94,3 +94,14 @@ def test_the_file_name_is_safe_and_never_reused(tmp_path):
     two = permit_report.write(b"y", "Alps: 2024/a", folder=tmp_path / "new", now=now)
     assert (one.name, two.name) == ("Alps 2024 a 2026-12-25.xlsx", "Alps 2024 a 2026-12-25 (2).xlsx")
     assert one.read_bytes() == b"x"
+
+
+def test_confidential_people_are_not_named(session, permit):
+    permits.save_permit(session, permit.id, PermitInput(title="P", people=[
+        persons.get_or_create_person(session, full_name=n).id for n in ("Ann Holder", "Con Fidential")]))
+    session.expire_all()
+
+    def people(**kw):
+        return dict(r[:2] for r in _sheets(session, permit, **kw)[1]["Overview"])["people"]
+    assert people() == "Ann Holder | (1 confidential, not named)"
+    assert people(include_confidential=True) == "Ann Holder | Con Fidential"

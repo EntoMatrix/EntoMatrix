@@ -233,7 +233,9 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
     def names(ids):
         return ", ".join(index[i].scientific_name for i in ids) or None
 
-    people = [p.person.full_name for p in permit.people]
+    people = [p.person.full_name for p in permit.people if with_hidden or not p.person.confidential]
+    if kept_back := len(permit.people) - len(people):
+        people.append(f"({kept_back} confidential, not named)")
     n = lambda es: f"{sum(e.facts.count for e in es)} in {len(es)} row{'s' * (len(es) != 1)}"  # noqa: E731
     if not hidden:
         private = "no confidential specimens"

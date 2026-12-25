@@ -21,9 +21,9 @@ from app.models import (CollectingEvent, CollectingEventCollector, CollectionObj
                         Permit, PermitDocument, PermitPerson, PermitSpecimen,
                         PermitTaxon, Person, Taxon, TaxonDetermination)
 from app.models.base import _utcnow
-from app.models.collecting_event import PEOPLE_SEPARATOR
 from app.services import batch_ops
 from app.services import media as media_svc
+from app.services import persons
 from app.services import taxa as taxa_svc
 from app.services.dates import day_span
 from app.services.permit_area import area_for
@@ -437,6 +437,12 @@ class Checker:
             for n, f in enumerate(rows, start=1):
                 if by_user:
                     state, why = IN, misfits(c, f, self.tree)
+                    if c.mode == AUTO:          # there, time frame and people are conditions
+                        for one, text in ((_judge_date, "Outside the time frame"),
+                                          (_judge_people, "Not one of the collectors")):
+                            verdict, doubt = one(c, f)
+                            if verdict != IN:
+                                why.append(text if verdict == OUT else doubt)
                     why = [w for w in why if w not in _NOT_ENTERED]
                 else:
                     state, why = judge(c, f, self.tree)
@@ -456,10 +462,9 @@ class Checker:
 
 def people_ids(session: Session, text: str | None) -> frozenset[int]:
     """The persons of a recordedBy text; -1 for a name that is not in the database (yet)."""
-    names = [n for n in (p.strip() for p in (text or "").split(PEOPLE_SEPARATOR.strip())) if n]
-    known = dict(session.query(Person.full_name, Person.id).filter(
-        Person.full_name.in_([*names, text or ""])))
-    return frozenset({known[text]} if text in known else {known.get(n, -1) for n in names})
+    names = persons.split_people(session, text)
+    known = dict(session.query(Person.full_name, Person.id).filter(Person.full_name.in_(names)))
+    return frozenset(known.get(n, -1) for n in names)
 
 
 def permits_of(session: Session, co_id: int) -> list[tuple[Conditions, Entry]]:
@@ -587,12 +592,13 @@ def added_to(session: Session, co_id: int) -> list[int]:
         collection_object_id=co_id, decision=ADDED).order_by(PermitSpecimen.permit_id)]
 
 
-def set_added(session: Session, co_id: int, permit_ids) -> None:
-    """Make ``permit_ids`` exactly the permits this specimen is added to."""
-    before = set(added_to(session, co_id))
-    for permit_id in before - set(permit_ids):
+def set_added(session: Session, co_id: int, permit_ids, *, loaded) -> None:
+    """Store what the user changed in a form that was opened with the permits ``loaded``.
+    Decisions made elsewhere while it was open stay as they are."""
+    now, loaded, before = set(permit_ids), set(loaded), set(added_to(session, co_id))
+    for permit_id in (loaded - now) & before:
         decide(session, permit_id, [co_id], None)
-    for permit_id in set(permit_ids) - before:
+    for permit_id in now - loaded - before:
         decide(session, permit_id, [co_id], ADDED)
 
 

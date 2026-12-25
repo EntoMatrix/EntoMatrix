@@ -47,7 +47,8 @@ def build_permit_field(session_factory, *, lockable: bool = False, initial=()) -
             with lock_btn:
                 tip = ui.tooltip("")
             box.on("click", lambda: lock[0] and shake(lock_btn))
-    select.set_value([i for i in initial if i in select.options])
+    loaded = [i for i in initial if i in select.options]
+    select.set_value(loaded)
 
     def _show() -> None:
         box.set_visibility(bool(select.options))
@@ -92,6 +93,7 @@ def build_permit_field(session_factory, *, lockable: bool = False, initial=()) -
     _show()
     ui.timer(2.0, refresh)
     return {
+        "loaded": loaded,           # what the form was opened with (permits.set_added)
         "get_ids": lambda: list(select.value or []),
         "reset": reset,
         "refresh": refresh,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -79,19 +79,26 @@ def get_or_create_person(
     return create_person(session, full_name=full_name)
 
 
-def resolve_people(session: Session, value: str | None) -> list[Person]:
-    """The persons named in a recordedBy text ("A | B"), created where unknown, each once.
+def split_people(session: Session, value: str | None) -> list[str]:
+    """The names in a recordedBy text ("A | B"), each once.
 
-    A text that is exactly one known person's name is that person, even with a "|" in it:
-    splitting an entry the user already has would leave its confidential flag behind."""
-    value = (value or "").strip()
-    if not value:
-        return []
-    known = session.query(Person).filter_by(full_name=value).first()
-    if known:
-        return [known]
-    names = dict.fromkeys(n for n in (p.strip() for p in value.split("|")) if n)
-    return [get_or_create_person(session, full_name=n) for n in names]
+    A known person whose own name has a "|" in it stays whole, also beside others: splitting
+    an entry the user already has would leave its confidential flag behind."""
+    parts = [p for p in (p.strip() for p in (value or "").split("|")) if p]
+    with_bar = {tuple(p.strip() for p in name.split("|")): name for name in session.scalars(
+        select(Person.full_name).where(Person.full_name.contains("|")))} if len(parts) > 1 else {}
+    names, i = [], 0
+    while i < len(parts):
+        length = next((n for n in range(len(parts) - i, 1, -1)
+                       if tuple(parts[i:i + n]) in with_bar), 1)
+        names.append(with_bar[tuple(parts[i:i + length])] if length > 1 else parts[i])
+        i += length
+    return list(dict.fromkeys(names))
+
+
+def resolve_people(session: Session, value: str | None) -> list[Person]:
+    """The persons named in a recordedBy text, created where unknown."""
+    return [get_or_create_person(session, full_name=n) for n in split_people(session, value)]
 
 
 def recorded_by_ids(session: Session, value: str | None) -> dict:
@@ -222,6 +229,17 @@ def merge_persons(session: Session, keep_id: int, absorb_id: int) -> None:
             text(f'UPDATE "{table}" SET "{col}" = :keep WHERE "{col}" = :absorb'),
             {"keep": keep_id, "absorb": absorb_id},
         )
+
+    # Close the gaps the dropped places left: the identical-event match counts 2, 3, …
+    last, position = None, 0
+    for row_id, event_id, old in session.execute(text(
+            "SELECT id, collecting_event_id, position FROM collecting_event_collector "
+            "ORDER BY collecting_event_id, position")).fetchall():
+        position = position + 1 if event_id == last else 2
+        last = event_id
+        if position != old:
+            session.execute(text("UPDATE collecting_event_collector SET position = :p "
+                                 "WHERE id = :id"), {"p": position, "id": row_id})
 
     session.flush()
     session.expire_all()      # written past the ORM: a loaded event would keep the old names

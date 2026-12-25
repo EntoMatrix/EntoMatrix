@@ -862,7 +862,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         # new determiner name) are applied in the SAME transaction, so the
                         # card saves atomically or not at all.
                         id_state["commit"](s)
-                        permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"]())
+                        permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"](),
+                                              loaded=spec["permit_field"]["loaded"])
                         _assoc_commit(s)
                         _sub["ls"]["commit"](s, co_id)
                         _sub["ext"]["commit"](s, co_id)
@@ -889,8 +890,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             # "Save failed" (which would prompt a duplicate re-save). #59
             # Bytes are unlinked only now, after the commit succeeded — a rolled-back save
             # must never destroy a still-referenced file (#63).
-            for _rel in _media_orphans:
-                media_svc.delete_stored_file(_rel)
+            media_svc.delete_unused_files(session_factory, _media_orphans)
             ui.notify("Changes saved.", type="positive")
             if on_saved:
                 on_saved()
