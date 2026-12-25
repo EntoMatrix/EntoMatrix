@@ -155,21 +155,21 @@ def test_identification_fields_arrive_and_can_be_edited(page):
     box.get_by_label("dateIdentified").fill("2024-05-06")
     box.get_by_label("remarks").fill("worn")
     box.get_by_role("button", name="Add identification").click()
-    row = box.locator(".tw-result").first
+    row = box.locator(".added").first
     expect(row).to_contain_text("Otiorhynchus")
     det = _dets(page)[0]
     assert (det["identification_qualifier"], det["date_identified"],
             det["identification_remarks"]) == ("cf.", "2024-05-06", "worn")
 
     box.locator("button", has_text="edit").first.click()
-    remarks = box.get_by_label("remarks").first            # the row's own form comes first
+    remarks = box.get_by_label("remarks").last             # the row's own form, below the new one
     expect(box.get_by_label("remarks")).to_have_count(2)
     expect(remarks).to_have_value("worn")
     expect(box.get_by_text("Edit identification")).to_be_visible()
     expect(box.get_by_text("New identification")).to_be_visible()
     remarks.fill("very worn")
     box.get_by_role("button", name="Save").click()
-    expect(box.get_by_label("remarks").first).to_be_hidden()
+    expect(box.get_by_label("remarks").last).to_be_hidden()
     page.get_by_role("button", name="dump").click()
     expect(page.locator("#out")).to_contain_text("very worn")
 

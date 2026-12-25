@@ -22,7 +22,7 @@ import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
 from app.services.label_text import format_event_preview_html
-from app.ui.added_rows import added_list, added_row, added_text, taxon_html
+from app.ui.added_rows import added_list, added_pill, added_row, added_text, taxon_html
 from app.ui.card_heading import card_heading
 from app.ui.live_select import set_options_if_changed
 from app.ui.association_entry import build_association_entry
@@ -579,7 +579,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Clear staged associations")
             ui.separator()
-            assoc_list_col = added_list()
 
             entry = build_association_entry(
                 _sf, codes=bio_codes, on_add=lambda: _add_assoc())
@@ -635,15 +634,18 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         "biological association or clear it.", "clear": entry["clear"],
                         "field": "Relationship" if what == "Relationship" else "Type plant"}
 
+            assoc_list_col = added_list()
+
             def _refresh_assoc_list():
                 assoc_list_col.clear()
                 assoc_list_col.set_visibility(bool(bio_state["associations"]))
                 with assoc_list_col:
                     for i, a in enumerate(bio_state["associations"]):
-                        with added_row():
-                            ui.icon("eco", size="22px")
-                            added_text(taxon_html(_sf, a["taxon_id"], a.get("qualifier"),
-                                                  a["taxon_label"]), above=a["rel_name"])
+                        with added_row("line"):
+                            with added_pill():
+                                ui.icon("eco", size="20px")
+                                added_text(taxon_html(_sf, a["taxon_id"], a.get("qualifier"),
+                                                      a["taxon_label"]), lead=a["rel_name"])
                             # Per-association staged external link + media
                             # (committed on Save).
                             a.setdefault("media_items", [])

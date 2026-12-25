@@ -702,10 +702,12 @@ def test_what_is_added_stands_out_with_the_current_identification_on_top(open_pa
     expect(rows).to_contain_text(["2020-05-01", "1987"])         # entered second, but current
     expect(rows.first).to_have_class(re.compile("added--current"))
     expect(rows.first.locator("i:not(.q-icon)")).to_have_text("Otiorhynchus")
+    add = page.get_by_role("button", name="Add identification")
+    assert rows.first.bounding_box()["y"] > add.bounding_box()["y"]        # below the input
     rows.nth(1).get_by_role("button", name="Set current").click()
     expect(rows).to_contain_text(["1987", "2020-05-01"])
     rows.nth(1).get_by_role("button", name="Edit identification").click()
-    expect(date.filter(visible=True).first).to_have_value("2020-05-01")    # the row clicked
+    expect(date.filter(visible=True).last).to_have_value("2020-05-01")    # the row clicked
     page.get_by_role("button", name="Delete").filter(visible=True).click()
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text("1987")
@@ -716,6 +718,8 @@ def test_what_is_added_stands_out_with_the_current_identification_on_top(open_pa
     page.get_by_role("button", name="Add association").click()
     plant = rows.filter(has_text="collected from")
     expect(plant.locator("i:not(.q-icon)")).to_have_text("Fagus")
+    entry = page.get_by_role("button", name="Add association")
+    assert plant.bounding_box()["y"] > entry.bounding_box()["y"]           # below the input
     plant.get_by_role("button", name="Remove association").click()
     expect(plant).to_have_count(0)
 

@@ -28,7 +28,7 @@ from datetime import date
 
 from nicegui import ui
 
-from app.ui.added_rows import added_list, added_row, added_text
+from app.ui.added_rows import added_list, added_pill, added_row, added_text
 from app.ui.type_status_field import build_type_status_field
 
 from app.models import Taxon
@@ -308,8 +308,6 @@ def build_identification_list(
 
     # ── Render ────────────────────────────────────────────────────────────────
 
-    list_col = added_list()
-
     def _refresh() -> None:
         nonlocal _dets
         if _persist:
@@ -355,25 +353,26 @@ def build_identification_list(
         with ui.element("div").classes("w-full"):
             # ── info row ──────────────────────────────────────────────────
             with added_row("current" if d["is_current"] else "earlier"):
-                if d["is_current"]:
-                    is_auto = (
-                        _auto_tid[0] is not None
-                        and d["taxon_id"] == _auto_tid[0]
-                    )
-                    ui.icon("check_circle", size="24px").tooltip("Current identification")
-                    if is_auto:
-                        (
-                            ui.icon("auto_fix_high", size="sm")
-                            .classes("auto-changed")
-                            .tooltip(
-                                "Automatically selected — most recent dateIdentified. "
-                                "Click 'Set current' on another row to override."
-                            )
+                with added_pill():
+                    if d["is_current"]:
+                        is_auto = (
+                            _auto_tid[0] is not None
+                            and d["taxon_id"] == _auto_tid[0]
                         )
-                else:
-                    ui.icon("history", size="18px").tooltip("Earlier identification")
+                        ui.icon("check_circle", size="24px").tooltip("Current identification")
+                        if is_auto:
+                            (
+                                ui.icon("auto_fix_high", size="sm")
+                                .classes("auto-changed")
+                                .tooltip(
+                                    "Automatically selected — most recent dateIdentified. "
+                                    "Click 'Set current' on another row to override."
+                                )
+                            )
+                    else:
+                        ui.icon("history", size="18px").tooltip("Earlier identification")
 
-                added_text(chip_html, below=" · ".join(meta_parts))
+                    added_text(chip_html, note=" · ".join(meta_parts))
 
                 if not d["is_current"]:
                     def _do_set_current(_=None, det=d, ix=idx):
@@ -678,7 +677,7 @@ def build_identification_list(
     with _add["last_row"]:
         boxed_button("Add identification", "add", _do_add)
 
-    # Initial render
+    list_col = added_list()             # below the input, the current one on top
     _refresh()
 
     # ── State interface ───────────────────────────────────────────────────────

@@ -409,17 +409,17 @@ an `identifiedBy` input — only to read-only display of a resolved person name.
 ### Added entries (`added_rows.py`)
 
 What has been added to a record (identifications, biological associations; Digitize and
-Records) is a **band**: no frame, from edge to edge of the card, directly under its title and
-above the form for the next one. Form sections are framed boxes set into the card, so the two
-cannot be mistaken for each other; a framed green box was tried and read as one more section
-to fill in.
+Records) is an **outlined pill with a faint fill**, below the form that adds it, so a new one
+appears next to what was just typed.
 
-- Added entry: light green band. **Current identification: on top, solid green, larger.**
-  Earlier identifications: thin grey bands below it, with "Set current".
-- Names are written as everywhere (`render_full_name`): italic, author upright. Relationship
-  above the name, "det. …", date and sex below it.
-- Build with `added_list` (directly after the card's `ui.separator()`, which it replaces),
-  `added_row`, `added_text`.
+- Association: green, the whole line, with its buttons inside; relationship and name on one line.
+- **Current identification: first, blue, larger, thicker outline.** Earlier ones below it: thin
+  grey outline, no fill, with "Set current". Their buttons stand outside, at the right edge. Blue is the specimen's, green the plants'.
+- Names are written as everywhere (`render_full_name`): italic, author upright. "det. …", date
+  and sex below the name.
+- Tried and rejected: a framed box (reads as one more section to fill in), a solid band across
+  the card (too loud).
+- Build with `added_list` (after the form), `added_row`, `added_pill`, `added_text`.
 
 ### New-entry badge standard
 
