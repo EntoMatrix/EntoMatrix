@@ -82,3 +82,62 @@ def test_what_is_entered_but_not_added_is_saved_too(world):  # noqa: F811
     # Neither has a date: the one just entered is the newer one.
     assert _names(engine)[1:] == [("Carabusa auronitens Fabricius, 1792", 1)]
     assert [current for _, current in _names(engine)] == [0, 1]
+
+
+def _enter(page, name, date=""):
+    page.get_by_placeholder("Enter genus").filter(visible=True).fill(name)
+    page.locator(".tw-dropdown-item:visible").first.click()
+    page.get_by_label("dateIdentified", exact=True).filter(visible=True).first.fill(date)
+
+
+def test_a_failed_save_can_be_repeated(world):  # noqa: F811
+    page, engine, _ = world
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO biological_relationship (name, created_at, updated_at) "
+                       "SELECT 'found with', '2026-01-01T00:00:00', '2026-01-01T00:00:00'"))
+    _edit_first(page)
+    page.get_by_role("button", name="Remove identification").click()
+    _enter(page, "Carabusa auronitens")
+    page.get_by_label("Relationship").filter(visible=True).click()
+    page.locator(".pf-item:visible").filter(has_text="found with").click()
+    page.get_by_text("Show animals too").click()
+    page.get_by_placeholder("Type").filter(visible=True).last.fill("Otiora")
+    page.locator(".tw-dropdown-item:visible").first.click()
+    latitude = page.get_by_label("latitude").filter(visible=True)
+    latitude.fill("48x")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_text("Save failed")).to_be_visible()
+    latitude.fill("48.1")
+    _saved(page)
+    assert _names(engine) == [("Carabusa auronitens Fabricius, 1792", 1)]
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM biological_association")).scalar() == 1
+
+
+def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F811
+    page, engine, _ = world
+    with engine.begin() as c:                    # an older one, chosen as current by hand
+        c.execute(text(
+            'INSERT INTO taxon_determination (collection_object_id, taxon_id, is_current, '
+            '"dwc:dateIdentified", "dwc:verbatimIdentification", created_at, updated_at) '
+            "SELECT collection_object_id, taxon_id, 0, '2021', 'Newer L., 1758', created_at, "
+            "updated_at FROM taxon_determination WHERE collection_object_id = 5"))
+    _edit_first(page)
+    page.get_by_role("button", name="Edit identification").first.click()
+    form = page.locator(".added-edit").filter(visible=True)
+    expect(form).to_be_visible()
+    form.get_by_label("remarks").fill("seen")
+    _enter(page, "Carabusa auronitens", "1990")
+    _saved(page)
+    assert [current for _, current in _names(engine)] == [1, 0, 0]
+    with engine.connect() as c:
+        assert c.execute(text('SELECT "dwc:identificationRemarks" FROM taxon_determination '
+                              "WHERE collection_object_id = 5 ORDER BY id")).scalars().first() == "seen"
+
+    # An edit without a taxon stops the save, and stays in its form.
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Edit identification").first.click()
+    form.locator(".tw-clear-btn").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_text("Choose a taxon for the identification you are editing")).to_be_visible()
+    expect(form).to_be_visible()

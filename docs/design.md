@@ -612,7 +612,8 @@ dialogs would otherwise be the first to say.
      `(lat, lon, date)` triple and dropped by the cross-tab refresher `digitize_checks`.
 - **In a narrow window** what the button already says (`at_button`) is left out of the bar.
 - **Nothing entered is dropped**, in Records too. Save adds complete entries first
-  (`_add_entered`) and refuses half-filled ones; the Mounting Save does the same for an association
+  (`_add_entered`), takes over changes in an open "Edit identification", and refuses
+  half-filled ones. A `commit` never changes the staged list: a failed save is repeated with it; the Mounting Save does the same for an association
   (`confirm_pending`).
 
 ### Collecting event form (`collecting_event_form.py`) and starting from an existing record

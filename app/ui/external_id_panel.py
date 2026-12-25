@@ -177,12 +177,10 @@ def build_external_id_button(
         if deferred:
             for eid in _pending_delete:
                 ext_svc.delete_identifier(session, eid)
-            _pending_delete.clear()
             for value in _pending_add:
                 ext_svc.add_identifier(session, target_kind=target_kind,
                                        target_id=target_id, value=value)
-            _pending_add.clear()
-            return
+            return              # both kept: the save may still fail and be repeated
         for it in staged_items:
             ext_svc.add_identifier(session, target_kind=target_kind, target_id=target_id,
                                    value=it["value"])

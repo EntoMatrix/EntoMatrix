@@ -183,9 +183,7 @@ def build_life_stage_button(
         if deferred:
             for rid in _pending_delete:
                 ls_svc.delete_life_stage(session, rid)
-            _pending_delete.clear()
-            items = list(_pending_add)
-            _pending_add.clear()
+            items = _pending_add        # both kept: the save may still fail and be repeated
         for it in items:
             ls_svc.add_life_stage(session, collection_object_id=target_id,
                                   life_stage=it["life_stage"], basis_of_record=it["basis_of_record"],

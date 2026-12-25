@@ -626,6 +626,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     what, text = "Associated taxon", "The associated taxon is still importing"
                 elif rel and not taxon:
                     what, text = "Associated taxon", "Associated taxon is missing"
+                elif not rel and bio_obj_state["unpicked"]() and not taxon:
+                    what, text = "Associated taxon", "Associated taxon is not chosen from the list"
                 elif not rel and (taxon or bio_qual["get_value"]()):
                     what, text = "Relationship", "Relationship is missing"
                 else:
@@ -945,8 +947,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         def _add_entered() -> bool:
             """Add the complete entries still in their forms, so Save never drops one.
             False if one could not be added (it has said why)."""
-            if (_mode_state["value"] != "mounting" and det_state["has_pending"]()
-                    and not det_state["add_pending"]()):
+            if _mode_state["value"] != "mounting" and not det_state[
+                    "add_pending" if det_state["has_pending"]() else "finish_edits"]():
                 return False
             return not rel_field["get_value"]() or _add_assoc()
 
