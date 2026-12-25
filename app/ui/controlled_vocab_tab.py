@@ -159,7 +159,8 @@ def _build_people_section(session_factory, on_changed) -> None:
                 {"name": "full", "label": "Full name", "field": "full", "align": "left", "sortable": True},
                 {"name": "abbr", "label": "Abbreviated name", "field": "abbr", "align": "left"},
                 {"name": "orcid", "label": "ORCID", "field": "orcid", "align": "left"},
-                {"name": "privacy", "label": "Export", "field": "privacy", "align": "center"}])
+                {"name": "privacy", "label": "Export", "field": "privacy", "align": "center",
+                 "search": False}])
         table.add_slot("body-cell-privacy", _EXPORT_CELL)
         table.on("edit", lambda e: open_entry(e.args))
         table.on("merge", lambda e: open_merge(e.args))

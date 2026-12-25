@@ -18,6 +18,11 @@ _PAGE = 50          # rows shown at once; the filter searches all of them
 _ORANGE = "#f97316"
 
 
+# Only what can be read in the table: a column with ``"search": False`` shows a symbol.
+_FILTER = """(rows, terms, cols) => rows.filter(r => cols.some(c => c.search !== false &&
+    String(r[c.field] ?? '').toLowerCase().includes(String(terms).toLowerCase())))"""
+
+
 def vocab_list(title: str, help_text: str, add_label: str, *, columns: list[dict],
                load_rows: Callable[[], list[dict]], actions: str, on_add: Callable) -> tuple:
     """Heading with "Add …", filter and table, into the current card. ``actions`` are the
@@ -36,6 +41,8 @@ def vocab_list(title: str, help_text: str, add_label: str, *, columns: list[dict
                                          "align": "right"}],
                      rows=rows, row_key="id", pagination=_PAGE) \
         .classes("w-full mt-1").props("flat dense wrap-cells hide-pagination")
+    table.props[":filter-method"] = _FILTER
+    table.props["rows-per-page-options"] = [_PAGE]      # one choice = no menu
     table.bind_filter_from(search, "value", backward=lambda v: v or "")
     table.add_slot("body-cell-actions", f'<q-td :props="props" class="whitespace-nowrap">{actions}</q-td>')
 

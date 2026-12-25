@@ -115,6 +115,9 @@ def test_people_add_edit_merge_delete(world):
     dialog.get_by_role("button", name="Agreed to be named").click()
     name.press("Enter")
     expect(page.get_by_text("Person added")).to_be_visible()
+    page.get_by_placeholder("Filter…").filter(visible=True).fill("con")
+    expect(page.get_by_text("No matching records")).to_be_visible()     # not the hidden "consent"
+    expect(page.get_by_text("Records per page")).to_have_count(0)
     # 63 people on two pages: the filter searches them all
     page.get_by_placeholder("Filter…").filter(visible=True).fill("zoe")
     expect(_row(page, "Zoe New")).to_contain_text("lock_open")
