@@ -1,0 +1,195 @@
+"""Controlled Vocabularies in a real browser, on a small database made for the test."""
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.models import Country, Person, Preparation, Repository
+from app.services import events, persons
+
+REPO = Path(__file__).resolve().parents[1]
+NOW = "2026-01-01T00:00:00"
+
+_SERVER = """
+import sys
+from nicegui import ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app import config
+config._instance = config.AppConfig(tw_token='t')
+from app.ui import dialog_keys, form_section, ready_button, step_keys, theme_tokens
+from app.ui.controlled_vocab_tab import build_controlled_vocab_tab
+factory = sessionmaker(create_engine(sys.argv[2]))
+
+@ui.page('/')
+def page(dark: bool = False):
+    ui.dark_mode(dark)
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    for css in (form_section.CSS, ready_button.CSS, step_keys.HEAD_HTML, dialog_keys.HEAD_HTML):
+        ui.add_head_html(css)
+    ui.add_head_html('<style>body{background:var(--tp-base-background)}.q-card{background:var(--tp-base-foreground)}'
+                     '.section-label{font-size:.75rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}</style>')
+    ui.query('body').classes('dark' if dark else '')
+    build_controlled_vocab_tab(factory)
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture
+def world(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        s.query(Repository).update({"is_default": 0})
+        s.add(Repository(collection_full_name="Own", collection_code="OWN", is_default=1,
+                         created_at=NOW, updated_at=NOW))
+        events.create_collecting_event(s, event_date="2024-06-15", locality="Here",
+                                       **persons.recorded_by_ids(s, "Ann Holder"))
+        persons.create_person(s, full_name="A. Holder", abbreviated_name="A.H.")
+        for i in range(60):
+            persons.create_person(s, full_name=f"Person {i:02}")
+        for name, code in (("Austria", None), ("Austria", "AT"), ("Germany", "DE")):
+            s.add(Country(name=name, iso_code=code, created_at=NOW, updated_at=NOW))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url], cwd=REPO,
+                            stdout=subprocess.DEVNULL, stderr=(tmp_path / "log").open("w"))
+    try:
+        for _ in range(150):
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chromium")
+            page = browser.new_page(viewport={"width": 1200, "height": 900})
+            page.set_default_timeout(8000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{port}")
+            expect(page.get_by_role("button", name="Add person")).to_be_visible()
+            yield page, engine
+            browser.close()
+            assert errors == []
+            assert "Traceback" not in (tmp_path / "log").read_text()
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+def _row(page, text):
+    return page.locator("tbody tr").filter(has_text=text, visible=True)
+
+
+def _tab(page, name):
+    page.get_by_role("tab", name=name, exact=True).click()
+
+
+def test_people_add_edit_merge_delete(world):
+    page, engine = world
+    page.get_by_role("button", name="Add person").click()
+    dialog = page.get_by_role("dialog")
+    name = dialog.get_by_label("Full name *")
+    expect(name).to_be_focused()
+    page.keyboard.press("Enter")                            # nothing entered: stays open
+    page.wait_for_timeout(900)          # dialog_keys: no second Enter within 0.8 s
+    expect(dialog.get_by_text("A name is needed")).to_be_visible()
+    name.fill("Zoe New")
+    expect(dialog.get_by_text("A name is needed")).to_be_hidden()
+    dialog.get_by_role("button", name="Agreed to be named").click()
+    name.press("Enter")
+    expect(page.get_by_text("Person added")).to_be_visible()
+    # 63 people on two pages: the filter searches them all
+    page.get_by_placeholder("Filter…").filter(visible=True).fill("zoe")
+    expect(_row(page, "Zoe New")).to_contain_text("lock_open")
+    _row(page, "Zoe New").get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_text("Asked, and agreed")).to_be_visible()
+    dialog.get_by_role("button", name="Confidential").click()
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Person saved")).to_be_visible()
+    with Session(engine) as s:
+        zoe = s.query(Person).filter_by(full_name="Zoe New").one()
+        assert (zoe.confidential, zoe.consent_approved) == (1, 0)
+
+    page.get_by_placeholder("Filter…").filter(visible=True).fill("holder")
+    _row(page, "Ann Holder").get_by_role("button", name="Merge").click()
+    merge = dialog.get_by_role("button", name="Merge", exact=True)
+    expect(merge).to_be_disabled()                          # nobody is pre-selected
+    dialog.get_by_text("A. Holder · A.H.").click()
+    expect(dialog.get_by_text("1 record will change to it")).to_be_visible()
+    dialog.get_by_role("button", name="Swap").click()
+    expect(dialog.get_by_text("No record uses the deleted entry")).to_be_visible()
+    dialog.get_by_role("button", name="Swap").click()
+    merge.click()
+    expect(_row(page, "Ann Holder")).to_have_count(0)
+    _row(page, "A. Holder").get_by_role("button", name="Delete").click()
+    expect(page.get_by_text("still used")).to_be_visible()
+    expect(_row(page, "A. Holder")).to_have_count(1)
+
+
+def test_collections_share_one_form(world):
+    page, engine = world
+    _tab(page, "Collections / Institutions")
+    _row(page, "Own").get_by_role("button", name="Edit").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_text("takes its numbers from the reserved")).to_be_visible()
+    expect(dialog.get_by_label("Catalog number prefix")).to_be_hidden()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Add collection").click()
+    expect(dialog.get_by_label("Collection name *")).to_have_value("")
+    dialog.get_by_label("Collection name *").fill("Museum")
+    dialog.get_by_label("Catalog number prefix").fill("MUS-")
+    dialog.get_by_label("TW collection id").fill("seven")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("TW collection id must be a number")).to_be_visible()
+    dialog.get_by_label("TW collection id").fill("7")
+    dialog.get_by_role("button", name="Save").click()
+    expect(_row(page, "MUS-")).to_be_visible()
+    with Session(engine) as s:
+        museum = s.query(Repository).filter_by(collection_full_name="Museum").one()
+        assert (museum.taxonworks_collection_id, museum.catalog_number_prefix, museum.is_default) == (7, "MUS-", 0)
+
+
+def test_values_with_code_and_default(world):
+    page, engine = world
+    _tab(page, "Countries")
+    page.get_by_role("button", name="Add country").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Name *")).to_be_focused()
+    dialog.get_by_label("Name *").fill("Italy")
+    dialog.get_by_label("ISO code").fill("IT")
+    page.keyboard.press("Enter")
+    expect(_row(page, "Italy")).to_contain_text("IT")
+    # "Austria" without a code goes into the one with a code
+    _row(page, "Austria").filter(has_not_text="AT").get_by_role("button", name="Merge").click()
+    expect(dialog.get_by_role("button", name="Merge", exact=True)).to_be_enabled()
+    dialog.get_by_role("button", name="Merge", exact=True).click()
+    expect(_row(page, "Austria")).to_have_count(1)
+    with Session(engine) as s:
+        assert [c.iso_code for c in s.query(Country).filter_by(name="Austria")] == ["AT"]
+        default = s.query(Preparation).filter_by(is_default=1).one_or_none()
+        other = s.query(Preparation).filter_by(is_default=0).first()
+        other_name = other.name if other else None
+    _tab(page, "Preparations")
+    if other_name:
+        _row(page, other_name).first.get_by_role("button").first.click()
+        expect(page.get_by_text("Value for new specimens updated")).to_be_visible()
+        with Session(engine) as s:
+            assert s.query(Preparation).filter_by(is_default=1).one().name == other_name
+    assert default is None or default.name != other_name

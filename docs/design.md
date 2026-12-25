@@ -1424,6 +1424,16 @@ Build constraint, learned the hard way:
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
 
+**One list, one form, one merge window (#184, the pattern for the other windows).** Owner:
+`app/ui/vocab_windows.py`. `vocab_list`: heading, filter and "Add …" in one row, 50 rows a page;
+the filter searches all of them. `build_entry_window`: the same window adds and edits; a section
+passes only its fields (framed sections, `text_field`), what they show and what is saved. The
+required name is outlined in red and named beside Save until it is filled in; the cursor starts
+there, Enter saves. `build_merge_window`: what is deleted, what is kept, how many records
+change. The list is redrawn only when its rows changed, or it would jump back to page 1 every
+two seconds. *Tags & data attributes* and *Biological relationships* (`tw_vocab_section.py`) do
+not use it yet.
+
 ### Form cards, headings and sections
 
 The look of the collecting event form is the look of every data-entry form (Digitize, its
