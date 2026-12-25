@@ -387,46 +387,36 @@ def _locked(page):
     return page.locator(".field-locked:visible")
 
 
-def test_reuse_last_links_the_same_event_and_refills_the_name(open_page, server):
+def test_nothing_is_carried_over_and_an_event_can_be_reused(open_page, server):
     page = open_page("normal")
-    last = page.locator(".reuse-last:visible")
-    expect(last).to_have_count(0)
     page.get_by_role("button", name="To visiting").click()
     before = _rows(server, "SELECT count(*) FROM collecting_event")[0][0]
     _choose_collection(page)
-    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
-    page.get_by_label("catalogNumber").filter(visible=True).press_sequentially("R-1")
-    _pick_taxon(page, "Enter genus")
-    page.get_by_label("remarks", exact=True).filter(visible=True).fill("worn")
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    expect(number).to_have_value("EXM-")
+    number.press_sequentially("R-1")
     page.get_by_label("dateIdentified").filter(visible=True).fill("1987-06-05")
     page.get_by_label("municipality").fill("Mittenwald")
     page.get_by_label("eventDate", exact=True).fill("2024-06-15")
-    _button(page, "Save specimen").click()
-    page.get_by_role("button", name="Save anyway").click()
+    _save_with_name(page)
     expect(page.get_by_text("Last saved")).to_be_attached()
 
-    expect(page.get_by_label("municipality")).to_have_value("")      # nothing stays by itself
+    expect(page.get_by_label("municipality")).to_have_value("")
+    expect(page.get_by_label("dateIdentified").filter(visible=True)).to_have_value("")
     expect(page.get_by_label("Collection *")).to_be_visible()
-    expect(last).to_have_count(2)
-    expect(last.nth(0)).to_contain_text("Otiorhynchus")
-    expect(last.nth(1)).to_contain_text("Mittenwald, 2024-06-15")
-    last.nth(1).click()
+    page.get_by_role("button", name="Reuse existing event").click()
+    page.get_by_label("Search events to reuse").fill("Mittenwald")
+    page.locator(".q-menu .q-item").first.click()
     expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
-    last.nth(0).click()
-    expect(last).to_have_count(0)
-    expect(page.get_by_label("dateIdentified").filter(visible=True)).to_have_value("1987-06-05")
-    expect(page.get_by_label("remarks", exact=True).filter(visible=True)).to_have_value("")
     _choose_collection(page)
-    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
-    page.get_by_label("catalogNumber").filter(visible=True).press_sequentially("R-2")
-    _button(page, "Save specimen").click()
-    page.get_by_role("button", name="Save anyway").click()
-    expect(last).to_have_count(2)
+    expect(number).to_have_value("EXM-")
+    number.press_sequentially("R-2")
+    _save_with_name(page)
+    expect(page.get_by_label("municipality")).to_have_value("")
 
     saved = _rows(server, 'SELECT collecting_event_id FROM collection_object '
                           'WHERE "dwc:catalogNumber" IN (\'EXM-R-1\', \'EXM-R-2\')')
-    assert len(saved) == 2 and saved[0] == saved[1], _rows(
-        server, 'SELECT id, "dwc:catalogNumber", collecting_event_id FROM collection_object')
+    assert len(saved) == 2 and saved[0] == saved[1]
     assert _rows(server, "SELECT count(*) FROM collecting_event")[0][0] == before + 1
 
 
@@ -512,10 +502,12 @@ def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, serve
     page.get_by_role("button", name="Save anyway").click()
     expect(number).to_have_value("EXM-")                             # ready for the next one
 
+    status = page.get_by_text("Last saved")
+    first = status.text_content()
     _pick_taxon(page, "Enter genus")                                 # the prefix alone: no number
     _button(page, "Save specimen").click()
     page.get_by_role("button", name="Save anyway").click()
-    expect(page.locator(".reuse-last:visible")).to_have_count(2)
+    expect(status).not_to_have_text(first)
     _replace_number(page, "alt 5")                                      # a legacy number is kept
     page.get_by_role("button", name="Unlock collection").click()
     page.locator(".pf-clear-btn:visible").first.click()

@@ -43,7 +43,6 @@ from app.services.taxa import (
     compose_scientific_name,
     compose_full_name,
     format_scientific_name,
-    render_full_name_of,
     split_scientific_name_authorship,
 )
 from app.ui.taxon_search import build_taxon_search, _local_item_html
@@ -719,24 +718,6 @@ def build_identification_list(
             or bool(add_sex.value) or bool(add_type["get_value"]()) \
             or bool(add_qual["get_value"]()) or bool(add_rem.value) or bool(add_verbatim.value)
 
-    def _state_enter(det: dict) -> bool:
-        """Fill the add row from another specimen's identification `det` (a get_dets row):
-        name, qualifier, who and when. Not sex, type status or remarks: those belong to the
-        one specimen. Left in the add row, so they can be entered before it is added."""
-        with session_factory() as s:
-            taxon = s.get(Taxon, det["taxon_id"])
-            if taxon is None:
-                return False
-            html, composed = render_full_name_of(taxon), compose_full_name(s, taxon)
-        _clear_entry()
-        add_taxon_state["choose"](det["taxon_id"], html, composed)
-        add_idby_state["set_value"](det.get("identified_by"))
-        add_dtid.value = det.get("date_identified") or ""
-        add_qual["set_value"](det.get("identification_qualifier"))
-        verbatim = det.get("verbatim_identification") or ""
-        add_verbatim.value = verbatim if verbatim != composed else ""
-        return True
-
     def _state_half_entered() -> bool:
         """The add row holds something but no taxon. The user and today, as the pins put
         them in, do not count: they are defaults, not information about a specimen."""
@@ -830,7 +811,6 @@ def build_identification_list(
         "half_entered": _state_half_entered,
         "importing": _state_importing,
         "clear_entry": _clear_entry,
-        "enter": _state_enter,
         "add_pending": _do_add,
         "has_changes": _state_has_changes,
         "commit": _state_commit,

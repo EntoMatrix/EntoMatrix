@@ -1087,15 +1087,6 @@ def build_taxon_search(
 
     state["clear"] = _clear
 
-    def _choose(taxon_id: int, html_content: str, label: str) -> None:
-        """Show a taxon as chosen, as if it had been picked from the list."""
-        _enter_selected(html_content, label=label)
-        state["taxon_id"] = taxon_id
-        if on_select:
-            on_select(taxon_id)
-
-    state["choose"] = _choose
-
     if initial_taxon_id and initial_label:
         _enter_selected(_html_mod.escape(initial_label), label=initial_label)
         state["taxon_id"] = initial_taxon_id

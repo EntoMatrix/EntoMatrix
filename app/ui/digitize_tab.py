@@ -10,7 +10,6 @@ Settings live.
 """
 from __future__ import annotations
 
-from datetime import date
 
 from app.ui import step_keys
 from app.ui import dialog_keys
@@ -45,7 +44,6 @@ import app.services.media as media_svc
 import app.services.external_ids as extid_svc
 import app.services.annotations as ann_svc
 from app.services.biological import check_staged_relationships
-from app.services.taxa import render_full_name_frozen
 from app.services.validation import validate_event_fields, missing_event_fields
 
 
@@ -70,10 +68,6 @@ _RECOMMENDED_FIELDS = {
     "Recorded by": ((None, "recordedBy"),),
 }
 _REUSE_CSS = """<style>
-.reuse-last { max-width: 100%; min-width: 0; }
-.reuse-last .q-btn__content { flex-wrap: nowrap; min-width: 0; }
-.reuse-last-what { color: var(--tp-base-soft); font-weight: 400; overflow: hidden;
-                   text-overflow: ellipsis; white-space: nowrap; }
 /* empty, it would still take the card's gap */
 .ev-banner:empty { display: none; }
 .ev-chip {
@@ -119,8 +113,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
     # ── per-connection state ─────────────────────────────────────
     state = {"event_id": None, "populating": False}
-    # What "Reuse last" offers: event id and identification of the last specimen saved here.
-    _last: dict = {"event_id": None, "det": None}
     bio_state: dict = {
         "associations": [],  # list of {rel_id, rel_name, taxon_id, taxon_label}
     }
@@ -265,14 +257,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 with ui.row().classes("items-center gap-2 mb-1 w-full"):
                     card_heading("Identifications")
                     ui.space()
-                    last_det_btn = ui.button(icon="history", on_click=lambda: _reuse_last_det()) \
-                        .props("flat no-caps dense").classes("boxed-btn reuse-last") \
-                        .tooltip("Fill in name, qualifier, who and when from the last specimen "
-                                 "saved here. Not its sex, type status or remarks.")
-                    with last_det_btn:
-                        ui.label("Reuse last").classes("mx-1")
-                        last_det_name = ui.html("").classes("reuse-last-what")
-                    last_det_btn.set_visibility(False)
                     ui.button("Clear", icon="clear",
                               on_click=lambda: det_state["clear"]()) \
                         .props("flat dense no-caps size=sm") \
@@ -349,13 +333,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _search: dict = {"mode": None, "quiet": False}
             _search_btns: dict = {}
             with ui.row().classes("items-center gap-2 w-full"):
-                last_event_btn = ui.button(icon="history", on_click=lambda: _reuse_last_event()) \
-                    .props("flat no-caps dense").classes("boxed-btn reuse-last") \
-                    .tooltip("Link this specimen to the event of the last one saved here")
-                with last_event_btn:
-                    ui.label("Reuse last").classes("mx-1")
-                    last_event_what = ui.label().classes("reuse-last-what")
-                last_event_btn.set_visibility(False)
                 for _m, (_text, _icon, _tip, _) in _REUSE_MODES.items():
                     _search_btns[_m] = (
                         ui.button(_text, icon=_icon, on_click=lambda m=_m: _toggle_search(m))
@@ -910,53 +887,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _clear_event_card()
             det_state["clear"]()
 
-        def _reuse_last_event() -> None:
-            eid = _last["event_id"]
-            _use_event(eid)
-            if state["event_id"] != eid:
-                _last["event_id"] = None
-            _sync_ready()
-
-        def _reuse_last_det() -> None:
-            # Identified on the day it was entered: then this one is identified today too,
-            # also after midnight. An older date is copied as it is.
-            det = dict(_last["det"])
-            if _last["det_is_todays"]:
-                det["date_identified"] = date.today().isoformat()
-            if not det_state["enter"](det):
-                ui.notify("That taxon no longer exists.", type="warning")
-                _last["det"] = None
-            _sync_ready()
-
         def _show_locked() -> None:
             _go_to_step(0)
             ui.run_javascript(f"""setTimeout(() => getElement({_active_spec[0]["card"].id})
                 ?.$el.scrollIntoView({{block: 'nearest'}}), 50)""")
             _active_spec[0]["shake_lock"]()
-
-        def _event_label(session, eid) -> str | None:
-            """Place and date of an event in a few words; None if it is gone."""
-            ev = svc.get_event(session, eid)
-            if ev is None:
-                return None
-            place = ev.municipality or ev.locality or ev.verbatim_locality \
-                or (ev.country_obj.name if ev.country_obj else None)
-            return ", ".join(v for v in (place, ev.event_date or ev.verbatim_event_date) if v) \
-                or f"event #{eid}"
-
-        def _refresh_last() -> None:
-            """Show "Reuse last" where it can be used: the event unless it is linked already,
-            the identification while none is entered."""
-            eid, det = _last["event_id"], _last["det"]
-            label = _with_session(lambda s: _event_label(s, eid)) if eid is not None else None
-            last_event_what.set_text(label or "")
-            last_event_btn.set_visibility(bool(label) and state["event_id"] != eid)
-            if det:
-                last_det_name.set_content(render_full_name_frozen(
-                    det["verbatim_identification"], taxon_rank=det["taxon_rank"],
-                    qualifier=det["identification_qualifier"]))
-            last_det_btn.set_visibility(
-                bool(det) and not det_state["get_dets"]() and not det_state["has_pending"]())
 
         # Per-card "Clear" handlers (header buttons). Each resets only its
         # own card's uncommitted fields — used to discard a typo or a
@@ -1120,7 +1055,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                 verbatim_identification=d.get("verbatim_identification"),
                                 is_current=0,
                             )
-                        saved_id, saved_event_id = co.id, co.collecting_event_id
+                        saved_id = co.id
                         # Shared finalization seam (see finalize_specimen):
                         # Standard binds the reserved code but queues no
                         # labels — the identifier is pre-printed and pinned
@@ -1186,8 +1121,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_ls["clear"](); spec_ls_v["clear"]()
             spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
             event_media["clear"]()
-            _last.update(event_id=saved_event_id, det=cur_det, det_is_todays=(
-                cur_det["date_identified"] == date.today().isoformat()))
             _refresh_table()
             active["sync_lock"]()               # a collection that was new now has its row
             _clear_after_save()
@@ -1423,7 +1356,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 [] if state["event_id"] is not None else
                 [field for label in recommended for key, field in _RECOMMENDED_FIELDS[label]
                  if key is None or values.get(key) in (None, "")])
-            _refresh_last()
             if is_mounting:
                 return
             locked = _active_spec[0]["locked_collection"]()

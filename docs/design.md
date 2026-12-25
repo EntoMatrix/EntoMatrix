@@ -588,16 +588,15 @@ field is visible until one is clicked; clicking the active one again closes it.
 
 | Button | Searches | A pick |
 |---|---|---|
-| Reuse last *place, date* | – (one click) | links the event of the last specimen saved in this window; hidden until there is one |
 | Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
 | Detach and copy | events | everything copied into a new, editable event; search closes |
 | Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
 
-**Reuse last replaces "Keep event" / "Keep determination"** (`_last`). Nothing is carried over
-by itself: a forgotten checkbox produced wrong records, and "Keep event" saved a second,
-identical event for every further specimen. The Identifications card has the same button: it
-fills the add row with name, qualifier, who and when, never sex, type status or remarks, which
-belong to one specimen. Today's date stays today's; an older date is copied.
+**Nothing is carried over to the next specimen by itself**, except a locked collection. "Keep event"
+and "Keep determination" are gone: a forgotten checkbox produced wrong records, and "Keep event"
+saved a second, identical event for every further specimen. A "Reuse last" button was tried and
+removed again (December 2026): for the identification it easily copies a wrong date, for the event
+"Reuse existing event" does the same, with the newest events first.
 
 **The one lock: the collection** ("Digitize other Collection", `specimen_form` `_lock`). Locked =
 read-only, tinted, blue frame (`.field-locked`), and "Locked: *name*" beside Save. The lock sits
