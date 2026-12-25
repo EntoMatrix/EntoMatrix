@@ -86,9 +86,14 @@ def catalog_number_taken(session: Session, repository_id: int, catalog_number: s
         CollectionObject.catalog_number == catalog_number).first() is not None
 
 
-def next_catalog_number(session: Session, repository_id: int, stem: str) -> str | None:
+def next_catalog_number(session: Session, repository_id: int, stem: str, *,
+                        strict: bool = False) -> tuple[str, str] | None:
     """One higher than the number of the specimen entered last in this collection, among the
-    numbers that start with ``stem`` ("MHC-0045" → "MHC-0046"); None if there is none.
+    numbers that start with ``stem``: ("MHC-", "MHC-0046") after "MHC-0045", the first being
+    what the numbers of that series start with. None if there is none.
+
+    ``strict``: nothing but digits may follow the stem, so that a single legacy number
+    ("MHC-old-5", or "alt 5" with an empty stem) does not lead a running series astray.
 
     The last one, not the highest: a mistyped 99999 must not lead every later number astray.
     The result can therefore be taken already; the caller has to say so, never skip ahead."""
@@ -100,8 +105,9 @@ def next_catalog_number(session: Session, repository_id: int, stem: str) -> str 
             continue
         # Only what follows the stem counts: a prefix may itself end in a digit.
         m = re.fullmatch(r"(.*?)([0-9]+)", number[len(stem):])
-        if m:
-            return stem + m[1] + str(int(m[2]) + 1).zfill(len(m[2]))
+        if m and not (strict and m[1]):
+            series = stem + m[1]
+            return series, series + str(int(m[2]) + 1).zfill(len(m[2]))
     return None
 
 

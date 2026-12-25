@@ -78,6 +78,25 @@ def test_next_catalog_number(migrated, numbers, stem, expected):
             s.add(CollectionObject(repository_id=repo.id, catalog_number=n,
                                    basis_of_record="PreservedSpecimen"))
             s.flush()
-        assert next_catalog_number(s, r.id, stem) == expected
+        found = next_catalog_number(s, r.id, stem)
+        assert (found and found[1]) == expected
         assert not catalog_number_taken(s, r.id, "MHC-7000")
         assert catalog_number_taken(s, other.id, "MHC-7000")
+
+
+@pytest.mark.parametrize("numbers, stem, expected", [
+    (["45", "46", "alt 5"], "", ("", "47")),
+    (["EXM-12", "EXM-old-5"], "EXM-", ("EXM-", "EXM-13")),
+    (["EXM-0500", "98"], "", ("", "99")),
+    (["alt 5"], "", None),
+])
+def test_a_running_series_ignores_other_numbers(migrated, numbers, stem, expected):
+    from app.models import CollectionObject
+    from app.services.specimens import next_catalog_number
+    with Session(migrated[1]) as s:
+        r = repo_svc.create_repository(s, collection_full_name="A")
+        for n in numbers:
+            s.add(CollectionObject(repository_id=r.id, catalog_number=n,
+                                   basis_of_record="PreservedSpecimen"))
+            s.flush()
+        assert next_catalog_number(s, r.id, stem, strict=True) == expected

@@ -628,3 +628,37 @@ def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server)
     assert _rows(server, count)[0] == (objects + 1, dets)
     assert sorted(r[0] for r in _rows(
         server, "SELECT label_type FROM print_queue WHERE id > :i", i=last)) == ["data", "identifier"]
+
+
+def _incremental(server, on):
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET catalog_number_incremental = :on "
+                       "WHERE collection_full_name = 'Example Museum'"), {"on": on})
+
+
+def test_plus_one_keeps_to_its_series(open_page, server):
+    _incremental(server, 1)
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    _choose_collection(page)
+    _replace_number(page, "7098")                                    # old numbers, no prefix
+    page.get_by_role("button", name="Add previous number +1", exact=True).click()
+    _save_with_name(page)
+    expect(number).to_have_value("7099")
+    _replace_number(page, "odd 5")                                   # a single other one
+    _save_with_name(page)
+    expect(number).to_have_value("7099")
+
+    page.get_by_role("button", name="Stop adding +1", exact=True).click()
+    _replace_number(page, "EXM-D-098")
+    page.get_by_role("button", name="Add previous number +1", exact=True).click()
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-D-099")
+    _replace_number(page, "EXM-D-")                                  # only the digits deleted
+    expect(page.locator(".count-chip:visible")).to_contain_text("no number")
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-D-099")
+    assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
+                         'ORDER BY id DESC LIMIT 1') == [(None,)]
+    _incremental(server, 0)

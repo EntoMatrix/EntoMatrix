@@ -337,7 +337,7 @@ def build_specimen_form(
         if is_visiting:
             number = (cat_num.value or "").strip()
             return {
-                "catalog_number":   "" if number == _number["prefix"].strip() else number,
+                "catalog_number":   "" if number in _no_number() else number,
                 "collection_code":  "",
                 "institution_code": "",
             }
@@ -379,15 +379,27 @@ def build_specimen_form(
     # ── Catalog number: prefix and "+1" (visiting only) ──────────────────────
     # "filled" is what the app put into the field: the collection's prefix, or with "+1" the
     # next number. It is replaced as long as nothing else was entered.
-    # "stem" is what the counted numbers start with. It is set when "+1" is switched on, so a
-    # single legacy number in between does not lead the series astray.
-    _number: dict = {"prefix": "", "filled": "", "count": False, "stem": "",
+    # "stem" is what the counted numbers start with, "" for plain digits. "+1" sets it, so a
+    # single legacy number in between does not lead the series astray. "open": there is no
+    # number of the series yet, the stem is only where to look for one.
+    _number: dict = {"prefix": "", "filled": "", "count": False, "stem": "", "open": False,
                      "incremental": False}
 
     def _next_number() -> str | None:
         with session_factory() as s:
             repo_id = repo_svc.id_by_name(s, repo_field["get_value"]())
-            return repo_id and next_catalog_number(s, repo_id, _number["stem"])
+            found = repo_id and next_catalog_number(
+                s, repo_id, _number["stem"], strict=not _number["open"])
+        if not found:
+            return None
+        _number["stem"], number = found
+        _number["open"] = False
+        return number
+
+    def _no_number() -> set[str]:
+        """Field contents that are no number: only what the numbers start with."""
+        return {"", _number["prefix"].strip()} | (
+            {_number["stem"].strip()} if _number["count"] else set())
 
     def _fill_number() -> None:
         _number["filled"] = (_number["count"] and _next_number()) or _number["prefix"]
@@ -430,13 +442,15 @@ def build_specimen_form(
                 _fill_number()
             return
         prefix = _number["prefix"]
-        kept = prefix if value.startswith(prefix) else ""
-        _number["stem"] = (kept + value[len(kept):].rstrip("0123456789")) or prefix
+        kept = prefix if value.startswith(prefix) else ""     # may itself end in a digit
+        beginning = kept + value[len(kept):].rstrip("0123456789")
+        typed = beginning != value
+        _number["stem"], _number["open"] = (beginning, False) if typed else (value or prefix, True)
         _set_count(True)
         if not _lock["on"]:              # the next specimen has to be in the same collection
             _set_lock(True)
             sync_lock()
-        if value == _number["stem"] or not value[-1:].isdigit():     # else: a number was typed
+        if not typed:
             if _next_number():
                 _fill_number()
             else:
@@ -550,8 +564,8 @@ def build_specimen_form(
         """
         if is_edit:
             return False
-        if cat_num is not None and (cat_num.value or "") not in (
-                "", _number["prefix"], _number["filled"]):
+        if cat_num is not None and (cat_num.value or "") != _number["filled"] \
+                and (cat_num.value or "").strip() not in _no_number():
             return True
         # preparations is now a Tier-1 default (the flagged preparation, seeded as
         # v_preps) — count it only when the user changed it away from that default,
