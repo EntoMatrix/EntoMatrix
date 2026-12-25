@@ -2,6 +2,7 @@
 data/
 data.real/
 data.bak/
+data.backup/
 data.test/
 *.db
 *.db-shm
