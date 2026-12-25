@@ -117,7 +117,7 @@ async def page(tab: str, step: int = 0):
             ui.tab('labels')
         build_labels_tab(factory, refreshers={}, records_handle={}, main_tabs=tabs)
     elif tab == 'permits':
-        build_permits_tab(factory, {}, on_open_specimen=nothing)['on_shown']()
+        build_permits_tab(factory, {}, on_open_specimen=nothing, on_digitize_loan=nothing)['on_shown']()
     client = ui.context.client
     result = ui.label().props('id=mentions')
     ui.button('look', on_click=lambda: result.set_text('found ' + repr(_mentions(client))))
