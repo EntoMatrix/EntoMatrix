@@ -292,6 +292,30 @@ def test_an_import_cleared_while_its_window_is_open_is_not_applied(open_page, se
     assert _taxon_id(server, "Quercus nova") is None
 
 
+def test_a_reused_events_empty_fields_are_named(open_page):
+    page = open_page("single_card")
+    page.locator(".tp-step-chip").nth(2).click()
+    page.get_by_role("button", name="Reuse existing event").click()
+    page.get_by_label("Search events to reuse").fill("Reused place")
+    page.locator(".q-menu .q-item").first.click()
+    expect(page.locator(".ready-note:visible")).to_contain_text(
+        "Recommended: Coordinates, country, state/province, municipality, date, recorded by")
+    assert _outline(page, "municipality") is None
+
+
+def test_a_button_that_is_not_ready_stays_readable_under_the_mouse(open_page):
+    page = open_page("normal")
+    save = _button(page, "Save specimen")
+    expect(save).to_have_class(REQUIRED)
+    save.hover()
+    page.wait_for_timeout(500)
+    colour, background = save.evaluate(
+        "b => [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]")
+    assert colour == "rgb(198, 40, 40)"
+    alpha = re.search(r"(?:, |/ )([\d.]+)\)$", background)
+    assert float(alpha.group(1)) <= 0.15, background
+
+
 def test_a_half_entered_second_identification_blocks(open_page):
     page = open_page("normal")
     save, note = _button(page, "Save specimen"), page.locator(".ready-note:visible")

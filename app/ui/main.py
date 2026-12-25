@@ -751,8 +751,6 @@ def index():
       .q-item__label    { font-size:.9375rem; }
       .q-card           { border:1px solid var(--tp-base-border) !important;
                           background:var(--tp-base-foreground) !important; }
-      .btn-save         { background:var(--tp-secondary) !important; color:#fff !important; }
-      .btn-save:hover   { background:var(--tp-secondary-hover) !important; }
       .q-table thead tr th       { color:var(--tp-base-lighter); font-size:.8rem; }
       .q-table tbody tr td       { border-bottom:1px solid var(--tp-base-muted);
                                    color:var(--tp-base-content); }

@@ -1340,7 +1340,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             step = _step_idx[0]
             here = [b for b in blockers if b["step"] == step]
             show_next_state(next_btn, *summary(here, recommended if step == 2 else [],
-                                                in_view=True),
+                                                # Not outlined on a reused event: name them.
+                                                in_view=state["event_id"] is None),
                             any(b["clear"] for b in here))
             show_save_state(save_btn, *summary(blockers, recommended),
                             any(b["clear"] for b in blockers))
