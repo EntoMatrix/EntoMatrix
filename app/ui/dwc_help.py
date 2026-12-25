@@ -78,31 +78,26 @@ CLASSES = {
 TABS = {
     "Specimen Digitization": "Enter new specimens with their identification, collecting event "
         "and biological associations.",
-    "Standard": "One new specimen for your own collection. It gets one of the identifier labels "
-        "you printed beforehand: choose its number, pin the label, save. Nothing is added to "
-        "the print queue.",
-    "Mounting Session": "Several freshly mounted specimens from the same collecting event that "
-        "have no labels yet. Each row is one specimen. The app assigns the numbers, and saving "
-        "puts all their labels (data, identifier, identification) in the print queue.",
-    "Digitize other Collection": "A specimen that belongs to another collection, for example one "
-        "you studied there or have on loan. Choose the collection that holds it. Its number may "
-        "stay empty, but then it is never exported to TaxonWorks. No labels are printed.",
+    "Standard": "For specimen with no digital record, no identifier, but otherwise all labels."
+        "Nothing is added to  the print queue. Use pre-printed identifier labels",
+    "Mounting Session": "For specimen without labels and no digital record."
+        "Everything is added to the print queue.",
+    "Digitize other Collection": "For specimen without a digital record and either no identifier"
+      "or a numbering system destinct from yours. Use for material in other collections.",
     "Records": "Look up, correct or reprint one specimen or collecting event that is already "
         "saved.",
     "Explore": "Search and filter the whole database: as a checklist, as events, on a map or "
         "as statistics.",
-    "Import": "Bring in records from a CSV file, one by one or all together.",
-    "Import & Assign": "For specimens in the drawer whose data are in a table. Find the row that "
-        "belongs to the specimen in your hand, give it a printed identifier label and save. Rows "
-        "you never pick are not imported.",
+    "Import": "Import from CSV file, two modes available.",
+    "Import & Assign": "For specimen with digital record outside of this system, but no"
+        "identifer. Import records from a CSV file while assigning physical identifer labels.",
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
         "listed; nothing is saved until you start the import. Specimens need a catalog number.",
     "Batch tools": "Change many specimens at once: set their disposition or move them to another "
         "collection.",
-    "Taxonomy": "The names in your database as a tree, with their synonyms.",
-    "Labels": "The print queue, new identifier labels, and identification labels without a "
-        "specimen.",
-    "TaxonWorks": "Compare your records with TaxonWorks and export the new ones.",
+    "Taxonomy": "View & manage the taxon names in your database.",
+    "Labels": "The print queue, new identifier labels, and other print services.",
+    "TaxonWorks": "Export to TaxonWorks and track divergence between both databases.",
     "Controlled Vocabularies": "The lists behind the choice fields: people, collections, "
         "places, preparations and more. Correct entries or merge duplicates.",
 }
