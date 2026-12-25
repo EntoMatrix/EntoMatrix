@@ -241,9 +241,13 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     expect(page.get_by_placeholder("Enter genus")).to_be_focused()
     _pick_taxon(page, "Enter genus")
     expect(nxt).not_to_have_class(REQUIRED)
+    expect(nxt).to_have_class(RECOMMENDED)
+    expect(note).to_contain_text("2 recommended fields are empty")
+    page.wait_for_timeout(500)                                       # the colour fades in
+    assert [_outline(page, f) for f in ("identifiedBy", "dateIdentified")] == ["orange"] * 2
     nxt.click()                                                      # adds and moves on
     expect(chip.nth(2)).to_have_class(re.compile("active"))
-    expect(chip.nth(1)).to_have_class(re.compile("step-ok"))
+    expect(chip.nth(1)).to_have_class(re.compile("step-recommended"))
 
     expect(nxt).to_have_class(RECOMMENDED)
     expect(note).to_contain_text("6 recommended fields are empty")
@@ -252,7 +256,7 @@ def test_next_blocks_adds_and_recommends(open_page, server):
         assert _outline(page, field) == "orange", field
     assert _outline(page, "locality") is None
     page.get_by_label("latitude").fill("47.5")
-    page.get_by_label("eventDate", exact=True).fill("2024-05-06")
+    page.get_by_label("eventDate", exact=True).fill("2021-05-06")
     page.get_by_label("eventDate", exact=True).blur()
     expect(note).to_contain_text("5 recommended fields are empty")
     assert [_outline(page, f) for f in ("latitude", "longitude", "eventDate")] == [
@@ -281,6 +285,8 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     _pick_taxon(page, "Type plant")
     expect(save).to_have_class(RECOMMENDED)
     save.click()                                                     # adds the association
+    expect(page.get_by_role("dialog").filter(visible=True)).to_contain_text(
+        "Identification is missing Identified by, Date identified")
     page.get_by_role("button", name="Save anyway").click()
     expect(page.get_by_text("Last saved")).to_be_attached()
     expect(chip.nth(0)).to_have_class(re.compile("active"))
@@ -708,9 +714,10 @@ def test_what_is_added_stands_out_with_the_current_identification_on_top(open_pa
     expect(rows).to_contain_text(["1987", "2020-05-01"])
     rows.nth(1).get_by_role("button", name="Edit identification").click()
     expect(date.filter(visible=True).last).to_have_value("2020-05-01")    # the row clicked
-    page.get_by_role("button", name="Delete").filter(visible=True).click()
+    rows.first.get_by_role("button", name="Remove identification").click()    # the current one
     expect(rows).to_have_count(1)
-    expect(rows).to_contain_text("1987")
+    expect(rows).to_contain_text("2020-05-01")
+    expect(rows).to_have_class(re.compile("added--current"))                 # takes its place
     page.get_by_label("Relationship").filter(visible=True).click()
     page.locator(".pf-item:visible").filter(has_text="collected from").click()
     page.get_by_placeholder("Type plant").filter(visible=True).fill("Fagus")
@@ -722,6 +729,20 @@ def test_what_is_added_stands_out_with_the_current_identification_on_top(open_pa
     assert plant.bounding_box()["y"] > entry.bounding_box()["y"]           # below the input
     plant.get_by_role("button", name="Remove association").click()
     expect(plant).to_have_count(0)
+
+
+def test_person_and_date_of_an_identification_are_recommended(open_page):
+    page = open_page("normal")
+    checks = page.get_by_text("Identified by is missing", exact=True)
+    expect(page.get_by_text("Taxon name is missing", exact=True).first).to_be_visible()
+    expect(checks).to_have_count(0)                              # nothing before there is a name
+    _pick_taxon(page, "Enter genus")
+    expect(checks).to_be_visible()
+    page.get_by_label("dateIdentified", exact=True).filter(visible=True).fill("2020-05-01")
+    expect(page.get_by_text("Date identified is missing", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Add identification").click()
+    expect(page.locator(".added:visible")).to_have_count(1)
+    expect(checks).to_be_visible()                               # still true of the added one
 
 
 def _permits(server, *inputs):

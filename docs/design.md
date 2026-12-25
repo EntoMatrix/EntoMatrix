@@ -412,14 +412,16 @@ What has been added to a record (identifications, biological associations; Digit
 Records) is an **outlined pill with a faint fill**, below the form that adds it, so a new one
 appears next to what was just typed.
 
-- Association: green, the whole line, with its buttons inside; relationship and name on one line.
-- **Current identification: first, blue, larger, thicker outline.** Earlier ones below it: thin
-  grey outline, no fill, with "Set current". Their buttons stand outside, at the right edge. Blue is the specimen's, green the plants'.
-- Names are written as everywhere (`render_full_name`): italic, author upright. "det. …", date
-  and sex below the name.
+- Every entry looks the same: icon, name, then its buttons with ✕ (remove) last, all inside
+  the pill and on one line. Only colour and order differ.
+- Association: green, the relationship before the name.
+- **Current identification: first, blue.** Earlier ones below it: grey, no fill, with "Set
+  current". Type status, sex, "det. …" and date follow the name, quieter. Removing the current
+  one makes the most recent of the others current.
+- Names are written as everywhere (`render_full_name`): italic, author upright.
 - Tried and rejected: a framed box (reads as one more section to fill in), a solid band across
   the card (too loud).
-- Build with `added_list` (after the form), `added_row`, `added_pill`, `added_text`.
+- Build with `added_list` (after the form), `added_row`, `added_text`.
 
 ### New-entry badge standard
 
@@ -546,7 +548,7 @@ required rows and Save's refusal, in both layouts (not Mounting, which has its o
 | Colour | Meaning | Click |
 |---|---|---|
 | blue | ready | Next adds a complete identification and moves on; Save adds complete entries and saves |
-| orange outline | recommended event fields are missing (`missing_event_fields`) | works; Save asks as before |
+| orange outline | recommended fields are missing: of the event (`missing_event_fields`), or `identifiedBy` / `dateIdentified` once a taxon is chosen (`det_state["missing"]`) | works; Save asks as before |
 | red outline | required input missing, entry half filled in, malformed event value | stays (Save: goes to that step), cursor in the field |
 
 - Required: identifier code (visiting: the collection) and one identification. Nothing is

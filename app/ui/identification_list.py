@@ -28,7 +28,7 @@ from datetime import date
 
 from nicegui import ui
 
-from app.ui.added_rows import added_list, added_pill, added_row, added_text
+from app.ui.added_rows import added_list, added_row, added_text
 from app.ui.type_status_field import build_type_status_field
 
 from app.models import Taxon
@@ -217,6 +217,7 @@ def build_identification_list(
         _dets = _reload_from_db()
         for _d in _dets:
             _d["_orig_taxon_id"] = _d["taxon_id"]
+            _d["_orig_verbatim"] = _d["verbatim_identification"]
 
     def _taxon_display(taxon_id: int) -> dict:
         """Read-only lookup for a staged taxon pick: name, synonym marker, frozen preview.
@@ -249,7 +250,7 @@ def build_identification_list(
                 "accepted_name": acc_name, "accepted_rank": acc_rank,
                 "accepted_authorship": acc_auth}
 
-    _DIRTY_KEYS = ("id", "taxon_id", "sex", "type_status", "identified_by",
+    _DIRTY_KEYS = ("id", "taxon_id", "verbatim_identification", "sex", "type_status", "identified_by",
                    "date_identified", "identification_qualifier",
                    "identification_remarks", "is_current")
 
@@ -319,6 +320,28 @@ def build_identification_list(
             for i, d in sorted(enumerate(_dets), key=lambda x: not x[1]["is_current"]):
                 _render_row(i, d)
 
+    def _do_delete(det: dict, ix: int) -> None:
+        if _persist:
+            try:
+                with session_factory() as s:
+                    with s.begin():
+                        sp_svc.delete_determination(s, det["id"])
+            except Exception as exc:
+                ui.notify(f"Failed: {exc}", type="negative")
+                return
+            _dets[:] = _reload_from_db()
+        else:
+            # Staged rows already in the DB are deleted on commit; a row added in this
+            # session (no id) simply disappears.
+            if det.get("id") is not None:
+                _deleted_ids.append(det["id"])
+            _dets.pop(ix)
+        if det["is_current"]:            # the specimen must not be left without a current one
+            _auto_assign_and_mark()
+        if on_changed:
+            on_changed()
+        _refresh()
+
     def _render_row(idx: int, d: dict) -> None:
         # One renderer owns italics/authorship/qualifier — taxa.render_full_name (via
         # _local_item_html). Pass the bare name, its authorship, and the qualifier apart;
@@ -353,26 +376,25 @@ def build_identification_list(
         with ui.element("div").classes("w-full"):
             # ── info row ──────────────────────────────────────────────────
             with added_row("current" if d["is_current"] else "earlier"):
-                with added_pill():
-                    if d["is_current"]:
-                        is_auto = (
-                            _auto_tid[0] is not None
-                            and d["taxon_id"] == _auto_tid[0]
-                        )
-                        ui.icon("check_circle", size="24px").tooltip("Current identification")
-                        if is_auto:
-                            (
-                                ui.icon("auto_fix_high", size="sm")
-                                .classes("auto-changed")
-                                .tooltip(
-                                    "Automatically selected — most recent dateIdentified. "
-                                    "Click 'Set current' on another row to override."
-                                )
+                if d["is_current"]:
+                    is_auto = (
+                        _auto_tid[0] is not None
+                        and d["taxon_id"] == _auto_tid[0]
+                    )
+                    ui.icon("check_circle", size="20px").tooltip("Current identification")
+                    if is_auto:
+                        (
+                            ui.icon("auto_fix_high", size="sm")
+                            .classes("auto-changed")
+                            .tooltip(
+                                "Automatically selected — most recent dateIdentified. "
+                                "Click 'Set current' on another row to override."
                             )
-                    else:
-                        ui.icon("history", size="18px").tooltip("Earlier identification")
+                        )
+                else:
+                    ui.icon("history", size="20px").tooltip("Earlier identification")
 
-                    added_text(chip_html, note=" · ".join(meta_parts))
+                added_text(chip_html, note=" · ".join(meta_parts))
 
                 if not d["is_current"]:
                     def _do_set_current(_=None, det=d, ix=idx):
@@ -409,7 +431,10 @@ def build_identification_list(
 
                 ui.button("", icon="edit", on_click=_toggle_edit) \
                     .props('flat dense round size=sm aria-label="Edit identification"') \
-                    .tooltip("Edit / Delete")
+                    .tooltip("Edit")
+                ui.button("", icon="close", on_click=lambda _=None, det=d, ix=idx: _do_delete(det, ix)) \
+                    .props('flat dense round size=sm aria-label="Remove identification"') \
+                    .tooltip("Remove")
 
             # ── edit panel (hidden by default) ────────────────────────────
             edit_panel = ui.element("div") \
@@ -523,32 +548,7 @@ def build_identification_list(
                         # qualifier (see _render_row); _refresh() below repaints the row.
                     _refresh()
 
-                def _do_delete(_=None, det=d, ix=idx):
-                    if _persist:
-                        try:
-                            with session_factory() as s:
-                                with s.begin():
-                                    sp_svc.delete_determination(s, det["id"])
-                            if on_changed:
-                                on_changed()
-                        except Exception as exc:
-                            ui.notify(f"Failed: {exc}", type="negative")
-                            return
-                    else:
-                        # Staged rows already in the DB are deleted on commit; a row added
-                        # in this session (no id) simply disappears.
-                        if det.get("id") is not None:
-                            _deleted_ids.append(det["id"])
-                        _dets.pop(ix)
-                        if _auto_tid[0] == det.get("taxon_id"):
-                            _auto_tid[0] = None
-                        if on_changed:
-                            on_changed()
-                    _refresh()
-
                 with ui.row().classes("items-center w-full mt-2"):
-                    ui.button("Delete", icon="delete", on_click=_do_delete) \
-                        .props("flat no-caps dense size=sm color=negative")
                     ui.space()
                     boxed_button("Save", "check", _do_save_edit)
 
@@ -724,6 +724,19 @@ def build_identification_list(
         a Save would otherwise drop without a word."""
         return bool(add_taxon_state["taxon_id"])
 
+    def _state_missing() -> tuple[list[str], bool]:
+        """(what the identification lacks, is it still in the add row?). Recommended only:
+        old labels often name neither. Nothing is said before a taxon is chosen."""
+        if add_taxon_state["taxon_id"]:
+            who, when, in_form = add_idby_state["get_value"](), add_dtid.value, True
+        else:
+            d = next((d for d in _dets if d["is_current"]), None)
+            if d is None:
+                return [], False
+            who, when, in_form = d["identified_by"], d["date_identified"], False
+        return [label for label, value in (("Identified by", who), ("Date identified", when))
+                if not (value or "").strip()], in_form
+
     def _state_has_changes() -> bool:
         """Staged mode: has anything been added, edited, deleted or re-flagged?"""
         return bool(_deleted_ids) or _snapshot() != _baseline[0]
@@ -764,8 +777,9 @@ def build_identification_list(
                     date_identified=d.get("date_identified"),
                     identification_qualifier=d.get("identification_qualifier"),
                     identification_remarks=d.get("identification_remarks"),
-                    # Frozen at save time, from the taxon actually stored — WITH authorship.
-                    verbatim_identification=compose_full_name(session, t) if t else None,
+                    # The name as shown in the row: typed, or composed when it was added.
+                    verbatim_identification=d.get("verbatim_identification")
+                    or (compose_full_name(session, t) if t else None),
                     is_current=0,
                 )
                 d["id"] = created.id
@@ -779,10 +793,16 @@ def build_identification_list(
                     identification_qualifier=d.get("identification_qualifier"),
                     identification_remarks=d.get("identification_remarks"),
                 )
-                if d.get("taxon_id") != d.get("_orig_taxon_id"):
-                    # Re-points taxon_id AND re-freezes the verbatim name (#54).
-                    sp_svc.update_determination_taxon(session, d["id"], taxon_id=d["taxon_id"])
+                verbatim = d.get("verbatim_identification")
+                if (d.get("taxon_id") != d.get("_orig_taxon_id")
+                        or verbatim != d.get("_orig_verbatim")):
+                    # Re-points taxon_id and stores the name the row shows: re-frozen from the
+                    # new taxon (#54), or as typed. Untouched rows keep theirs.
+                    sp_svc.update_determination_taxon(
+                        session, d["id"], taxon_id=d["taxon_id"],
+                        **({"verbatim_identification": verbatim} if verbatim else {}))
             d["_orig_taxon_id"] = d["taxon_id"]
+            d["_orig_verbatim"] = d.get("verbatim_identification")
 
         current = next((d for d in _dets if d["is_current"]), None)
         if current is not None:
@@ -798,6 +818,7 @@ def build_identification_list(
         "has_content": _state_has_content,
         "has_pending": _state_has_pending,
         "half_entered": _state_half_entered,
+        "missing": _state_missing,
         "importing": _state_importing,
         "clear_entry": _clear_entry,
         "add_pending": _do_add,

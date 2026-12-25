@@ -22,7 +22,7 @@ import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
 from app.services.label_text import format_event_preview_html
-from app.ui.added_rows import added_list, added_pill, added_row, added_text, taxon_html
+from app.ui.added_rows import added_list, added_row, added_text, taxon_html
 from app.ui.card_heading import card_heading
 from app.ui.live_select import set_options_if_changed
 from app.ui.association_entry import build_association_entry
@@ -69,6 +69,7 @@ _RECOMMENDED_FIELDS = {
     "Date": (("event_date", "eventDate"),),
     "Recorded by": ((None, "recordedBy"),),
 }
+_RECOMMENDED_IDENT = {"Identified by": "identifiedBy", "Date identified": "dateIdentified"}
 _REUSE_CSS = """<style>
 /* empty, it would still take the card's gap */
 .ev-banner:empty { display: none; }
@@ -641,11 +642,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 assoc_list_col.set_visibility(bool(bio_state["associations"]))
                 with assoc_list_col:
                     for i, a in enumerate(bio_state["associations"]):
-                        with added_row("line"):
-                            with added_pill():
-                                ui.icon("eco", size="20px")
-                                added_text(taxon_html(_sf, a["taxon_id"], a.get("qualifier"),
-                                                      a["taxon_label"]), lead=a["rel_name"])
+                        with added_row("association"):
+                            ui.icon("eco", size="20px")
+                            added_text(taxon_html(_sf, a["taxon_id"], a.get("qualifier"),
+                                                  a["taxon_label"]), lead=a["rel_name"])
                             # Per-association staged external link + media
                             # (committed on Save).
                             a.setdefault("media_items", [])
@@ -993,8 +993,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # save failure.
             try:
                 proceed = await confirm_incomplete_event(
-                    ce["collect_fields"](), recorded_by=bool(ce["recby_get"]())
-                )
+                    ce["collect_fields"](), recorded_by=bool(ce["recby_get"]()),
+                    identification=det_state["missing"]()[0])
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")
                 return
@@ -1183,6 +1183,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 if b["key"] != "ev-invalid":
                     out.append({"group": b["group"], "key": b["key"], "text": b["text"],
                                 "missing": b["what"], "at_button": not is_mounting})
+            for label in [] if is_mounting else det_state["missing"]()[0]:
+                out.append({"group": "Identifications", "key": f"det-missing-{label}",
+                            "text": f"{label} is missing", "missing": label,
+                            "at_button": single or not blockers})
             for label in _recommended():
                 # "Coordinates" is the one plural label.
                 verb = "are" if label == "Coordinates" else "is"
@@ -1381,13 +1385,15 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             assoc = _assoc_blocker()
             blockers = ([assoc] if assoc else []) if is_mounting else _blockers()
             recommended = _recommended()
+            ident, ident_in_form = ([], False) if is_mounting else det_state["missing"]()
             values = ce["collect_fields"]()
             show_outlines(
                 [b["field"] for b in blockers if b["field"]],
+                ([_RECOMMENDED_IDENT[label] for label in ident] if ident_in_form else []) +
                 # A reused event is read-only here: nothing to fill in.
-                [] if state["event_id"] is not None else
-                [field for label in recommended for key, field in _RECOMMENDED_FIELDS[label]
-                 if key is None or values.get(key) in (None, "")])
+                ([] if state["event_id"] is not None else
+                 [field for label in recommended for key, field in _RECOMMENDED_FIELDS[label]
+                  if key is None or values.get(key) in (None, "")]))
             if is_mounting:
                 return
             locked = " · ".join(_active_spec[0]["locked"]())
@@ -1398,16 +1404,18 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             count_chip.set_visibility(number is not None)
             step = _step_idx[0]
             here = [b for b in blockers if b["step"] == step]
-            show_next_state(next_btn, *summary(here, recommended if step == 2 else [],
-                                                # Not outlined on a reused event: name them.
-                                                in_view=state["event_id"] is None),
+            show_next_state(next_btn, *summary(here, {1: ident, 2: recommended}.get(step, []),
+                                                # Not outlined once added, or on a reused
+                                                # event: name them.
+                                                in_view=ident_in_form if step == 1
+                                                else state["event_id"] is None),
                             any(b["clear"] for b in here))
-            show_save_state(save_btn, *summary(blockers, recommended),
+            show_save_state(save_btn, *summary(blockers, ident + recommended),
                             any(b["clear"] for b in blockers))
             for i, (chip, num) in enumerate(_step_chip_els):
                 mark = ("" if i == step or i not in _visited
                         else "required" if any(b["step"] == i for b in blockers)
-                        else "recommended" if i == 2 and recommended else "ok")
+                        else "recommended" if {1: ident, 2: recommended}.get(i) else "ok")
                 if mark != _chip_marks[i]:
                     _chip_marks[i] = mark
                     chip.classes(remove="step-ok step-recommended step-required")

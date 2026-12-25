@@ -21,7 +21,7 @@ from app.services.taxa import (
     format_scientific_name,
     split_scientific_name_authorship,
 )
-from app.ui.added_rows import added_list, added_pill, added_row, added_text, taxon_html
+from app.ui.added_rows import added_list, added_row, added_text, taxon_html
 from app.ui.card_heading import card_heading
 from app.ui.association_entry import build_association_entry
 from app.ui.field_occurrence_editor import open_field_occurrence_editor
@@ -720,11 +720,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 assoc_col.set_visibility(bool(_assoc_rows))
                 with assoc_col:
                     for i, a in enumerate(_assoc_rows):
-                        with added_row("line"):
-                            with added_pill():
-                                ui.icon("eco", size="20px")
-                                added_text(taxon_html(session_factory, a["taxon_id"], a.get("qualifier"),
-                                                      a["object_label"]), lead=a["rel_name"])
+                        with added_row("association"):
+                            ui.icon("eco", size="20px")
+                            added_text(taxon_html(session_factory, a["taxon_id"], a.get("qualifier"),
+                                                  a["object_label"]), lead=a["rel_name"])
                             if a["id"] is not None:
                                 if a.get("fo_id"):
                                     ui.button("", icon="edit_note") \
