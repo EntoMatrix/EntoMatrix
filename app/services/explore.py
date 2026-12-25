@@ -17,7 +17,7 @@ import io
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, and_, or_, false, true, exists
+from sqlalchemy import func, and_, or_, not_, false, true, exists
 from sqlalchemy.orm import Session, joinedload, aliased
 
 from app.models import (
@@ -30,6 +30,7 @@ from app.services.taxa import (
     format_scientific_name, parse_scientific_name, TAXON_RANKS,
     expand_taxon_scope, synonym_group_ids,
 )
+from app.services.events import collected_by
 from app.services.label_text import format_locality_label, format_place
 from app.services.biological import association_host as _assoc_host
 
@@ -396,7 +397,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             _model, attr = _GEO_FACETS[kind]
             return getattr(CollectingEvent, attr) == int(key)
         if kind == "collector":
-            return Person.full_name == key
+            return collected_by(Person.full_name == key)
         if kind == "identified_by":
             # key is a person full_name (UNIQUE); resolve to the id and match the
             # determination's identifiedBy. A name that resolves to nothing is an
@@ -412,6 +413,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             # tuple of catalog numbers, never a single scalar like every other kind
             # here. Never offered by `search_facets`; only ever constructed in code.
             return CollectionObject.catalog_number.in_(key)
+        if kind == "co_ids":                       # the same, by id; code only (Permits)
+            return CollectionObject.id.in_(key)
         if kind == "disposition":
             col = CollectionObject.disposition_id
             # exclude also keeps specimens with NO disposition (they aren't "loaned" either).
@@ -484,7 +487,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             _model, attr = _GEO_FACETS[kind]
             return getattr(CollectingEvent, attr).is_distinct_from(int(key))
         if kind == "collector":
-            return Person.full_name.is_distinct_from(key)
+            return not_(collected_by(Person.full_name == key))
         if kind == "identified_by":
             pid = session.query(Person.id).filter(Person.full_name == key).scalar()
             # negation of an impossible clause (unresolvable name) is "everything" → no restriction
@@ -494,6 +497,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             return CollectionObject.repository_id.is_distinct_from(int(key))
         if kind == "catalog_numbers":
             return CollectionObject.catalog_number.notin_(key)
+        if kind == "co_ids":
+            return CollectionObject.id.notin_(key)
         if kind == "disposition":
             return CollectionObject.disposition_id.is_distinct_from(int(key))
         if kind == "date":
@@ -559,7 +564,6 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
                    (TaxonDetermination.collection_object_id == CollectionObject.id)
                    & (TaxonDetermination.is_current == 1))
         .outerjoin(CollectingEvent, CollectingEvent.id == CollectionObject.collecting_event_id)
-        .outerjoin(Person, Person.id == CollectingEvent.recorded_by_id)
     )
     q = _apply_filters(session, q, filters, idx, combine=combine, id_scope=id_scope)
     # Identification-scope requirement (#137): with 'current' unselected, restrict to records
@@ -643,7 +647,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             date_identified=(td.date_identified if td else None),
             identified_by=(td.identified_by_person.full_name
                            if (td and td.identified_by_person) else None),
-            recorded_by=(ev.recorded_by_person.full_name if (ev and ev.recorded_by_person) else None),
+            recorded_by=(ev.recorded_by if ev else None),
             lat=(ev.decimal_latitude if ev else None),
             lon=(ev.decimal_longitude if ev else None),
             uncertainty_m=(ev.coordinate_uncertainty_in_meters if ev else None),

@@ -1,27 +1,26 @@
 """Controlled Vocabularies tab — manage people and other reference lists."""
 from __future__ import annotations
 
-from app.ui import step_keys
-from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.labels as lbl_svc
 import app.services.persons as persons_svc
 import app.services.repositories as repo_svc
-from app.services.vocabularies import VOCAB_REGISTRY
-from app.ui.confirm_dialog import confirm
-from app.ui.merge_target_list import build_merge_target_list
+import app.services.taxonworks as tw_svc
 from app.services.persons import USED_AS_CONTACT
+from app.services.vocabularies import VOCAB_REGISTRY
+from app.ui import step_keys
+from app.ui.confirm_dialog import confirm
+from app.ui.form_section import field_grid, form_section, text_field
 from app.ui.person_field import build_person_field
+from app.ui.tw_only import tw_only
 from app.ui.tw_vocab_section import build_annotation_terms_section, build_relationships_section
+from app.ui.vocab_windows import (ROW_DELETE, ROW_EDIT, ROW_MERGE, build_entry_window,
+                                  build_merge_window, delete_entry, vocab_list)
 
 
 def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> None:
     """Render the Controlled Vocabularies tab into the current container."""
-
-    def _with_session(fn):
-        with session_factory() as s:
-            return fn(s)
 
     # ── Section tabs ─────────────────────────────────────────────────────────
     # One card per tab rather than a single long scroll: these lists (people, countries,
@@ -62,388 +61,114 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
 
     with ui.tab_panels(section_tabs, value=_keys[0]).classes("w-full").props("keep-alive"):
         with ui.tab_panel("people").classes("p-0"):
-            # ── People ───────────────────────────────────────────────────────────────
-            with ui.card().classes("w-full shadow-sm"):
-                with ui.row().classes("items-center gap-2 mb-1"):
-                    ui.label("People").classes("section-label")
-                    ui.label(
-                        "Names used in identifiedBy and recordedBy fields."
-                    ).classes("text-sm").style("color:var(--tp-base-soft)")
-
-                ui.separator().classes("mb-3")
-
-                def _load_rows() -> list[dict]:
-                    people = _with_session(persons_svc.list_persons)
-                    return [
-                        {
-                            "id":      str(p.id),
-                            "full":    p.full_name,
-                            "abbr":    p.abbreviated_name or "",
-                            "orcid":   p.orcid or "",
-                            # ONE column: the two flags are mutually exclusive (DB CHECK
-                            # ck_person_consent_xor_confidential), so a single glyph says which.
-                            # Material icons, not emoji: an emoji renders as a colour glyph,
-                            # differently on every platform, and cannot be tinted (the same
-                            # reason 🪲 lost to `pest_control`).
-                            "privacy": ("consent" if p.consent_approved
-                                        else "conf" if p.confidential else ""),
-                            # The raw flags stay on the row: the edit dialog seeds from them;
-                            # `privacy` is for display only.
-                            "conf":    bool(p.confidential),
-                            "consent": bool(p.consent_approved),
-                        }
-                        for p in people
-                    ]
-
-                people_table = ui.table(
-                    columns=[
-                        {"name": "full",  "label": "Full name",        "field": "full",  "align": "left", "sortable": True},
-                        {"name": "abbr",  "label": "Abbreviated name",  "field": "abbr",  "align": "left"},
-                        {"name": "orcid", "label": "ORCID",             "field": "orcid", "align": "left"},
-                        {"name": "privacy", "label": "Export", "field": "privacy",
-                         "align": "center"},
-                        {"name": "actions", "label": "", "field": "actions", "align": "right"},
-                    ],
-                    rows=_load_rows(),
-                    row_key="id",
-                ).classes("w-full").props("flat dense")
-
-                # Export column: green OPEN padlock = consented (export with the name — the
-                # Open Access mark); amber CLOSED padlock = confidential (name obscured on
-                # export). Nothing = neither decided. Skimmable in one column.
-                people_table.add_slot("body-cell-privacy", """
-                    <q-td :props="props" class="text-center">
-                      <q-icon v-if="props.value === 'consent'" name="lock_open" size="18px"
-                              style="color:#15803d">
-                        <q-tooltip>Consented — exported under their name</q-tooltip>
-                      </q-icon>
-                      <q-icon v-else-if="props.value === 'conf'" name="lock" size="18px"
-                              style="color:#b45309">
-                        <q-tooltip>Confidential — the name is obscured on export</q-tooltip>
-                      </q-icon>
-                    </q-td>
-                """)
-
-                # edit → merge → delete
-                people_table.add_slot("body-cell-actions", """
-                    <q-td :props="props">
-                        <q-btn flat dense round icon="edit" size="xs"
-                            @click="$parent.$emit('edit', props.row)" />
-                        <q-btn flat dense round icon="merge_type" size="sm"
-                            style="color: #f97316"
-                            @click="$parent.$emit('merge', props.row)"
-                            title="Merge with another person" />
-                        <q-btn flat dense round icon="delete" size="xs" color="negative"
-                            @click="$parent.$emit('delete', props.row)" />
-                    </q-td>
-                """)
-
-                def _refresh_table():
-                    people_table.rows = _load_rows()
-                    people_table.update()
-
-                ui.timer(2.0, _refresh_table)
-
-                # ── Edit dialog ───────────────────────────────────────────────────
-                edit_state: dict = {"id": None}
-
-                with ui.dialog() as edit_dialog, ui.card().classes("w-96"):
-                    ui.label("Edit person").classes("section-label mb-2")
-                    dlg_full  = ui.input("Full name *").classes("w-full")
-                    dlg_abbr  = ui.input("Abbreviated name", placeholder="J. Doe").classes("w-full mt-2")
-                    dlg_orcid = ui.input("ORCID", placeholder="https://orcid.org/0000-0000-0000-0000").classes("w-full mt-2")
-                    dlg_consent = (
-                        ui.checkbox("Consented — export with name")
-                        .props("dense").classes("mt-2")
-                        .tooltip("The person was asked and agreed to be published WITH their "
-                                 "name. A record that consent was obtained.")
-                    )
-                    dlg_conf  = (
-                        ui.checkbox("Confidential — obscure this name on export")
-                        .props("dense")
-                        .tooltip("On DwC export, this person's name is replaced with the "
-                                 "generic privacy label wherever they appear as recordedBy / "
-                                 "identifiedBy. The records themselves are still exported.")
-                    )
-                    # Mutually exclusive — opposite export choices.
-                    dlg_consent.on_value_change(
-                        lambda e: e.value and dlg_conf.set_value(False))
-                    dlg_conf.on_value_change(
-                        lambda e: e.value and dlg_consent.set_value(False))
-
-                    def _save_edit():
-                        if not dlg_full.value.strip():
-                            ui.notify("Full name is required.", type="warning")
-                            return
-                        try:
-                            with session_factory() as s:
-                                with s.begin():
-                                    persons_svc.update_person(
-                                        s, edit_state["id"],
-                                        full_name=dlg_full.value,
-                                        abbreviated_name=dlg_abbr.value or None,
-                                        orcid=dlg_orcid.value or None,
-                                        confidential=dlg_conf.value,
-                                        consent_approved=dlg_consent.value,
-                                    )
-                            edit_dialog.close()
-                            _refresh_table()
-                            if on_person_changed:
-                                on_person_changed()
-                            ui.notify("Person updated.", type="positive")
-                        except Exception as exc:
-                            ui.notify(f"Failed: {exc}", type="negative")
-
-                    with ui.row().classes("w-full justify-end gap-2 mt-3"):
-                        ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                        ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
-
-                def _open_edit(row: dict):
-                    edit_state["id"] = int(row["id"])
-                    dlg_full.value   = row["full"]
-                    dlg_abbr.value   = row["abbr"]
-                    dlg_orcid.value  = row["orcid"]
-                    dlg_conf.value    = bool(row.get("conf"))
-                    dlg_consent.value = bool(row.get("consent"))
-                    edit_dialog.open()
-
-                def _delete_person(row: dict):
-                    try:
-                        with session_factory() as s:
-                            with s.begin():
-                                persons_svc.delete_person(s, int(row["id"]))
-                        _refresh_table()
-                        if on_person_changed:
-                            on_person_changed()
-                        ui.notify("Person deleted.", type="positive")
-                    except ValueError as exc:
-                        ui.notify(str(exc), type="warning")
-                    except Exception as exc:
-                        ui.notify(f"Delete failed: {exc}", type="negative")
-
-                # ── Merge dialog ──────────────────────────────────────────────────
-                # Click merge on any row → dialog opens immediately.
-                # Dialog contains an inline picker for the merge target.
-                # Swap button flips which side is absorbed vs. kept.
-                _mctx: dict = {"absorb_id": None, "keep_id": None, "others": {},
-                               "labels": {}}
-
-                def _person_label(p) -> str:
-                    parts = [p.full_name]
-                    if p.abbreviated_name:
-                        parts.append(p.abbreviated_name)
-                    if p.orcid:
-                        parts.append(p.orcid)
-                    return " · ".join(parts)
-
-                with ui.dialog() as merge_dialog, ui.card().classes("w-[500px]"):
-                    ui.label("Merge persons").classes("section-label mb-4")
-
-                    # Header row: absorbed → kept
-                    with ui.row().classes("w-full gap-2 items-center"):
-                        with ui.column().classes("flex-1 gap-1 min-w-0"):
-                            ui.label("Absorbed — deleted after merge") \
-                                .classes("text-xs uppercase tracking-wide") \
-                                .style("color:#f97316")
-                            merge_absorb_label = ui.label("").classes("font-semibold text-sm truncate")
-
-                        ui.icon("arrow_forward").style("color:var(--tp-base-faint); font-size:1.5rem; flex-shrink:0")
-
-                        with ui.column().classes("flex-1 gap-1 min-w-0"):
-                            ui.label("Kept — receives all references") \
-                                .classes("text-xs uppercase tracking-wide") \
-                                .style("color:var(--tp-secondary)")
-                            merge_keep_label = ui.label("").classes("font-semibold text-sm truncate")
-
-                    # Searchable "entry to keep" list (shared with the vocab cards)
-                    merge_targets = build_merge_target_list(lambda pid: _select_keep(pid))
-
-                    merge_swap_btn = (
-                        ui.button("Swap sides", icon="swap_horiz")
-                        .props("flat no-caps dense")
-                        .style("color:#f97316")
-                        .classes("mt-2")
-                    )
-
-                    merge_ref_label = (
-                        ui.label("")
-                        .classes("text-sm mt-2")
-                        .style("color:var(--tp-base-soft)")
-                    )
-
-                    ui.html(
-                        '<p style="color:#b45309; font-size:.82rem; margin-top:6px">'
-                        "⚠ The absorbed person row will be permanently deleted."
-                        "</p>"
-                    )
-
-                    with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                        ui.button("Cancel", on_click=merge_dialog.close).props("flat no-caps")
-                        merge_confirm_btn = (
-                            ui.button("Merge", icon="merge_type")
-                            .props("no-caps")
-                            .style("background:#f97316; color:white")
-                        )
-
-                def _select_keep(pid: int) -> None:
-                    _mctx["keep_id"] = pid
-                    merge_targets["show"](_mctx["others"], pid)
-                    _update_merge_preview()
-
-                def _update_merge_preview() -> None:
-                    keep_id   = _mctx["keep_id"]
-                    absorb_id = _mctx["absorb_id"]
-                    # Nothing is kept until the user picks it (see _merge_sides).
-                    merge_confirm_btn.set_enabled(keep_id is not None and absorb_id is not None)
-                    merge_swap_btn.set_enabled(keep_id is not None)
-                    if keep_id is None or absorb_id is None:
-                        merge_keep_label.set_text("— pick the person to keep below —")
-                        merge_ref_label.set_text("")
-                        return
-                    with session_factory() as s:
-                        preview = persons_svc.merge_preview(s, keep_id=keep_id, absorb_id=absorb_id)
-                    # The label the list shows (name · abbreviation · ORCID): two rows
-                    # with the same full name are exactly the case being merged.
-                    keep_label = _mctx["labels"][keep_id]
-                    merge_keep_label.set_text(keep_label)
-                    noun = "reference" if preview.reference_count == 1 else "references"
-                    merge_ref_label.set_text(
-                        f'{preview.reference_count} {noun} will be re-pointed to "{keep_label}".'
-                        if preview.reference_count
-                        else "No existing references to re-point."
-                    )
-
-                def _merge_sides(absorb_id: int) -> tuple[dict, dict, int | None]:
-                    """``({id: label} of everyone, the same without the absorbed
-                    person, default keep id)``. Nobody is ever pre-selected: two people
-                    can share a name, and a merge deletes one of them for good."""
-                    with session_factory() as s:
-                        people = persons_svc.list_persons(s)
-                        labels = {p.id: _person_label(p) for p in people}
-                    others = {i: l for i, l in labels.items() if i != absorb_id}
-                    return labels, others, None
-
-                def _open_merge(row: dict) -> None:
-                    absorb_id = int(row["id"])
-                    labels, others, default_keep = _merge_sides(absorb_id)
-                    _mctx.update(absorb_id=absorb_id, keep_id=default_keep,
-                                 others=others, labels=labels)
-                    merge_absorb_label.set_text(labels.get(absorb_id, "?"))
-                    merge_targets["show"](others, default_keep, reset_search=True)
-                    _update_merge_preview()
-                    merge_dialog.open()
-
-                def _swap_merge() -> None:
-                    new_absorb = _mctx["keep_id"]
-                    new_keep   = _mctx["absorb_id"]
-                    if new_absorb is None:
-                        return
-                    labels, others, _default = _merge_sides(new_absorb)
-                    keep_id = new_keep if new_keep in others else None
-                    _mctx.update(absorb_id=new_absorb, keep_id=keep_id,
-                                 others=others, labels=labels)
-                    merge_absorb_label.set_text(labels.get(new_absorb, "?"))
-                    merge_targets["show"](others, keep_id)
-                    _update_merge_preview()
-
-                merge_swap_btn.on_click(_swap_merge)
-
-                def _confirm_merge() -> None:
-                    keep_id   = _mctx["keep_id"]
-                    absorb_id = _mctx["absorb_id"]
-                    if keep_id is None or absorb_id is None or keep_id == absorb_id:
-                        ui.notify("Select a target person first.", type="warning")
-                        return
-                    try:
-                        with session_factory() as s:
-                            with s.begin():
-                                persons_svc.merge_persons(s, keep_id=keep_id, absorb_id=absorb_id)
-                        merge_dialog.close()
-                        _refresh_table()
-                        if on_person_changed:
-                            on_person_changed()
-                        ui.notify("Persons merged.", type="positive")
-                    except ValueError as exc:
-                        ui.notify(str(exc), type="warning")
-                    except Exception as exc:
-                        ui.notify(f"Merge failed: {exc}", type="negative")
-
-                merge_confirm_btn.on_click(_confirm_merge)
-
-                people_table.on("merge",  lambda e: _open_merge(e.args))
-                people_table.on("edit",   lambda e: _open_edit(e.args))
-                people_table.on("delete", lambda e: _delete_person(e.args))
-
-                # ── Add person ────────────────────────────────────────────────────
-                ui.separator().classes("my-3")
-                ui.label("Add person").classes("text-sm font-semibold mb-2")
-
-                with ui.grid(columns=3).classes("w-full gap-3"):
-                    add_full  = ui.input("Full name *").classes("col-span-1")
-                    add_abbr  = ui.input("Abbreviated name", placeholder="J. Doe").classes("col-span-1")
-                    add_orcid = ui.input("ORCID", placeholder="https://orcid.org/0000-0000-0000-0000").classes("col-span-1")
-                with ui.row().classes("items-center gap-4 mt-1"):
-                    add_consent = (
-                        ui.checkbox("Consented — export with name").props("dense")
-                        .tooltip("Asked and agreed to be published with their name.")
-                    )
-                    add_conf = (
-                        ui.checkbox("Confidential — obscure on export").props("dense")
-                        .tooltip("Name replaced with the generic privacy label on export.")
-                    )
-                    add_consent.on_value_change(lambda e: e.value and add_conf.set_value(False))
-                    add_conf.on_value_change(lambda e: e.value and add_consent.set_value(False))
-
-                def _add_person():
-                    if not add_full.value.strip():
-                        ui.notify("Full name is required.", type="warning")
-                        return
-                    try:
-                        with session_factory() as s:
-                            with s.begin():
-                                persons_svc.create_person(
-                                    s,
-                                    full_name=add_full.value,
-                                    abbreviated_name=add_abbr.value or None,
-                                    orcid=add_orcid.value or None,
-                                    confidential=add_conf.value,
-                                    consent_approved=add_consent.value,
-                                )
-                        add_full.value  = ""
-                        add_abbr.value  = ""
-                        add_orcid.value = ""
-                        add_conf.value = False
-                        add_consent.value = False
-                        _refresh_table()
-                        if on_person_changed:
-                            on_person_changed()
-                        ui.notify("Person added.", type="positive")
-                    except Exception as exc:
-                        ui.notify(f"Failed: {exc}", type="negative")
-
-                with ui.row().classes("w-full items-center mt-2"):
-                    ui.space()
-                    ui.button("Add person", icon="person_add", on_click=_add_person) \
-                        .props("flat no-caps color=secondary")
-
-        # ── Collections / institutions ────────────────────────────────────
+            _build_people_section(session_factory, on_person_changed or (lambda: None))
         with ui.tab_panel("repository").classes("p-0"):
-            _build_repository_card(session_factory)
-
-        # ── Tags & data attributes / Biological relationships (TaxonWorks-linkable) ──
+            _build_repository_section(session_factory)
         with ui.tab_panel("annotations").classes("p-0"):
             build_annotation_terms_section(session_factory)
         with ui.tab_panel("relationships").classes("p-0"):
             build_relationships_section(session_factory)
-
-        # ── Generic single-name vocabularies (preparations, …) ─────────────
-        # Each registry entry gets its own card with the same edit / merge / delete /
-        # add affordances as People, but for a single ``name`` column. Future single-
-        # name vocabularies appear here automatically (see app/services/vocabularies.py).
+        # A new single-name vocabulary appears here by itself (services/vocabularies.py).
         for spec in VOCAB_REGISTRY:
             with ui.tab_panel(spec.key).classes("p-0"):
                 _build_vocab_section(session_factory, spec)
 
+
+def _hint(text: str):
+    return ui.label(text).classes("text-xs").style("color:var(--tp-base-soft)")
+
+
+# ── People ───────────────────────────────────────────────────────────────────
+
+# The two flags of a person exclude each other (ck_person_consent_xor_confidential), so the
+# form shows them as one choice and the list as one symbol: green open padlock = agreed
+# (the Open Access mark), amber closed one = confidential, none = not asked.
+_EXPORT = {"": "Not asked", "consent": "Agreed to be named", "conf": "Confidential"}
+_EXPORT_HINT = {
+    "": "Nobody has asked this person yet.",
+    "consent": "Asked, and agreed to be published with their name.",
+    "conf": "No specimen this person collected is ever exported.",
+}
+_EXPORT_CELL = """
+    <q-td :props="props" class="text-center">
+      <q-icon v-if="props.value === 'consent'" name="lock_open" size="18px" style="color:#15803d">
+        <q-tooltip>Agreed to be named: exported with the name</q-tooltip></q-icon>
+      <q-icon v-else-if="props.value === 'conf'" name="lock" size="18px" style="color:#b45309">
+        <q-tooltip>Confidential: no specimen this person collected is exported</q-tooltip></q-icon>
+    </q-td>"""
+
+
+def _build_people_section(session_factory, on_changed) -> None:
+    def load_rows() -> list[dict]:
+        with session_factory() as s:
+            return [{"id": str(p.id), "full": p.full_name, "abbr": p.abbreviated_name or "",
+                     "orcid": p.orcid or "",
+                     "privacy": "consent" if p.consent_approved else "conf" if p.confidential else ""}
+                    for p in persons_svc.list_persons(s)]
+
+    def after() -> None:
+        refresh()
+        on_changed()
+
+    def form() -> dict:
+        _, body = form_section("Person", "person")
+        with body:
+            full = text_field("Full name *")
+            with field_grid("ce-g32"):
+                orcid = text_field("ORCID", placeholder="https://orcid.org/0000-0000-0000-0000")
+                abbr = text_field("Abbreviated name", placeholder="J. Doe")
+        _, body = form_section("Export", "privacy_tip")
+        with body:
+            export = ui.toggle(_EXPORT, value="").props("no-caps").style("justify-self:start")
+            hint = _hint("")
+            export.on_value_change(lambda e: hint.set_text(_EXPORT_HINT[e.value]))
+
+        def show(row: dict | None) -> None:
+            row = row or {}
+            for field, key in ((full, "full"), (abbr, "abbr"), (orcid, "orcid")):
+                field.value = row.get(key, "")
+            export.value = row.get("privacy", "")
+            hint.set_text(_EXPORT_HINT[export.value])
+
+        return {"name": full, "show": show, "values": lambda: dict(
+            full_name=full.value, abbreviated_name=abbr.value or None, orcid=orcid.value or None,
+            confidential=export.value == "conf", consent_approved=export.value == "consent")}
+
+    def save(s, person_id, values) -> None:
+        if person_id is None:
+            persons_svc.create_person(s, **values)
+        else:
+            persons_svc.update_person(s, person_id, **values)
+
+    def sides(absorb_id: int) -> tuple:
+        """Nobody is ever pre-selected: two people can share a name, and a merge deletes one
+        of them for good."""
+        with session_factory() as s:
+            labels = {p.id: " · ".join(filter(None, (p.full_name, p.abbreviated_name, p.orcid)))
+                      for p in persons_svc.list_persons(s)}
+        return labels, {i: label for i, label in labels.items() if i != absorb_id}, None
+
+    with ui.card().classes("w-full shadow-sm"):
+        open_entry = build_entry_window(session_factory, "person", build=form, save=save, after=after)
+        open_merge = build_merge_window(session_factory, "persons", sides=sides, after=after,
+                                        preview=persons_svc.merge_preview, merge=persons_svc.merge_persons)
+        table, refresh = vocab_list(
+            "People", "Names used in identifiedBy and recordedBy fields.", "Add person",
+            load_rows=load_rows, actions=ROW_EDIT + ROW_MERGE + ROW_DELETE, on_add=lambda: open_entry(),
+            columns=[
+                {"name": "full", "label": "Full name", "field": "full", "align": "left", "sortable": True},
+                {"name": "abbr", "label": "Abbreviated name", "field": "abbr", "align": "left"},
+                {"name": "orcid", "label": "ORCID", "field": "orcid", "align": "left"},
+                {"name": "privacy", "label": "Export", "field": "privacy", "align": "center",
+                 "search": False}])
+        table.add_slot("body-cell-privacy", _EXPORT_CELL)
+        table.on("edit", lambda e: open_entry(e.args))
+        table.on("merge", lambda e: open_merge(e.args))
+        table.on("delete", lambda e: delete(e.args))
+        delete = delete_entry(session_factory, persons_svc.delete_person, after)
+
+
+# ── Collections / institutions ───────────────────────────────────────────────
 
 async def _label_fit_ok(name: str | None, code: str | None) -> bool:
     """True to go on saving a collection. A name its identifier labels cannot fit is
@@ -460,505 +185,199 @@ async def _label_fit_ok(name: str | None, code: str | None) -> bool:
         action_label="Save anyway", action_color="warning")
 
 
-def _build_repository_card(session_factory) -> None:
-    """Collections / institutions card (#56). A multi-column controlled vocabulary
-    keyed by collectionCode — the source for the identifier label's full collection
-    name, the new-specimen default, and (later) the DwC export / TW sync. DwC-mapping
-    columns carry the dwc: name; full names + TW ids are local."""
+def _whole_number(field) -> int | None:
+    text = (field.value or "").strip()
+    if text and not text.isdigit():
+        raise ValueError(f"{field.props['label']} must be a number")
+    return int(text) if text else None
 
-    def _int_or_none(v):
-        try:
-            return int(v) if str(v).strip() else None
-        except (TypeError, ValueError):
-            return None
 
-    def _prefix_input():
-        return ui.input("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
-            .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
-                     "only the number behind it. Existing records are not changed.")
+def _build_repository_section(session_factory) -> None:
+    """Collections / institutions (#56): the source of the collection name on identifier
+    labels, of the default collection and of the codes in the export."""
+    def load_rows() -> list[dict]:
+        with session_factory() as s:
+            people = {p.id: p.full_name for p in persons_svc.list_persons(s)}
+            return [{"id": str(r.id), "ccode": r.collection_code or "", "cname": r.collection_full_name,
+                     "prefix": r.catalog_number_prefix or "",
+                     "incr": "yes" if r.catalog_number_incremental else "", "own": bool(r.is_default),
+                     "icode": r.institution_code or "", "iname": r.institution_full_name or "",
+                     "person": people.get(r.person_id, ""),
+                     "tw_inst": str(r.taxonworks_institution_id or ""),
+                     "tw_coll": str(r.taxonworks_collection_id or "")}
+                    for r in repo_svc.list_repositories(s)]
 
-    def _incremental_box():
-        return ui.checkbox("Incremental catalog numbers") \
-            .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
-                     "add previous number +1. Leave it off for identifiers that are not "
-                     "consecutive or not numerical.")
+    def form() -> dict:
+        _, body = form_section("Collection", "museum")
+        with body:
+            with field_grid("ce-g32"):
+                name = text_field("Collection name *", placeholder="John Doe Personal Collection")
+                code = text_field("collectionCode", placeholder="optional")
+            person = build_person_field(session_factory, "Contact / owner", used_in=USED_AS_CONTACT,
+                                        classes="w-full")
+        _, body = form_section("Catalog numbers", "tag")
+        with body:
+            prefix = text_field("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
+                .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
+                         "only the number behind it. Existing records are not changed.")
+            incremental = ui.checkbox("Incremental catalog numbers") \
+                .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
+                         "add previous number +1. Leave it off for identifiers that are not "
+                         "consecutive or not numerical.")
+            own = _hint("Your own collection takes its numbers from the reserved identifiers, so it "
+                        "needs no prefix here.")
+        _, body = form_section("Institution", "account_balance")
+        with body, field_grid("ce-g32"):
+            inst_name = text_field("Institution full name")
+            inst_code = text_field("institutionCode")
+        with ui.element("div") as tw_box:
+            _, body = form_section("TaxonWorks", "cloud_sync")
+            with body, field_grid("ce-g11"):
+                tw_inst = text_field("TW institution id")
+                tw_coll = text_field("TW collection id")
+        tw_only(tw_box)
+
+        def show(row: dict | None) -> None:
+            row = row or {}
+            for field, key in ((name, "cname"), (code, "ccode"), (prefix, "prefix"), (inst_code, "icode"),
+                               (inst_name, "iname"), (tw_inst, "tw_inst"), (tw_coll, "tw_coll")):
+                field.value = row.get(key, "")
+            incremental.value = bool(row.get("incr"))
+            person["set_value"](row.get("person") or None)
+            is_own = bool(row.get("own"))
+            prefix.set_visibility(not is_own)
+            incremental.set_visibility(not is_own)
+            own.set_visibility(is_own)
+
+        return {"name": name, "show": show, "values": lambda: dict(
+            collection_full_name=name.value, collection_code=code.value or None,
+            institution_code=inst_code.value or None, institution_full_name=inst_name.value or None,
+            catalog_number_prefix=prefix.value, catalog_number_incremental=incremental.value,
+            person=person, tw=(tw_inst, tw_coll))}
+
+    def save(s, repo_id, values) -> None:
+        tw_inst, tw_coll = values.pop("tw")
+        values |= {"person_id": values.pop("person")["commit"](s),
+                   "taxonworks_institution_id": _whole_number(tw_inst),
+                   "taxonworks_collection_id": _whole_number(tw_coll)}
+        if repo_id is None:
+            repo_svc.create_repository(s, **values)
+        else:
+            repo_svc.update_repository(s, repo_id, **values)
+
+    async def fits_the_label(values: dict) -> bool:
+        return await _label_fit_ok(values["collection_full_name"], values["collection_code"])
 
     with ui.card().classes("w-full shadow-sm"):
-        with ui.row().classes("items-center gap-2 mb-1"):
-            ui.label("Collections / Institutions").classes("section-label")
-            ui.label("A collection needs only a name — codes are optional (many "
-                     "private collections have none). Your own collection needs a "
-                     "collectionCode: it prefixes the catalog numbers.") \
-                .classes("text-sm").style("color:var(--tp-base-soft)")
-        ui.separator().classes("mb-3")
-
-        def _rows() -> list[dict]:
-            with session_factory() as s:
-                pmap = {p.id: p.full_name for p in persons_svc.list_persons(s)}
-                return [
-                    {
-                        "id":        str(r.id),
-                        "ccode":     r.collection_code or "",
-                        "cname":     r.collection_full_name,
-                        "prefix":    r.catalog_number_prefix or "",
-                        "incr":      "yes" if r.catalog_number_incremental else "",
-                        "own":       bool(r.is_default),
-                        "icode":     r.institution_code or "",
-                        "iname":     r.institution_full_name or "",
-                        "person":    pmap.get(r.person_id, ""),
-                        "tw_inst":   "" if r.taxonworks_institution_id is None else str(r.taxonworks_institution_id),
-                        "tw_coll":   "" if r.taxonworks_collection_id is None else str(r.taxonworks_collection_id),
-                    }
-                    for r in repo_svc.list_repositories(s)
-                ]
-
-        table = ui.table(
+        open_entry = build_entry_window(session_factory, "collection", build=form, save=save,
+                                        before_save=fits_the_label, after=lambda: refresh())
+        table, refresh = vocab_list(
+            "Collections / Institutions",
+            "A collection needs only a name; codes are optional (many private collections have none). "
+            "Your own collection needs a collectionCode: it begins the catalog numbers.",
+            "Add collection", load_rows=load_rows, actions=ROW_EDIT + ROW_DELETE, on_add=lambda: open_entry(),
             columns=[
                 {"name": "cname", "label": "Collection name", "field": "cname", "align": "left", "sortable": True},
-                {"name": "ccode", "label": "dwc:collectionCode", "field": "ccode", "align": "left", "sortable": True},
+                {"name": "ccode", "label": "collectionCode", "field": "ccode", "align": "left", "sortable": True},
                 {"name": "prefix", "label": "Number prefix", "field": "prefix", "align": "left"},
                 {"name": "incr", "label": "Incremental", "field": "incr", "align": "left"},
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},
-                {"name": "icode", "label": "dwc:institutionCode", "field": "icode", "align": "left"},
+                {"name": "icode", "label": "institutionCode", "field": "icode", "align": "left"},
                 {"name": "iname", "label": "Institution full name", "field": "iname", "align": "left"},
-                {"name": "tw_inst", "label": "TW institution id", "field": "tw_inst", "align": "right"},
-                {"name": "tw_coll", "label": "TW collection id", "field": "tw_coll", "align": "right"},
-                {"name": "actions", "label": "", "field": "actions", "align": "right"},
-            ],
-            rows=_rows(),
-            row_key="id",
-        ).classes("w-full").props("flat dense wrap-cells")
-        table.add_slot("body-cell-actions", """
-            <q-td :props="props">
-                <q-btn flat dense round icon="edit" size="xs"
-                    @click="$parent.$emit('edit', props.row)" />
-                <q-btn flat dense round icon="delete" size="xs" color="negative"
-                    @click="$parent.$emit('delete', props.row)" />
-            </q-td>
-        """)
+                *([{"name": "tw_inst", "label": "TW institution id", "field": "tw_inst", "align": "right"},
+                   {"name": "tw_coll", "label": "TW collection id", "field": "tw_coll", "align": "right"}]
+                  if tw_svc.is_configured() else [])])
+        table.on("edit", lambda e: open_entry(e.args))
+        table.on("delete", lambda e: delete(e.args))
+        delete = delete_entry(session_factory, repo_svc.delete_repository, lambda: refresh())
 
-        def _refresh():
-            table.rows = _rows()
-            table.update()
-        ui.timer(2.0, _refresh)
 
-        # ── Edit dialog ──
-        edit_state: dict = {"id": None}
-        with ui.dialog() as edit_dialog, ui.card().classes("w-[460px]"):
-            ui.label("Edit collection").classes("section-label mb-2")
-            e_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection").classes("w-full")
-            e_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional").classes("w-full mt-2")
-            e_prefix = _prefix_input().classes("w-full mt-2")
-            e_incr = _incremental_box()
-            e_own = ui.label("Your own collection takes its numbers from the reserved "
-                             "identifiers, so it needs no prefix here.") \
-                .classes("text-xs mt-1").style("color:var(--tp-base-soft)")
-            with ui.row().classes("w-full mt-2"):
-                e_person = build_person_field(
-                    session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
-            e_icode = ui.input("dwc:institutionCode").classes("w-full mt-2")
-            e_iname = ui.input("Institution full name").classes("w-full mt-2")
-            with ui.row().classes("w-full gap-2 mt-2"):
-                e_twi = ui.input("TW institution id").classes("flex-1")
-                e_twc = ui.input("TW collection id").classes("flex-1")
+# ── The vocabularies with one name column ────────────────────────────────────
 
-            async def _save_edit():
-                if not (e_cname.value or "").strip():
-                    ui.notify("A collection needs a name.", type="warning")
-                    return
-                if not await _label_fit_ok(e_cname.value, e_ccode.value):
-                    return
-                try:
-                    with session_factory() as s:
-                        with s.begin():
-                            repo_svc.update_repository(
-                                s, edit_state["id"],
-                                collection_code=e_ccode.value or None,
-                                collection_full_name=e_cname.value,
-                                institution_code=e_icode.value or None,
-                                institution_full_name=e_iname.value or None,
-                                taxonworks_institution_id=_int_or_none(e_twi.value),
-                                taxonworks_collection_id=_int_or_none(e_twc.value),
-                                person_id=e_person["commit"](s),
-                                catalog_number_prefix=e_prefix.value,
-                                catalog_number_incremental=e_incr.value,
-                            )
-                    edit_dialog.close()
-                    _refresh()
-                    ui.notify("Collection updated.", type="positive")
-                except Exception as exc:
-                    ui.notify(f"Failed: {exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end gap-2 mt-3"):
-                ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
-
-        def _open_edit(row: dict):
-            edit_state["id"] = int(row["id"])
-            e_ccode.value = row["ccode"]; e_cname.value = row["cname"]
-            e_prefix.value = row["prefix"]; e_incr.value = bool(row["incr"])
-            e_prefix.set_visibility(not row["own"]); e_incr.set_visibility(not row["own"])
-            e_own.set_visibility(row["own"])
-            e_icode.value = row["icode"]; e_iname.value = row["iname"]
-            e_twi.value = row["tw_inst"]; e_twc.value = row["tw_coll"]
-            e_person["set_value"](row.get("person") or None)
-            edit_dialog.open()
-
-        def _delete(row: dict):
-            try:
-                with session_factory() as s:
-                    with s.begin():
-                        repo_svc.delete_repository(s, int(row["id"]))
-                _refresh()
-                ui.notify("Collection deleted.", type="positive")
-            except Exception as exc:
-                ui.notify(f"Delete failed: {exc}", type="negative")
-
-        table.on("edit", lambda e: _open_edit(e.args))
-        table.on("delete", lambda e: _delete(e.args))
-
-        # ── Add form ──
-        ui.separator().classes("my-3")
-        ui.label("Add collection").classes("text-sm font-semibold mb-2")
-        with ui.grid(columns=2).classes("w-full gap-3"):
-            a_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection")
-            a_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional")
-            a_prefix = _prefix_input()
-            a_incr = _incremental_box()
-            a_person = build_person_field(
-                session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
-            a_icode = ui.input("dwc:institutionCode")
-            a_iname = ui.input("Institution full name")
-            a_twi = ui.input("TW institution id")
-            a_twc = ui.input("TW collection id")
-
-        async def _add():
-            if not (a_cname.value or "").strip():
-                ui.notify("A collection needs a name.", type="warning")
-                return
-            if not await _label_fit_ok(a_cname.value, a_ccode.value):
-                return
-            try:
-                with session_factory() as s:
-                    with s.begin():
-                        repo_svc.create_repository(
-                            s,
-                            collection_code=a_ccode.value or None,
-                            collection_full_name=a_cname.value,
-                            institution_code=a_icode.value or None,
-                            institution_full_name=a_iname.value or None,
-                            taxonworks_institution_id=_int_or_none(a_twi.value),
-                            taxonworks_collection_id=_int_or_none(a_twc.value),
-                            person_id=a_person["commit"](s),
-                            catalog_number_prefix=a_prefix.value,
-                            catalog_number_incremental=a_incr.value,
-                        )
-                a_incr.value = False
-                for w in (a_ccode, a_prefix, a_cname, a_icode, a_iname, a_twi, a_twc):
-                    w.value = ""
-                a_person["set_value"](None)
-                _refresh()
-                ui.notify("Collection added.", type="positive")
-            except Exception as exc:
-                ui.notify(f"Failed: {exc}", type="negative")
-
-        with ui.row().classes("w-full items-center mt-2"):
-            ui.space()
-            ui.button("Add collection", icon="add", on_click=_add).props("flat no-caps color=secondary")
+# A star flags the value filled into new specimens (only where the vocabulary has one).
+_ROW_STAR = """<q-btn flat dense round size="xs" :icon="props.row.is_default ? 'star' : 'star_border'"
+    :color="props.row.is_default ? 'amber' : 'grey-5'" @click="$parent.$emit('set_default', props.row)">
+    <q-tooltip>{{ props.row.is_default ? 'Filled into new specimens (click to clear)'
+                                       : 'Fill into new specimens' }}</q-tooltip></q-btn>"""
 
 
 def _build_vocab_section(session_factory, spec) -> None:
-    """Render one single-name controlled-vocabulary card (edit/merge/delete/add).
-
-    Mirrors the People card but for a ``Vocabulary`` with just a ``name`` column.
-    The data-entry fields elsewhere (vocab_field) refresh on their own 2-second
-    timer, so a change here propagates without an explicit callback."""
+    """The fields that offer these values refresh on their own timer (vocab_field)."""
     vocab = spec.vocab
+    # The name alone does not identify a country or state: two "Limburg" differ only by code.
+    code_attr = vocab.code_attr
+
+    def load_rows() -> list[dict]:
+        with session_factory() as s:
+            return [{"id": str(o.id), "name": vocab.display(o),
+                     "code": (getattr(o, code_attr) or "") if code_attr else "",
+                     "is_default": bool(getattr(o, "is_default", 0))} for o in vocab.list(s)]
+
+    def form() -> dict:
+        _, body = form_section(vocab.noun, "edit")
+        with body, field_grid("ce-name" if code_attr else "ce-g1"):
+            name = text_field("Name *")
+            code = text_field("ISO code", placeholder="DE-BY").tooltip(
+                "ISO 3166-1 for a country (DE), ISO 3166-2 for a state / province (DE-BY). "
+                "Blank if unknown.") if code_attr else None
+
+        def show(row: dict | None) -> None:
+            name.value = row["name"] if row else ""
+            if code:
+                code.value = row["code"] if row else ""
+
+        return {"name": name, "show": show,
+                "values": lambda: {"name": name.value, **({"code": code.value} if code else {})}}
+
+    def save(s, entry_id, values) -> None:
+        if entry_id is None:
+            vocab.create(s, **values)
+        else:
+            vocab.update(s, entry_id, **values)
+
+    def sides(absorb_id: int) -> tuple:
+        """Pre-selected in ONE case only: the absorbed row has no code and exactly one other
+        row has its name and DOES have a code, folding "Austria (no code)" into "Austria (AT)".
+        Never the reverse (that would arm the deletion of the coded row), and never between two
+        coded rows: those are different places that share a name (Limburg BE-VLI / NL-LI)."""
+        with session_factory() as s:
+            rows = vocab.list(s)
+            labels = {o.id: vocab.merge_label(o) for o in rows}
+            names = {o.id: vocab.display(o) for o in rows}
+            codes = {o.id: getattr(o, code_attr) if code_attr else None for o in rows}
+        others = {i: label for i, label in labels.items() if i != absorb_id}
+        default = None
+        if code_attr and absorb_id in names and not codes[absorb_id]:
+            same = [i for i in others if names[i] == names[absorb_id]]
+            if len(same) == 1 and codes[same[0]]:
+                default = same[0]
+        return labels, others, default
+
+    def set_default(row: dict) -> None:
+        try:
+            with session_factory() as s, s.begin():
+                current = vocab.get_default(s)
+                chosen = int(row["id"])
+                vocab.set_default(s, None if current and current.id == chosen else chosen)
+        except Exception as exc:
+            ui.notify(f"Not changed: {exc}", type="negative")
+            return
+        refresh()
+        ui.notify("Value for new specimens updated.", type="positive")
 
     with ui.card().classes("w-full shadow-sm"):
-        with ui.row().classes("items-center gap-2 mb-1"):
-            ui.label(spec.title).classes("section-label")
-            ui.label(spec.help).classes("text-sm").style("color:var(--tp-base-soft)")
-        ui.separator().classes("mb-3")
-
-        # A code-bearing vocab (country / state_province) shows its ISO code: since 0056
-        # the name alone is not an identity — two "Limburg" rows differ only by code — so
-        # the column is what makes the table, the merge dialog and the edits unambiguous.
-        _has_code = bool(getattr(vocab, "code_attr", None))
-
-        def _load_rows() -> list[dict]:
-            with session_factory() as s:
-                return [{"id": str(o.id), "name": vocab.display(o),
-                         "code": (getattr(o, vocab.code_attr) or "") if _has_code else "",
-                         "is_default": bool(getattr(o, "is_default", 0))}
-                        for o in vocab.list(s)]
-
-        _cols = [{"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True}]
-        if _has_code:
-            _cols.append({"name": "code", "label": "ISO code", "field": "code",
-                          "align": "left", "sortable": True})
-        _cols.append({"name": "actions", "label": "", "field": "actions", "align": "right"})
-
-        table = ui.table(
-            columns=_cols,
-            rows=_load_rows(),
-            row_key="id",
-        ).classes("w-full").props("flat dense")
-
-        # A star to flag the autofill default (Tier-1), only for vocabs that support it.
-        _star_btn = ("""
-                <q-btn flat dense round size="xs"
-                    :icon="props.row.is_default ? 'star' : 'star_border'"
-                    :color="props.row.is_default ? 'amber' : 'grey-5'"
-                    @click="$parent.$emit('set_default', props.row)"
-                    :title="props.row.is_default ? 'Autofill default for new specimens (click to clear)' : 'Set as autofill default'" />
-        """ if spec.supports_default else "")
-        table.add_slot("body-cell-actions", f"""
-            <q-td :props="props">
-                {_star_btn}
-                <q-btn flat dense round icon="edit" size="xs"
-                    @click="$parent.$emit('edit', props.row)" />
-                <q-btn flat dense round icon="merge_type" size="sm"
-                    style="color: #f97316"
-                    @click="$parent.$emit('merge', props.row)"
-                    title="Merge with another entry" />
-                <q-btn flat dense round icon="delete" size="xs" color="negative"
-                    @click="$parent.$emit('delete', props.row)" />
-            </q-td>
-        """)
-
-        def _refresh_table():
-            table.rows = _load_rows()
-            table.update()
-
-        ui.timer(2.0, _refresh_table)
-
-        # ── Edit dialog ───────────────────────────────────────────────────
-        edit_state: dict = {"id": None}
-        with ui.dialog() as edit_dialog, ui.card().classes("w-96"):
-            ui.label(f"Edit {vocab.noun}").classes("section-label mb-2")
-            dlg_name = ui.input("Name *").classes("w-full")
-            dlg_code = None
-            if _has_code:
-                dlg_code = (ui.input("ISO code", placeholder="DE-BY")
-                            .classes("w-full")
-                            .tooltip("ISO 3166-1 for a country (DE), ISO 3166-2 for a "
-                                     "state / province (DE-BY). Blank if unknown."))
-
-            def _save_edit():
-                if not (dlg_name.value or "").strip():
-                    ui.notify("Name is required.", type="warning")
-                    return
-                try:
-                    with session_factory() as s:
-                        with s.begin():
-                            if _has_code:
-                                vocab.update(s, edit_state["id"], name=dlg_name.value,
-                                             code=dlg_code.value)
-                            else:
-                                vocab.update(s, edit_state["id"], name=dlg_name.value)
-                    edit_dialog.close()
-                    _refresh_table()
-                    ui.notify(f"{spec.title[:-1] if spec.title.endswith('s') else spec.title} updated.", type="positive")
-                except Exception as exc:
-                    ui.notify(f"Failed: {exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end gap-2 mt-3"):
-                ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
-
-        def _open_edit(row: dict):
-            edit_state["id"] = int(row["id"])
-            dlg_name.value = row["name"]
-            if _has_code:
-                dlg_code.value = row.get("code", "")
-            edit_dialog.open()
-
-        def _delete_row(row: dict):
-            try:
-                with session_factory() as s:
-                    with s.begin():
-                        vocab.delete(s, int(row["id"]))
-                _refresh_table()
-                ui.notify("Deleted.", type="positive")
-            except ValueError as exc:
-                ui.notify(str(exc), type="warning")
-            except Exception as exc:
-                ui.notify(f"Delete failed: {exc}", type="negative")
-
-        # ── Merge dialog ──────────────────────────────────────────────────
-        _mctx: dict = {"absorb_id": None, "keep_id": None, "others": {}, "labels": {}}
-
-        with ui.dialog() as merge_dialog, ui.card().classes("w-[500px]"):
-            ui.label(f"Merge {spec.title.lower()}").classes("section-label mb-4")
-            with ui.row().classes("w-full gap-2 items-center"):
-                with ui.column().classes("flex-1 gap-1 min-w-0"):
-                    ui.label("Absorbed — deleted after merge") \
-                        .classes("text-xs uppercase tracking-wide").style("color:#f97316")
-                    merge_absorb_label = ui.label("").classes("font-semibold text-sm truncate")
-                ui.icon("arrow_forward").style("color:var(--tp-base-faint); font-size:1.5rem; flex-shrink:0")
-                with ui.column().classes("flex-1 gap-1 min-w-0"):
-                    ui.label("Kept — receives all references") \
-                        .classes("text-xs uppercase tracking-wide").style("color:var(--tp-secondary)")
-                    merge_keep_label = ui.label("").classes("font-semibold text-sm truncate")
-
-            merge_targets = build_merge_target_list(lambda oid: _select_keep(oid))
-            merge_swap_btn = (
-                ui.button("Swap sides", icon="swap_horiz").props("flat no-caps dense")
-                .style("color:#f97316").classes("mt-2")
-            )
-            merge_ref_label = ui.label("").classes("text-sm mt-2").style("color:var(--tp-base-soft)")
-            ui.html('<p style="color:#b45309; font-size:.82rem; margin-top:6px">'
-                    "⚠ The absorbed entry will be permanently deleted.</p>")
-            with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                ui.button("Cancel", on_click=merge_dialog.close).props("flat no-caps")
-                merge_confirm_btn = (
-                    ui.button("Merge", icon="merge_type").props("no-caps")
-                    .style("background:#f97316; color:white")
-                )
-
-        def _select_keep(oid) -> None:
-            _mctx["keep_id"] = oid
-            merge_targets["show"](_mctx["others"], oid)
-            _update_preview()
-
-        def _update_preview() -> None:
-            keep_id, absorb_id = _mctx["keep_id"], _mctx["absorb_id"]
-            # Nothing is kept until the user picks it: no entry is pre-selected for
-            # them unless it carries the absorbed entry's own name (see _default_keep).
-            merge_confirm_btn.set_enabled(keep_id is not None and absorb_id is not None)
-            merge_swap_btn.set_enabled(keep_id is not None)
-            if keep_id is None or absorb_id is None:
-                merge_keep_label.set_text("— pick the entry to keep below —")
-                merge_ref_label.set_text("")
-                return
-            with session_factory() as s:
-                preview = vocab.merge_preview(s, keep_id=keep_id, absorb_id=absorb_id)
-            # The SAME label the list shows (code, or "(no code)"), never the bare
-            # name: two rows called "Austria" are exactly the case being merged.
-            keep_label = _mctx["labels"][keep_id]
-            merge_keep_label.set_text(keep_label)
-            noun = "reference" if preview.reference_count == 1 else "references"
-            merge_ref_label.set_text(
-                f'{preview.reference_count} {noun} will be re-pointed to "{keep_label}".'
-                if preview.reference_count else "No existing references to re-point."
-            )
-
-        def _merge_sides(absorb_id: int) -> tuple[dict, dict, object]:
-            """``({id: label} of every row, the same without the absorbed row,
-            default keep id)``.
-
-            The default is pre-selected in ONE case only: the absorbed row has no code
-            and exactly one other row has its name and DOES have a code — folding
-            "Austria (no code)" into "Austria (AT)". Never the reverse (that would arm
-            the deletion of the coded row), and never between two coded rows: those are
-            different places that share a name (Limburg BE-VLI / NL-LI), identified by
-            ``(name, iso_code)``. Anything else is left for the user to pick.
-            """
-            code_attr = vocab.code_attr
-            with session_factory() as s:
-                rows = vocab.list(s)
-                labels = {o.id: vocab.merge_label(o) for o in rows}
-                names = {o.id: vocab.display(o) for o in rows}
-                codes = {o.id: getattr(o, code_attr, None) if code_attr else None
-                         for o in rows}
-            others = {i: l for i, l in labels.items() if i != absorb_id}
-            default = None
-            if code_attr and absorb_id in names and not codes[absorb_id]:
-                same = [i for i in others if names[i] == names[absorb_id]]
-                if len(same) == 1 and codes[same[0]]:
-                    default = same[0]
-            return labels, others, default
-
-        def _open_merge(row: dict) -> None:
-            absorb_id = int(row["id"])
-            labels, others, default_keep = _merge_sides(absorb_id)
-            _mctx.update(absorb_id=absorb_id, keep_id=default_keep, others=others,
-                         labels=labels)
-            merge_absorb_label.set_text(labels.get(absorb_id, "?"))
-            merge_targets["show"](others, default_keep, reset_search=True)
-            _update_preview()
-            merge_dialog.open()
-
-        def _swap_merge() -> None:
-            new_absorb, new_keep = _mctx["keep_id"], _mctx["absorb_id"]
-            if new_absorb is None:
-                return
-            labels, others, _default = _merge_sides(new_absorb)
-            keep_id = new_keep if new_keep in others else None
-            _mctx.update(absorb_id=new_absorb, keep_id=keep_id, others=others,
-                         labels=labels)
-            merge_absorb_label.set_text(labels.get(new_absorb, "?"))
-            merge_targets["show"](others, keep_id)
-            _update_preview()
-
-        merge_swap_btn.on_click(_swap_merge)
-
-        def _confirm_merge() -> None:
-            keep_id, absorb_id = _mctx["keep_id"], _mctx["absorb_id"]
-            if keep_id is None or absorb_id is None or keep_id == absorb_id:
-                ui.notify("Select a target entry first.", type="warning")
-                return
-            try:
-                with session_factory() as s:
-                    with s.begin():
-                        vocab.merge(s, keep_id=keep_id, absorb_id=absorb_id)
-                merge_dialog.close()
-                _refresh_table()
-                ui.notify("Merged.", type="positive")
-            except ValueError as exc:
-                ui.notify(str(exc), type="warning")
-            except Exception as exc:
-                ui.notify(f"Merge failed: {exc}", type="negative")
-
-        merge_confirm_btn.on_click(_confirm_merge)
-
-        table.on("merge",  lambda e: _open_merge(e.args))
-        table.on("edit",   lambda e: _open_edit(e.args))
-        table.on("delete", lambda e: _delete_row(e.args))
-
-        if spec.supports_default:
-            def _set_default(row: dict):
-                try:
-                    rid = int(row["id"])
-                    with session_factory() as s:
-                        with s.begin():
-                            cur = vocab.get_default(s)
-                            # Clicking the current default clears it (toggle).
-                            vocab.set_default(s, None if (cur and cur.id == rid) else rid)
-                    _refresh_table()
-                    ui.notify("Autofill default updated.", type="positive")
-                except Exception as exc:
-                    ui.notify(f"Failed: {exc}", type="negative")
-            table.on("set_default", lambda e: _set_default(e.args))
-
-        # ── Add entry ─────────────────────────────────────────────────────
-        ui.separator().classes("my-3")
-        ui.label(spec.add_label).classes("text-sm font-semibold mb-2")
-        with ui.row().classes("w-full gap-3 items-end"):
-            add_name = ui.input("Name *").classes("flex-1")
-            add_code = None
-            if _has_code:
-                add_code = ui.input("ISO code", placeholder="DE-BY").classes("w-40")
-
-            def _add_row():
-                if not (add_name.value or "").strip():
-                    ui.notify("Name is required.", type="warning")
-                    return
-                try:
-                    with session_factory() as s:
-                        with s.begin():
-                            if _has_code:
-                                vocab.create(s, name=add_name.value, code=add_code.value)
-                            else:
-                                vocab.create(s, name=add_name.value)
-                    add_name.value = ""
-                    if _has_code:
-                        add_code.value = ""
-                    _refresh_table()
-                    ui.notify("Added.", type="positive")
-                except Exception as exc:
-                    ui.notify(f"Failed: {exc}", type="negative")
-
-            ui.button(spec.add_label, icon="add", on_click=_add_row) \
-                .props("flat no-caps color=secondary")
+        open_entry = build_entry_window(session_factory, vocab.noun, build=form, save=save,
+                                        after=lambda: refresh(), width="w-[420px]")
+        open_merge = build_merge_window(session_factory, spec.title.lower(), sides=sides,
+                                        after=lambda: refresh(), preview=vocab.merge_preview, merge=vocab.merge)
+        table, refresh = vocab_list(
+            spec.title, spec.help, spec.add_label, load_rows=load_rows, on_add=lambda: open_entry(),
+            actions=(_ROW_STAR if spec.supports_default else "") + ROW_EDIT + ROW_MERGE + ROW_DELETE,
+            columns=[{"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
+                     *([{"name": "code", "label": "ISO code", "field": "code", "align": "left",
+                         "sortable": True}] if code_attr else [])])
+        table.on("edit", lambda e: open_entry(e.args))
+        table.on("merge", lambda e: open_merge(e.args))
+        table.on("delete", lambda e: delete(e.args))
+        table.on("set_default", lambda e: set_default(e.args))
+        delete = delete_entry(session_factory, vocab.delete, lambda: refresh())

@@ -11,13 +11,13 @@
 ### App tabs
 
 `app/ui/main.py` is the **page shell** — head scripts, the tab bar, the unsaved-changes
-banner, Settings — and calls one `build_…` function per tab. **Every tab's UI lives in its
+banner — and calls one `build_…` function per tab. **Every tab's UI lives in its
 own module** (`digitize_tab.py`, `records_tab.py`, `explore.py`, `taxonomy_tab.py`,
 `labels_tab.py` — Labels *and* the Print queue —, `import_assign.py`, `bulk_import_tab.py`,
 `tw_sync_tab.py`, `batch_tab.py`, `controlled_vocab_tab.py`); the small `*_field.py` /
 `*_panel.py` / `*_form.py` files are widgets shared between tabs. Digitize, Taxonomy and
 Labels were extracted from `main.py` on 2026-10-06 as pure moves. Still inline in
-`main.py`: **Settings**, and the print queue's client-side JavaScript (it talks to
+`main.py`: the print queue's client-side JavaScript (it talks to
 `labels_tab.py` by event name only). A new tab gets its own module; whatever it needs from
 the page (`_refreshers`, another tab's handle) is passed in as an argument, never reached
 for through `main.py`'s scope. What the page needs back from a tab is a **handle
@@ -33,8 +33,15 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 | **Labels** | Generate identifier label batches (4-char codes). Preview + download PDF. Reprint a whole batch if unused. Staged-codes dashboard. Also queues **plain identification labels** (no specimen) — N copies of a chosen name + determiner/date/sex/type status/qualifier. |
 | **Print queue** | Preview and print all staged labels in one grouped PDF (per queue addition; data/identifier/determination column-aligned per specimen). Saves the PDF to `printed_pdf_dir` on print, then clears the queue. |
 | **Import** | Two sub-tabs under one tab. **Import & Assign** — the row-by-row retroactive-digitisation flow (upload a DwC CSV; live-filter rows; assign taxon + per-specimen fields; save). **Bulk import** — wholesale, staged import of specimen **records** (#39), modelled on TaxonWorks' Import Dataset: upload → stage every row (writes nothing) → status grid + per-reason blocker list → import the `ready` rows, resumable via a cursor. Service: `app/services/bulk_import.py`. See "Bulk import" below. |
-| **TaxonWorks** | Sync with the TaxonWorks mirror (#149). Only present when a connection is configured (`taxonworks_enabled`). Checks every taxon name against the configured instance **before** anything is emitted, reports withheld (privacy) / refused (TW would reject) / redacted specimens, emits the DwC **TSV** for TW's DwC-A Import, and reconciles per-instance OTU ids. See §5c for the contract. |
+| **TaxonWorks** | Sync with the TaxonWorks mirror (#149). Only present while TaxonWorks is on (`taxonworks_enabled`, `taxonworks.md` §5c). Checks every taxon name against the configured instance **before** anything is emitted, reports withheld (privacy) / refused (TW would reject) / redacted specimens, emits the DwC **TSV** for TW's DwC-A Import, and reconciles per-instance OTU ids. See §5c for the contract. |
+| **Permits & Projects** | Named sets of specimens with conditions, limits and a report (#180). See `permits.md`. |
 | **Batch tools** | Build a **collection-scoped** specimen set — by taxon (all specimens of a taxon + descendants in the working collection) or by a pasted catalog-number list — then bulk-apply one op: set disposition, or reassign to another collection (#78). Working collection defaults to the home collection; an extra click switches to another. Cross-collection specimens can **never** be listed or modified (see below). Service: `app/services/batch_ops.py`. |
+
+**Settings** (`settings_page.py`, #181) is a tab panel without a tab: the gear opens it and
+leads back. Categories as in Controlled Vocabularies, one Save for all of them; what is not
+saved stays while other tabs are used and is named in the unsaved-changes banner. Opening the
+page re-reads `config.json`. Its *Name sources* (`name_sources_settings.py`) act at once and
+keep running in the background.
 
 #### Digitize layout modes (decided)
 

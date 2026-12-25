@@ -348,7 +348,7 @@ stops automatically when the browser tab closes.
 
 ### Collection identity configuration
 
-`institutionCode` and `collectionCode` are configured separately in the Settings tab.
+`institutionCode` and `collectionCode` are edited in Controlled Vocabularies; Settings only picks the default collection.
 They are independent fields to allow future support for specimens from guest collections,
 where the two values may differ from the home collection defaults.
 
@@ -574,7 +574,8 @@ right). *Place* spans the width: coordinates, then country … municipality, the
 verbatimLocality | island; Map / Clear / Detect location sit in its header. Clear empties
 the whole section (every `PLACE_FIELDS` field and the marker), and nothing outside it. Below it, three
 equal columns: *Date*, *Ecology* (habitat, samplingProtocol), *Recorded by* (recordedBy,
-fieldNumber). `verbatimLabel`, Confidential and the caller's buttons share the last line.
+fieldNumber). recordedBy is a `people_field`: a person field, plus a button for the next person
+once it is filled. `verbatimLabel`, Confidential and the caller's buttons share the last line.
 Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
 columns. A new event field goes into the section it belongs to, never below the frame.
 
@@ -775,7 +776,7 @@ externally sourced.
 | Bio associations — Records (`records_tab.py`) | `("local", "taxonworks", "powo")` | `bio_codes_local` | state dict polled |
 
 `bio_codes` is a mutable list mutated in-place by the "Show animals too" toggle and the
-Settings dialog. The widget reads it on every keystroke, so toggling takes effect
+Settings page. The widget reads it on every keystroke, so toggling takes effect
 immediately without rebuilding the widget.
 
 ---
@@ -1423,6 +1424,16 @@ Build constraint, learned the hard way:
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
 
+**One list, one form, one merge window (#184, the pattern for the other windows).** Owner:
+`app/ui/vocab_windows.py`. `vocab_list`: heading, filter and "Add …" in one row, 50 rows a page;
+the filter searches all of them. `build_entry_window`: the same window adds and edits; a section
+passes only its fields (framed sections, `text_field`), what they show and what is saved. The
+required name is outlined in red and named beside Save until it is filled in; the cursor starts
+there, Enter saves. `build_merge_window`: what is deleted, what is kept, how many records
+change. The list is redrawn only when its rows changed, or it would jump back to page 1 every
+two seconds. *Tags & data attributes* and *Biological relationships* (`tw_vocab_section.py`) do
+not use it yet.
+
 ### Form cards, headings and sections
 
 The look of the collecting event form is the look of every data-entry form (Digitize, its
@@ -1503,6 +1514,9 @@ on an event, at the end of the left column on a specimen.
 - Explore's **Large map** opens the same map, at the same place, in a dialog that only Esc, its
   X or "Open record" closes.
 - Never set `position` on a marker's class: Leaflet needs its own, or the markers move.
+
+`area=` draws a permit's area below the dots, and a fifth value per point colours the dot
+(`check`, `added`, `excluded`).
 
 ### Enter and Esc in dialogs
 

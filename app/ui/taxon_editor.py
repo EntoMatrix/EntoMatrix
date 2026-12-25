@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.ui import dialog_keys
+from app.ui.tw_only import tw_only
 from nicegui import ui
 from sqlalchemy import or_
 
@@ -169,6 +170,7 @@ def _build_taxon_form(
             value=str(taxon.taxonworks_otu_id) if taxon and taxon.taxonworks_otu_id else "",
             placeholder="paste OTU id…",
         ).classes("w-full")
+        tw_only(tw_in)
 
     def _refresh_parent_opts():
         new_opts = _make_parent_opts(rank_sel.value)

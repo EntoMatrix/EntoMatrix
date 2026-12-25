@@ -20,6 +20,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/schema.html` | Schema reference: tables, columns, every CHECK / STRICT / UNIQUE / FK. **Update it with every schema change.** |
 | `docs/field_occurrence.md` | Field occurrence (HumanObservation) design, PR #115 |
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
+| `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
 | `docs/plant_names.md` | Plant-name lifecycle (local → TaxonWorks → WCVP), the offline WCVP index |
 | `docs/archive/` | Superseded documents; not maintained |
 
@@ -93,7 +94,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0076). Rules that apply everywhere:
+Schema is in production use (migrations through 0078). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -108,6 +109,8 @@ Schema is in production use (migrations through 0076). Rules that apply everywhe
   a flagged `repository` row (`repositories.get_default`), never a config string. Saves are
   refused when no default is set. Resolution is by pick (`repository_field.py`), never by a
   typed code — `resolve_id` is gone, do not bring it back.
+- **`recordedBy` may name several people:** read `event.collectors`, never `recorded_by_person`
+  alone (privacy, permits); text form `A | B`.
 - **Derived values are never stored:** `dwc:taxonomicStatus` (from `acceptedNameUsageID`) and
   `dwc:countryCode` (from `country.iso_code`) are derived at export. Do not re-add either.
 - **A configurable default that references a DB entity lives in the DB**, never in
@@ -135,6 +138,8 @@ Schema is in production use (migrations through 0076). Rules that apply everywhe
 - **Annotations:** local `annotation_term` vocabulary with an optional ONE TaxonWorks link;
   `tw_host` is earned by a fetch, never assumed; `tw_links.py` is the single owner of link /
   verify for terms and relationships.
+- **Permits:** what the conditions find is computed, never stored; `permits.judge` is the only
+  judge, and what it cannot decide is "to check" with a reason, never dropped or counted.
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
 - **Privacy:** `confidential` on person / specimen / event means **drop the record, never

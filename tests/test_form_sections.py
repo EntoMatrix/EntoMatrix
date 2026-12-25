@@ -31,12 +31,15 @@ from sqlalchemy.orm import sessionmaker
 from app.ui import dwc_help, form_section, taxon_search
 from app.ui.association_entry import build_association_entry
 from app.ui.identification_list import build_identification_list
+from app.ui.people_field import build_people_field
+from app.services.persons import USED_AS_RECORDED_BY
 from app.ui.specimen_form import build_specimen_form
 
 async def _nothing(term):
     return []
 taxon_search.tw_svc.search_taxon_names = _nothing        # no network
 factory = sessionmaker(create_engine(sys.argv[2]))
+from app.models import Person
 
 @ui.page('/')
 def page():
@@ -53,6 +56,25 @@ def page():
             json.dumps([entry['rel_id'](), entry['taxon']['taxon_id'],
                         entry['qualifier']['get_value'](), codes])))
     added = ui.label().props('id=added')
+    with ui.card().classes('w-full').props('id=people'):
+        people = build_people_field(factory, 'recordedBy', further_label='also recordedBy',
+                                    used_in=USED_AS_RECORDED_BY)
+        ui.button('load two', on_click=lambda: people['set_value']('Ann One | Bob Two'))
+        ui.button('lock', on_click=lambda: people['set_readonly'](True))
+        ui.button('people?', on_click=lambda: who.set_text(str(people['get_value']())))
+        who = ui.label().props('id=who')
+        def save_people():
+            with factory() as s, s.begin():
+                ids = people['commit'](s)
+                saved.set_text(json.dumps([s.get(Person, i).full_name for i in ids]))
+        def load_stored():
+            with factory() as s, s.begin():
+                for name in ('Old | Entry', 'Old', 'Entry'):
+                    s.add(Person(full_name=name, created_at='x', updated_at='x'))
+            people['set_value'](None, ['Old', 'Entry'])
+        ui.button('save people', on_click=save_people)
+        ui.button('load stored', on_click=load_stored)
+        saved = ui.label().props('id=saved')
     out = ui.label().props('id=out')
     with ui.dialog() as dlg, ui.card():
         ui.label('A window')
@@ -303,3 +325,51 @@ def test_mark_keeps_nothing_as_nothing_and_refuses_an_unknown_term():
     assert dwc_help.mark("eventDate", "") == ""
     with pytest.raises(ValueError):
         dwc_help.mark("eventdate", "x")
+
+
+def _who(page):
+    page.get_by_role("button", name="people?").click()
+    return page.locator("#who")
+
+
+def test_a_second_collector_is_added_and_moves_up(page):
+    box = page.locator("#people")
+    add = box.get_by_role("button", name="Add another person")
+    expect(add).to_be_hidden()                              # nobody yet: nobody to add to
+    box.get_by_label("recordedBy", exact=True).fill("Zoe Last")
+    page.locator(".pf-item--new:visible").click()
+    expect(_who(page)).to_have_text("Zoe Last")
+    add.click()
+    expect(add).to_be_hidden()
+    second = box.get_by_label("also recordedBy")
+    expect(second).to_be_focused()
+    page.keyboard.type("Zoe Last")                          # the same person is refused
+    page.locator(".pf-item--new:visible").click()
+    expect(page.get_by_text("Zoe Last is already listed.")).to_be_visible()
+    page.wait_for_timeout(400)          # a field left by that click empties itself after 0.2 s
+    second.fill("Adam First")
+    page.locator(".pf-item--new:visible").click()
+    expect(_who(page)).to_have_text("Zoe Last | Adam First")
+    box.locator(".pf-clear-btn:visible").first.click()      # the first goes: the second moves up
+    expect(_who(page)).to_have_text("Adam First")
+    expect(box.locator(".pf-clear-btn:visible")).to_have_count(1)
+
+
+def test_loaded_people_can_be_locked(page):
+    box = page.locator("#people")
+    page.get_by_role("button", name="load two").click()
+    expect(_who(page)).to_have_text("Ann One | Bob Two")
+    page.get_by_role("button", name="lock").click()
+    expect(box.locator(".pf-clear-btn:visible")).to_have_count(0)
+    expect(box.get_by_role("button", name="Add another person")).to_be_hidden()
+    expect(box.get_by_text("add Bob Two")).to_be_visible()
+
+
+def test_two_people_in_one_field_and_stored_people_stay_two(page):
+    page.locator("#people").get_by_label("recordedBy", exact=True).fill("Eve Three | Kim Four")
+    page.locator(".pf-item--new:visible").click()
+    page.get_by_role("button", name="save people").click()
+    expect(page.locator("#saved")).to_have_text('["Eve Three", "Kim Four"]')
+    page.get_by_role("button", name="load stored").click()      # an old entry "Old | Entry" exists
+    page.get_by_role("button", name="save people").click()
+    expect(page.locator("#saved")).to_have_text('["Old", "Entry"]')

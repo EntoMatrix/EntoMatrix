@@ -1,0 +1,333 @@
+"""The Settings page (#181): categories, one Save for all of them. Opened by the gear in the
+header; it is a tab panel without a tab.
+
+Name sources act at once (download, index, remove) and wait for no Save; their panel stays
+alive while another category or tab is shown, so an install keeps running.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Callable
+
+from nicegui import ui
+
+import app.services.person_defaults as pd_svc
+import app.services.repositories as repo_svc
+import app.services.taxonworks as tw_svc
+import app.config as config_file
+from app.config import get_config, reload_config, save_config
+from app.services import launcher
+from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
+                                  USED_AS_RIGHTS_HOLDER)
+from app.ui import step_keys
+from app.ui.form_section import boxed_button, field_grid, form_section, text_field
+from app.ui.live_select import set_options_if_changed
+from app.ui.media_panel import _license_options
+from app.ui.name_sources_settings import build_name_sources, hint
+from app.ui.person_field import build_person_field
+
+SCOPE = "Settings"      # name in the unsaved-changes banner
+
+_CATEGORIES = {"general": ("General", "tune"), "digitize": ("Digitize", "edit_note"),
+               "labels": ("Labels", "label"), "names": ("Name sources", "menu_book"),
+               "taxonworks": ("TaxonWorks", "cloud_sync")}
+_CODES = {"ICN": "🌿 ICN", "ICZN": "ICZN", "ICNP": "ICNP", "ICVCN": "ICVCN"}
+_BORDERS = {"black": "Black", "none": "None"}
+_BORDER_FIELDS = {"label_border_data": "Data", "label_border_determination": "Determination",
+                  "label_border_identifier": "Identifier"}
+
+
+def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable[[set], None],
+                        on_close: Callable[[], None]) -> dict:
+    """Into the current container. ``on_saved`` gets the names of the changed settings.
+
+    Returns ``open()`` (call when the page is shown) and ``has_content()``."""
+    config_fields: dict[str, object] = {}       # AppConfig attribute → its widget
+    code_boxes: dict[str, object] = {}
+    people: dict[str, dict] = {}                # pd_svc.set_defaults argument → person field
+    seen: dict = {}                             # the values as loaded or last saved
+    loading = [False]
+
+    def toggle(attribute: str, options: dict, **kwargs):
+        config_fields[attribute] = ui.toggle(options, **kwargs).props("no-caps") \
+            .style("justify-self:start")
+        return config_fields[attribute]
+
+    def text(attribute: str, label: str, placeholder: str, **kwargs):
+        config_fields[attribute] = text_field(label, placeholder=placeholder, **kwargs)
+        return config_fields[attribute]
+
+    # ── heading, categories ──────────────────────────────────────────────────
+    with ui.row().classes("w-full items-center gap-2 mb-2"):
+        ui.label("Settings").classes("section-label")
+        ui.space()
+        ui.button("Close", icon="close", on_click=on_close).props("flat dense no-caps")
+    with ui.row().classes("w-full items-center gap-2 mb-2 flex-nowrap"):
+        prev_btn = ui.button("Prev", icon="chevron_left").props("flat dense no-caps")
+        with ui.tabs().props("dense inline-label outside-arrows mobile-arrows") \
+                .classes("flex-1 min-w-0 no-tab-help") as categories:
+            for key, (title, icon) in _CATEGORIES.items():
+                ui.tab(key, label=title, icon=icon)
+        next_btn = ui.button("Next", icon="chevron_right").props("flat dense no-caps icon-right")
+
+    def cycle(step: int) -> None:
+        keys = list(_CATEGORIES)
+        categories.set_value(keys[(keys.index(categories.value) + step) % len(keys)])
+
+    prev_btn.on_click(lambda: cycle(-1))
+    next_btn.on_click(lambda: cycle(+1))
+    step_keys.mark("settings", categories, prev_btn, next_btn)
+
+    # ── the default collection: a flag in the database, not in config.json (#83) ─
+    def collection_options() -> dict[int, str]:
+        with session_factory() as s:        # its code is the prefix of the catalog numbers
+            return {r.id: repo_svc.display_label(r)
+                    for r in repo_svc.list_repositories(s) if r.collection_code}
+
+    def default_collection_id() -> int | None:
+        with session_factory() as s:
+            repo = repo_svc.get_default(s)
+            return repo.id if repo else None
+
+    def general() -> None:
+        nonlocal collection_sel
+        _, body = form_section("Default collection", "museum")
+        with body:
+            hint("Your own collection: new specimens belong to it, and its code begins their "
+                 "catalog numbers. Its name and codes are edited in Controlled Vocabularies.")
+            collection_sel = ui.select(collection_options(), label="Default collection",
+                                       with_input=True).props("outlined dense")
+            ui.timer(2.0, lambda: set_options_if_changed(collection_sel, collection_options()))
+        _, body = form_section("Default names", "person")
+        with body:
+            hint("Inserted with one click in the matching field.")
+            with field_grid("ce-g3"):
+                for argument, label, used_in in (
+                        ("identified_by_id", "Default identifiedBy", USED_AS_IDENTIFIED_BY),
+                        ("recorded_by_id", "Default recordedBy", USED_AS_RECORDED_BY),
+                        ("rights_holder_id", "Default media rightsHolder", USED_AS_RIGHTS_HOLDER)):
+                    people[argument] = build_person_field(session_factory, label, used_in=used_in,
+                                                          classes="w-full")
+        _, body = form_section("Media licence", "copyright")
+        with body:
+            hint("Inserted with one click in a media file's licence field.")
+            # _license_options: a file edited by hand can hold a licence outside the list, and
+            # ui.select raises on a value it does not know (#64).
+            config_fields["default_license"] = ui.select(
+                _license_options((get_config().default_license or "").strip()),
+                label="Default licence").props("outlined dense")
+        with ui.element("div").classes("ce-grid ce-g32"):
+            _, body = form_section("Opening the app", "open_in_browser")
+            with body:
+                hint("In a tab of your default browser, or in a window of its own (needs Chrome, "
+                     "Chromium, Edge or Brave). From the next start on.")
+                toggle("launch_mode", {"tab": "Browser tab", "app": "App window"},
+                       on_change=lambda e: loading[0] or _warn_without_app_browser(e))
+            _, body = form_section("Map", "map")
+            with body:
+                hint("The layer a map opens with.")
+                config_fields["map_default_layer"] = ui.select(
+                    {"street": "Street map", "satellite": "Satellite",
+                     "satellite_labels": "Satellite + labels"},
+                    label="Default map layer").props("outlined dense")
+
+    def digitize() -> None:
+        _, body = form_section("Layout", "view_agenda")
+        with body:
+            hint("All cards on one page, or one card at a time (← and → move between them).")
+            toggle("digitize_layout", {"normal": "Multi-card", "single_card": "Single card"})
+        _, body = form_section("Names offered for biological associations", "device_hub")
+        with body:
+            hint("The nomenclatural codes searched for the associated organism. "
+                 "“Show animals too” in the form overrides it.")
+            with ui.row().classes("gap-4"):
+                for code, label in _CODES.items():
+                    code_boxes[code] = ui.checkbox(label)
+
+    def labels() -> None:
+        _, body = form_section("Paper", "description")
+        with body:
+            hint("The page the labels are printed on. The labels themselves stay the same.")
+            toggle("paper_format", {"A4": "A4", "Letter": "US Letter"})
+        _, body = form_section("Borders", "border_style")
+        with body:
+            hint("A thin black line to cut along, for each kind of label.")
+            with ui.row().classes("gap-6"):
+                for attribute, label in _BORDER_FIELDS.items():
+                    with ui.column().classes("gap-1"):
+                        ui.label(label).classes("text-xs").style("color:var(--tp-base-soft)")
+                        toggle(attribute, _BORDERS)
+
+    def taxonworks() -> None:
+        _, body = form_section("TaxonWorks", "power_settings_new")
+        with body:
+            hint("Off: the app asks TaxonWorks nothing and does not mention it. The connection "
+                 "and stored links are kept.")
+            config_fields["tw_on"] = ui.switch("Use TaxonWorks")
+        with ui.element("div").classes("ce-form").bind_visibility_from(
+                config_fields["tw_on"], "value"):
+            connection()
+
+    def connection() -> None:
+        header, body = form_section("Connection", "cloud_sync")
+        with body:
+            text("tw_base", "API base URL", "https://sfg.taxonworks.org/api/v1")
+            text("tw_token", "Project token", "", password=True, password_toggle_button=True)
+            text("taxonpages_base", "TaxonPages base URL", "https://catalog.curculionoidea.org")
+
+        async def test() -> None:
+            """The values as typed: a bad URL or token shows here, not as an empty search."""
+            button.props("loading")
+            try:
+                ui.notify(await tw_svc.check_connection(
+                    base=config_fields["tw_base"].value.strip(),
+                    token=config_fields["tw_token"].value.strip()), type="positive")
+            except tw_svc.TaxonWorksUnreachable as exc:
+                ui.notify(str(exc), type="negative", multi_line=True, timeout=8000)
+            finally:
+                button.props(remove="loading")
+
+        with header:
+            button = boxed_button("Test connection", "wifi_tethering", test)
+        _, body = form_section("Export: consent of the collectors", "privacy_tip")
+        with body:
+            # A confidential collector is never exported; that is no preference, so it is
+            # said here but cannot be set (see AppConfig.tw_export_nonconsent).
+            hint("Specimens of a person marked “confidential” are never exported. For persons "
+                 "who have not agreed to be named:")
+            config_fields["tw_export_nonconsent"] = ui.select(
+                {"name_removed": "Export the record with their name removed",
+                 "consented_only": "Export only data where the collector has consented"}) \
+                .props('outlined dense aria-label="Persons without consent"')
+
+    def names() -> None:
+        _, body = form_section("Source of plant names", "local_florist")
+        with body:
+            hint("Where plants your database does not know yet are looked up. The World Checklist "
+                 "works offline once it is installed (below). The Catalogue of Life needs the "
+                 "internet and also has fungi and algae.")
+            toggle("plant_source", {"wcvp": "World Checklist (WCVP)", "col": "Catalogue of Life"})
+        build_name_sources(session_factory, refreshers=refreshers)
+
+    collection_sel = None
+    panels = {"general": general, "digitize": digitize, "labels": labels,
+              "names": names,
+              "taxonworks": taxonworks}
+    with ui.tab_panels(categories, value="general").classes("w-full bg-transparent") \
+            .props("keep-alive"):
+        for key, build in panels.items():
+            with ui.tab_panel(key).classes("p-0"), ui.element("div").classes("ce-form"):
+                build()
+
+    # ── values ───────────────────────────────────────────────────────────────
+    def values() -> dict:
+        """What the page holds now. Texts exactly as typed, empty included: empty means
+        "not configured", never "keep the old one"."""
+        out = {a: w.value.strip() if isinstance(w.value, str) else w.value
+               for a, w in config_fields.items()}
+        out["bio_assoc_default_codes"] = [c for c, box in code_boxes.items() if box.value]
+        out["collection"] = collection_sel.value
+        out |= {a: (field["get_value"]() or "").strip() for a, field in people.items()}
+        return out
+
+    def load() -> None:
+        loading[0] = True
+        try:
+            fill(get_config())
+        finally:
+            loading[0] = False
+
+    def fill(cfg) -> None:
+        licence = (cfg.default_license or "").strip()
+        config_fields["default_license"].set_options(_license_options(licence))
+        unknown.clear()
+        for attribute, widget in config_fields.items():
+            value = licence if attribute == "default_license" else getattr(cfg, attribute)
+            options = getattr(widget, "options", None)
+            if options is not None and value not in options:
+                unknown[attribute] = value          # shown empty, and said when the page opens
+                value = None
+            widget.value = value
+        for code, box in code_boxes.items():
+            box.value = code in cfg.bio_assoc_default_codes
+        collection_sel.set_options(collection_options(), value=default_collection_id())
+        with session_factory() as s:
+            for field, name in zip(people.values(), pd_svc.get_defaults(s)):
+                field["set_value"](name)
+        seen.clear()
+        seen.update(values())
+
+    unknown: dict[str, object] = {}
+
+    def has_content() -> bool:
+        return values() != seen
+
+    def save() -> None:
+        now = values()
+        changed = {k for k, v in now.items() if v != seen.get(k)}
+        if not now["bio_assoc_default_codes"]:
+            categories.set_value("digitize")
+            ui.notify("Select at least one nomenclatural code.", type="warning")
+            return
+        if now["collection"] is None and seen["collection"] is not None:
+            categories.set_value("general")
+            ui.notify("Choose a default collection: nothing can be saved without one.",
+                      type="warning")
+            return
+        # Only what was changed here, in both places: the rest may be newer than this page
+        # (a person renamed, a second window, the file edited by hand).
+        in_database = changed & {"collection", *people}
+        in_file = changed - in_database
+        try:
+            with session_factory() as s, s.begin():
+                if "collection" in changed:
+                    repo_svc.set_default(s, now["collection"])
+                if changed & set(people):
+                    pd_svc.change_defaults(s, **{a: f["commit"](s) for a, f in people.items()
+                                                 if a in changed})
+        except Exception as exc:
+            ui.notify(f"Not saved: {exc}", type="negative")
+            return
+        seen.update({k: now[k] for k in in_database})
+        try:
+            if in_file:
+                save_config(replace(reload_config(), **{a: now[a] for a in in_file}))
+        except Exception as exc:
+            done = "The default collection and names were saved, the other settings not" \
+                if in_database else "Not saved"
+            ui.notify(f"{done}: {exc}", type="negative", multi_line=True, timeout=8000)
+            return
+        load()
+        on_saved(changed)
+        ui.notify("Settings saved.", type="positive")
+
+    with ui.row().classes("w-full items-center justify-end gap-2 mt-4") as bar:
+        ui.label("Not saved yet").classes("text-sm").style("color:var(--tp-warning)")
+        ui.button("Discard changes", icon="undo", on_click=load).props("flat no-caps")
+        ui.button("Save", icon="save", on_click=save).props("no-caps color=secondary")
+    ui.timer(0.5, lambda: bar.set_visibility(has_content()))
+    bar.set_visibility(False)
+    load()
+
+    def open_page() -> None:
+        if not has_content():       # what is not saved yet stays
+            reload_config()         # edited by hand, or in a second window
+            load()
+        if config_file.load_problem:
+            ui.notify(f"config.json cannot be read ({config_file.load_problem}). The settings "
+                      "read before are still in use.", type="negative", multi_line=True,
+                      timeout=0, close_button="OK")
+        for attribute, value in unknown.items():
+            ui.notify(f"config.json holds an unknown value for {attribute}: “{value}”. "
+                      "Choose one and save.", type="warning", multi_line=True, timeout=0,
+                      close_button="OK")
+
+    return {"open": open_page, "has_content": has_content}
+
+
+def _warn_without_app_browser(e) -> None:
+    # Firefox has no app window, so it does not count (launcher).
+    if e.value == "app" and not launcher.chromium_available():
+        ui.notify("App window needs Chrome, Chromium, Edge or Brave, and none is installed. The "
+                  "app will open in a browser tab until you install one.", type="warning",
+                  multi_line=True, timeout=10000, close_button="OK")

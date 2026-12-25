@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.services.taxa import format_scientific_name
-from app.services.taxonworks import taxonpages_url
+from app.services.taxonworks import is_configured, taxonpages_url
 
 # Ranks the user may manually re-order (the collection's taxonomic sequence):
 # family and everything above it. Below family stays alphabetical (#40).
@@ -231,7 +231,7 @@ def _build_node(
         "spec_count": total_spec,
         "spp_count":  total_spp,
     }
-    if taxon.taxonworks_otu_id:
+    if taxon.taxonworks_otu_id and is_configured():
         node["tw_url"] = taxonpages_url(taxon.taxonworks_otu_id)
 
     all_children = child_nodes + syn_nodes

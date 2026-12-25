@@ -53,6 +53,7 @@ def _import(session, tw, **_):
     session.flush()
     return taxon
 tw = taxon_search.tw_svc
+tw.is_configured = lambda: True
 tw.search_taxon_names, tw.fetch_taxon_name = _names, _name
 tw.fetch_full_classification, tw.fetch_otu_id_for_taxon_name = _slow, _no_otu
 taxon_search.svc_taxa.get_or_create_from_tw_data = _import
@@ -66,6 +67,40 @@ def search_page():
     chosen = ui.label().mark('chosen').props('data-testid=chosen')
     ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
     ui.button('Clear it', on_click=state['clear'])
+
+# The Catalogue of Life without a network.
+from app.services import col
+def _col_answer(request):
+    import httpx
+    path = request.url.path.split('/dataset/3LR')[1]
+    robur = {'id': 'R', 'status': 'accepted', 'label': 'Quercus robur L.', 'name': {
+        'scientificName': 'Quercus robur', 'authorship': 'L.', 'rank': 'species',
+        'genus': 'Quercus', 'code': 'botanical'}}
+    if path == '/nameusage/suggest':
+        if 'offline' in str(request.url):
+            raise httpx.ConnectError('no network')
+        return httpx.Response(200, json=[
+            {'match': 'Quercus pedunculata Hoffm.', 'usageId': 'P', 'rank': 'species', 'context': 'Fagaceae',
+             'status': 'synonym', 'acceptedName': 'Quercus robur', 'nomCode': 'botanical'},
+            {'match': 'Quercus dubia X.', 'usageId': 'D', 'rank': 'species', 'context': 'Fagaceae',
+             'status': 'ambiguous synonym', 'acceptedName': 'Quercus robur', 'nomCode': 'botanical'}])
+    if path == '/nameusage/P':
+        return httpx.Response(200, json={'id': 'P', 'status': 'synonym', 'label': 'Quercus pedunculata Hoffm.',
+            'accepted': robur, 'name': {'scientificName': 'Quercus pedunculata', 'authorship': 'Hoffm.',
+            'rank': 'species', 'genus': 'Quercus', 'code': 'botanical'}})
+    return httpx.Response(200, json=[{'name': 'Fagaceae', 'rank': 'family'},
+                                     {'name': 'Quercus', 'authorship': 'L.', 'rank': 'genus'}])
+def _col_client():
+    import httpx
+    return httpx.AsyncClient(transport=httpx.MockTransport(_col_answer))
+col._client = _col_client
+
+@ui.page('/plant-search')
+def plants_page():
+    taxon_search.get_config = lambda: dataclasses.replace(real(), plant_source='col')
+    state = taxon_search.build_taxon_search(factory, sources=('local', 'plants'))
+    chosen = ui.label().props('data-testid=chosen')
+    ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
 
 @ui.page('/{layout}')
 def page(layout: str):
@@ -654,3 +689,105 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                          'ORDER BY id DESC LIMIT 1') == [(None,)]
     _incremental(server, 0)
+
+
+def _permits(server, *inputs):
+    from app.services import permits
+    with Session(server[1]) as s, s.begin():
+        return [permits.save_permit(s, None, i).id for i in inputs]
+
+
+def _drop_permits(server):
+    with server[1].begin() as c:
+        c.execute(text("PRAGMA foreign_keys = ON"))
+        c.execute(text("DELETE FROM permit"))
+
+
+def _choose_permit(page, title):
+    field = page.get_by_label("permits / projects").filter(visible=True)
+    field.click()
+    page.locator(".q-menu .q-item").filter(has_text=title).first.click()
+    page.keyboard.press("Escape")
+
+
+def test_permits_in_the_specimen_form(open_page, server):
+    from app.services.permits import PermitInput, TaxonRow
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    expect(page.get_by_label("Collection *")).to_be_visible()
+    expect(page.locator(".permit-select:visible")).to_have_count(0)      # none exists yet
+    beetle = _taxon_id(server, "Otiorhynchus")
+    try:
+        manual, _ = _permits(server, PermitInput(title="Loan 7", mode="manual"), PermitInput(
+            title="Weevils 2024", date_from="2024-01-01", date_to="2024-12-31",
+            include=[TaxonRow(beetle, 3)]))
+        expect(page.locator(".permit-select:visible")).to_have_count(1)
+        _choose_permit(page, "Loan 7")
+        page.get_by_role("button", name="Lock permits").click()
+        bar = page.get_by_role("button", name="Locked: Loan 7")
+        expect(bar).to_be_visible()
+        _choose_collection(page)
+        _replace_number(page, "PM-1")
+        checks = page.locator(".tp-check")
+        _pick_taxon(page, "Enter genus")
+        expect(checks).not_to_contain_text("Weevils 2024")               # no date entered yet
+        page.get_by_label("eventDate", exact=True).fill("2024-05-06")
+        expect(checks).to_contain_text("Covered by: Weevils 2024")
+        page.get_by_label("specimens").filter(visible=True).fill("4")
+        expect(checks).to_contain_text("Weevils 2024: limit reached, Otiorhynchus 4 of 3")
+        page.get_by_label("eventDate", exact=True).fill("2023-12-30/2024-01-02")
+        expect(checks).to_contain_text("Weevils 2024, to check: Date range")
+        _button(page, "Save specimen").click()
+        page.get_by_role("button", name="Save anyway").click()
+        expect(page.get_by_text("Last saved")).to_be_attached()
+        expect(bar).to_be_visible()                                      # stays for the next one
+        assert _rows(server, """SELECT p.permit_id, p.decision, c."dwc:catalogNumber"
+            FROM permit_specimen p JOIN collection_object c ON c.id = p.collection_object_id""") \
+            == [(manual, "added", "PM-1")]
+        page.get_by_role("button", name="To standard").click()           # another mode: let go
+        expect(bar).to_be_hidden()
+        expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)
+    finally:
+        _drop_permits(server)
+
+
+def test_permits_in_a_mounting_session(open_page, server):
+    from app.services.permits import PermitInput
+    try:
+        manual, = _permits(server, PermitInput(title="Trip", mode="manual"))
+        page = open_page("normal")
+        page.get_by_role("button", name="To mounting").click()
+        page.get_by_role("button", name="Add row").click()
+        _choose_permit(page, "Trip")
+        page.get_by_role("button", name="Save Specimens and Print labels").click()
+        page.get_by_role("button", name="Save anyway").click()
+        expect(page.get_by_text("labels queued for printing")).to_be_visible()
+        assert _rows(server, "SELECT count(*) FROM permit_specimen WHERE permit_id = :p",
+                     p=manual) == [(2,)]
+        expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)
+    finally:
+        _drop_permits(server)
+
+
+def test_a_plant_from_the_catalogue_of_life(open_page, server):
+    page = open_page("plant-search")
+    field = page.locator(".tw-search-wrap input")
+    field.fill("offline")
+    expect(page.get_by_text("cannot be reached")).to_be_visible()
+    field.fill("Quercus pedun")
+    blocked = page.locator(".tw-dropdown-item--blocked")
+    expect(blocked).to_contain_text("a synonym of more than one name")
+    page.locator(".tw-dropdown-item--wcvp").filter(has_text="Quercus pedunculata").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Catalogue of Life")
+    dialog.get_by_role("button", name="Import").click()
+    expect(page.get_by_test_id("chosen")).to_contain_text(re.compile(r"chosen \d+"))
+    try:
+        assert _rows(server, """SELECT t."dwc:scientificName", a."dwc:scientificName", p."dwc:scientificName"
+            FROM taxon t JOIN taxon a ON a.id = t."dwc:acceptedNameUsageID"
+            JOIN taxon p ON p.id = t."dwc:parentNameUsageID" """) \
+            == [("Quercus pedunculata", "Quercus robur", "Quercus")]
+    finally:
+        with server[1].begin() as c:                # the other tests know no species of Quercus
+            for name in ("Quercus pedunculata", "Quercus robur"):
+                c.execute(text('DELETE FROM taxon WHERE "dwc:scientificName" = :n'), {"n": name})

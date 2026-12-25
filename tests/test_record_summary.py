@@ -3,7 +3,15 @@
 Every browse surface used to invent its own string, so nothing looked the same twice and the
 rules (italics, authorship, confidentiality) were re-decided per surface — and got them wrong.
 """
+import pytest
+
 import app.ui.record_summary as rs
+
+
+@pytest.fixture(autouse=True)
+def taxonworks_on(monkeypatch):
+    """The export marks are shown only then (#182)."""
+    monkeypatch.setattr(rs.tw_svc, "is_configured", lambda: True)
 
 
 class TestIdentityLine:

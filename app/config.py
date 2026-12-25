@@ -22,6 +22,10 @@ class AppConfig:
     # for one server ended up pointed at another (see taxonworks.TaxonWorksUnreachable).
     tw_base: str = "https://sfg.taxonworks.org/api/v1"
     tw_token: str = ""
+    # The switch in Settings (#182). Off: no request to TaxonWorks and no mention of it in the
+    # app; the connection above, stored links and OTU ids stay as they are. Read it through
+    # taxonworks_enabled only.
+    tw_on: bool = True
     taxonpages_base: str = "https://catalog.curculionoidea.org"
 
     # Host of the TaxonWorks instance that `taxon.taxonworksOtuID` values belong to (e.g.
@@ -42,14 +46,15 @@ class AppConfig:
 
     @property
     def taxonworks_enabled(self) -> bool:
-        """True when a project token is set — the gate for every TW-dependent surface.
+        """True when TaxonWorks is switched on and a connection is set — the one gate for
+        every request to it and every mention of it.
 
         A token is the credential that makes TW reachable at all, so the sync tab (#149)
         is only built when one is present. A property, not a stored field, so it can never
         drift out of sync with the token itself (dataclasses.asdict ignores properties, so
         it is not persisted).
         """
-        return bool(self.tw_token.strip() and self.tw_base.strip())
+        return bool(self.tw_on and self.tw_token.strip() and self.tw_base.strip())
 
     # NOTE: the collection identity (collectionCode / institutionCode) is NOT stored here.
     # It is a property of the repositories vocab — the repository flagged is_default
@@ -137,6 +142,10 @@ class AppConfig:
     # tile onto whichever sheet the user's printer holds. See labels.PAPER_SIZES.
     paper_format: str = "A4"
 
+    # Where plant names come from when neither the database nor TaxonWorks knows them (#183):
+    # "wcvp" → the offline index below; "col" → the Catalogue of Life, online.
+    plant_source: str = "wcvp"
+
     # Folder holding the offline plant-name backbone: Kew's downloaded Darwin Core Archive,
     # the SQLite index built from it, and a README recording where both came from. Relative
     # paths resolve against data/; "" → data/wcvp. Neither file is the specimen DB — the index
@@ -168,6 +177,11 @@ def printed_pdf_dir() -> Path:
         path = _DATA_DIR / path
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def permit_reports_dir() -> Path:
+    """Where the reports of permits and projects are saved."""
+    return _DATA_DIR / "permit_reports"
 
 
 def start_lock_path() -> Path:
@@ -285,7 +299,10 @@ def reload_config() -> AppConfig:
     fields, so what it shows — and what it writes back — is what the file actually holds.
     """
     global _instance
-    _instance = _load()
+    loaded = _load()
+    # Unreadable or gone: keep what was read before, or the next Save would write defaults.
+    if _instance is None or (load_problem is None and _CONFIG_PATH.exists()):
+        _instance = loaded
     return _instance
 
 
@@ -332,11 +349,11 @@ def save_theme(theme: str) -> None:
 def save_config(cfg: AppConfig) -> None:
     global _instance, load_problem
     _keep_unreadable()
-    load_problem = None
-    _instance = cfg
     # encoding is explicit so config.json round-trips identically on every platform
     # (the Windows default is cp1252, which would choke on any non-ASCII value).
     _CONFIG_PATH.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
+    load_problem = None         # only now: a failed write changes nothing
+    _instance = cfg
 
 
 def _load() -> AppConfig:

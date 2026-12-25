@@ -22,6 +22,7 @@ from app.models import AnnotationTerm, BiologicalRelationship
 from app.ui.confirm_dialog import choose, confirm
 from app.ui.annotation_chips import add_chip_css, chip_html, swatch_html
 from app.ui.merge_target_list import build_merge_target_list
+from app.ui.tw_only import tw_only
 
 _KIND_LABEL = {"tag": "Tag", "data_attribute": "Data attribute"}
 _LINK_KIND = {"tag": links.KEYWORD, "data_attribute": links.PREDICATE}
@@ -81,6 +82,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
     add_chip_css()
     model = AnnotationTerm if terms else BiologicalRelationship
     kinds = (links.KEYWORD, links.PREDICATE) if terms else (links.RELATIONSHIP,)
+    tw_on = tw_svc.is_configured()      # off: the lists without anything about links (#182)
     detail: dict[int, links.VerifyOutcome] = {}   # latest Verify, this session only
 
     def _get(s, row_id: int):
@@ -94,16 +96,17 @@ def _build_section(session_factory, *, terms: bool) -> None:
             ui.label("Tags & data attributes" if terms else "Biological relationships") \
                 .classes("section-label")
             ui.label(
-                "Flags and name → value facts for specimens, events and associations. "
-                "Link a term to TaxonWorks to export it; an unlinked term stays local."
+                ("Flags and name → value facts for specimens, events and associations."
+                 + tw_on * " Link a term to TaxonWorks to export it; an unlinked term stays local.")
                 if terms else
-                "The relationship vocabulary of biological associations (e.g. feeds on). "
-                "An optional TaxonWorks link is set here only — never on launch."
+                ("The relationship vocabulary of biological associations (e.g. feeds on)."
+                 + tw_on * " An optional TaxonWorks link is set here only — never on launch.")
             ).classes("text-sm").style("color:var(--tp-base-soft)")
             ui.space()
             verify_btn = ui.button("Verify", icon="cloud_sync") \
                 .props("flat no-caps color=secondary") \
                 .tooltip("Fetch the TaxonWorks list once and re-check every link")
+            tw_only(verify_btn)
         ui.separator().classes("mb-3")
 
         def _rows() -> list[dict]:
@@ -113,11 +116,11 @@ def _build_section(session_factory, *, terms: bool) -> None:
                 for kind in kinds:
                     for r in links.rows_of_kind(s, kind):
                         label, color = _chip(r, host, detail)
-                        row = {"id": r.id, "name": r.name, "chip": label,
-                               "chip_color": color, "linked": r.tw_id is not None,
-                               "tw_name": r.tw_name or "",
-                               "chip_tip": chip_tooltip(r.tw_id is not None, r.tw_name),
+                        row = {"id": r.id, "name": r.name, "linked": r.tw_id is not None,
                                "link_kind": kind}
+                        if tw_on:
+                            row.update(chip=label, chip_color=color, tw_name=r.tw_name or "",
+                                       chip_tip=chip_tooltip(row["linked"], r.tw_name))
                         if terms:
                             row.update(kind=_KIND_LABEL[r.kind], css_color=r.css_color or "",
                                        **{c: bool(getattr(r, c)) for c, _ in _ALLOW_COLS})
@@ -132,8 +135,9 @@ def _build_section(session_factory, *, terms: bool) -> None:
                      {"name": "allow", "label": "Offered for", "field": "id", "align": "left"},
                      {"name": "colour", "label": "Colour", "field": "css_color",
                       "align": "left"}]
-        cols += [{"name": "chip", "label": "TaxonWorks", "field": "chip", "align": "left"},
-                 {"name": "actions", "label": "", "field": "id", "align": "right"}]
+        if tw_on:
+            cols += [{"name": "chip", "label": "TaxonWorks", "field": "chip", "align": "left"}]
+        cols += [{"name": "actions", "label": "", "field": "id", "align": "right"}]
         table = ui.table(columns=cols, rows=_rows(), row_key="id") \
             .classes("w-full").props("flat dense")
         if terms:
@@ -150,7 +154,8 @@ def _build_section(session_factory, *, terms: bool) -> None:
                         :style="{background: props.row.css_color,
                                  border: '1px solid rgba(0,0,0,.2)'}"></span>
                 </q-td>""")
-        table.add_slot("body-cell-chip", """
+        if tw_on:
+            table.add_slot("body-cell-chip", """
             <q-td :props="props">
               <q-badge :color="props.row.chip_color" :label="props.row.chip"
                        class="cursor-pointer" @click="$parent.$emit('link', props.row)">
@@ -158,13 +163,16 @@ def _build_section(session_factory, *, terms: bool) -> None:
               </q-badge>
             </q-td>""")
         table.add_slot("body-cell-actions", """
-            <q-td :props="props">
+            <q-td :props="props">""" + ("""
               <q-btn v-if="!props.row.linked" flat dense round icon="link" size="xs"
                      @click="$parent.$emit('link', props.row)">
                 <q-tooltip>Link to a TaxonWorks term</q-tooltip></q-btn>
               <q-btn v-else flat dense round icon="link_off" size="xs"
                      @click="$parent.$emit('unlink', props.row)">
-                <q-tooltip>Unlink — becomes local only (asks first)</q-tooltip></q-btn>
+                <q-tooltip>Unlink — becomes local only (asks first)</q-tooltip></q-btn>""" if tw_on else """
+              <q-btn v-if="props.row.linked" flat dense round icon="link_off" size="xs"
+                     aria-label="Unlink" @click="$parent.$emit('unlink', props.row)">
+                <q-tooltip>Remove the stored link (asks first)</q-tooltip></q-btn>""") + """
               <q-btn flat dense round icon="edit" size="xs"
                      @click="$parent.$emit('edit', props.row)">
                 <q-tooltip>Edit</q-tooltip></q-btn>
@@ -216,7 +224,16 @@ def _build_section(session_factory, *, terms: bool) -> None:
         async def _unlink(row: dict) -> None:
             tail = ("is no longer exported" if terms
                     else "is no longer matched to a TaxonWorks relationship")
-            if not await confirm(
+            # Unlinking is local, so it works with TaxonWorks off too: merging a linked entry
+            # asks for it.
+            if not tw_on:
+                if not await confirm(
+                        title="Remove the link?",
+                        body=(f"'{row['name']}' was linked to an entry outside this database. "
+                              f"It stays here, on {_usage(int(row['id']))}; only the link goes."),
+                        action_label="Unlink", action_color="warning"):
+                    return
+            elif not await confirm(
                     title="Unlink from TaxonWorks?",
                     body=(f"'{row['name']}' is linked to TaxonWorks '{row['tw_name']}' and "
                           f"used on {_usage(int(row['id']))}. Unlinked, it stays here but "
@@ -498,7 +515,8 @@ def _build_section(session_factory, *, terms: bool) -> None:
                     colour_in.on_value_change(_live)
                     if linked:
                         colour_in.props("readonly")
-                        ui.label("Colour from TaxonWorks while linked.").classes("text-xs") \
+                        ui.label("Colour from TaxonWorks while linked." if tw_on else
+                                 "Colour of a linked term.").classes("text-xs") \
                             .style("color:var(--tp-base-soft)")
 
                 def _save() -> None:
@@ -638,9 +656,10 @@ def _build_section(session_factory, *, terms: bool) -> None:
                            else (links.RELATIONSHIP,), None,
                            create=_flags() if terms else None)
 
-            ui.button("Add local", icon="add", on_click=_add_local) \
+            ui.button("Add local" if tw_on else "Add", icon="add", on_click=_add_local) \
                 .props("flat no-caps color=secondary")
-        with ui.row().classes("w-full items-center gap-2"):
+        with ui.row().classes("w-full items-center gap-2") as tw_row:
+            tw_only(tw_row)
             ui.button("Add from TaxonWorks", icon="cloud_download", on_click=_add_from_tw) \
                 .props("flat no-caps color=secondary")
             if terms:

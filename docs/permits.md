@@ -1,0 +1,91 @@
+# Permits & projects (#180)
+
+A permit or project is a named set of specimens: "what did I collect under this permit, how
+full are its limits, and what do I report". Only the title is required; the type is free text
+and controls nothing. A permit is local: nothing of it goes to TaxonWorks.
+
+| Part | Where |
+|---|---|
+| Rules: who belongs, limits, saving | `app/services/permits.py` |
+| Area: reading files and WKT, distance to the border | `app/services/permit_area.py` |
+| Excel report | `app/services/permit_report.py` |
+| Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
+| Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
+| Tables (`permit*`, migration 0078) | `docs/schema.html` |
+
+## Two modes
+
+- **Find automatically** (`auto`): time frame, people, area and taxa decide. A condition that
+  is not set is not checked; with no condition at all nothing is found.
+- **Add manually** (`manual`): only added specimens count. Time frame and people are
+  information (when and who may export); a specimen that does not fit the area or the taxa is
+  marked, not refused.
+
+**Matches are computed, never stored.** Correct a coordinate or an identification and the
+permit is right at once. Stored are only the user's decisions, *added* and *excluded*, and
+those win over the conditions.
+
+## To check
+
+`permits.judge` is the only place that decides, also for a specimen still being typed.
+Its answer is yes, no, or **to check with the reason**. Unclear specimens are never silently
+counted and never silently left out. One condition that is clearly not met means no, however
+unclear the others are.
+
+| Condition | To check when |
+|---|---|
+| Time frame | no date; a range or an incomplete date (`2024`) lies only partly within |
+| People | no collector is recorded. Otherwise any collector of the event is enough |
+| Area | no coordinates; the uncertainty circle crosses the border; no uncertainty is given |
+| Taxa | no identification; `cf.` `aff.` `nr.` `?`; identified too coarsely; a gap in the lineage |
+
+- **No uncertainty given:** inside the area, or up to 10 km outside
+  (`NO_UNCERTAINTY_REACH_M`), a specimen is to check; further away it is taken as outside.
+  Without this bound every specimen of the world without an uncertainty would be listed.
+- **Taxa** count with everything in them and with their synonyms (`taxa.expand_taxon_scope`).
+  "Not found below it" is no proof that a name is outside, because a lineage may have gaps;
+  proof is a different name at the same rank, or another nomenclatural code
+  (`TaxonTree.place`). `sp.`, `agg.` and the like are no doubt about the taxon.
+- `cf.` outside the permit's taxa is to check only within the same genus.
+
+## Where specimens are put to a permit
+
+Besides the permit's own page: the field **permits / projects** in Digitize, in a Mounting
+session (for all its rows) and in Records, and "Add to permit / project" in Batch tools. The
+field is hidden until there is a permit. In Digitize it can be locked for the next specimens
+like the collection field; a change of mode opens the lock. All of them write a decision
+*added* through `permits.decide` / `set_added`; the create paths do so in
+`specimens.finalize_specimen`.
+
+The check panel says while typing "Covered by: …", what is to check, and which limits these
+specimens fill (`permits.Checker`). What is only not entered yet is not reported there: the
+form already says it is missing. The specimen's page in Records lists its permits.
+
+## Limits
+
+A limit counts **individuals** (`individualCount`), covered and added ones. What may or may
+not count is shown apart, "12 of 20 +2?": the specimens to check, and counted ones whose
+identification does not say whether they fall under this limit. Reached, exceeded and
+"exceeded if all to check count" are warnings; saving is never blocked. A number without a
+taxon limits all specimens together.
+
+## Area
+
+GeoPackage, Shapefile (.zip), GeoJSON, KML or pasted WKT, stored as WKT in WGS 84. A file
+that does not say its coordinate system is refused, and so is one with polygons in several
+layers: a guess could move the area. The distance to the border is measured in a projection
+centred on the specimen, so it is right everywhere.
+
+## Report
+
+An Excel file in `data/permit_reports/`: overview, one row per specimen with Darwin Core
+column names, totals per species, limits, and the specimens to check with their reason.
+**Confidential** specimens (own flag, event, or a collector) are left out unless asked for,
+and the report says how many. Names are given as determined; the totals add up synonyms
+under the accepted name. A field added to specimen or event must be added to
+`permit_report.COLUMNS`; a test reminds of it. Needs `openpyxl`; without it only the report
+is missing and says how to install it.
+
+## Decided against
+
+Limits per species, a project listing its permits, export to TaxonWorks.

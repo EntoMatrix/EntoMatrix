@@ -22,6 +22,7 @@ from app.ui.specimen_map import build_specimen_map
 from app.config import get_config
 
 from app.models import CollectionObject, CollectingEvent
+import app.services.permits as permits_svc
 import app.services.identifiers as id_svc
 import app.services.specimens as sp_svc
 import app.services.biological as bio_svc
@@ -33,7 +34,7 @@ from app.ui.annotation_chips import add_chip_css, annotations_html
 import app.services.print_queue as pq_svc
 from app.services import dwc_export
 from app.services.taxa import format_scientific_name
-from app.services.label_text import format_place
+from app.services.label_text import format_place, people_text
 from app.services.labels import format_elevation
 
 _CAT_ICON = {"Image": "image", "Sound": "volume_up", "Video": "movie",
@@ -192,7 +193,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
         ev_data = {
             "event_id": ev.id if ev else None,
             "date": ev.event_date if ev else None,
-            "recorded_by": ev.recorded_by_person.full_name if (ev and ev.recorded_by_person) else None,
+            "recorded_by": ev.recorded_by if ev else None,
             "habitat": ev.habitat_obj.name if (ev and ev.habitat_obj) else None,
             "protocol": ev.sampling_protocol_obj.name if (ev and ev.sampling_protocol_obj) else None,
             "lat": ev.decimal_latitude if ev else None,
@@ -202,6 +203,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
         }
 
     with session_factory() as s:
+        permits = [(c.title, e.group, e.reasons) for c, e in permits_svc.permits_of(s, co_id)]
         already_queued = pq_svc.specimen_in_queue(s, co_id)
 
     def _reprint() -> bool:
@@ -228,7 +230,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
     _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, media,
                      place, ev_data, on_edit=on_edit, on_open_event=on_open_event,
                      on_reprint=_reprint, already_queued=already_queued,
-                     annotations=annotations)
+                     annotations=annotations, permits=permits)
 
 
 def sp_svc_count(session, ev_id: int) -> int:
@@ -283,7 +285,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_open_specimen=
         place = format_place(ev)
         ev_data = {
             "date": ev.event_date, "verbatim_date": ev.verbatim_event_date,
-            "recorded_by": ev.recorded_by_person.full_name if ev.recorded_by_person else None,
+            "recorded_by": ev.recorded_by,
             "habitat": ev.habitat_obj.name if ev.habitat_obj else None,
             "protocol": ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
             "lat": ev.decimal_latitude, "lon": ev.decimal_longitude,
@@ -400,7 +402,8 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
 
 def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, media,
                      place, ev, *, on_edit, on_open_event, on_reprint=None,
-                     already_queued=False, annotations: dict | None = None) -> None:
+                     already_queued=False, annotations: dict | None = None,
+                     permits=()) -> None:
     # ── identity banner ──
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-start gap-3 w-full no-wrap"):
@@ -478,6 +481,14 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                 with ui.card().classes("w-full shadow-sm"):
                     ui.html('<div class="rsheet-hd">In the collection</div>')
                     _grid(curatorial)
+            if permits:
+                with ui.card().classes("w-full shadow-sm"):
+                    ui.html('<div class="rsheet-hd">Permits &amp; projects</div>')
+                    for title, group, reasons in permits:
+                        how = {"covered": "covered", "added": "added by you"}.get(group, "to check")
+                        ui.html(f'<div>{_html.escape(title)} <span class="rsheet-muted">· {how}</span>'
+                                + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'
+                                          for r in reasons) + "</div>")
             shown = {k: v for k, v in (annotations or {}).items() if v}
             if shown:
                 with ui.card().classes("w-full shadow-sm"):
@@ -498,7 +509,7 @@ def _event_meta_html(ev: dict) -> str:
     """Date · collector · habitat · protocol, each present one with its Darwin Core term."""
     return "  ·  ".join(x for x in (
         mark("eventDate", _html.escape(ev["date"] or "")),
-        mark("recordedBy", _html.escape(f'leg. {ev["recorded_by"]}' if ev["recorded_by"] else "")),
+        mark("recordedBy", _html.escape(f'leg. {people_text(ev["recorded_by"])}' if ev["recorded_by"] else "")),
         mark("habitat", _html.escape(ev["habitat"] or "")),
         mark("samplingProtocol", _html.escape(ev["protocol"] or ""))) if x)
 

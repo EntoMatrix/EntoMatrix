@@ -50,6 +50,7 @@ _PER_PAGE = 500
 
 
 def _client() -> httpx.AsyncClient:
+    tw.require_configured()
     return httpx.AsyncClient(timeout=_TIMEOUT)
 
 

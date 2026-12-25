@@ -38,6 +38,8 @@ STRICT_TABLES = sorted({
     "country", "state_province", "administrative_region", "county", "island",  # 0041
     "disposition",  # 0048
     "annotation_term", "annotation",  # 0073
+    "collecting_event_collector",  # 0077
+    "permit", "permit_person", "permit_taxon", "permit_specimen", "permit_document",  # 0078
 })
 
 # Tables whose constraints were dropped + restored — checked in extra detail below.
@@ -231,6 +233,19 @@ def test_own_collection_catalog_number_triggers_present(engine):
         "trg_co_default_requires_catalog_number_upd": "collection_object",
         "trg_repository_default_requires_catalog_numbers": "repository",
     }
+    with engine.connect() as conn:
+        live = dict(conn.exec_driver_sql(
+            "SELECT name, tbl_name FROM sqlite_master WHERE type='trigger'").fetchall())
+    for name, table in expected.items():
+        assert live.get(name) == table, f"{table} lost trigger {name}"
+
+
+def test_further_collector_triggers_present(engine):
+    # Migration 0077: "a further collector needs a first one, and is somebody else" spans two
+    # tables. A rebuild of collecting_event drops the third trigger. Re-create it.
+    expected = {"trg_cec_first_collector_ins": "collecting_event_collector",
+                "trg_cec_first_collector_upd": "collecting_event_collector",
+                "trg_ce_first_collector": "collecting_event"}
     with engine.connect() as conn:
         live = dict(conn.exec_driver_sql(
             "SELECT name, tbl_name FROM sqlite_master WHERE type='trigger'").fetchall())

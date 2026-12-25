@@ -37,6 +37,7 @@ CSS = """<style>
 .ce-g221 { grid-template-columns: 2fr 2fr 1fr; }
 .ce-g212 { grid-template-columns: 2fr minmax(92px, 1fr) 2fr; }
 .ce-g32 { grid-template-columns: 3fr 2fr; }
+.ce-g11 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ce-g14 { grid-template-columns: minmax(92px, 1fr) 4fr; }
 .ce-g241 { grid-template-columns: 2fr 4fr 1fr; }
 .ce-name { grid-template-columns: minmax(0, 1fr) 110px; }
@@ -53,6 +54,11 @@ CSS = """<style>
 .lock-in, .count-in { position: relative; }
 .lock-in .pf-selected-display { padding-right: 40px; }
 .lock-in .pf-selected-label { right: 64px; }
+.permit-select.q-field--dense .q-field__control { min-height: 40px; }
+.lock-in .permit-select .q-field__control { padding-right: 40px; }
+.field-locked .permit-select .q-field__control {
+    background: color-mix(in srgb, var(--tp-secondary) 20%, var(--tp-base-foreground)) !important;
+    box-shadow: 0 0 0 2px var(--tp-secondary); }
 .lock-in > .q-btn { position: absolute; right: 4px; top: 4px; }
 /* "+1" in catalogNumber: it changes a value at every save, so it is loud when on. */
 .count-in > .count-btn { position: absolute; right: 4px; top: 4px; height: 32px; min-width: 36px;

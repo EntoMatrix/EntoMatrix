@@ -62,7 +62,7 @@ def test_the_message_says_what_to_do_about_it(session, subject):
                              date_identified=_RANGE)
     message = str(exc.value)
     assert _RANGE in message                       # which value was refused
-    assert "TaxonWorks" in message                 # why it cannot be kept
+    assert "cannot be exported" in message                 # why it cannot be kept
     assert "single date" in message                # what to do instead
 
 

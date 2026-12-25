@@ -391,7 +391,7 @@ def open_index(path: Path | None = None) -> sqlite3.Connection:
     path = path or config.wcvp_db_path()
     if not path.exists():
         raise IndexMissing(
-            f"no WCVP index at {path} — install it in Settings → Plant names (WCVP)"
+            f"no WCVP index at {path} — install it in Settings → Name sources"
         )
     db = sqlite3.connect(_read_only_uri(path), uri=True)
     db.row_factory = sqlite3.Row
@@ -535,17 +535,17 @@ def resolve_genus(db: sqlite3.Connection, genus: str, family: str | None) -> Wcv
 # Infraspecific connectors WCVP writes into the name string ("Quercus robur subsp. robur").
 # Used only to cut the parent species name off an infraspecific synonym, which WCVP gives
 # no parent_id. Mirrors taxa._ICN_INFRA_CONNECTOR.
-_INFRA_CONNECTORS = ("subsp.", "var.", "subvar.", "f.", "subf.")
+INFRA_CONNECTORS = ("subsp.", "var.", "subvar.", "f.", "subf.")
 
 
-def _species_name_of(name: str) -> str | None:
+def species_name_of(name: str) -> str | None:
     """The parent species name embedded in an infraspecific name, or None.
 
         'Sarothamnus scoparius var. bicolor' → 'Sarothamnus scoparius'
     """
     tokens = name.split()
     for i, tok in enumerate(tokens):
-        if tok in _INFRA_CONNECTORS:
+        if tok in INFRA_CONNECTORS:
             return " ".join(tokens[:i]) or None
     return None
 
@@ -595,7 +595,7 @@ def fields_from_wcvp(db: sqlite3.Connection, row: WcvpName) -> dict:
         "genus_ipni_id": genus_row.ipni_id if genus_row else None,
         # Infraspecific names need their species parent. Accepted rows carry parent_id;
         # synonyms carry none, so cut it out of the name string.
-        "species_name": _species_name_of(row.name) if rank in _INFRA_RANKS else None,
+        "species_name": species_name_of(row.name) if rank in _INFRA_RANKS else None,
         "is_synonym": bool(row.accepted_id),
         "accepted": accepted,
     }
@@ -744,7 +744,7 @@ plant *search*; it changes no record. The database does not claim to follow any 
 
 ## Replacing it
 
-Use **Settings → Plant names (WCVP) → Re-download and rebuild**, or:
+Use **Settings → Name sources → Re-download and rebuild**, or:
 
     python scripts/build_wcvp_index.py                            # download + build
     python scripts/build_wcvp_index.py --archive wcvp_dwca.zip    # rebuild from the archive here

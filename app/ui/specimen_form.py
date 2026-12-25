@@ -37,6 +37,7 @@ from app.models import Repository
 from app.services.vocabularies import preparation_vocab, disposition_vocab
 from app.ui.card_heading import card_heading
 from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
+from app.ui.permit_field import build_permit_field, shake
 from app.ui.repository_field import build_repository_field
 from app.ui.vocab_field import build_vocab_field
 from app.vocab import (
@@ -198,7 +199,7 @@ def build_specimen_form(
                             ui.tooltip(
                                 "The number this specimen carries in that collection. "
                                 "Optional — a specimen without one is recorded without "
-                                "one, but cannot be exported to TaxonWorks. If the collection "
+                                "one, but can never be exported. If the collection "
                                 "has a prefix, it is filled in; the prefix alone counts as "
                                 "no number.")
                     # The number goes behind the prefix. Tab selects the field's text, so the first
@@ -225,6 +226,8 @@ def build_specimen_form(
                     ).props("outlined dense")
                 count_in = _count()
                 prep_field = _preparations()
+            permit_field = build_permit_field(session_factory, lockable=not is_edit,
+                                              initial=init.get("permit_ids") or ())
         if is_standard:
             # Skip the DB read while the card is hidden (Mounting / Visiting mode);
             # refresh_codes() itself only re-pushes when the set changed (A4).
@@ -298,8 +301,7 @@ def build_specimen_form(
                 )
                 .props("dense")
                 .tooltip("Withhold from public export — a confidential specimen is "
-                         "dropped entirely from the DwC export (TaxonWorks). "
-                         "Local-only flag.")
+                         "left out entirely. Local-only flag.")
             )
             if footer_slot is not None:
                 with ui.row().classes("items-center gap-1"):
@@ -488,13 +490,7 @@ def build_specimen_form(
     _lock: dict = {"on": False, "id": None}
 
     def _shake_lock() -> None:
-        ui.run_javascript(f"""setTimeout(() => {{
-            const icon = getElement({lock_btn.id})?.$el.querySelector('.q-icon');
-            if (!icon || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-            icon.animate([0, -13, 13, -13, 13, -8, 0].map((r, i) => ({{
-                transform: `translateX(${{Math.sign(r) * (i < 5 ? 3 : 1)}}px) rotate(${{r}}deg)`}})),
-                700);
-        }}, 100)""")
+        shake(lock_btn)
 
     def _set_lock(on: bool) -> None:
         _lock["on"], _lock["id"] = on, None
@@ -582,9 +578,7 @@ def build_specimen_form(
         # A locked collection is carried over, not entered for this specimen.
         if is_visiting and not _lock["on"] and (repo_field["get_value"]() or "").strip():
             return True
-        if conf_chk.value:
-            return True
-        return False
+        return bool(conf_chk.value) or permit_field["has_content"]()
 
     def reset() -> None:
         if cat_num is not None:
@@ -602,6 +596,7 @@ def build_specimen_form(
         rem_in.value      = ""
         othercat_in.value = ""
         conf_chk.value    = False
+        permit_field["reset"]()
         refresh_details()
 
     return {
@@ -619,14 +614,16 @@ def build_specimen_form(
         "commit_repository": commit_repository,
         "locked_collection": locked_collection,
         "sync_lock":      sync_lock,
-        "shake_lock":     _shake_lock,
+        "locked":         lambda: [n for n in (locked_collection(), *permit_field["locked_names"]()) if n],
+        "shake_lock":     lambda: (_lock["on"] and _shake_lock(), permit_field["shake"]()),
         "counting":       counting if is_visiting else lambda: None,
         "bump_count":     bump_count,
         "taken_number":   taken_number,
-        "unlock":         lambda: _set_lock(False),
+        "unlock":         lambda: (is_visiting and _set_lock(False), permit_field["unlock"]()),
         "rem_in":         rem_in,
         "othercat_in":    othercat_in,
         "conf_chk":       conf_chk,
+        "permit_field":   permit_field,
         "get_identifier_fields": get_identifier_fields,
         "refresh_codes":  refresh_codes,
         "reset":          reset,

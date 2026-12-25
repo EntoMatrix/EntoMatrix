@@ -4,6 +4,7 @@ from __future__ import annotations
 from nicegui import ui
 
 from app.config import get_config
+import app.services.permits as permits_svc
 import app.services.person_defaults as pd_svc
 from app.models import CollectionObject, CollectingEvent, TaxonDetermination, Taxon
 import app.services.specimens as sp_svc
@@ -367,6 +368,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "occurrence_remarks":co.occurrence_remarks,
                 "other_catalog_numbers": co.other_catalog_numbers,
                 "confidential":      co.confidential,
+                "permit_ids":        permits_svc.added_to(s, co_id),
             }
 
             # Snapshot all determinations as plain dicts while session is open (avoids DetachedInstanceError).
@@ -426,7 +428,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "verbatim_locality":                ev.verbatim_locality    if ev else None,
                 "event_date":                       ev.event_date           if ev else None,
                 "verbatim_event_date":              ev.verbatim_event_date  if ev else None,
-                "recorded_by":                      ev.recorded_by_person.full_name if (ev and ev.recorded_by_person) else None,
+                "recorded_by":                      ev.recorded_by if ev else None,
+                "collectors":                       [p.full_name for p in ev.collectors] if ev else [],
                 "confidential":                     ev.confidential if ev else 0,
                 "habitat":                          (ev.habitat_obj.name if ev and ev.habitat_obj else None),
                 "decimal_latitude":                 ev.decimal_latitude     if ev else None,
@@ -485,7 +488,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "verbatim_locality":                ev.verbatim_locality,
                 "event_date":                       ev.event_date,
                 "verbatim_event_date":              ev.verbatim_event_date,
-                "recorded_by":                      ev.recorded_by_person.full_name if ev.recorded_by_person else None,
+                "recorded_by":                      ev.recorded_by,
+                "collectors":                       [p.full_name for p in ev.collectors],
                 "confidential":                     ev.confidential,
                 "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
                 "decimal_latitude":                 ev.decimal_latitude,
@@ -860,6 +864,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         # new determiner name) are applied in the SAME transaction, so the
                         # card saves atomically or not at all.
                         id_state["commit"](s)
+                        permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"](),
+                                              loaded=spec["permit_field"]["loaded"])
                         _assoc_commit(s)
                         _sub["ls"]["commit"](s, co_id)
                         _sub["ext"]["commit"](s, co_id)
@@ -886,8 +892,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             # "Save failed" (which would prompt a duplicate re-save). #59
             # Bytes are unlinked only now, after the commit succeeded — a rolled-back save
             # must never destroy a still-referenced file (#63).
-            for _rel in _media_orphans:
-                media_svc.delete_stored_file(_rel)
+            media_svc.delete_unused_files(session_factory, _media_orphans)
             ui.notify("Changes saved.", type="positive")
             if on_saved:
                 on_saved()
@@ -920,6 +925,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "occurrence_remarks": rem_in.value,
                 "other_catalog_numbers": othercat_in.value,
                 "confidential":       1 if conf_chk.value else 0,
+                "permits":            sorted(spec["permit_field"]["get_ids"]()),
             }
             ev = dict(_collect_ev_fields())
             if ev_ce:

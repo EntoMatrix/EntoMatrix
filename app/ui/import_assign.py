@@ -237,7 +237,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                     host_ts = build_taxon_search(
                         session_factory,
                         nomenclatural_codes=list(get_config().bio_assoc_default_codes),
-                        sources=("local", "taxonworks", "wcvp", "datasets"),
+                        sources=("local", "taxonworks", "plants", "datasets"),
                         placeholder="Host plant name…",
                     )
                     # The qualifier the CSV carried ("Betula sp." → sp.). It is stripped from
@@ -504,15 +504,16 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                     _build_fallback_search(taxon_status, row, name)
                 return
 
-            # 2. Search TaxonWorks
-            with taxon_status:
-                searching_lbl = ui.label(f'Searching TaxonWorks and installed datasets for \"{name}\"…') \
-                    .classes("text-sm italic").style("color:var(--tp-base-soft)")
-
-            try:
-                results = await tw_svc.search_taxon_names(name, limit=8)
-            except Exception:
-                results = []
+            # 2. Search TaxonWorks (when it is used)
+            results = []
+            if tw_svc.is_configured():
+                with taxon_status:
+                    ui.label(f'Searching TaxonWorks and installed datasets for \"{name}\"…') \
+                        .classes("text-sm italic").style("color:var(--tp-base-soft)")
+                try:
+                    results = await tw_svc.search_taxon_names(name, limit=8)
+                except Exception:
+                    results = []
 
             # Fetch full records for each result + its valid name so synonyms render
             # "syn ❌ = valid ✓" (same as the shared taxon-search widget).
@@ -548,7 +549,9 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                     with ui.row().classes("items-center gap-2 mb-2"):
                         ui.icon("warning", size="sm").style("color:#d97706")
                         ui.label(
-                            f'"{name}" not found in TaxonWorks or any installed dataset.'
+                            f'"{name}" not found in '
+                            + ("TaxonWorks or " if tw_svc.is_configured() else "")
+                            + "any installed dataset."
                         ).classes("text-sm")
                     _build_fallback_search(taxon_status, row, name)
 
@@ -571,7 +574,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                     session_factory,
                     on_select=lambda tid: _set_taxon(tid, "selected from search"),
                     sources=("local", "taxonworks", "datasets"),
-                    placeholder="Search local database, TaxonWorks, datasets…",
+                    placeholder="Search all name sources…",
                 )
                 if name:
                     ts["set_query"](name)
@@ -936,10 +939,8 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         # recordedBy is a person FK like everywhere else — resolve the
                         # parsed name → recorded_by_id inside the save transaction, or the
                         # collector is silently dropped by create_collecting_event (#61).
-                        _rec = (event_fields.pop("recorded_by", None) or "").strip()
-                        event_fields["recorded_by_id"] = (
-                            persons_svc.get_or_create_person(session, full_name=_rec).id
-                            if _rec else None)
+                        event_fields.update(persons_svc.recorded_by_ids(
+                            session, event_fields.pop("recorded_by", None)))
                         # Dates as the fields hold them — the ⚡-parsed eventDate and the
                         # identification year (_ui_dates; _validate already refused a bad
                         # one), reused from before the confirm dialog rather than

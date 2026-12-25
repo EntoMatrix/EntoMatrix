@@ -20,6 +20,7 @@ A finding is a dict::
      "tooltip": str | None,                # for the link
      "missing": str | None,                # what is missing: a strip lists these in one line
      "strip_text": str | None,             # the text in a strip, where no heading explains it
+     "good": bool,                         # not a warning but good to know: a blue tick
      "at_button": bool}                    # said beside the bar's button: not in the strips
 """
 from __future__ import annotations
@@ -51,6 +52,7 @@ _CSS = """
   .tp-check-row   { display:flex; align-items:flex-start; gap:8px; width:100%;
                     font-size:.86rem; line-height:1.35; margin-top:7px; }
   .tp-check-row .q-icon { color:#f59e0b; margin-top:1px; }
+  .tp-check-row .q-icon.tp-check-good { color:var(--tp-secondary); }
   .tp-check-text  { flex:1; min-width:0; overflow-wrap:anywhere; }
   .tp-check-link  { color:var(--tp-secondary); cursor:pointer; }
   .tp-check-link:hover { text-decoration:underline; }
@@ -128,7 +130,10 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]], strips: tuple = 
 
     def _render_row(f: dict) -> None:
         with ui.element("div").classes("tp-check-row"):
-            ui.icon("warning", size="xs")
+            if f.get("good"):
+                ui.icon("check_circle", size="xs").classes("tp-check-good")
+            else:
+                ui.icon("warning", size="xs")
             text = ui.label(f["text"]).classes("tp-check-text")
             if f.get("on_click"):
                 text.classes(add="tp-check-link")

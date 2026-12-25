@@ -93,10 +93,12 @@ TABS = {
         "identifier. Import records from a CSV file while assigning physical identifier labels.",
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
         "listed; nothing is saved until you start the import. Specimens need a catalog number.",
-    "Batch tools": "Change many specimens at once: set their disposition or move them to another "
-        "collection.",
+    "Batch tools": "Change many specimens at once: set their disposition, move them to another "
+        "collection, or add them to a permit or project.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
+    "Permits & Projects": "Specimens collected or sent under a permit, or belonging to a project: "
+        "what is covered, how full the limits are, and a report.",
     "TaxonWorks": "Export to TaxonWorks and track divergence between both databases.",
     "Controlled Vocabularies": "The lists behind the choice fields: people, collections, "
         "places, preparations and more. Correct entries or merge duplicates.",
@@ -156,6 +158,7 @@ window.dwcHelp = (function(){
       const t = l.textContent.trim().toLowerCase().replace(/ \\(\\d+\\)$/, '');
       if (Object.hasOwn(DATA.classes, t)) found.set(l, DATA.classes[t]); });
     document.querySelectorAll('.q-tab, .seg-btn').forEach(e => {   // text = icon name + label
+      if (e.closest('.no-tab-help')) return;      // Settings: categories named like tabs
       const t = Object.keys(DATA.tabs).find(k => e.textContent.trim().endsWith(k));
       if (t) found.set(e, 'tab:' + t); });
     document.querySelectorAll('[data-dwc-term]').forEach(e => found.set(e, e.dataset.dwcTerm));

@@ -1,11 +1,39 @@
 from __future__ import annotations
 from typing import Optional, List, TYPE_CHECKING
-from sqlalchemy import Integer, String, Float, ForeignKey, CheckConstraint
+from sqlalchemy import Integer, String, Float, ForeignKey, CheckConstraint, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .base import Base, TimestampMixin
 
+# "The recommended best practice is to separate the values in a list with space vertical bar
+# space ( | )" (dwc:recordedBy). TaxonWorks splits on "|" too (DwcAgent, SPLIT_BY).
+PEOPLE_SEPARATOR = " | "
+
 if TYPE_CHECKING:
     from .person import Person
+
+
+class CollectingEventCollector(Base, TimestampMixin):
+    """The second, third … collector of an event; the first is
+    ``CollectingEvent.recorded_by_id`` (migration 0077, with the triggers that keep the two
+    consistent). Written only by ``events._set_further_collectors``."""
+
+    __tablename__ = "collecting_event_collector"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collecting_event_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("collecting_event.id", ondelete="CASCADE"), nullable=False)
+    person_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("person.id", ondelete="RESTRICT"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("position >= 2", name="ck_cec_position"),
+        UniqueConstraint("collecting_event_id", "person_id", name="uq_cec_person"),
+        UniqueConstraint("collecting_event_id", "position", name="uq_cec_position"),
+        Index("ix_cec_person_id", "person_id"),
+    )
+
+    person: Mapped["Person"] = relationship("Person", lazy="joined")
 
 
 class CollectingEvent(Base, TimestampMixin):
@@ -82,6 +110,10 @@ class CollectingEvent(Base, TimestampMixin):
     sampling_protocol_obj: Mapped[Optional["SamplingProtocol"]] = relationship("SamplingProtocol", lazy="select")
     recorded_by_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("person.id", ondelete="RESTRICT"), nullable=True)
     recorded_by_person: Mapped[Optional["Person"]] = relationship("Person", lazy="select", foreign_keys="[CollectingEvent.recorded_by_id]")
+    # selectin: every list renders "leg. …" and asks the export decision, row by row.
+    further_collectors: Mapped[List["CollectingEventCollector"]] = relationship(
+        "CollectingEventCollector", lazy="selectin", order_by="CollectingEventCollector.position",
+        cascade="all, delete-orphan", passive_deletes=True)
     event_remarks: Mapped[Optional[str]] = mapped_column("dwc:eventRemarks", String, nullable=True)
 
     # Non-DwC: Phase-3 GIS enrichment (populated by habitat enrichment script)
@@ -115,3 +147,15 @@ class CollectingEvent(Base, TimestampMixin):
     collection_objects: Mapped[List["CollectionObject"]] = relationship(
         "CollectionObject", back_populates="collecting_event"
     )
+
+    @property
+    def collectors(self) -> List["Person"]:
+        """Everybody in recordedBy, in order. Read this, not ``recorded_by_person`` alone:
+        privacy and permits must see the second collector too."""
+        first = [self.recorded_by_person] if self.recorded_by_person else []
+        return first + [c.person for c in self.further_collectors]
+
+    @property
+    def recorded_by(self) -> Optional[str]:
+        """``dwc:recordedBy``: the full names, separated as Darwin Core recommends (" | ")."""
+        return PEOPLE_SEPARATOR.join(p.full_name for p in self.collectors) or None

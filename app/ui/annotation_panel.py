@@ -23,6 +23,7 @@ from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.annotations as ann_svc
+import app.services.taxonworks as tw_svc
 from app.services.annotations import AnnotationItem
 from app.ui.annotation_chips import add_chip_css, chip_html
 
@@ -198,7 +199,7 @@ def build_annotation_button(
 
         with ui.dialog() as dlg, ui.card().classes("min-w-[480px] gap-2"):
             ui.label(tooltip).classes("text-base font-medium")
-            if target == "association":
+            if target == "association" and tw_svc.is_configured():
                 ui.label("Association annotations stay local — TaxonWorks cannot import "
                          "biological associations.").classes("text-xs") \
                     .style("color:var(--tp-base-soft)")

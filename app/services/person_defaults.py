@@ -30,6 +30,15 @@ def get_defaults(session: Session) -> tuple[str | None, str | None, str | None]:
     return (row[0], row[1], row[2]) if row else (None, None, None)
 
 
+def change_defaults(session: Session, **ids: int | None) -> None:
+    """Set only the given ones (named as in ``set_defaults``); the others stay."""
+    row = session.execute(text("SELECT default_identified_by_id, default_recorded_by_id, "
+                               "default_rights_holder_id FROM person_defaults")).first()
+    stored = dict(zip(("identified_by_id", "recorded_by_id", "rights_holder_id"),
+                      row or (None, None, None)))
+    set_defaults(session, **(stored | ids))
+
+
 def set_defaults(
     session: Session,
     *,

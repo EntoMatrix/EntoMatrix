@@ -1,6 +1,6 @@
 from .base import Base, TimestampMixin
 from .taxon import Taxon
-from .collecting_event import CollectingEvent
+from .collecting_event import CollectingEvent, CollectingEventCollector
 from .collection_object import CollectionObject
 from .taxon_determination import TaxonDetermination
 from .biological import BiologicalRelationship, BiologicalAssociation
@@ -21,12 +21,14 @@ from .saved_search import SavedSearch
 from .field_occurrence import FieldOccurrence
 from .import_dataset import ImportDataset, ImportDatasetRecord
 from .annotation import AnnotationTerm, Annotation
+from .permit import Permit, PermitPerson, PermitTaxon, PermitSpecimen, PermitDocument
 
 __all__ = [
     "Base",
     "TimestampMixin",
     "Taxon",
     "CollectingEvent",
+    "CollectingEventCollector",
     "CollectionObject",
     "TaxonDetermination",
     "BiologicalRelationship",
@@ -54,4 +56,5 @@ __all__ = [
     "ImportDataset",
     "ImportDatasetRecord",
     "AnnotationTerm", "Annotation",
+    "Permit", "PermitPerson", "PermitTaxon", "PermitSpecimen", "PermitDocument",
 ]

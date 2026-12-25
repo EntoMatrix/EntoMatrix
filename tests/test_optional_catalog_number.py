@@ -237,6 +237,6 @@ def test_batch_refetch_stays_collection_scoped(session, home, lange):
 
 def test_summary_row_says_no_number_and_why_it_is_not_exported():
     import app.ui.record_summary as rs
-    assert 'not exported to TaxonWorks' in rs._catalog_html(None)
+    assert 'never exported' in rs._catalog_html(None)
     assert 'no number' in rs._catalog_html("FL · no number")
     assert 'title=' not in rs._catalog_html("JJPC-00001")

@@ -111,11 +111,10 @@ def clean_value(value: str | None) -> str:
     if odd:
         names = ", ".join("non-breaking space (U+00A0)" if ch == "\u00a0"
                           else f"U+{ord(ch):04X}" for ch in odd)
-        raise ValueError(f"Value {clean!r} contains a {names} — use a plain space; "
-                         f"TaxonWorks would rewrite it.")
+        raise ValueError(f"Value {clean!r} contains a {names} — use a plain space.")
     if "  " in clean:
-        raise ValueError(f"Value {clean!r} contains repeated spaces — TaxonWorks would "
-                         f"squeeze them to one, so the published value would differ.")
+        raise ValueError(f"Value {clean!r} contains repeated spaces — use one: "
+                         f"an export would squeeze them, so the published value would differ.")
     return clean
 
 

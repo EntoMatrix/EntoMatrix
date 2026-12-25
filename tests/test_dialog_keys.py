@@ -67,6 +67,7 @@ def page():
         async def slow(term):
             await asyncio.sleep(0.8)
             raise RuntimeError('late answer')
+        taxon_search.tw_svc.is_configured = lambda: True
         taxon_search.tw_svc.search_taxon_names = slow
         with ui.dialog().props('persistent') as dlg, ui.card():
             taxon_search.build_taxon_search(None, sources=('taxonworks',), placeholder='taxon')

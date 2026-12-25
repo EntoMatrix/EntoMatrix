@@ -21,8 +21,9 @@ attributes. Mermaid diagrams use plain camelCase. Do not deviate from this patte
 | Table | Purpose |
 |-------|---------|
 | `collection_object` | One physical specimen or lot. `catalog_number` is the stable, immutable sync join key — NOT NULL in effect for the own collection (triggers), nullable for a specimen held in a foreign one (migration 0072; see "Specimen workflows"). `repository_id` FK → `repository` (NOT NULL, ON DELETE RESTRICT — migration 0047, #75) is the **single source of truth for collection membership**; the old denormalised `dwc:collectionCode` + `dwc:institutionCode` text columns were dropped (codes resolve through the repository at export; `UNIQUE(repository_id, catalogNumber)`). `dwc:basisOfRecord`, `dwc:sex`, `dwc:typeStatus`, etc. `preparation_id` FK → `preparation` and `disposition_id` FK → `disposition` (controlled vocabs, not free text — migrations 0039/0048; see "Controlled vocabularies"). `dwc:otherCatalogNumbers` (free text) records prior catalog numbers from previous owning institutions (migration 0049, #77; previous institutions themselves are not recorded). |
-| `collecting_event` | Where/when collected; shared by many specimens. Full DwC locality + coordinate block. `dwc:eventDate` supports ISO 8601 intervals (`2024-06-15/2024-06-20`). `dwc:recordedBy` FK → `person(full_name)`. `habitat_id` + `sampling_protocol_id` (migration 0040) and the geography hierarchy `country_id` / `state_province_id` / `administrative_region_id` / `county_id` / `island_id` (migration 0041) are all controlled-vocab FKs (see "Controlled vocabularies"). `municipality` + `locality` stay free text. **No `dwc:countryCode` column** — dropped in 0057; it is derived from `country.iso_code` (a stored copy drifted: `Germany` could carry `FR`). |
+| `collecting_event` | Where/when collected; shared by many specimens. Full DwC locality + coordinate block. `dwc:eventDate` supports ISO 8601 intervals (`2024-06-15/2024-06-20`). `recorded_by_id` FK → `person` is the **first** collector, further ones are in `collecting_event_collector` (see "Several collectors"). `habitat_id` + `sampling_protocol_id` (migration 0040) and the geography hierarchy `country_id` / `state_province_id` / `administrative_region_id` / `county_id` / `island_id` (migration 0041) are all controlled-vocab FKs (see "Controlled vocabularies"). `municipality` + `locality` stay free text. **No `dwc:countryCode` column** — dropped in 0057; it is derived from `country.iso_code` (a stored copy drifted: `Germany` could carry `FR`). |
 | `taxon` | Local OTU analogue. DwC parent-link model (GBIF best practices). Columns: `name_element` (atomic source of truth — this rank's own epithet/uninomial, e.g. `crypticus`; migration 0032, Epic #30), `dwc:scientificName` (the *composed* full name without authorship, e.g. `Otiorhynchus crypticus`, maintained from `name_element` + the parent chain), `dwc:taxonRank`, `dwc:scientificNameAuthorship`, `dwc:parentNameUsageID` (self-FK, encodes hierarchy), `dwc:acceptedNameUsageID` (self-FK, marks synonyms — its presence *is* synonym status; `taxonomicStatus` is derived at export, not stored, see below), `taxonworksOtuID`, `ipniID` (the IPNI id of the name a row was imported from — identity like `taxonworksOtuID`, not a `dwc:` term; migration 0053). `dwc:nomenclaturalCode` is **NOT NULL + CHECK**-constrained to the closed list (migration 0054, #96): it is a property of the source or inherited from the parent, never guessed. No denormalised rank columns. |
+| `collecting_event_collector` | Second, third … collector of an event, with `position` ≥ 2. STRICT, `UNIQUE(event, person)`, person ON DELETE RESTRICT, event CASCADE, three triggers. Migration 0077. |
 | `taxon_determination` | `collection_object` → `taxon` link. `is_current` flag. `taxon_id` may reference a synonym row (deliberate design). `dwc:identifiedBy` FK → `person(full_name)`. **`dwc:dateIdentified` may NOT be an interval** (`ck_td_date_identified_no_interval`, migration 0069): an identification is made on one date, and TW's importer raises *"Date range for taxon determination is not supported."* (`occurrence.rb:1395-1397` @ `897f385`). Deliberately the opposite of `collecting_event."dwc:eventDate"`, which does allow one. |
 | `biological_relationship` | Kind of association (`collected_on`, `feeds_on`, …). Optional TaxonWorks link `taxonworksID` + `tw_name` + `tw_host`, same rules as `annotation_term` (0073). |
 | `biological_association` | Exclusive-arc pattern: (`subject_collection_object_id` XOR `subject_taxon_id`) and (`object_collection_object_id` XOR `object_taxon_id`). CHECK enforces exactly-one-non-null per role. |
@@ -137,6 +138,26 @@ without duplicating specimens or events** (duplication was rejected as invasive/
 - **UI:** a timeline-icon button (`app/ui/life_stage_panel.py` → `build_life_stage_button`)
   with a count badge → a small Abort/Save&close modal (lifeStage + basisOfRecord defaulting
   `HumanObservation` + eventDate). Bound in Records, staged in Digitize (committed on Save).
+
+### Several collectors (`recordedBy`, migration 0077)
+
+`collecting_event.recorded_by_id` stays the first collector; the others hang off
+`collecting_event_collector` in order. Additive on purpose: no rebuild of `collecting_event`,
+and an event with one collector is stored as before. Triggers keep "who collected this" to one
+spelling (no further collector without a first one, nobody twice), which the 100%-identical
+event match relies on.
+
+- **Read `event.collectors` / `event.recorded_by`**, never `recorded_by_person` alone; filter
+  with `events.collected_by(…)`. Write through `events.py` with the two keys of
+  `persons.recorded_by_ids(session, "A | B")`.
+- The text form everywhere (forms, import, export, Explore's CSV) is Darwin Core's `A | B`.
+  TaxonWorks splits on `|` too (`parse_people`, `occurrence.rb` @ `897f385`, `DwcAgent`). For reading and
+  on labels it is "A, B & C" (`label_text.people_text`).
+- An existing person whose name contains a `|` stays one person: splitting it would leave its
+  confidential flag behind.
+- **Privacy:** one confidential collector withholds the record. One who has not consented blanks
+  the whole field: "A" alone would state that A collected it without anybody else.
+- Merging two people on the same event keeps one place for them.
 
 ### Confidential / privacy flag (decided)
 

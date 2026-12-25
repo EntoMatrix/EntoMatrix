@@ -1,0 +1,359 @@
+"""The tab Permits & Projects in a real browser, on a small database made for the test."""
+import json
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.models import CollectionObject, Permit, PermitSpecimen, Repository, Taxon, TaxonDetermination
+from app.services import events, permits, persons
+from app.services.permits import PermitInput, TaxonRow
+
+REPO = Path(__file__).resolve().parents[1]
+NOW = "2026-01-01T00:00:00"
+AREA = "POLYGON ((11.0 47.0, 11.2 47.0, 11.2 47.1, 11.0 47.1, 11.0 47.0))"
+
+_SERVER = """
+import sys
+from pathlib import Path
+from nicegui import app as ng_app, ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app import config
+from app.services import file_manager
+from app.ui import dialog_keys, form_section, permits_tab, ready_button, record_summary, taxon_search, theme_tokens
+from app.ui import specimen_map
+from app.ui.map_picker import add_map_assets
+from app.services import media as media_svc
+
+tmp = Path(sys.argv[3])
+media_svc.media_dir = lambda: tmp / 'media'
+permits_tab.permit_reports_dir = lambda: tmp / 'reports'
+file_manager.reveal = lambda path: None
+async def _nothing(term):
+    return []
+taxon_search.tw_svc.search_taxon_names = _nothing        # no network
+factory = sessionmaker(create_engine(sys.argv[2]))
+ng_app.add_static_files('/static', 'app/static')
+
+@ui.page('/')
+def page(dark: bool = False):
+    ui.dark_mode(dark)
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    for css in ( form_section.CSS, ready_button.CSS, record_summary.CSS,
+                dialog_keys.HEAD_HTML, specimen_map.HEAD_HTML):
+        ui.add_head_html(css)
+    ui.add_head_html('<style>body{background:var(--tp-base-background)}.q-card{background:var(--tp-base-foreground)}'
+                     '.section-label{font-size:.75rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}</style>')
+    ui.query('body').classes('dark' if dark else '')
+    add_map_assets()
+    opened = ui.label().props('id=opened')
+    tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'))
+    tab['on_shown']()
+    ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
+
+@ui.page('/records')
+def records():
+    add_map_assets()
+    ui.add_head_html(specimen_map.HEAD_HTML)
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(form_section.CSS)
+    from app.ui.records_tab import build_records_tab
+    handle = build_records_tab(factory)
+    ui.button('open 5', on_click=lambda: handle['open_specimen'](5))
+
+@ui.page('/batch')
+def batch():
+    from app.ui.batch_tab import build_batch_tab
+    build_batch_tab(factory)
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+def _fill(s: Session) -> None:
+    ids = {}
+    for name, rank, parent, author in (
+            ("Coleopteraa", "order", None, None), ("Carabidaea", "family", "Coleopteraa", None),
+            ("Curculionidaea", "family", "Coleopteraa", None), ("Carabusa", "genus", "Carabidaea", None),
+            ("Carabusa auronitens", "species", "Carabusa", "Fabricius, 1792"),
+            ("Otiora", "genus", "Curculionidaea", None),
+            ("Otiora armadillo", "species", "Otiora", "(Rossi, 1792)")):
+        t = Taxon(scientific_name=name, name_element=name.split()[-1], taxon_rank=rank,
+                  scientific_name_authorship=author, nomenclatural_code="ICZN",
+                  parent_name_usage_id=ids.get(parent), created_at=NOW, updated_at=NOW)
+        s.add(t)
+        s.flush()
+        ids[name] = t.id
+    for r in s.query(Repository):
+        r.is_default = 0
+    s.flush()
+    repo = Repository(collection_full_name="Test", collection_code="TST", is_default=1,
+                      created_at=NOW, updated_at=NOW)
+    s.add(repo)
+    s.flush()
+    for i, (name, count, day, lat, lon, unc) in enumerate((
+            ("Carabusa auronitens", 2, "2024-06-15", 47.05, 11.05, 100),
+            ("Otiora armadillo", 3, "2024-06-15", 47.06, 11.15, 100),
+            ("Otiora armadillo", 1, "2024-07-01", 47.05, 11.19, 3000),
+            (None, 1, "2024-07-01", 47.05, 11.1, 100),
+            ("Otiora armadillo", 1, "2019-07-01", 47.05, 11.1, 100)), start=1):
+        ev = events.create_collecting_event(
+            s, event_date=day, decimal_latitude=lat, decimal_longitude=lon, locality=f"Place {i}",
+            coordinate_uncertainty_in_meters=unc, **persons.recorded_by_ids(s, "Ann Holder"))
+        co = CollectionObject(catalog_number=f"TST-{i}", repository_id=repo.id, individual_count=count,
+                              basis_of_record="PreservedSpecimen", collecting_event_id=ev.id,
+                              created_at=NOW, updated_at=NOW)
+        s.add(co)
+        s.flush()
+        if name:
+            s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=ids[name], is_current=1,
+                                     created_at=NOW, updated_at=NOW))
+    permits.save_permit(s, None, PermitInput(
+        title="Alps, beetles", type="collecting permit", reference_number="EX-1", issued_by="Office",
+        date_from="2024-04-01", date_to="2024-10-31", area_wkt=AREA, area_name="alps.gpkg",
+        people=[persons.get_or_create_person(s, full_name="Ann Holder").id],
+        include=[TaxonRow(ids["Coleopteraa"]), TaxonRow(ids["Carabidaea"], 1),
+                 TaxonRow(ids["Curculionidaea"], 4)]))
+    permits.save_permit(s, None, PermitInput(title="Weevil project", type="project", mode="manual"))
+
+
+@pytest.fixture
+def world(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        _fill(s)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    log_path = tmp_path / "server.log"
+    with log_path.open("w") as log:
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path)],
+                                cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            if proc.poll() is not None or time.monotonic() > deadline:
+                pytest.fail("server did not start:\n" + log_path.read_text())
+            time.sleep(0.1)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chromium")
+            page = browser.new_page(viewport={"width": 1360, "height": 1000})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            url = f"http://127.0.0.1:{port}/"
+            page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
+            page.goto(url)
+            page.wait_for_function("window.did_handshake")
+            yield page, engine, tmp_path
+            browser.close()
+            assert errors == []
+        assert "Traceback" not in log_path.read_text(), log_path.read_text()[-3000:]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def _open(page, title: str) -> None:
+    page.get_by_role("button", name=title).click()
+    expect(page.locator(".pm-item--on")).to_contain_text(title)
+    expect(page.locator(".text-xl")).to_have_text(title)
+
+
+def _decisions(engine) -> list:
+    with Session(engine) as s:
+        return [(d.collection_object_id, d.decision) for d in s.query(PermitSpecimen)]
+
+
+def _expect_decisions(engine, wanted: list) -> None:
+    """The page can look finished a moment before the database is."""
+    for _ in range(30):
+        if _decisions(engine) == wanted:
+            return
+        time.sleep(0.1)
+    assert _decisions(engine) == wanted
+
+
+def test_page_groups_and_decisions(world):
+    page, engine, _ = world
+    _open(page, "Alps, beetles")
+    expect(page.locator(".pm-item--on")).to_contain_text("5 specimens · 2 to check · over the limit")
+    expect(page.locator(".pm-lim").nth(0)).to_contain_text("2 of 1")
+    expect(page.locator(".pm-lim").nth(1)).to_contain_text("3 of 4 +2?")
+    expect(page.locator(".pm-lim").nth(1)).to_contain_text("Over the limit if all 2 to check count")
+    expect(page.locator(".pm-map .sp-area")).to_have_count(1)
+    expect(page.locator(".sp-dot--check")).to_have_count(2)
+    expect(page.locator(".pm-row")).to_have_count(2)
+    page.get_by_role("button", name="To check 2").click()
+    expect(page.locator(".pm-row").nth(0)).to_contain_text("circle (3 km) crosses the border")
+    expect(page.locator(".pm-row").nth(1)).to_contain_text("No identification")
+    page.locator(".pm-row").nth(0).get_by_role("button", name="Count it").click()
+    page.get_by_role("button", name="To check 1").click()
+    page.locator(".pm-row").get_by_role("button", name="Exclude").click()
+    expect(page.get_by_role("button", name="Added by you 1")).to_be_visible()
+    _expect_decisions(engine, [(3, "added"), (4, "excluded")])
+    page.get_by_role("button", name="Excluded by you 1").click()
+    page.get_by_role("button", name="Undo").click()
+    expect(page.get_by_role("button", name="To check 1")).to_be_visible()
+    page.get_by_role("button", name="Covered 5").click()
+    page.locator(".pm-row .ex-spec-row").first.click()
+    expect(page.locator("#opened")).to_have_text("open 1")
+
+
+def test_manual_by_number(world):
+    page, engine, _ = world
+    page.get_by_role("button", name="Weevil project").click()
+    page.get_by_label("Add by catalog number").fill("TST-2, TST-9 TST-5")
+    page.get_by_label("Add by catalog number").press("Enter")
+    expect(page.get_by_text("TST-9 not found")).to_be_visible()
+    expect(page.locator(".pm-row")).to_have_count(2)
+    page.locator(".pm-row").first.get_by_role("button", name="Remove").click()
+    expect(page.locator(".pm-row")).to_have_count(1)
+    _expect_decisions(engine, [(5, "added")])
+
+
+def test_new_permit_with_everything(world):
+    page, engine, tmp = world
+    page.get_by_role("button", name="New", exact=False).first.click()
+    save = page.get_by_role("button", name="Save")
+    expect(page.get_by_label("title *")).to_be_focused()
+    expect(page.get_by_text("Title is missing")).to_be_visible()
+    save.click()
+    page.get_by_label("title *").fill("Everything")
+    expect(page.get_by_text("Without a condition nothing is found")).to_be_visible()
+    page.get_by_label("from", exact=True).fill("1.4.2024")
+    page.get_by_label("to", exact=True).fill("2024-12-31")
+    page.get_by_label("person", exact=True).fill("Ann")
+    page.locator(".pf-item").first.click()
+    page.locator(".pm-drop input[type=file]").first.set_input_files(
+        {"name": "area.geojson", "mimeType": "application/json", "buffer": json.dumps(
+            {"type": "Polygon", "coordinates": [[[11, 47], [11.2, 47], [11.2, 47.1], [11, 47.1], [11, 47]]]}
+        ).encode()})
+    expect(page.get_by_text("1 polygon, 169 km²")).to_be_visible()
+    page.locator(".pm-drop input[type=file]").last.set_input_files(
+        {"name": "scan.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 x"})
+    expect(page.get_by_text("scan.pdf")).to_be_visible()
+    taxon = page.get_by_placeholder("taxon, with everything in it")
+    taxon.fill("Curculionid")
+    expect(page.get_by_text("Pick “Curculionid” from the list")).to_be_visible()
+    save.click()                                        # refused, nothing is dropped
+    expect(page.get_by_label("title *")).to_be_visible()
+    page.wait_for_timeout(400)                           # leaving the field closed its list
+    taxon.focus()
+    page.locator(".tw-dropdown-item").first.click()
+    page.get_by_label("at most (specimens)").fill("10")
+    page.get_by_role("button", name="dirty?").click()
+    expect(page.locator("#opened")).to_have_text("True")
+    assert not (tmp / "media").exists() or not any((tmp / "media").rglob("*.pdf"))
+    save.click()
+    expect(page.locator(".pm-item--on")).to_contain_text("Everything")
+    expect(page.get_by_role("link", name="scan.pdf")).to_be_visible()
+    expect(page.locator(".pm-lim")).to_contain_text("3 of 10 +2?")
+    with Session(engine) as s:
+        p = s.query(Permit).filter_by(title="Everything").one()
+        assert (p.date_from, p.date_to, p.area_name) == ("2024-04-01", "2024-12-31", "area.geojson")
+        assert [x.person.full_name for x in p.people] == ["Ann Holder"]
+        assert [(t.taxon.scientific_name, t.maximum) for t in p.taxa] == [("Curculionidaea", 10)]
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Remove scan.pdf").click()
+    save.click()
+    expect(page.locator(".text-xl")).to_have_text("Everything")
+    expect(page.get_by_role("link", name="scan.pdf")).to_have_count(0)
+    assert not list((tmp / "media").rglob("*.pdf"))
+
+
+def test_changes_are_not_lost_unasked_and_delete(world):
+    page, engine, _ = world
+    _open(page, "Alps, beetles")
+    page.get_by_role("button", name="Edit").click()
+    expect(page.get_by_label("issued by")).to_have_value("Office")
+    page.get_by_role("button", name="Cancel").click()           # nothing changed: no question
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_label("issued by").fill("Another office")
+    page.get_by_role("button", name="Weevil project").click()
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    expect(page.get_by_label("issued by")).to_have_value("Another office")
+    page.get_by_role("button", name="Weevil project").click()
+    page.get_by_role("button", name="Discard").click()
+    expect(page.locator(".text-xl")).to_have_text("Weevil project")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Delete").click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete").click()
+    expect(page.locator(".pm-item")).to_have_count(1)
+    with Session(engine) as s:
+        assert [p.title for p in s.query(Permit)] == ["Alps, beetles"]
+
+
+def test_wkt_and_report(world):
+    pytest.importorskip("openpyxl")
+    page, engine, tmp = world
+    _open(page, "Alps, beetles")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Remove area").click()
+    page.get_by_role("button", name="Paste WKT").click()
+    page.get_by_label("WKT").fill("POLYGON 1")
+    page.get_by_role("button", name="Use").click()
+    expect(page.get_by_text("This is not valid WKT")).to_be_visible()
+    page.get_by_label("WKT").fill(AREA)
+    page.get_by_role("button", name="Use").click()
+    expect(page.get_by_text("pasted WKT")).to_be_visible()
+    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Export report").click()
+    expect(page.get_by_text("No confidential specimens here.")).to_be_visible()
+    page.get_by_role("button", name="Export", exact=True).click()
+    expect(page.get_by_text("Saved as Alps, beetles")).to_be_visible()
+    assert len(list((tmp / "reports").glob("*.xlsx"))) == 1
+
+
+def test_records_shows_and_changes_permits(world):
+    page, engine, _ = world
+    page.goto(page.url + "records")
+    page.get_by_role("button", name="open 5").click()
+    expect(page.get_by_text("TST-5").first).to_be_visible()
+    expect(page.get_by_text("Permits & projects")).to_have_count(0)        # of 2019: in none
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_label("permits / projects").click()
+    page.locator(".q-menu .q-item").filter(has_text="Alps, beetles (ended)").click()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_text("Permits & projects")).to_be_visible()
+    expect(page.get_by_text("Does not meet the conditions")).to_be_visible()
+    _expect_decisions(engine, [(5, "added")])
+    page.get_by_role("button", name="Edit").click()
+    page.locator(".permit-select .q-chip__icon--remove").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_role("button", name="Reprint")).to_be_visible()
+    expect(page.get_by_text("Permits & projects")).to_have_count(0)
+    _expect_decisions(engine, [])
+
+
+def test_batch_tools_add_to_a_permit(world):
+    page, engine, _ = world
+    page.goto(page.url + "batch")
+    page.get_by_text("Paste catalog numbers", exact=True).click()
+    page.get_by_label("Catalog numbers").fill("TST-1 TST-2")
+    page.get_by_role("button", name="Match").click()
+    page.get_by_text("Add to permit / project").click()
+    page.get_by_label("Permit or project").click()
+    page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("Added 2 specimen(s) to Weevil project")).to_be_visible()
+    _expect_decisions(engine, [(1, "added"), (2, "added")])

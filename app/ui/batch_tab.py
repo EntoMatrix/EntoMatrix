@@ -16,8 +16,10 @@ from nicegui import ui
 
 import app.services.batch_ops as batch
 import app.services.identifiers as id_svc
+import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
+from app.ui.permit_field import permit_options
 from app.ui.taxon_search import build_taxon_search
 from app.ui.vocab_field import build_vocab_field
 
@@ -212,7 +214,9 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 # ── Apply ──
                 ui.separator().classes("my-3")
                 ui.label("2 · Apply to these specimens").classes("text-sm font-semibold")
-                op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection"},
+                permits = permit_options(session_factory)
+                op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
+                                **({"permit": "Add to permit / project"} if permits else {})},
                                value="disp").props("no-caps").classes("mt-1")
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as disp_row:
@@ -231,7 +235,14 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                               on_click=lambda: _apply_move(target_sel)) \
                         .props("no-caps color=negative")
 
+                with ui.row().classes("w-full items-end gap-2 mt-1") as permit_row:
+                    permit_sel = ui.select(options=permits, label="Permit or project",
+                                           with_input=True).classes("flex-1")
+                    ui.button("Add", icon="add", on_click=lambda: _apply_permit(permit_sel)) \
+                        .props("no-caps color=secondary")
+
                 def _sync_op() -> None:
+                    permit_row.set_visibility(op.value == "permit")
                     disp_row.set_visibility(op.value == "disp")
                     move_row.set_visibility(op.value == "move")
                 op.on_value_change(lambda _: _sync_op())
@@ -262,6 +273,22 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 _refetch(); _after_apply()
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
+
+        def _apply_permit(permit_sel) -> None:
+            if not permit_sel.value:
+                ui.notify("Choose a permit or project.", type="warning")
+                return
+            try:
+                with session_factory() as s, s.begin():
+                    permits_svc.decide(s, int(permit_sel.value),
+                                       [m.co_id for m in st["matched"]], permits_svc.ADDED)
+            except ValueError as exc:
+                ui.notify(str(exc), type="negative")
+                return
+            ui.notify(f"Added {len(st['matched'])} specimen(s) to "
+                      f"{permit_sel.options[permit_sel.value]}.", type="positive")
+            if "digitize_checks" in refreshers:
+                refreshers["digitize_checks"]()          # its limits are fuller now
 
         def _apply_move(target_sel) -> None:
             if not st["matched"]:

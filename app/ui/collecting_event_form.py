@@ -15,7 +15,7 @@ Boundary (see build_collecting_event_form):
   params  — session_factory; default_recby_fn (push-pin default); on_field_edit
             (dirty-tracking callback, fired on every user edit, suppressed while
             load()/geocode populate fields).
-  handle  — collect_fields(); commit(session) → {recorded_by_id, habitat_id,
+  handle  — collect_fields(); commit(session) → {recorded_by_id, further_recorded_by_ids, habitat_id,
             sampling_protocol_id}; load(snapshot);
             load_place(place) → only the Place section;
             reset(); set_readonly(bool); plus recby helpers for the tab.
@@ -41,7 +41,8 @@ from app.ui.filled_mark import filled_mark
 from app.ui.form_section import form_section, text_field
 from app.ui.map_picker import build_map_picker
 from app.services.persons import USED_AS_RECORDED_BY
-from app.ui.person_field import build_person_field
+from app.models.collecting_event import PEOPLE_SEPARATOR
+from app.ui.people_field import build_people_field
 from app.ui.vocab_field import build_vocab_field
 from app.ui.date_input import attach_date_validation
 
@@ -68,7 +69,7 @@ def _set_tooltip(el, text: str) -> None:
 
 
 _CONF_TOOLTIP = ("Withhold this event's specimens from public export — a confidential event "
-                 "drops all its specimens from the DwC export (TaxonWorks). Local-only flag.")
+                 "leaves out all its specimens. Local-only flag.")
 
 
 _LOOKUP_TOOLTIP = ("Fill country, stateProvince, admin. region, county, municipality and "
@@ -564,12 +565,10 @@ def build_collecting_event_form(
 
     # ── Recorded by ─────────────────────────────────────────────────────────
     with recorded_body:
-        with ui.row().classes("w-full items-center gap-1"):
-            recby_state = build_person_field(
-                session_factory, "recordedBy", used_in=USED_AS_RECORDED_BY,
-                default_fn=default_recby_fn,
-                on_change=_fire_edit,
-            )
+        recby_state = build_people_field(
+            session_factory, "recordedBy", used_in=USED_AS_RECORDED_BY,
+            further_label="also recordedBy", default_fn=default_recby_fn,
+            on_change=_fire_edit)
         fieldnum_in = text_field("fieldNumber", on_change=_fire_edit)
 
     # Footer: verbatimLabel, the Confidential flag and the caller's widgets (event media
@@ -580,9 +579,7 @@ def build_collecting_event_form(
         conf_chk = (
             ui.checkbox("Confidential")
             .props("dense")
-            .tooltip("Withhold this event's specimens from public export — a "
-                     "confidential event drops all its specimens from the DwC "
-                     "export (TaxonWorks). Local-only flag.")
+            .tooltip(_CONF_TOOLTIP)
         )
         conf_chk.on_value_change(lambda e: _fire_edit())
         # The footer holds the event's media button (and whatever else a caller adds). Keep the
@@ -630,11 +627,13 @@ def build_collecting_event_form(
         return out
 
     def _commit(s) -> dict:
-        """Resolve the FK-backed fields and return the id triplet to store on the
-        event: recordedBy + habitat + samplingProtocol (creating vocab rows as
+        """Resolve the FK-backed fields and return the ids to store on the
+        event: recordedBy (first and further collectors) + habitat + samplingProtocol (creating vocab rows as
         needed). Spread into the create/update call alongside collect_fields()."""
+        people = recby_state["commit"](s)
         return {
-            "recorded_by_id":       recby_state["commit"](s),
+            "recorded_by_id":       people[0] if people else None,
+            "further_recorded_by_ids": people[1:],
             "habitat_id":           habitat_field["commit"](s),
             "sampling_protocol_id": protocol_field["commit"](s),
         }
@@ -680,7 +679,10 @@ def build_collecting_event_form(
         state_in.set_value(_s(snapshot.get("state_province")) or None,
                            snapshot.get("state_province_iso"))
         conf_chk.value = bool(snapshot.get("confidential"))
-        recby_state["set_value"](snapshot.get("recorded_by") or None)
+        text, names = snapshot.get("recorded_by") or None, snapshot.get("collectors")
+        # Only while it still says the same as the text, which some callers change.
+        recby_state["set_value"](
+            text, names if names and PEOPLE_SEPARATOR.join(names) == text else None)
         habitat_field["set_value"](snapshot.get("habitat") or None)
         protocol_field["set_value"](snapshot.get("sampling_protocol") or None)
         _st["populating"] = False

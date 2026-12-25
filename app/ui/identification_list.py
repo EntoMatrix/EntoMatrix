@@ -805,6 +805,8 @@ def build_identification_list(
 
     return {
         "get_dets": _state_get_dets,
+        "entry": lambda: {"taxon_id": add_taxon_state["taxon_id"],
+                          "identification_qualifier": add_qual["get_value"]()},
         "clear": _state_clear,
         "has_content": _state_has_content,
         "has_pending": _state_has_pending,

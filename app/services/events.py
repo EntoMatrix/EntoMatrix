@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import exists, func, inspect as sa_inspect, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import CollectingEvent
+from app.models import CollectingEvent, CollectingEventCollector
 from app.models.person import Person
 from app.models.habitat import Habitat
 from app.models.geography import Country, StateProvince, County, Island
@@ -138,6 +138,17 @@ def format_event_summary(event: CollectingEvent) -> str:
     return summary or f"Event #{event.id}"
 
 
+def collected_by(person_condition):
+    """SQL: one of the event's collectors, first or further, meets ``person_condition``
+    (a condition on ``Person``). The one spelling of "collected by"."""
+    return or_(
+        exists().where(Person.id == CollectingEvent.recorded_by_id, person_condition)
+        .correlate(CollectingEvent),
+        exists().where(CollectingEventCollector.collecting_event_id == CollectingEvent.id,
+                       Person.id == CollectingEventCollector.person_id, person_condition)
+        .correlate(CollectingEvent))
+
+
 def search_collecting_events(
     session: Session, query: str, limit: int = 1000
 ) -> list[EventOption]:
@@ -148,8 +159,7 @@ def search_collecting_events(
     if query.strip():
         pat = f"%{query.strip()}%"
         q = (
-            q.outerjoin(Person, Person.id == CollectingEvent.recorded_by_id)
-            .outerjoin(Habitat, Habitat.id == CollectingEvent.habitat_id)
+            q.outerjoin(Habitat, Habitat.id == CollectingEvent.habitat_id)
             .outerjoin(Country, Country.id == CollectingEvent.country_id)
             .outerjoin(StateProvince, StateProvince.id == CollectingEvent.state_province_id)
             .outerjoin(County, County.id == CollectingEvent.county_id)
@@ -160,7 +170,7 @@ def search_collecting_events(
                 | CollectingEvent.verbatim_locality.ilike(pat)
                 | CollectingEvent.event_date.ilike(pat)
                 | CollectingEvent.verbatim_event_date.ilike(pat)
-                | Person.full_name.ilike(pat)
+                | collected_by(Person.full_name.ilike(pat))
                 | Habitat.name.ilike(pat)
                 | Country.name.ilike(pat)
                 | StateProvince.name.ilike(pat)
@@ -330,7 +340,8 @@ def event_form_snapshot(session: Session, event_id: int) -> dict | None:
         "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
         "field_number":                     ev.field_number,
         "verbatim_label":                   ev.verbatim_label,
-        "recorded_by": ev.recorded_by_person.full_name if ev.recorded_by_person else None,
+        "recorded_by": ev.recorded_by,
+        "collectors": [p.full_name for p in ev.collectors],
     }
 
 
@@ -339,8 +350,11 @@ def update_collecting_event(session: Session, event_id: int, **fields) -> Collec
     ev = session.get(CollectingEvent, event_id)
     if ev is None:
         raise ValueError(f"CollectingEvent {event_id} not found")
+    further = fields.pop("further_recorded_by_ids", None)
     _resolve_geo_fields(session, fields)
     _reject_unknown_event_keys(fields)
+    if further is not None:
+        _set_further_collectors(session, ev, [])      # or the new first one may still be here
     for attr, val in fields.items():
         if val == "":
             val = None
@@ -356,7 +370,21 @@ def update_collecting_event(session: Session, event_id: int, **fields) -> Collec
     _mirror_single_elevation(lambda a: getattr(ev, a), lambda a, v: setattr(ev, a, v))
     ev.updated_at = _utcnow()
     session.flush()
+    if further:
+        _set_further_collectors(session, ev, further)
     return ev
+
+
+def _set_further_collectors(session: Session, ev: CollectingEvent, person_ids) -> None:
+    """Replace the second, third … collector. The first (``recorded_by_id``) must be stored."""
+    if ev.further_collectors:
+        ev.further_collectors.clear()
+        session.flush()               # the old rows go before new ones claim their places
+    now = _utcnow()
+    for position, pid in enumerate(person_ids, start=2):
+        ev.further_collectors.append(CollectingEventCollector(
+            person_id=pid, position=position, created_at=now, updated_at=now))
+    session.flush()
 
 
 def count_co_at_event(session: Session, event_id: int) -> int:
@@ -452,6 +480,7 @@ def copy_and_relink_event(session: Session, co_id: int) -> int:
         setattr(new_ev, col_attr.key, getattr(old_ev, col_attr.key))
     session.add(new_ev)
     session.flush()
+    _set_further_collectors(session, new_ev, [c.person_id for c in old_ev.further_collectors])
     co.collecting_event_id = new_ev.id
     co.updated_at = _utcnow()
     session.flush()
@@ -513,20 +542,25 @@ def _normalize_event_fields(session: Session, fields: dict) -> dict:
     return target
 
 
-def _insert_event(session: Session, target: dict) -> CollectingEvent:
+def _insert_event(session: Session, target: dict, further=()) -> CollectingEvent:
     ce = CollectingEvent(created_at=_utcnow(), updated_at=_utcnow())
     for col, val in target.items():
         if val is not None:
             setattr(ce, col, val)
     session.add(ce)
     session.flush()
+    if further:
+        _set_further_collectors(session, ce, further)
     return ce
 
 
 def create_collecting_event(session: Session, **fields) -> CollectingEvent:
     """Insert a new collecting_event. Coerces '' -> None and str -> float for
-    numeric columns. ISO-8601 date strings are stored as-is."""
-    return _insert_event(session, _normalize_event_fields(session, fields))
+    numeric columns. ISO-8601 date strings are stored as-is.
+
+    ``further_recorded_by_ids``: the second, third … collector (``persons.recorded_by_ids``)."""
+    further = fields.pop("further_recorded_by_ids", None) or []
+    return _insert_event(session, _normalize_event_fields(session, fields), further)
 
 
 def get_or_create_exact_event(
@@ -552,12 +586,21 @@ def get_or_create_exact_event(
     Pre-existing duplicates are left as they are; this prevents new ones, it does not
     merge old ones.
     """
+    further = list(fields.pop("further_recorded_by_ids", None) or [])
     target = _normalize_event_fields(session, fields)
     q = session.query(CollectingEvent)
     for col, val in target.items():
         attr = getattr(CollectingEvent, col)
         q = q.filter(attr.is_(None) if val is None else attr == val)
+    # The same people in the same order: exactly these further collectors, and no more.
+    C = CollectingEventCollector
+    q = q.filter(select(func.count(C.id)).where(C.collecting_event_id == CollectingEvent.id)
+                 .correlate(CollectingEvent).scalar_subquery() == len(further))
+    for position, pid in enumerate(further, start=2):
+        q = q.filter(exists().where(C.collecting_event_id == CollectingEvent.id,
+                                    C.person_id == pid, C.position == position)
+                     .correlate(CollectingEvent))
     existing = q.order_by(CollectingEvent.id).first()
     if existing is not None:
         return existing, False
-    return _insert_event(session, target), True
+    return _insert_event(session, target, further), True

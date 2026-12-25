@@ -16,7 +16,7 @@ from app.models import (
 )
 from app.models.base import _utcnow
 import app.services.biological as bio_svc
-from app.services import dwc_export
+from app.services import dwc_export, permits
 from app.services.biological import (
     save_biological_association, save_association_as_field_occurrence)
 from app.services.events import create_collecting_event, get_or_create_exact_event
@@ -188,7 +188,7 @@ def _reject_interval(date_identified: str | None) -> None:
     if date_identified and "/" in date_identified:
         raise ValueError(
             f"dateIdentified cannot be a date range ({date_identified!r}) — an "
-            f"identification is made on one date, and TaxonWorks rejects a range. "
+            f"identification is made on one date, and a range cannot be exported. "
             f"Enter the single date it was determined."
         )
 
@@ -275,6 +275,7 @@ def finalize_specimen(
     print_group_id: int | None = None,
     source: str | None = None,
     associations=(),
+    permit_ids=(),
 ) -> list:
     """Post-create finalization shared by every create path (Digitize standard,
     Visiting, Mounting): bind the reserved identifier code, optionally queue its
@@ -301,6 +302,8 @@ def finalize_specimen(
     them under one origin header (only used when `queue_labels`; allocate the id
     once per batch via ``print_queue.next_print_group_id``).
 
+    `permit_ids`: permits and projects the user put this specimen to (#180).
+
     `associations` is an iterable of ``{"rel_id", "taxon_id", "qualifier"?}`` dicts — the
     specimen is the subject; the object taxon is always recorded as its own HumanObservation
     ``field_occurrence`` sharing this specimen's event (decided 2026-07-11), with only the
@@ -308,6 +311,8 @@ def finalize_specimen(
     BiologicalAssociation rows in input order (so callers can attach per-association extras
     such as staged media to the new ids); empty list when none.
     """
+    for permit_id in permit_ids:
+        permits.decide(session, permit_id, [collection_object_id], permits.ADDED)
     if code is not None:
         lc = assign_code(session, code, collection_object_id)
         if queue_labels:
@@ -564,7 +569,7 @@ def recent_specimens(session: Session, limit: int = 200) -> list[RecentRow]:
             locality=(ce.locality or ce.verbatim_locality) if ce else None,
             place=format_place(ce),
             event_date=(ce.event_date or ce.verbatim_event_date) if ce else None,
-            recorded_by=ce.recorded_by_person.full_name if (ce and ce.recorded_by_person) else None,
+            recorded_by=ce.recorded_by if ce else None,
             identified_by=td.identified_by_person.full_name if (td and td.identified_by_person) else None,
             date_identified=(td.date_identified if td else None),
             identification_qualifier=(td.identification_qualifier if td else None),
