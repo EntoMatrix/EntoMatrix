@@ -11,7 +11,6 @@ with the reason: it is never silently counted and never silently left out.
 from __future__ import annotations
 
 import math
-import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -20,8 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (CollectingEvent, CollectingEventCollector, CollectionObject,
                         Permit, PermitDocument, PermitPerson, PermitSpecimen,
-                        PermitTaxon, Person, Taxon, TaxonDetermination,
-                        Repository)
+                        PermitTaxon, Person, Taxon, TaxonDetermination)
 from app.models.base import _utcnow
 from app.services import batch_ops
 from app.services import documents
@@ -682,20 +680,7 @@ def find_catalog_numbers(session: Session, text: str, *,
 
     def _with(number: str) -> list[CollectionObject]:
         return session.query(CollectionObject).filter_by(catalog_number=number, **where).all()
-    # A number may hold a space ("NHMW 1234"): such a piece stays whole, also when it is not
-    # found, or its second half could be somebody else's number.
-    spaced = tuple(p for (p,) in session.query(Repository.catalog_number_prefix)
-                   if p and " " in p)
-    numbers = []
-    for piece in filter(None, map(str.strip, re.split(r"[,;\t\r\n]+", text or ""))):
-        prefix = next((p for p in spaced if piece.startswith(p)), None)
-        if prefix:                          # "NHMW 1 NHMW 2" are two
-            numbers += re.split(rf"\s+(?={re.escape(prefix)})", piece)
-        elif " " in piece and _with(piece):
-            numbers.append(piece)
-        else:
-            numbers += batch_ops.parse_catalog_numbers(piece)
-    for number in dict.fromkeys(numbers):
+    for number in batch_ops.split_catalog_numbers(session, text, repository_id):
         rows = _with(number)
         if len(rows) == 1:
             found.append(rows[0].id)

@@ -20,6 +20,7 @@ import app.services.loans as loans_svc
 import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
+from app.ui.loan_field import DIRECTIONS
 from app.ui.permit_field import PermitSelect
 from app.ui.taxon_search import build_taxon_search
 from app.ui.vocab_field import build_vocab_field
@@ -147,7 +148,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
         def _match_pasted() -> None:
             if not _guard_repo():
                 return
-            numbers = batch.parse_catalog_numbers(paste_in.value or "")
+            with session_factory() as s:
+                numbers = batch.split_catalog_numbers(s, paste_in.value or "")
             if not numbers:
                 ui.notify("Paste at least one catalog number.", type="warning")
                 return
@@ -217,9 +219,11 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 ui.label("2 · Apply to these specimens").classes("text-sm font-semibold")
                 with session_factory() as s:
                     any_permit = bool(permits_svc.list_permits(s))
-                    open_loans = loans_svc.option_names([
+                    found = [
                         v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
-                        and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])])
+                        and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
+                    names = loans_svc.option_names(found)
+                    open_loans = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found}
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
                                 **({"loan": "Add to loan"} if open_loans else {})},

@@ -202,6 +202,16 @@ def test_undo_takes_back_what_was_returned_last(session, world):
                                                  date_start="2025-01-01"))
 
 
+def test_a_corrected_day_does_not_change_what_undo_takes_back(session, world):
+    cos = world[1]
+    loan = _out(session, world)
+    loans.add_specimens(session, loan, cos[:3])
+    loans.return_all(session, loan, "2024-12-15")
+    loans.set_returned(session, loan, cos[1], "2024-12-14")
+    loans.reopen(session, loan)
+    assert loans.view(session, loan).back == 0
+
+
 def test_loans_that_read_the_same_are_told_apart(session, world):
     first, second = _out(session, world), _out(session, world, date_start="2024-01-01")
     third = _out(session, world, reference_number="7")
@@ -228,5 +238,11 @@ def test_numbers_with_a_space(session, world):
         return [session.get(CollectionObject, i).catalog_number for i in found], problems
     assert _find("NM W 1, NM W 2") == (["NM W 1", "NM W 2"], [])
     assert _find("NM W 1 NM W 2") == (["NM W 1", "NM W 2"], [])
-    assert _find("NM W 99 2") == ([], ["NM W 99 2 not found"])      # never the plain "2"
+    # Never the plain "2" or "99" of a number that is not here.
+    session.add(CollectionObject(catalog_number="99", repository_id=repo, created_at=NOW,
+                                 updated_at=NOW, basis_of_record="PreservedSpecimen"))
+    session.flush()
+    assert _find("NM W 99") == ([], ["NM W 99 not found"])
+    assert _find("LN-1 NHMW 2") == ([], ["LN-1 not found", "NHMW 2 not found"])
+    assert _find("2 99") == (["2", "99"], [])
     assert permits.find_catalog_numbers(session, "LN-1 LN-2")[1] == []

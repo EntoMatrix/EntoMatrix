@@ -139,7 +139,7 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.get_by_label("Open loan").click()
     page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
     page.get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("Added 1 specimen(s) to Bea Borrower")).to_be_visible()
+    expect(page.get_by_text("Added 1 specimen(s) to Outgoing: Bea Borrower")).to_be_visible()
     expect(page.get_by_text("TST-5 is already in this loan")).to_be_visible()
 
 

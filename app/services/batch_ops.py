@@ -127,19 +127,32 @@ def fetch_by_taxon(
     return [_to_match(co, idx) for co in q.all()]
 
 
-def parse_catalog_numbers(text: str) -> list[str]:
-    """Split a pasted blob into a de-duped, order-preserving catalog-number list.
+def split_catalog_numbers(session: Session, text: str,
+                          repository_id: int | None = None) -> list[str]:
+    """Typed or pasted catalog numbers, each once, in their order. The one rule for every field.
 
-    Separators: newlines, commas, semicolons, or whitespace. Blank tokens dropped.
+    Commas, semicolons, tabs and line breaks separate; so does a space, except inside a number
+    that exists ("NM W 1") and after a word without a digit: "NHMW 99" is one number, found or
+    not. Its second half alone could be somebody else's "99".
     """
-    tokens = [t.strip() for t in re.split(r"[\s,;]+", text or "")]
-    seen: set[str] = set()
+    query = session.query(CollectionObject.catalog_number).filter(
+        CollectionObject.catalog_number.contains(" "))
+    if repository_id is not None:
+        query = query.filter(CollectionObject.repository_id == repository_id)
+    spaced = {n for (n,) in query}
+    longest = max((len(n.split()) for n in spaced), default=1)
     out: list[str] = []
-    for t in tokens:
-        if t and t not in seen:
-            seen.add(t)
-            out.append(t)
-    return out
+    for piece in re.split(r"[,;\t\r\n]+", text or ""):
+        words = piece.split()
+        while words:
+            n = next((k for k in range(min(longest, len(words)), 1, -1)
+                      if " ".join(words[:k]) in spaced), None)
+            if n is None:
+                first = next((k for k, w in enumerate(words) if re.search(r"\d", w)), None)
+                n = 1 if first is None else first + 1
+            out.append(" ".join(words[:n]))
+            words = words[n:]
+    return list(dict.fromkeys(out))
 
 
 def fetch_by_ids(

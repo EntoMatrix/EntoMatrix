@@ -85,8 +85,8 @@ def test_match_catalog_numbers_classifies(session, world):
     assert res.not_found == ["NOPE-99"]
 
 
-def test_parse_catalog_numbers_dedupes_and_splits():
-    assert batch.parse_catalog_numbers("a-1, a-2\n a-1;a-3  a-2") == ["a-1", "a-2", "a-3"]
+def test_parse_catalog_numbers_dedupes_and_splits(session):
+    assert batch.split_catalog_numbers(session, "a-1, a-2\n a-1;a-3  a-2") == ["a-1", "a-2", "a-3"]
 
 
 def test_apply_disposition(session, world):

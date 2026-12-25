@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models import CollectionObject, Loan, LoanDocument, LoanSpecimen, Person, Repository
 from app.models.base import _utcnow
@@ -287,7 +288,12 @@ def set_returned(session: Session, loan_id: int, co_id: int, on: str | None) -> 
             raise ValueError(why + ".")
     else:
         on = _return_day(loan, on)
-    row.date_returned, row.updated_at = on, _utcnow()
+    # Another day for the same return is not a new one: ``reopen`` goes by the stamp.
+    if row.date_returned is None or on is None:
+        row.updated_at = _utcnow()
+    else:
+        flag_modified(row, "updated_at")        # written as it is, or onupdate renews it
+    row.date_returned = on
     session.flush()
 
 
