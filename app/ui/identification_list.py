@@ -310,19 +310,17 @@ def build_identification_list(
 
     _editors: list[dict] = []        # the edit form of every row shown
 
-    def _editing() -> bool:
-        """Is something changed in an open edit form?"""
-        return any(e["changed"]() for e in _editors)
+    def _editing(but: int | None = None) -> bool:
+        """Is something changed in an edit form that is open (of another row than ``but``)?"""
+        return any(e["ix"] != but and e["open"][0] and e["changed"]() for e in _editors)
 
-    def _finish_edits(draw: bool = True) -> bool:
-        """Take over what is changed in open edit forms, which drawing the list anew would
-        erase. False if that is not possible (it has said why). ``draw`` False: the caller
-        draws it."""
-        changed = [e for e in _editors if e["changed"]()]
-        if not all(e["check"]() for e in changed) or not all(e["save"]() for e in changed):
+    def _edits_done(but: int | None = None) -> bool:
+        """False, and a word about it, while an edit is open: drawing the list anew would
+        erase it, and taking it over could store something half typed."""
+        if _editing(but):
+            ui.notify("You are still editing an identification. Press Save there, or close it "
+                      "with the pencil to drop the changes.", type="warning", timeout=8000)
             return False
-        if changed and draw:
-            _refresh()
         return True
 
     def _refresh() -> None:
@@ -338,8 +336,7 @@ def build_identification_list(
                 _render_row(i, d)
 
     def _do_delete(det: dict, ix: int) -> None:
-        _editors[:] = [e for e in _editors if e["ix"] != ix]
-        if not _finish_edits(draw=False):
+        if not _edits_done(but=ix):
             return
         if _persist:
             try:
@@ -418,7 +415,7 @@ def build_identification_list(
 
                 if not d["is_current"]:
                     def _do_set_current(_=None, det=d, ix=idx):
-                        if not _finish_edits(draw=False):
+                        if not _edits_done():
                             return
                         _auto_tid[0] = None  # user takes manual control
                         if _persist:
@@ -514,6 +511,11 @@ def build_identification_list(
                     # Kept now: staged, det IS the row, which the new taxon goes into below.
                     old_tid = det["taxon_id"]
                     new_tid = tx["taxon_id"]
+                    if new_tid in (None, -1):
+                        ui.notify("Choose a taxon for the identification you are editing."
+                                  if new_tid is None else
+                                  "Taxon is still importing — wait a moment.", type="warning")
+                        return False
                     if _persist:
                         try:
                             with session_factory() as s:
@@ -569,26 +571,18 @@ def build_identification_list(
                         # qualifier (see _render_row); _refresh() below repaints the row.
                     return True
 
-                def _check_edit(tx=e_taxon) -> bool:
-                    if tx["taxon_id"] == -1:
-                        ui.notify("Taxon is still importing — wait a moment.", type="warning")
-                    elif not tx["taxon_id"]:
-                        ui.notify("Choose a taxon for the identification you are editing.",
-                                  type="warning")
-                    return tx["taxon_id"] not in (None, -1)
-
                 def _edit_values(e=_e):
                     return (e["taxon"]["taxon_id"], e["taxon"]["unpicked"](),
                             *(e[k]["get_value"]() for k in ("qualifier", "identified_by",
                                                             "type_status")),
                             *(e[k].value or "" for k in ("date", "sex", "remarks", "verbatim")))
-                _editors.append({"ix": idx, "save": _do_save_edit, "check": _check_edit,
+                _editors.append({"ix": idx, "open": _edit_visible,
                                  "changed": lambda v=_edit_values, was=_edit_values(): v() != was})
 
                 with ui.row().classes("items-center w-full mt-2"):
                     ui.space()
-                    boxed_button("Save", "check", lambda check=_check_edit: check() and _finish_edits(draw=False)
-                                 and _refresh())
+                    boxed_button("Save", "check", lambda save=_do_save_edit, ix=idx: _edits_done(but=ix)
+                                 and save() and _refresh())
 
     # ── Add new identification ────────────────────────────────────────────────
     _add = build_identification_fields(session_factory, default_idby=_default_idby,
@@ -618,7 +612,7 @@ def build_identification_list(
         if new_tid == -1:
             ui.notify("Taxon is still importing — wait a moment.", type="warning")
             return False
-        if not _finish_edits(draw=False):
+        if not _edits_done():
             return False
 
         if _persist:
@@ -863,7 +857,7 @@ def build_identification_list(
         "missing": _state_missing,
         "importing": _state_importing,
         "editing": _editing,
-        "finish_edits": _finish_edits,
+        "edits_done": _edits_done,
         "clear_entry": _clear_entry,
         "add_pending": _do_add,
         "has_changes": _state_has_changes,

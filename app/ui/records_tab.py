@@ -839,7 +839,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 ui.notify("Choose a taxon for the identification you started, or clear it.",
                           type="negative")
                 return False
-            if not id_state["add_pending" if id_state["has_pending"]() else "finish_edits"]():
+            if not id_state["add_pending" if id_state["has_pending"]() else "edits_done"]():
                 return False
             return not _assoc_entered() or _add_assoc()
 
@@ -912,11 +912,15 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             # "Save failed" (which would prompt a duplicate re-save). #59
             # Bytes are unlinked only now, after the commit succeeded — a rolled-back save
             # must never destroy a still-referenced file (#63).
-            media_svc.delete_unused_files(session_factory, _media_orphans)
-            ui.notify("Changes saved.", type="positive")
-            if on_saved:
-                on_saved()
-            _load_specimen(co_id)
+            try:
+                media_svc.delete_unused_files(session_factory, _media_orphans)
+                ui.notify("Changes saved.", type="positive")
+                if on_saved:
+                    on_saved()
+            finally:
+                # Always: the form still holds what was just stored, and a second Save
+                # would store it again.
+                _load_specimen(co_id)
 
         with ui.row().classes("w-full items-center gap-4 px-1"):
             ui.button("Drop changes, back to overview", icon="arrow_back",

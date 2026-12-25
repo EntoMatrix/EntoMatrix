@@ -948,7 +948,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             """Add the complete entries still in their forms, so Save never drops one.
             False if one could not be added (it has said why)."""
             if _mode_state["value"] != "mounting" and not det_state[
-                    "add_pending" if det_state["has_pending"]() else "finish_edits"]():
+                    "add_pending" if det_state["has_pending"]() else "edits_done"]():
                 return False
             return not rel_field["get_value"]() or _add_assoc()
 

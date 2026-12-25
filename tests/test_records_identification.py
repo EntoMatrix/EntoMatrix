@@ -128,16 +128,24 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
     expect(form).to_be_visible()
     form.get_by_label("remarks").fill("seen")
     _enter(page, "Carabusa auronitens", "1990")
+    page.get_by_role("button", name="Save changes").click()
+    still = page.get_by_text("You are still editing an identification")
+    expect(still).to_be_visible()
+    expect(form.get_by_label("remarks")).to_have_value("seen")
+    form.get_by_role("button", name="Save", exact=True).click()
     _saved(page)
     assert [current for _, current in _names(engine)] == [1, 0, 0]
+    remarks = text('SELECT "dwc:identificationRemarks" FROM taxon_determination '
+                   "WHERE collection_object_id = 5 ORDER BY id")
     with engine.connect() as c:
-        assert c.execute(text('SELECT "dwc:identificationRemarks" FROM taxon_determination '
-                              "WHERE collection_object_id = 5 ORDER BY id")).scalars().first() == "seen"
+        assert c.execute(remarks).scalars().first() == "seen"
 
-    # An edit without a taxon stops the save, and stays in its form.
+    # Closed with the pencil, an edit is dropped and stops nothing.
     page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_role("button", name="Edit identification").first.click()
-    form.locator(".tw-clear-btn").click()
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_text("Choose a taxon for the identification you are editing")).to_be_visible()
-    expect(form).to_be_visible()
+    form.get_by_label("remarks").fill("dropped")
+    page.get_by_role("button", name="Edit identification").first.click()
+    expect(form).to_have_count(0)
+    _saved(page)
+    with engine.connect() as c:
+        assert c.execute(remarks).scalars().first() == "seen"
