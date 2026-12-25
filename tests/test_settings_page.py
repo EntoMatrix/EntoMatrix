@@ -1,0 +1,176 @@
+"""The Settings page in a real browser, with a database and a config.json made for the test."""
+import json
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from app.models import Repository
+
+REPO = Path(__file__).resolve().parents[1]
+NOW = "2026-01-01T00:00:00"
+
+_SERVER = """
+import sys
+from pathlib import Path
+from nicegui import ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app import config
+tmp = Path(sys.argv[3])
+config._DATA_DIR, config._CONFIG_PATH = tmp, tmp / 'config.json'
+from app.ui import form_section, settings_page, step_keys, theme_tokens
+from app.ui import person_field
+settings_page.launcher.chromium_available = lambda: False
+factory = sessionmaker(create_engine(sys.argv[2]))
+
+@ui.page('/')
+def page(dark: bool = False):
+    ui.dark_mode(dark)
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(form_section.CSS)
+    ui.add_head_html(step_keys.HEAD_HTML)
+    ui.add_head_html('<style>body{background:var(--tp-base-background)}.q-card{background:var(--tp-base-foreground)}'
+                     '.section-label{font-size:.75rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}</style>')
+    ui.query('body').classes('dark' if dark else '')
+    log = ui.label().props('id=log')
+    with ui.tabs() as tabs:
+        ui.tab('other')
+    with ui.tab_panels(tabs, value='settings').classes('w-full bg-transparent').props('keep-alive'):
+        with ui.tab_panel('other'):
+            ui.button('gear', on_click=lambda: (handle['open'](), tabs.set_value('settings')))
+        with ui.tab_panel('settings'), ui.column().classes('w-full max-w-4xl mx-auto'):
+            handle = settings_page.build_settings_page(
+                factory, refreshers={}, on_saved=lambda c: log.set_text('saved ' + ','.join(sorted(c))),
+                on_close=lambda: tabs.set_value('other'))
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture
+def world(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        s.query(Repository).update({"is_default": 0})
+        for name, code, default in (("Own", "OWN", 1), ("Museum", "MUS", 0), ("Nameless", None, 0)):
+            s.add(Repository(collection_full_name=name, collection_code=code, is_default=default,
+                             created_at=NOW, updated_at=NOW))
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"tw_token": "secret", "name_sources": [], "theme": "dark"}))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path)], cwd=REPO,
+                            stdout=subprocess.DEVNULL, stderr=(tmp_path / "log").open("w"))
+    try:
+        for _ in range(100):
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chromium")
+            page = browser.new_page(viewport={"width": 1000, "height": 900})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{port}")
+            expect(page.get_by_label("Default collection")).to_be_visible()
+            yield page, engine, config
+            browser.close()
+            assert errors == []
+            assert "Traceback" not in (tmp_path / "log").read_text()
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+def _tab(page, name):
+    page.get_by_role("tab", name=name).click()
+
+
+def _save(page):
+    page.get_by_role("button", name="Save", exact=True).click()
+
+
+def test_saves_every_category_and_keeps_the_rest(world):
+    page, engine, config = world
+    save = page.get_by_role("button", name="Save", exact=True)
+    expect(save).to_be_hidden()                                 # nothing changed yet
+    page.get_by_label("Default collection").click()
+    expect(page.locator(".q-menu .q-item")).to_have_count(2)    # not the one without a code
+    page.locator(".q-menu .q-item").filter(has_text="Museum").click()
+    page.get_by_label("Default recordedBy").fill("Ann Holder")
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="App window").click()
+    expect(page.get_by_text("none is installed")).to_be_visible()
+    page.keyboard.press("Escape")
+    _tab(page, "Digitize")
+    page.get_by_role("button", name="Single card").click()
+    page.get_by_text("ICZN", exact=True).click()
+    _tab(page, "Labels")
+    page.get_by_role("button", name="US Letter").click()
+    page.get_by_role("button", name="None").first.click()
+    _tab(page, "TaxonWorks")
+    page.get_by_label("Project token").fill("")                 # clearing sticks
+    save.click()
+    expect(page.locator("#log")).to_contain_text("saved")
+    expect(save).to_be_hidden()
+    data = json.loads(config.read_text())
+    assert {k: data[k] for k in ("launch_mode", "digitize_layout", "bio_assoc_default_codes",
+                                 "paper_format", "label_border_data", "label_border_identifier",
+                                 "tw_token", "theme", "tw_export_nonconsent")} == {
+        "launch_mode": "app", "digitize_layout": "single_card",
+        "bio_assoc_default_codes": ["ICN", "ICZN"], "paper_format": "Letter",
+        "label_border_data": "none", "label_border_identifier": "black", "tw_token": "",
+        "theme": "dark", "tw_export_nonconsent": "name_removed"}
+    with Session(engine) as s:
+        assert [r.collection_full_name for r in s.query(Repository).filter_by(is_default=1)] == ["Museum"]
+    with engine.connect() as c:
+        assert c.execute(text("SELECT p.full_name FROM person_defaults d "
+                              "JOIN person p ON p.id = d.default_recorded_by_id")).scalar() == "Ann Holder"
+
+
+def test_unsaved_changes_stay_and_can_be_discarded(world):
+    page, _, config = world
+    _tab(page, "TaxonWorks")
+    page.get_by_label("Project token").fill("other")
+    page.get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="gear").click()
+    expect(page.get_by_label("Project token")).to_have_value("other")
+    page.get_by_role("button", name="Discard changes").click()
+    expect(page.get_by_label("Project token")).to_have_value("secret")
+    page.get_by_role("button", name="Close").click()
+    config.write_text(json.dumps({"tw_token": "edited by hand"}))   # opening reads the file
+    page.get_by_role("button", name="gear").click()
+    expect(page.get_by_label("Project token")).to_have_value("edited by hand")
+
+
+def test_arrow_keys_and_refusal(world):
+    page, _, config = world
+    page.keyboard.press("ArrowRight")
+    expect(page.get_by_text("Multi-card")).to_be_visible()
+    page.get_by_text("🌿 ICN").click()
+    _tab(page, "Labels")
+    _save(page)
+    expect(page.get_by_text("Select at least one nomenclatural code")).to_be_visible()
+    expect(page.get_by_text("Multi-card")).to_be_visible()          # brought to where it is
+    assert "bio_assoc_default_codes" not in json.loads(config.read_text())
+    _tab(page, "Name sources")
+    expect(page.get_by_text("Not installed")).to_be_visible()
+    expect(page.get_by_text("No datasets added")).to_be_visible()

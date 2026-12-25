@@ -158,6 +158,7 @@ window.dwcHelp = (function(){
       const t = l.textContent.trim().toLowerCase().replace(/ \\(\\d+\\)$/, '');
       if (Object.hasOwn(DATA.classes, t)) found.set(l, DATA.classes[t]); });
     document.querySelectorAll('.q-tab, .seg-btn').forEach(e => {   // text = icon name + label
+      if (e.closest('.no-tab-help')) return;      // Settings: categories named like tabs
       const t = Object.keys(DATA.tabs).find(k => e.textContent.trim().endsWith(k));
       if (t) found.set(e, 'tab:' + t); });
     document.querySelectorAll('[data-dwc-term]').forEach(e => found.set(e, e.dataset.dwcTerm));

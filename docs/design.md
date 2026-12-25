@@ -348,7 +348,7 @@ stops automatically when the browser tab closes.
 
 ### Collection identity configuration
 
-`institutionCode` and `collectionCode` are configured separately in the Settings tab.
+`institutionCode` and `collectionCode` are edited in Controlled Vocabularies; Settings only picks the default collection.
 They are independent fields to allow future support for specimens from guest collections,
 where the two values may differ from the home collection defaults.
 
@@ -776,7 +776,7 @@ externally sourced.
 | Bio associations — Records (`records_tab.py`) | `("local", "taxonworks", "powo")` | `bio_codes_local` | state dict polled |
 
 `bio_codes` is a mutable list mutated in-place by the "Show animals too" toggle and the
-Settings dialog. The widget reads it on every keystroke, so toggling takes effect
+Settings page. The widget reads it on every keystroke, so toggling takes effect
 immediately without rebuilding the widget.
 
 ---
