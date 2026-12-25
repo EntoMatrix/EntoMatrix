@@ -39,6 +39,7 @@ STRICT_TABLES = sorted({
     "disposition",  # 0048
     "annotation_term", "annotation",  # 0073
     "collecting_event_collector",  # 0077
+    "permit", "permit_person", "permit_taxon", "permit_specimen", "permit_document",  # 0078
 })
 
 # Tables whose constraints were dropped + restored — checked in extra detail below.

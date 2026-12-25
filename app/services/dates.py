@@ -314,3 +314,29 @@ def parse_dwc_date(
         return parse_dwc_date(expanded, allow_interval=True, no_future=no_future)
 
     return ("", f"{raw!r} is not a recognised date format. Use YYYY-MM-DD.")
+
+
+def day_span(value: str | None) -> "tuple[str, str] | None":
+    """First and last day a stored ISO date covers: "2024-06" → ("2024-06-01", "2024-06-30"),
+    "a/b" → from the first day of a to the last of b. None if it cannot be read."""
+    ends = (value or "").strip().split("/")
+    if len(ends) > 2:
+        return None
+    first, last = _days(ends[0]), _days(ends[-1])
+    if not first or not last or first[0] > last[1]:
+        return None
+    return first[0], last[1]
+
+
+def _days(part: str) -> "tuple[str, str] | None":
+    import calendar
+    m = re.fullmatch(r"(\d{4})(?:-(\d{2})(?:-(\d{2})(?:T.*)?)?)?", part.strip())
+    if not m:
+        return None
+    year, month, day = int(m[1]), int(m[2] or 0), int(m[3] or 0)
+    try:
+        first = _date(year, month or 1, day or 1)
+        last = _date(year, month or 12, day or calendar.monthrange(year, month or 12)[1])
+    except ValueError:
+        return None
+    return first.isoformat(), last.isoformat()

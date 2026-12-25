@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import media_dir
-from app.models import Media, MediaAttachment
+from app.models import Media, MediaAttachment, PermitDocument
 
 # Target kinds an attachment can point at → the FK column on media_attachment.
 TARGET_FK = {
@@ -372,14 +372,20 @@ def delete_attachment(session: Session, attachment_id: int) -> Optional[str]:
     att = session.get(MediaAttachment, attachment_id)
     if att is None:
         return None
-    media = att.media
+    media_id = att.media_id
     session.delete(att)
     session.flush()
-    remaining = session.scalar(
-        select(MediaAttachment.id).where(MediaAttachment.media_id == media.id)
-    )
-    if remaining is not None:
+    return drop_media_if_unused(session, media_id)
+
+
+def drop_media_if_unused(session: Session, media_id: int) -> Optional[str]:
+    """Delete the Media row when no record and no permit uses it any more. Returns the path
+    of the bytes to unlink after the commit, or None while something still uses them."""
+    used = (select(MediaAttachment.id).where(MediaAttachment.media_id == media_id),
+            select(PermitDocument.id).where(PermitDocument.media_id == media_id))
+    if any(session.scalar(q.limit(1)) is not None for q in used):
         return None
+    media = session.get(Media, media_id)
     rel = media.relative_path
     session.delete(media)
     session.flush()

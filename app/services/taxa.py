@@ -1186,6 +1186,13 @@ def delete_taxon(session: Session, taxon_id: int) -> None:
         raise ValueError(
             f"Cannot delete: taxon is on {queued} identification label(s) in the print "
             "queue — print or remove them first")
+    from app.models import Permit, PermitTaxon
+    permits = [title for (title,) in session.query(Permit.title).join(
+        PermitTaxon, PermitTaxon.permit_id == Permit.id)
+        .filter(PermitTaxon.taxon_id == taxon_id).distinct()]
+    if permits:
+        raise ValueError("Cannot delete: taxon is a condition or limit of "
+                         + ", ".join(permits) + " (Permits & Projects)")
     session.delete(t)
     session.flush()
 
