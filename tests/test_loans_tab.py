@@ -36,9 +36,14 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     page.get_by_label("loan no.").fill("2026-1")
     page.get_by_label("due back").fill("2020-01-01")
     number = page.get_by_label("Add by catalog number")
-    number.fill("TST-1 TST-2")
+    number.fill("TST-1")
     page.get_by_role("button", name="Add", exact=True).click()
-    expect(form.locator(".q-chip")).to_have_count(2)
+    expect(form.locator(".q-chip")).to_have_count(1)
+    number.fill("TST-99")                                   # not added yet, and wrong
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("TST-99").first).to_be_visible()
+    expect(form).to_be_visible()
+    number.fill("TST-2")                                    # not added yet: Save adds it
     page.get_by_role("button", name="Save", exact=True).click()
 
     item = page.locator(".pm-item--on")
@@ -77,6 +82,10 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     page, engine, _ = world
     page.get_by_role("button", name="New", exact=True).click()
     page.get_by_role("button", name="Loan", exact=True).click()
+    page.get_by_role("button", name="Outgoing", exact=True).click()
+    page.get_by_label("Add by catalog number").fill("TST-1")
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.locator(".loan-form .q-chip")).to_have_count(1)     # not for an incoming one
     page.get_by_role("button", name="Incoming", exact=True).click()
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("Collection is missing").first).to_be_visible()

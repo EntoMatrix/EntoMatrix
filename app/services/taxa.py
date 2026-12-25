@@ -1192,7 +1192,7 @@ def delete_taxon(session: Session, taxon_id: int) -> None:
         .filter(PermitTaxon.taxon_id == taxon_id).distinct()]
     if permits:
         raise ValueError("Cannot delete: taxon is a condition or limit of "
-                         + ", ".join(permits) + " (Permits & Projects)")
+                         + ", ".join(permits) + " (Permits & Loans)")
     session.delete(t)
     session.flush()
 

@@ -204,11 +204,17 @@ def _label(co: CollectionObject) -> str:
 
 
 def refusal(session: Session, loan: Loan, co: CollectionObject) -> str | None:
-    """Why this specimen cannot be in this loan (triggers of 0080 refuse the same)."""
+    """Why this specimen cannot be put into this loan (triggers of 0080 refuse the same)."""
+    if loan.direction == IN and co.repository_id != loan.repository_id:
+        return (f"{_label(co)} belongs to {co.repository.collection_full_name}, not to "
+                f"{loan.repository.collection_full_name}")
+    return _lent_elsewhere(session, loan, co)
+
+
+def _lent_elsewhere(session: Session, loan: Loan, co: CollectionObject) -> str | None:
+    """Out on another loan. The only thing that matters when a return is taken back: whose the
+    specimen is by now does not."""
     if loan.direction == IN:
-        if co.repository_id != loan.repository_id:
-            return (f"{_label(co)} belongs to {co.repository.collection_full_name}, not to "
-                    f"{loan.repository.collection_full_name}")
         return None
     other = session.query(Loan).join(LoanSpecimen).filter(
         LoanSpecimen.collection_object_id == co.id, LoanSpecimen.date_returned.is_(None),
@@ -258,7 +264,7 @@ def set_returned(session: Session, loan_id: int, co_id: int, on: str | None) -> 
     if on is None:
         if loan.date_returned:
             raise ValueError("The whole loan is returned. Undo that first.")
-        if why := refusal(session, loan, session.get(CollectionObject, co_id)):
+        if why := _lent_elsewhere(session, loan, session.get(CollectionObject, co_id)):
             raise ValueError(why + ".")
     else:
         on = _return_day(loan, on)
@@ -297,7 +303,8 @@ def reopen(session: Session, loan_id: int) -> None:
         return
     loan.date_returned = None
     for row in [r for r in loan.specimens if r.date_returned == v.returned_on]:
-        if why := refusal(session, loan, session.get(CollectionObject, row.collection_object_id)):
+        if why := _lent_elsewhere(session, loan,
+                                  session.get(CollectionObject, row.collection_object_id)):
             raise ValueError(why + ".")
         row.date_returned, row.updated_at = None, _utcnow()
     session.flush()

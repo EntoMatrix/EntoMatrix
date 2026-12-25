@@ -173,8 +173,12 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                         .classes("text-sm pm-soft")
 
                     def _add(found: list[int]) -> None:
-                        with session_factory() as s, s.begin():
-                            added, problems = svc.add_specimens(s, v.id, found)
+                        try:
+                            with session_factory() as s, s.begin():
+                                added, problems = svc.add_specimens(s, v.id, found)
+                        except ValueError as exc:
+                            ui.notify(str(exc), type="negative", timeout=8000)
+                            return
                         for text in problems:
                             ui.notify(text + ".", type="warning", timeout=8000)
                         if added:

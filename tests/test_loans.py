@@ -119,6 +119,10 @@ def test_incoming_needs_a_collection_and_holds_only_its_specimens(session, world
     session.get(CollectionObject, cos[3]).repository_id = repo["own"]
     session.flush()
     assert loans.specimens(session, loan) == [(cos[3], 4, "2024-02-01")]
+    loans.reopen(session, loan)
+    loans.set_returned(session, loan, cos[3], None)
+    assert loans.view(session, loan).status == OPEN
+    assert loans.specimens(session, loan) == [(cos[3], 4, None)]
     with pytest.raises(ValueError, match="1 loan"):
         repositories.delete_repository(session, repo["Museum"])
 

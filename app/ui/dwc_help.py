@@ -94,7 +94,7 @@ TABS = {
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
         "listed; nothing is saved until you start the import. Specimens need a catalog number.",
     "Batch tools": "Change many specimens at once: set their disposition, move them to another "
-        "collection, or add them to a permit or project.",
+        "collection, or add them to a permit, project or loan.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
     "Permits & Loans": "Specimens collected or sent under a permit, or belonging to a project: "

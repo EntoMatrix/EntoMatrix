@@ -5,7 +5,6 @@ Nothing is written before Save, not even an uploaded document or a specimen adde
 from __future__ import annotations
 
 from nicegui import ui
-from sqlalchemy.exc import IntegrityError
 
 import app.services.media as media_svc
 from app.models import CollectionObject, Loan
@@ -26,12 +25,13 @@ _USED = (("loan", "person_id"), *USED_AS_CONTACT)
 _PLAIN = ("reference_number", "purpose", "date_start", "date_due", "description", "remarks")
 
 
-def add_by_number(session_factory, on_found, *, repository_id=None) -> None:
-    """Field and button "Add by catalog number"; ``on_found(ids)``."""
+def add_by_number(session_factory, on_found, *, repository_id=None):
+    """Field and button "Add by catalog number"; ``on_found(ids)``. Returns the field and
+    ``add()``, which is True when nothing is left in the field."""
     with ui.row().classes("w-full items-center gap-2 no-wrap"):
         field = text_field("Add by catalog number", placeholder="one or several").classes("grow")
 
-        def _add() -> None:
+        def _add() -> bool:
             with session_factory() as s:
                 found, problems = permits_svc.find_catalog_numbers(
                     s, field.value or "", repository_id=repository_id)
@@ -40,8 +40,10 @@ def add_by_number(session_factory, on_found, *, repository_id=None) -> None:
             if found:
                 field.set_value("")
                 on_found(found)
+            return not problems
         field.on("keydown.enter", _add)
         boxed_button("Add", "add", _add)
+    return field, _add
 
 
 def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel, on_deleted,
@@ -163,7 +165,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             elif loan_id is None:
                 _, body = form_section("Specimens", "playlist_add")
                 with body:
-                    add_by_number(session_factory, _stage)
+                    f["number"], f["add"] = add_by_number(session_factory, _stage)
                     f["staged"] = ui.element("div").classes("w-full")
                     _show_staged()
             _, body = form_section("Documents", "picture_as_pdf")
@@ -171,11 +173,17 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             f["remarks"] = ui.textarea("remarks", value=was["remarks"]) \
                 .props("outlined dense autogrow rows=1").classes("w-full")
 
+    def _lent() -> list[tuple[int, str]]:
+        """The specimens added here; an incoming loan has none, they are only kept in case
+        the direction is changed back."""
+        return staged if direction[0] == svc.OUT else []
+
     def _stage(co_ids: list[int]) -> None:
         with session_factory() as s:
             for co_id in co_ids:
                 co = s.get(CollectionObject, co_id)
                 if any(co_id == i for i, _ in staged):
+                    ui.notify(f"{co.catalog_number} is already in the list.", type="warning")
                     continue
                 if why := svc.refusal(s, Loan(direction=svc.OUT), co):
                     ui.notify(why + ".", type="warning", timeout=8000)
@@ -194,7 +202,8 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
 
     def _snapshot() -> tuple:
         return (direction[0], tuple(sorted((k, v or "") for k, v in _values().items())
-                                    ) if f else (), tuple(staged), document_box.snapshot(documents))
+                                    ) if f else (), tuple(staged),
+                (f["number"].value or "").strip() if "number" in f else "", document_box.snapshot(documents))
 
     def _missing() -> str | None:
         if direction[0] == svc.IN:
@@ -215,6 +224,11 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             ui.notify(missing, type="warning")
             ready_button.focus_field("collection" if direction[0] == svc.IN else "person")
             return
+        # Typed but not added yet: never dropped without a word.
+        if "number" in f and (f["number"].value or "").strip():
+            before = len(staged)
+            if not f["add"]() or len(staged) == before:
+                return
         v = _values()
         try:
             with session_factory() as s, s.begin():
@@ -222,13 +236,13 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
                     direction=direction[0], repository_id=f["collection"]["commit"](s),
                     person_id=f["person"]["commit"](s), specimen_count=v["specimen_count"],
                     **{n: v[n] for n in _PLAIN}))
-                if staged:
-                    _, problems = svc.add_specimens(s, saved.id, [i for i, _ in staged])
+                if lent := _lent():
+                    _, problems = svc.add_specimens(s, saved.id, [i for i, _ in lent])
                     if problems:
                         raise ValueError("; ".join(problems) + ".")
                 unlink = document_box.commit_documents(s, documents, saved.documents, saved.id, svc)
                 saved_id = saved.id
-        except (ValueError, IntegrityError) as exc:
+        except Exception as exc:         # also a full disk while a scan is stored
             ui.notify(f"Not saved: {getattr(exc, 'orig', None) or exc}", type="negative", timeout=8000)
             return
         media_svc.delete_unused_files(session_factory, unlink)

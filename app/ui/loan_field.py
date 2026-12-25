@@ -132,7 +132,8 @@ def build_loan_field(session_factory, *, on_pick) -> dict:
         filling[0] = False
         if before is not None and before.id not in now:
             _set_lock(False)
-            ui.notify(f"The loan “{before.title}” is no longer open.", type="warning")
+            with box:           # called from another tab, whose button may be gone by now
+                ui.notify(f"The loan “{before.title}” is no longer open.", type="warning")
         _show()
 
     def clear() -> None:
