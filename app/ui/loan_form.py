@@ -130,7 +130,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         with form:
             _, body = form_section("From which collection" if incoming else "To whom",
                                    "museum" if incoming else "person")
-            with body, field_grid("ce-g3" if incoming else "ce-g4"):
+            with body, field_grid("ce-g3" if incoming else "ce-g11"):
                 def _collection():
                     f["collection"] = build_repository_field(
                         session_factory, "collection *" if incoming else "collection",
