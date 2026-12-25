@@ -26,8 +26,8 @@ _PLAIN = ("reference_number", "purpose", "date_start", "date_due", "description"
 
 
 def add_by_number(session_factory, on_found, *, repository_id=None):
-    """Field and button "Add by catalog number"; ``on_found(ids)``. Returns the field and
-    ``add()``, which is True when nothing is left in the field."""
+    """Field and button "Add by catalog number"; ``on_found(ids)`` returns False if it
+    refused any. Returns the field and ``add()``: True when every number was taken."""
     with ui.row().classes("w-full items-center gap-2 no-wrap"):
         field = text_field("Add by catalog number", placeholder="one or several").classes("grow")
 
@@ -37,10 +37,11 @@ def add_by_number(session_factory, on_found, *, repository_id=None):
                     s, field.value or "", repository_id=repository_id)
             for text in problems:
                 ui.notify(text, type="warning", timeout=8000)
+            taken = True
             if found:
                 field.set_value("")
-                on_found(found)
-            return not problems
+                taken = on_found(found) is not False
+            return taken and not problems
         field.on("keydown.enter", _add)
         boxed_button("Add", "add", _add)
     return field, _add
@@ -187,7 +188,8 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         the direction is changed back."""
         return staged if direction[0] == svc.OUT else []
 
-    def _stage(co_ids: list[int]) -> None:
+    def _stage(co_ids: list[int]) -> bool:
+        refused = False
         with session_factory() as s:
             for co_id in co_ids:
                 co = s.get(CollectionObject, co_id)
@@ -196,9 +198,11 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
                     continue
                 if why := svc.refusal(s, Loan(direction=svc.OUT), co):
                     ui.notify(why + ".", type="warning", timeout=8000)
+                    refused = True
                 else:
                     staged.append((co_id, co.catalog_number or f"specimen #{co_id}"))
         _show_staged()
+        return not refused
 
     def _show_staged() -> None:
         f["staged"].clear()
@@ -235,8 +239,11 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             return
         # Typed but not added yet: never dropped without a word.
         if "number" in f and (f["number"].value or "").strip():
-            before = len(staged)
-            if not f["add"]() or len(staged) == before:
+            if not f["add"]():
+                return
+        for key in ("person", "collection"):
+            if typed := f[key]["unpicked"]():
+                ui.notify(f"Choose “{typed}” from the list, or empty the field.", type="warning")
                 return
         v = _values()
         try:

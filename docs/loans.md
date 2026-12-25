@@ -23,7 +23,8 @@ of the tab *Permits & Loans*, beside permits and projects (`docs/permits.md`).
   collection. Triggers refuse anything else; the service says why, and names the other borrower.
   A specimen given to you later stays in the past loan.
 - The direction never changes. The collection of an incoming loan is fixed once specimens are in it.
-- **"Undo return"** takes back the last day only: what came back earlier stays returned.
+- **"Undo return"** takes back the last action (one specimen, or "All returned"); what was marked
+  before stays returned. For an incoming loan: the loan and what went back that day.
 - Counts are individuals (`individualCount`), as with permits.
 - Deleting a loan, or taking a specimen out of it, touches no specimen.
 
@@ -32,13 +33,15 @@ of the tab *Permits & Loans*, beside permits and projects (`docs/permits.md`).
 Not a mode of its own: it is *Digitize other Collection* with the field **loan**, shown while an
 incoming loan is open. Choosing a loan brings its collection; locking it locks both; every saved
 specimen joins the loan in the same transaction (`specimens.finalize_specimen(loan_id=…)`). Another
-collection, or unlocking the collection, lets go of the loan. "Digitize this loan" on the loan's
+collection lets go of the loan. Locking the collection, or "+1", locks the chosen loan too: otherwise
+the specimens after the first would silently miss it. "Digitize this loan" on the loan's
 page opens Digitize with both locked. The bar compares with the number of specimens entered for the
 loan; without that number only the count is shown.
 
 ## Elsewhere
 
-Records shows the loans of a specimen, the Batch tools add many at once to an outgoing one.
+Records shows the loans of a specimen, the Batch tools add many at once: to an outgoing loan, or
+to an incoming one of the same collection (also specimens without a catalog number).
 
 ## Decided against
 

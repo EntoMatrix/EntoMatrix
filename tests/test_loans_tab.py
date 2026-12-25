@@ -46,6 +46,10 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_text("TST-99").first).to_be_visible()
     expect(form).to_be_visible()
     number.fill("TST-2")                                    # not added yet: Save adds it
+    page.get_by_label("collection", exact=True).fill("Nobody")  # typed, not chosen
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("Choose “Nobody” from the list")).to_be_visible()
+    expect(page.get_by_label("collection", exact=True)).to_have_value("")
     page.get_by_role("button", name="Save", exact=True).click()
 
     item = page.locator(".pm-item--on")
@@ -72,12 +76,12 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     with Session(engine) as s, s.begin():
         other = loans.save_loan(s, None, LoanInput(OUT, person_id=persons.get_or_create_person(
             s, full_name="Cid Curator").id)).id
-        assert loans.add_specimens(s, other, [1])[0] == 0
+        assert loans.add_specimens(s, other, [2])[0] == 0
     _reload(page)
     page.locator(".pm-item").filter(has_text="Cid Curator").click()
-    page.get_by_label("Add by catalog number").fill("TST-1")
+    page.get_by_label("Add by catalog number").fill("TST-2")
     page.get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("TST-1 is still out to Bea Borrower")).to_be_visible()
+    expect(page.get_by_text("TST-2 is still out to Bea Borrower")).to_be_visible()
 
 
 def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
@@ -132,7 +136,7 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.get_by_label("Catalog numbers").fill("TST-4 TST-5")
     page.get_by_role("button", name="Match").click()
     page.get_by_text("Add to loan").click()
-    page.get_by_label("Loan, still out").click()
+    page.get_by_label("Open loan").click()
     page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
     page.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("Added 1 specimen(s) to Bea Borrower")).to_be_visible()
@@ -185,6 +189,19 @@ def test_digitizing_the_contents_of_a_loan(open_page, server, loan):  # noqa: F8
         loans.return_all(s, loan, TODAY)
     expect(page.get_by_text("is no longer open")).to_be_visible()
     expect(field).to_have_count(0)
+
+
+def test_the_loan_stays_with_the_locked_collection(open_page, server, loan):  # noqa: F811
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET catalog_number_incremental = 1 "
+                       "WHERE collection_full_name = 'Example Museum'"))
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    page.get_by_label("loan", exact=True).filter(visible=True).click()
+    page.locator(".q-menu .q-item").filter(has_text="L-7").click()
+    page.locator(".count-btn:visible").click()
+    expect(_button(page, "Unlock collection")).to_be_visible()
+    expect(_button(page, "Unlock loan")).to_be_visible()
 
 
 def test_starting_from_the_page_of_a_loan(open_page, loan):  # noqa: F811

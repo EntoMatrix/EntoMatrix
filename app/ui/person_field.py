@@ -378,13 +378,18 @@ def build_person_field(
     inp.on_value_change(_on_input_change)
     inp.on("focus", lambda _: _update_dropdown(inp.value or ""))
 
+    def unpicked() -> str:
+        """Typed, but not chosen from the list (yet)."""
+        return (inp.value or "").strip() if _value[0] is None else ""
+
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)   # let dropdown item click register first
         dropdown.style("display:none")
         # If the user tabbed out without selecting from the dropdown, the
         # input may still contain typed text but _value[0] was never set.
         # Clear it so the field is visibly and logically empty.
-        if _value[0] is None and inp.value:
+        if unpicked() and not inp.is_deleted:
+            ui.notify(f"“{unpicked()}” was not taken over: choose it from the list.", type="warning")
             inp.value = ""
 
     inp.on("blur", _on_blur)
@@ -464,6 +469,7 @@ def build_person_field(
 
     return {
         "get_value":    get_value,
+        "unpicked":     unpicked,
         "set_value":    set_value,
         "commit":       commit,
         "refresh":      refresh,

@@ -1199,11 +1199,23 @@ def index(raining: bool = False):
             # Wider than the other tabs (#137): Explore has a favorites rail on the left
             # and data/charts on the right that both benefit from reclaimed wide-screen space.
             with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16 gap-2"):
+                def _records_busy() -> bool:
+                    """Opening a record replaces what Records shows, never an unsaved edit."""
+                    if not _records_handle["has_content"]():
+                        return False
+                    ui.notify("Records has unsaved changes — save or drop them before "
+                              "opening another record.", type="warning")
+                    return True
+
                 def _explore_open_spec(co_id):
+                    if _records_busy():
+                        return
                     _records_handle["open_specimen"](co_id)
                     main_tabs.set_value("records")
 
                 def _explore_open_event(ev_id):
+                    if _records_busy():
+                        return
                     _records_handle["open_event"](ev_id)
                     main_tabs.set_value("records")
 

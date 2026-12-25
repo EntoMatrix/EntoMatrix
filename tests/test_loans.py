@@ -187,3 +187,46 @@ def test_merging_people_and_removing_a_specimen(session, world):
     assert loans.view(session, loan).person == "B. Borrower"
     loans.remove_specimen(session, loan, world[1][0])
     assert [r[0] for r in loans.specimens(session, loan)] == [world[1][1]]
+
+
+def test_undo_takes_back_what_was_returned_last(session, world):
+    cos = world[1]
+    loan = _out(session, world)
+    loans.add_specimens(session, loan, cos[:3])
+    loans.set_returned(session, loan, cos[0], "2024-12-20")
+    loans.return_all(session, loan, "2024-12-15")          # an earlier day, entered later
+    loans.reopen(session, loan)
+    assert [back for *_, back in loans.specimens(session, loan)] == ["2024-12-20", None, None]
+    with pytest.raises(ValueError, match="A return on 2024-12-20"):
+        loans.save_loan(session, loan, LoanInput(OUT, person_id=world[0]["person"],
+                                                 date_start="2025-01-01"))
+
+
+def test_loans_that_read_the_same_are_told_apart(session, world):
+    first, second = _out(session, world), _out(session, world, date_start="2024-01-01")
+    third = _out(session, world, reference_number="7")
+    assert loans.option_names(loans.views(session)) == {
+        first: "Bea Borrower", second: "Bea Borrower, from 2024-01-01", third: "Bea Borrower, 7"}
+    fourth = _out(session, world)
+    assert loans.option_names(loans.views(session))[fourth] == f"Bea Borrower, #{fourth}"
+
+
+def test_an_incoming_loan_has_no_purpose(session, world):
+    assert session.get(Loan, _in(session, world, purpose="identification")).purpose is None
+
+
+def test_numbers_with_a_space(session, world):
+    repo = world[0]["Museum"]
+    session.get(Repository, repo).catalog_number_prefix = "NM W "
+    for number in ("NM W 1", "NM W 2", "2"):
+        session.add(CollectionObject(catalog_number=number, repository_id=repo, created_at=NOW,
+                                     updated_at=NOW, basis_of_record="PreservedSpecimen"))
+    session.flush()
+
+    def _find(text_):
+        found, problems = permits.find_catalog_numbers(session, text_, repository_id=repo)
+        return [session.get(CollectionObject, i).catalog_number for i in found], problems
+    assert _find("NM W 1, NM W 2") == (["NM W 1", "NM W 2"], [])
+    assert _find("NM W 1 NM W 2") == (["NM W 1", "NM W 2"], [])
+    assert _find("NM W 99 2") == ([], ["NM W 99 2 not found"])      # never the plain "2"
+    assert permits.find_catalog_numbers(session, "LN-1 LN-2")[1] == []

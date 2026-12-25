@@ -256,8 +256,10 @@ def test_new_permit_with_everything(world):
         ).encode()})
     expect(page.get_by_text("1 polygon, 169 km²")).to_be_visible()
     page.locator(".pm-drop input[type=file]").last.set_input_files(
-        {"name": "scan.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 x"})
+        [{"name": n, "mimeType": "application/pdf", "buffer": b"%PDF-1.4 " + n.encode()}
+         for n in ("scan.pdf", "second.pdf")])
     expect(page.get_by_text("scan.pdf")).to_be_visible()
+    expect(page.get_by_text("second.pdf")).to_be_visible()
     taxon = page.get_by_placeholder("taxon, with everything in it")
     taxon.fill("Curculionid")
     expect(page.get_by_text("Pick “Curculionid” from the list")).to_be_visible()
@@ -281,6 +283,7 @@ def test_new_permit_with_everything(world):
         assert [(t.taxon.scientific_name, t.maximum) for t in p.taxa] == [("Curculionidaea", 10)]
     page.get_by_role("button", name="Edit").click()
     page.get_by_role("button", name="Remove scan.pdf").click()
+    page.get_by_role("button", name="Remove second.pdf").click()
     save.click()
     expect(page.locator(".text-xl")).to_have_text("Everything")
     expect(page.get_by_role("link", name="scan.pdf")).to_have_count(0)

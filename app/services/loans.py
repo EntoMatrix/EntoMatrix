@@ -25,6 +25,7 @@ class LoanView:
     id: int
     direction: str
     name: str                           # the other side
+    repository_id: int | None
     collection: str | None
     person: str | None
     reference_number: str | None
@@ -42,8 +43,18 @@ class LoanView:
 
     @property
     def title(self) -> str:
-        """Name and number: what tells loans of one collection apart."""
         return ", ".join(filter(None, (self.name, self.reference_number)))
+
+
+def option_names(found: list[LoanView]) -> dict[int, str]:
+    """For a choice field: loans that would read the same get their dates, then their id."""
+    names = {v.id: v.title for v in found}
+    for more in (lambda v: v.date_start and f"from {v.date_start}",
+                 lambda v: v.date_due and f"due {v.date_due}", lambda v: f"#{v.id}"):
+        seen = list(names.values())
+        names = {v.id: ", ".join(filter(None, (
+            names[v.id], more(v) if seen.count(names[v.id]) > 1 else None))) for v in found}
+    return names
 
 
 @dataclass
@@ -83,7 +94,8 @@ def _views(session: Session, loans: list[Loan]) -> list[LoanView]:
         collection = loan.repository.collection_full_name if loan.repository else None
         person = loan.person.full_name if loan.person else None
         out.append(LoanView(
-            id=loan.id, direction=loan.direction, name=collection or person, collection=collection,
+            id=loan.id, direction=loan.direction, name=collection or person,
+            repository_id=loan.repository_id, collection=collection,
             person=person, reference_number=loan.reference_number, status=status,
             date_start=loan.date_start, date_due=loan.date_due, returned_on=returned,
             expected=loan.specimen_count, entered=sum(n for n, _ in mine),
@@ -171,6 +183,12 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
     start, due = day(data.date_start, "received" if incoming else "sent"), day(data.date_due, "due back")
     if start and due and start > due:
         raise ValueError("The loan is due before it begins.")
+    if loan_id is not None and start:
+        back = _get(session, loan_id)
+        first = min(filter(None, [back.date_returned, *(r.date_returned for r in back.specimens)]),
+                    default=None)
+        if first and start > first:
+            raise ValueError(f"A return on {first} is recorded, before the loan would begin.")
     if data.specimen_count is not None and data.specimen_count < 1:
         raise ValueError("The number of specimens must be at least 1.")
     now = _utcnow()
@@ -188,7 +206,8 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
         return (value or "").strip() or None
 
     loan.repository_id, loan.person_id = data.repository_id, data.person_id
-    loan.reference_number, loan.purpose = _text(data.reference_number), _text(data.purpose)
+    loan.reference_number = _text(data.reference_number)
+    loan.purpose = None if incoming else _text(data.purpose)     # not in the incoming form
     loan.date_start, loan.date_due, loan.remarks = start, due, _text(data.remarks)
     loan.specimen_count = data.specimen_count if incoming else None
     loan.description = _text(data.description) if incoming else None
@@ -297,12 +316,18 @@ def return_all(session: Session, loan_id: int, on: str) -> None:
 
 
 def reopen(session: Session, loan_id: int) -> None:
-    """Take the last return day back: the loan, and what came back on that day, is away again."""
+    """Take the last return back: of an outgoing loan what was marked as returned last, one
+    specimen or many at once; of an incoming one the loan and what went back that day."""
     loan, v = _get(session, loan_id), view(session, loan_id)
     if v.status != RETURNED:
         return
-    loan.date_returned = None
-    for row in [r for r in loan.specimens if r.date_returned == v.returned_on]:
+    if loan.direction == IN:
+        rows = [r for r in loan.specimens if r.date_returned == loan.date_returned]
+        loan.date_returned = None
+    else:                                   # "All returned" stamps its rows alike
+        last = max(r.updated_at for r in loan.specimens)
+        rows = [r for r in loan.specimens if r.updated_at == last]
+    for row in rows:
         if why := _lent_elsewhere(session, loan,
                                   session.get(CollectionObject, row.collection_object_id)):
             raise ValueError(why + ".")

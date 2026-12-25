@@ -204,10 +204,15 @@ def build_vocab_field(
     inp.on_value_change(_on_input_change)
     inp.on("focus", lambda _: _update_dropdown(inp.value or ""))
 
+    def unpicked() -> str:
+        """Typed, but not chosen from the list (yet)."""
+        return (inp.value or "").strip() if _value[0] is None else ""
+
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)
         dropdown.style("display:none")
-        if _value[0] is None and inp.value:
+        if unpicked() and not inp.is_deleted:
+            ui.notify(f"“{unpicked()}” was not taken over: choose it from the list.", type="warning")
             inp.value = ""
 
     inp.on("blur", _on_blur)
@@ -293,6 +298,7 @@ def build_vocab_field(
     return {
         "element":      inp,              # so a read-only form can say WHY it is locked
         "get_value":    get_value,
+        "unpicked":     unpicked,
         "get_code":     get_code,
         "set_value":    set_value,
         "commit":       commit,

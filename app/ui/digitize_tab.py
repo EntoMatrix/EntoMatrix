@@ -861,6 +861,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 add(1, "det-missing", "Taxon name", "Taxon name is missing",
                     "Choose a taxon for the identification.", "Enter genus",
                     det_state["clear_entry"] if half else None)
+            if det_state["editing"]():
+                add(1, "det-editing", "Open edit", "An identification is still being edited",
+                    "You are still editing an identification. Press Save there, or close it "
+                    "with the pencil to drop the changes.")
             bad_event = validate_event_fields(ce["collect_fields"]())
             if bad_event:
                 add(2, "ev-invalid", "Correct event data", bad_event, bad_event)

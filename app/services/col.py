@@ -11,6 +11,7 @@ Requests go out only while somebody searches or picks a name. The API was checke
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import wraps
 
 import httpx
 
@@ -106,6 +107,19 @@ def split_name(label: str, rank: str) -> tuple[str, str | None]:
     return " ".join(words[:n + 1]), " ".join(words[n + 1:]) or None
 
 
+def _readable(fetch):
+    """An answer without a field that must be there is an unreadable one, not a crash that
+    leaves the search field waiting."""
+    @wraps(fetch)
+    async def wrapped(*args, **kwargs):
+        try:
+            return await fetch(*args, **kwargs)
+        except (KeyError, TypeError, AttributeError, IndexError) as exc:
+            raise ColError(f"The {SOURCE} sent an answer that cannot be read.") from exc
+    return wrapped
+
+
+@_readable
 async def search(term: str, limit: int = 8) -> list[ColName]:
     """Names under the botanical code (plants, fungi, algae) that fit what is typed."""
     async with _client() as client:
@@ -123,6 +137,7 @@ async def search(term: str, limit: int = 8) -> list[ColName]:
     return out
 
 
+@_readable
 async def fields_for(name_id: str) -> dict:
     """What ``taxa.get_or_create_from_wcvp_data`` takes, for a picked name: its own genus and
     species, the family, and the accepted name if it is a synonym. ColError when the database
@@ -133,8 +148,8 @@ async def fields_for(name_id: str) -> dict:
         if usage["status"] == "synonym" and not accepted:
             raise ColError(f"{usage['label']}: a synonym without an accepted name in the {SOURCE}.")
         above = await _get(client, f"/taxon/{(accepted or usage)['id']}/classification")
-        family = next((a["name"] for a in above if a["rank"] == "family"), None)
-        authors = {a["name"]: a.get("authorship") for a in above if a["rank"] == "genus"}
+        family = next((a["name"] for a in above if a.get("rank") == "family"), None)
+        authors = {a["name"]: a.get("authorship") for a in above if a.get("rank") == "genus"}
         genus, own_family = usage["name"].get("genus"), family
         if usage["name"]["rank"].lower() == "genus":
             genus = usage["name"]["scientificName"]
@@ -155,7 +170,7 @@ async def _genus_record(client: httpx.AsyncClient, genus: str) -> tuple[str | No
     if len(rows) != 1:
         return None, None
     return (rows[0]["usage"]["name"].get("authorship"),
-            next((a["name"] for a in rows[0].get("classification") or [] if a["rank"] == "family"), None))
+            next((a["name"] for a in rows[0].get("classification") or [] if a.get("rank") == "family"), None))
 
 
 def _fields(usage: dict, family: str | None, genus_authors: dict) -> dict:

@@ -127,7 +127,7 @@ def build_loan_field(session_factory, *, on_pick) -> dict:
         known.clear()
         known.update(now)
         filling[0] = True
-        select.set_options({i: v.title for i, v in now.items()},
+        select.set_options(loans.option_names(list(now.values())),
                            value=select.value if select.value in now else None)
         filling[0] = False
         if before is not None and before.id not in now:
@@ -163,6 +163,7 @@ def build_loan_field(session_factory, *, on_pick) -> dict:
         "reset": lambda: None if lock[0] else clear(),
         "refresh": refresh,
         "unlock": lambda: _set_lock(False),
+        "lock": lambda: select.value is not None and _set_lock(True),
         "is_locked": lambda: lock[0],
         "shake": lambda: lock[0] and shake(lock_btn),
         "has_content": lambda: select.value is not None and not lock[0],

@@ -13,15 +13,16 @@ def row_button(icon: str, label: str, on_click):
         .props(f'flat dense round size=sm aria-label="{label}"').tooltip(label)
 
 
-def drop_zone(text: str, accept: str, on_file) -> None:
-    """``on_file(name, data)`` for every file dropped or chosen."""
+def drop_zone(text: str, accept: str, on_file, *, multiple: bool = False) -> None:
+    """``on_file(name, data)`` for the file dropped or chosen, or with ``multiple`` for each."""
     async def _uploaded(e) -> None:
-        data = e.content.read()
+        files = [(name, content.read()) for name, content in zip(e.names, e.contents)]
         upload.reset()
-        on_file(e.name, data)
+        for name, data in files:
+            on_file(name, data)
     with ui.element("div").classes("pm-drop"):
         ui.label(text)
-        upload = ui.upload(on_upload=_uploaded, auto_upload=True,
+        upload = ui.upload(on_multi_upload=_uploaded, auto_upload=True, multiple=multiple,
                            on_rejected=lambda _: ui.notify("This kind of file cannot be used "
                                                            "here.", type="warning")) \
             .props(f'accept="{accept}" flat')
@@ -41,9 +42,9 @@ def show_documents(box, documents: list[dict]) -> None:
                 ui.space()
                 row_button("close", f"Remove {doc['name']}",
                            lambda _, d=doc: _changed(lambda: documents.remove(d)))
-        drop_zone("Drop a PDF or scan here or click", ".pdf,image/*",
+        drop_zone("Drop PDFs or scans here or click", ".pdf,image/*",
                   lambda name, data: _changed(
-                      lambda: documents.append({"name": name, "data": data})))
+                      lambda: documents.append({"name": name, "data": data})), multiple=True)
 
 
 def commit_documents(session, documents: list[dict], stored, owner_id: int, svc) -> list:

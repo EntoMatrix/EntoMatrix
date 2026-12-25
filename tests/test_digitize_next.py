@@ -747,6 +747,20 @@ def test_person_and_date_of_an_identification_are_recommended(open_page):
     expect(checks).to_be_visible()                               # still true of the added one
 
 
+def test_an_open_edit_keeps_the_step_from_being_done(open_page):
+    page = open_page("single_card")
+    page.get_by_label("identifier *").click()
+    page.locator(".q-menu .q-item").first.click()
+    _button(page, "Next").click()
+    _pick_taxon(page, "Enter genus")
+    page.get_by_role("button", name="Add identification").click()
+    page.get_by_role("button", name="Edit identification").click()
+    page.locator(".added-edit").get_by_label("remarks").fill("x")
+    expect(page.get_by_text("An identification is still being edited").first).to_be_visible()
+    page.get_by_role("button", name="Edit identification").click()
+    expect(page.get_by_text("An identification is still being edited").first).to_be_hidden()
+
+
 def test_save_asks_about_an_older_identification_without_a_date_too(open_page):
     page = open_page("normal")
     page.get_by_label("identifier *").click()

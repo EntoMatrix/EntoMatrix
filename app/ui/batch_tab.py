@@ -217,8 +217,9 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 ui.label("2 · Apply to these specimens").classes("text-sm font-semibold")
                 with session_factory() as s:
                     any_permit = bool(permits_svc.list_permits(s))
-                    open_loans = {v.id: v.title for v in loans_svc.views(s)
-                                  if v.direction == loans_svc.OUT and v.status != loans_svc.RETURNED}
+                    open_loans = loans_svc.option_names([
+                        v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
+                        and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])])
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
                                 **({"loan": "Add to loan"} if open_loans else {})},
@@ -247,7 +248,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                         .props("no-caps color=secondary")
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as loan_row:
-                    loan_sel = ui.select(open_loans, label="Loan, still out", with_input=True) \
+                    loan_sel = ui.select(open_loans, label="Open loan", with_input=True) \
                         .classes("flex-1")
                     ui.button("Add", icon="add", on_click=lambda: _apply_loan(loan_sel)) \
                         .props("no-caps color=secondary")

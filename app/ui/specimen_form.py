@@ -454,6 +454,7 @@ def build_specimen_form(
         if not _lock["on"]:              # the next specimen has to be in the same collection
             _set_lock(True)
             sync_lock()
+        loan_field["lock"]()             # and in the same loan
         if not typed:
             if _next_number():
                 _fill_number()
@@ -510,8 +511,8 @@ def build_specimen_form(
             ui.notify("Choose the collection first, then lock it.", type="warning")
             return
         _set_lock(not _lock["on"])
-        if not _lock["on"]:
-            loan_field["unlock"]()       # the loan cannot stay without its collection
+        # The chosen loan stays with its collection, and cannot stay without it.
+        loan_field["lock" if _lock["on"] else "unlock"]()
         sync_lock()
         if _lock["on"]:
             _shake_lock()
@@ -533,6 +534,8 @@ def build_specimen_form(
         if locked and not _lock["on"]:
             _set_lock(True)
             sync_lock()
+        elif _lock["on"]:
+            loan_field["lock"]()
 
     def sync_lock() -> None:
         """Follow the locked collection when it was renamed; let go of a deleted one."""

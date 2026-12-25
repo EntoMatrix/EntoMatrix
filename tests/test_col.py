@@ -147,3 +147,22 @@ def test_a_hybrid_subspecies_is_refused(api):
     api["/taxon/8/classification"] = ABOVE
     with pytest.raises(ColError, match="hybrid"):
         asyncio.run(col.fields_for("8"))
+
+
+@pytest.mark.parametrize("answer", [None, [], {"id": "R", "status": "accepted", "name": {}}, {"name": None}])
+def test_an_incomplete_answer_is_said_not_a_crash(api, answer):
+    import asyncio
+    api["/nameusage/R"] = answer if answer is not None else 5
+    api["/nameusage/suggest"] = [{"nomCode": "botanical", "rank": "species"}]
+    api["/taxon/R/classification"] = ABOVE
+    with pytest.raises(col.ColError, match="cannot be read"):
+        asyncio.run(col.fields_for("R"))
+    with pytest.raises(col.ColError, match="cannot be read"):
+        asyncio.run(col.search("x"))
+
+
+def test_a_level_without_a_rank_does_not_stop_an_import(api):
+    import asyncio
+    api["/nameusage/R"] = ROBUR
+    api["/taxon/R/classification"] = [{"name": "Somewhere"}, *ABOVE]
+    assert asyncio.run(col.fields_for("R"))["family"] == "Fagaceae"
