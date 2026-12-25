@@ -28,6 +28,7 @@ from datetime import date
 
 from nicegui import ui
 
+from app.ui.added_rows import added_list, added_row, added_text
 from app.ui.type_status_field import build_type_status_field
 
 from app.models import Taxon
@@ -307,7 +308,7 @@ def build_identification_list(
 
     # ── Render ────────────────────────────────────────────────────────────────
 
-    list_col = ui.column().classes("w-full gap-0")
+    list_col = added_list()
 
     def _refresh() -> None:
         nonlocal _dets
@@ -316,7 +317,8 @@ def build_identification_list(
         list_col.clear()
         list_col.set_visibility(bool(_dets))     # empty, it would still take the card's gap
         with list_col:
-            for i, d in enumerate(_dets):
+            # The current one on top, whatever its place in the history.
+            for i, d in sorted(enumerate(_dets), key=lambda x: not x[1]["is_current"]):
                 _render_row(i, d)
 
     def _render_row(idx: int, d: dict) -> None:
@@ -350,25 +352,18 @@ def build_identification_list(
         _edit_ref: list = []
         _edit_visible: list = [False]
 
-        with ui.element("div").classes(
-            "w-full border-b border-stone-100 dark:border-stone-800"
-        ):
+        with ui.element("div").classes("w-full"):
             # ── info row ──────────────────────────────────────────────────
-            with ui.row().classes("items-center gap-2 w-full py-2 flex-wrap"):
+            with added_row("current" if d["is_current"] else "earlier"):
                 if d["is_current"]:
                     is_auto = (
                         _auto_tid[0] is not None
                         and d["taxon_id"] == _auto_tid[0]
                     )
-                    (
-                        ui.icon("check_circle", size="sm")
-                        .style("color:var(--tp-secondary)")
-                        .tooltip("Current determination")
-                    )
+                    ui.icon("check_circle", size="24px").tooltip("Current identification")
                     if is_auto:
                         (
                             ui.icon("auto_fix_high", size="sm")
-                            .style("color:var(--tp-secondary)")
                             .classes("auto-changed")
                             .tooltip(
                                 "Automatically selected — most recent dateIdentified. "
@@ -376,16 +371,9 @@ def build_identification_list(
                             )
                         )
                 else:
-                    ui.icon("history", size="sm") \
-                        .style("color:var(--tp-base-soft)") \
-                        .tooltip("Retired")
+                    ui.icon("history", size="18px").tooltip("Earlier identification")
 
-                ui.html(chip_html).classes("tw-result flex-1")
-
-                if meta_parts:
-                    ui.label("  ·  ".join(meta_parts)) \
-                        .classes("text-xs") \
-                        .style("color:var(--tp-base-soft)")
+                added_text(chip_html, below=" · ".join(meta_parts))
 
                 if not d["is_current"]:
                     def _do_set_current(_=None, det=d, ix=idx):
@@ -421,13 +409,13 @@ def build_identification_list(
                     ev[0] = not ev[0]
 
                 ui.button("", icon="edit", on_click=_toggle_edit) \
-                    .props("flat dense round size=xs") \
+                    .props('flat dense round size=sm aria-label="Edit identification"') \
                     .tooltip("Edit / Delete")
 
             # ── edit panel (hidden by default) ────────────────────────────
             edit_panel = ui.element("div") \
                 .style("display:none") \
-                .classes("w-full pb-3")
+                .classes("w-full added-edit")
             _edit_ref.append(edit_panel)
 
             with edit_panel:

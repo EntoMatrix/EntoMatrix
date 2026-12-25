@@ -21,6 +21,7 @@ from app.services.taxa import (
     format_scientific_name,
     split_scientific_name_authorship,
 )
+from app.ui.added_rows import added_list, added_row, added_text, taxon_html
 from app.ui.card_heading import card_heading
 from app.ui.association_entry import build_association_entry
 from app.ui.field_occurrence_editor import open_field_occurrence_editor
@@ -686,7 +687,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             card_heading("Biological Associations")
             ui.separator()
 
-            assoc_col = ui.column().classes("w-full gap-1")
+            assoc_col = added_list()
 
             # Staged, like the identifications above: the rows loaded from the DB, plus any
             # added in this session (id=None), minus any removed (their ids queued in
@@ -719,13 +720,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 assoc_col.set_visibility(bool(_assoc_rows))
                 with assoc_col:
                     for i, a in enumerate(_assoc_rows):
-                        with ui.row().classes("items-center gap-2 w-full"):
-                            ui.icon("link", size="xs") \
-                                .style("color:var(--tp-secondary); opacity:.7")
-                            _q = a.get("qualifier")
-                            _obj = f"{_q} {a['object_label']}" if _q else a['object_label']
-                            ui.label(f"{a['rel_name']} — {_obj}") \
-                                .classes("text-sm flex-1")
+                        with added_row():
+                            ui.icon("eco", size="22px")
+                            added_text(taxon_html(session_factory, a["taxon_id"], a.get("qualifier"),
+                                                  a["object_label"]), above=a["rel_name"])
                             if a["id"] is not None:
                                 if a.get("fo_id"):
                                     ui.button("", icon="edit_note") \
@@ -759,7 +757,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                                              "resource identifier or annotations afterwards")
                             (
                                 ui.button("", icon="close")
-                                .props("flat dense round size=xs")
+                                .props('flat dense round size=sm aria-label="Remove association"')
                                 .on_click(lambda _, ix=i: _remove_assoc(ix))
                             )
 

@@ -406,6 +406,21 @@ an `identifiedBy` input — only to read-only display of a resolved person name.
 
 ---
 
+### Added entries (`added_rows.py`)
+
+What has been added to a record (identifications, biological associations; Digitize and
+Records) is a **band**: no frame, from edge to edge of the card, directly under its title and
+above the form for the next one. Form sections are framed boxes set into the card, so the two
+cannot be mistaken for each other; a framed green box was tried and read as one more section
+to fill in.
+
+- Added entry: light green band. **Current identification: on top, solid green, larger.**
+  Earlier identifications: thin grey bands below it, with "Set current".
+- Names are written as everywhere (`render_full_name`): italic, author upright. Relationship
+  above the name, "det. …", date and sex below it.
+- Build with `added_list` (directly after the card's `ui.separator()`, which it replaces),
+  `added_row`, `added_text`.
+
 ### New-entry badge standard
 
 Whenever a widget presents the user with an item or field value that **does not yet exist

@@ -691,6 +691,35 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     _incremental(server, 0)
 
 
+def test_what_is_added_stands_out_with_the_current_identification_on_top(open_page):
+    page = open_page("normal")
+    rows, date = page.locator(".added:visible"), page.get_by_label("dateIdentified", exact=True)
+    for day in ("1987", "2020-05-01"):
+        _pick_taxon(page, "Enter genus")
+        date.filter(visible=True).fill(day)
+        page.get_by_role("button", name="Add identification").click()
+        expect(rows.filter(has_text=day)).to_have_count(1)
+    expect(rows).to_contain_text(["2020-05-01", "1987"])         # entered second, but current
+    expect(rows.first).to_have_class(re.compile("added--current"))
+    expect(rows.first.locator("i:not(.q-icon)")).to_have_text("Otiorhynchus")
+    rows.nth(1).get_by_role("button", name="Set current").click()
+    expect(rows).to_contain_text(["1987", "2020-05-01"])
+    rows.nth(1).get_by_role("button", name="Edit identification").click()
+    expect(date.filter(visible=True).first).to_have_value("2020-05-01")    # the row clicked
+    page.get_by_role("button", name="Delete").filter(visible=True).click()
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("1987")
+    page.get_by_label("Relationship").filter(visible=True).click()
+    page.locator(".pf-item:visible").filter(has_text="collected from").click()
+    page.get_by_placeholder("Type plant").filter(visible=True).fill("Fagus")
+    page.locator(".tw-dropdown-item:visible").first.click()
+    page.get_by_role("button", name="Add association").click()
+    plant = rows.filter(has_text="collected from")
+    expect(plant.locator("i:not(.q-icon)")).to_have_text("Fagus")
+    plant.get_by_role("button", name="Remove association").click()
+    expect(plant).to_have_count(0)
+
+
 def _permits(server, *inputs):
     from app.services import permits
     with Session(server[1]) as s, s.begin():
