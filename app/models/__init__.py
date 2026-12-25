@@ -21,6 +21,7 @@ from .saved_search import SavedSearch
 from .field_occurrence import FieldOccurrence
 from .import_dataset import ImportDataset, ImportDatasetRecord
 from .annotation import AnnotationTerm, Annotation
+from .loan import Loan, LoanSpecimen, LoanDocument
 from .permit import Permit, PermitPerson, PermitTaxon, PermitSpecimen, PermitDocument
 
 __all__ = [
@@ -56,5 +57,6 @@ __all__ = [
     "ImportDataset",
     "ImportDatasetRecord",
     "AnnotationTerm", "Annotation",
+    "Loan", "LoanSpecimen", "LoanDocument",
     "Permit", "PermitPerson", "PermitTaxon", "PermitSpecimen", "PermitDocument",
 ]

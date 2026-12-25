@@ -25,6 +25,7 @@ _FK_LABELS: dict[tuple[str, str], str] = {
     ("collecting_event",   "recorded_by_id"):          "recorded-by on collecting events",
     ("collecting_event_collector", "person_id"):       "recorded-by on collecting events",
     ("permit_person",      "person_id"):                "person on permits and projects",
+    ("loan",               "person_id"):                "person on loans",
     ("taxon_determination","identified_by_id"):         "identified-by on determinations",
     ("print_queue",        "identified_by_id"):         "determiner on identification labels in the print queue",
     ("person_defaults",    "default_identified_by_id"): "set as default identified-by",

@@ -1072,6 +1072,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                             queue_labels=False,
                             associations=bio_state["associations"],
                             permit_ids=active["permit_field"]["get_ids"](),
+                            loan_id=spec_visiting["loan_field"]["get_id"]() if is_visiting else None,
                         )
                         # Attach any media staged during digitize, in the same
                         # transaction → atomic with the save: specimen media to
@@ -1238,6 +1239,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _refresh_checks()
 
         _refreshers["permit_opts"] = _refresh_permits
+        _refreshers["loan_opts"] = spec_visiting["loan_field"]["refresh"]
 
         def _refresh_checks():
             # Events may have been created, edited or merged elsewhere: drop the
@@ -1504,4 +1506,5 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _visited.clear()
         _apply_digitize_layout()
 
-    return {"reset_layout": _reset_layout}
+    return {"reset_layout": _reset_layout,
+            "start_loan": spec_visiting["loan_field"]["start"]}

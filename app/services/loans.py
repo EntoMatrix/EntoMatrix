@@ -1,0 +1,323 @@
+"""Loans (#186): what you lent to others (``OUT``) and what others lent to you (``IN``).
+
+Computed, never stored: whether a loan is open, overdue or returned, and where a specimen is
+now. Stored is when each specimen came back, and for an incoming loan when all of it went back.
+Numbers are individuals (``individualCount``), as with permits. Docs: docs/loans.md.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app.models import CollectionObject, Loan, LoanDocument, LoanSpecimen, Person, Repository
+from app.models.base import _utcnow
+from app.services import documents
+
+OUT, IN = "out", "in"
+OPEN, OVERDUE, RETURNED = "open", "overdue", "returned"
+
+
+@dataclass(frozen=True)
+class LoanView:
+    """One loan as the list and its page show it."""
+    id: int
+    direction: str
+    name: str                           # the other side
+    collection: str | None
+    person: str | None
+    reference_number: str | None
+    status: str
+    date_start: str | None
+    date_due: str | None
+    returned_on: str | None             # the last day, once everything is back
+    expected: int | None                # IN: how many arrived, as entered
+    entered: int                        # specimens in the database (individuals)
+    back: int                           # of these, returned
+
+    @property
+    def away(self) -> int:
+        return self.entered - self.back
+
+    @property
+    def title(self) -> str:
+        """Name and number: what tells loans of one collection apart."""
+        return ", ".join(filter(None, (self.name, self.reference_number)))
+
+
+@dataclass
+class LoanInput:
+    """What the form holds."""
+    direction: str
+    repository_id: int | None = None
+    person_id: int | None = None
+    reference_number: str | None = None
+    purpose: str | None = None
+    date_start: str | None = None
+    date_due: str | None = None
+    specimen_count: int | None = None
+    description: str | None = None
+    remarks: str | None = None
+
+
+# ── reading ──────────────────────────────────────────────────────────────────
+
+def _views(session: Session, loans: list[Loan]) -> list[LoanView]:
+    today = date.today().isoformat()
+    rows: dict[int, list] = {}
+    for loan_id, count, back in session.query(
+            LoanSpecimen.loan_id, CollectionObject.individual_count, LoanSpecimen.date_returned) \
+            .join(CollectionObject, CollectionObject.id == LoanSpecimen.collection_object_id) \
+            .filter(LoanSpecimen.loan_id.in_([loan.id for loan in loans])):
+        rows.setdefault(loan_id, []).append((count, back))
+    out = []
+    for loan in loans:
+        mine = rows.get(loan.id, [])
+        if loan.direction == IN:
+            returned = loan.date_returned
+        else:
+            returned = max(b for _, b in mine) if mine and all(b for _, b in mine) else None
+        status = RETURNED if returned else \
+            OVERDUE if loan.date_due and loan.date_due < today else OPEN
+        collection = loan.repository.collection_full_name if loan.repository else None
+        person = loan.person.full_name if loan.person else None
+        out.append(LoanView(
+            id=loan.id, direction=loan.direction, name=collection or person, collection=collection,
+            person=person, reference_number=loan.reference_number, status=status,
+            date_start=loan.date_start, date_due=loan.date_due, returned_on=returned,
+            expected=loan.specimen_count, entered=sum(n for n, _ in mine),
+            back=sum(n for n, b in mine if b)))
+    return out
+
+
+_ORDER = {OVERDUE: 0, OPEN: 1, RETURNED: 2}
+
+
+def views(session: Session) -> list[LoanView]:
+    """All loans: outgoing first; overdue before open before returned, then by due date."""
+    found = _views(session, session.query(Loan).order_by(Loan.id.desc()).all())
+    return sorted(found, key=lambda v: (v.direction == IN, _ORDER[v.status],
+                                        v.date_due is None, v.date_due or ""))
+
+
+def view(session: Session, loan_id: int) -> LoanView | None:
+    loan = session.get(Loan, loan_id)
+    return _views(session, [loan])[0] if loan is not None else None
+
+
+def open_incoming(session: Session) -> list[LoanView]:
+    """What can be digitized."""
+    return [v for v in views(session) if v.direction == IN and v.status != RETURNED]
+
+
+def loans_of(session: Session, co_id: int) -> list[tuple[LoanView, str | None]]:
+    """The loans of a specimen, the current ones first, each with the day it came back."""
+    rows = session.query(Loan, LoanSpecimen.date_returned).join(
+        LoanSpecimen, LoanSpecimen.loan_id == Loan.id) \
+        .filter(LoanSpecimen.collection_object_id == co_id).all()
+    found = zip(_views(session, [loan for loan, _ in rows]), (back for _, back in rows))
+    return sorted(found, key=lambda x: (x[1] is not None, -x[0].id))
+
+
+def specimens(session: Session, loan_id: int) -> list[tuple[int, int, str | None]]:
+    """(specimen id, individuals, returned on) in the order they were added."""
+    return [tuple(r) for r in session.query(
+        LoanSpecimen.collection_object_id, CollectionObject.individual_count,
+        LoanSpecimen.date_returned).join(
+        CollectionObject, CollectionObject.id == LoanSpecimen.collection_object_id)
+        .filter(LoanSpecimen.loan_id == loan_id).order_by(LoanSpecimen.id)]
+
+
+# ── writing ──────────────────────────────────────────────────────────────────
+
+def _get(session: Session, loan_id: int) -> Loan:
+    loan = session.get(Loan, loan_id)
+    if loan is None:
+        raise ValueError("This loan no longer exists.")
+    return loan
+
+
+def day(value: str | None, what: str) -> str | None:
+    """A full date or None; anything else is refused."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        if len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+    except ValueError:
+        pass
+    raise ValueError(f"{what}: a full date is needed, e.g. 2026-04-01.")
+
+
+def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
+    """Create or change a loan. Its specimens and documents stay as they are."""
+    if data.direction not in (OUT, IN):
+        raise ValueError("Outgoing or incoming? Choose one.")
+    incoming = data.direction == IN
+    if incoming and data.repository_id is None:
+        raise ValueError("The collection the specimens belong to is missing.")
+    if data.repository_id is None and data.person_id is None:
+        raise ValueError("To whom? Enter a person or a collection.")
+    if data.repository_id is not None:
+        repo = session.get(Repository, data.repository_id)
+        if repo is None:
+            raise ValueError("This collection no longer exists.")
+        if repo.is_default:
+            raise ValueError("This is your own collection. Choose the other side of the loan.")
+    if data.person_id is not None and session.get(Person, data.person_id) is None:
+        raise ValueError("This person no longer exists.")
+    start, due = day(data.date_start, "received" if incoming else "sent"), day(data.date_due, "due back")
+    if start and due and start > due:
+        raise ValueError("The loan is due before it begins.")
+    if data.specimen_count is not None and data.specimen_count < 1:
+        raise ValueError("The number of specimens must be at least 1.")
+    now = _utcnow()
+    if loan_id is None:
+        loan = Loan(direction=data.direction, created_at=now)
+    else:
+        loan = _get(session, loan_id)
+        if loan.direction != data.direction:
+            raise ValueError("A loan does not change its direction. Delete it and make a new one.")
+        if incoming and loan.repository_id != data.repository_id and loan.specimens:
+            raise ValueError("The specimens of this loan belong to "
+                             f"{loan.repository.collection_full_name}, so its collection cannot change.")
+
+    def _text(value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    loan.repository_id, loan.person_id = data.repository_id, data.person_id
+    loan.reference_number, loan.purpose = _text(data.reference_number), _text(data.purpose)
+    loan.date_start, loan.date_due, loan.remarks = start, due, _text(data.remarks)
+    loan.specimen_count = data.specimen_count if incoming else None
+    loan.description = _text(data.description) if incoming else None
+    loan.updated_at = now
+    session.add(loan)
+    session.flush()
+    session.expire(loan, ["repository", "person"])
+    return loan
+
+
+def _label(co: CollectionObject) -> str:
+    return co.catalog_number or f"specimen #{co.id}"
+
+
+def refusal(session: Session, loan: Loan, co: CollectionObject) -> str | None:
+    """Why this specimen cannot be in this loan (triggers of 0080 refuse the same)."""
+    if loan.direction == IN:
+        if co.repository_id != loan.repository_id:
+            return (f"{_label(co)} belongs to {co.repository.collection_full_name}, not to "
+                    f"{loan.repository.collection_full_name}")
+        return None
+    other = session.query(Loan).join(LoanSpecimen).filter(
+        LoanSpecimen.collection_object_id == co.id, LoanSpecimen.date_returned.is_(None),
+        Loan.direction == OUT, Loan.id != loan.id).first()
+    if other is None:
+        return None
+    name = other.repository.collection_full_name if other.repository else other.person.full_name
+    return f"{_label(co)} is still out to {name}, so it cannot be lent again"
+
+
+def add_specimens(session: Session, loan_id: int, co_ids) -> tuple[int, list[str]]:
+    """Put specimens into an open loan. Returns (how many are new, what was refused and why)."""
+    loan = _get(session, loan_id)
+    if view(session, loan_id).status == RETURNED:
+        raise ValueError("This loan is already returned. Undo that first.")
+    known = {r.collection_object_id: r for r in loan.specimens}
+    now, added, problems = _utcnow(), 0, []
+    for co_id in dict.fromkeys(co_ids):
+        co = session.get(CollectionObject, co_id)
+        if co is None:
+            raise ValueError("This specimen no longer exists.")
+        if co_id in known:
+            problems.append(f"{_label(co)} is already in this loan"
+                            + (", returned" if known[co_id].date_returned else ""))
+        elif why := refusal(session, loan, co):
+            problems.append(why)
+        else:
+            loan.specimens.append(LoanSpecimen(collection_object_id=co_id, created_at=now,
+                                               updated_at=now))
+            added += 1
+    session.flush()
+    return added, problems
+
+
+def remove_specimen(session: Session, loan_id: int, co_id: int) -> None:
+    """Added by mistake: as if it had never been in the loan."""
+    session.query(LoanSpecimen).filter_by(loan_id=loan_id, collection_object_id=co_id).delete()
+    session.expire_all()
+
+
+def set_returned(session: Session, loan_id: int, co_id: int, on: str | None) -> None:
+    """One specimen came back ``on`` this day; None takes that back."""
+    loan = _get(session, loan_id)
+    row = next((r for r in loan.specimens if r.collection_object_id == co_id), None)
+    if row is None:
+        raise ValueError("This specimen is no longer in the loan.")
+    if on is None:
+        if loan.date_returned:
+            raise ValueError("The whole loan is returned. Undo that first.")
+        if why := refusal(session, loan, session.get(CollectionObject, co_id)):
+            raise ValueError(why + ".")
+    else:
+        on = _return_day(loan, on)
+    row.date_returned, row.updated_at = on, _utcnow()
+    session.flush()
+
+
+def _return_day(loan: Loan, on: str) -> str:
+    on = day(on, "returned")
+    if on is None:
+        raise ValueError("The day of the return is missing.")
+    if loan.date_start and on < loan.date_start:
+        raise ValueError(f"The loan only began on {loan.date_start}.")
+    return on
+
+
+def return_all(session: Session, loan_id: int, on: str) -> None:
+    """Everything still away came back (or went back) on this day."""
+    loan = _get(session, loan_id)
+    on, now = _return_day(loan, on), _utcnow()
+    away = [r for r in loan.specimens if r.date_returned is None]
+    if loan.direction == IN:
+        loan.date_returned = on
+    elif not away:
+        raise ValueError("Nothing of this loan is away.")
+    for row in away:
+        row.date_returned, row.updated_at = on, now
+    loan.updated_at = now
+    session.flush()
+
+
+def reopen(session: Session, loan_id: int) -> None:
+    """Take the last return day back: the loan, and what came back on that day, is away again."""
+    loan, v = _get(session, loan_id), view(session, loan_id)
+    if v.status != RETURNED:
+        return
+    loan.date_returned = None
+    for row in [r for r in loan.specimens if r.date_returned == v.returned_on]:
+        if why := refusal(session, loan, session.get(CollectionObject, row.collection_object_id)):
+            raise ValueError(why + ".")
+        row.date_returned, row.updated_at = None, _utcnow()
+    session.flush()
+
+
+def add_document(session: Session, loan_id: int, data: bytes, filename: str) -> LoanDocument:
+    return documents.add(session, LoanDocument, "loan_id", loan_id, data, filename)
+
+
+def remove_document(session: Session, document_id: int) -> str | None:
+    return documents.remove(session, LoanDocument, document_id)
+
+
+def delete_loan(session: Session, loan_id: int) -> list[str]:
+    """Delete a loan; no specimen is touched. Returns the files to delete after the commit."""
+    loan = session.get(Loan, loan_id)
+    if loan is None:
+        return []
+    files = [remove_document(session, d.id) for d in list(loan.documents)]
+    session.expire(loan)
+    session.delete(loan)
+    session.flush()
+    return [f for f in files if f]

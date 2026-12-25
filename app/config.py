@@ -184,6 +184,11 @@ def permit_reports_dir() -> Path:
     return _DATA_DIR / "permit_reports"
 
 
+def loan_lists_dir() -> Path:
+    """Where the lists of loaned specimens are saved."""
+    return _DATA_DIR / "loan_lists"
+
+
 def start_lock_path() -> Path:
     """Held by the running launcher, so a second start waits for it (launcher.wait_for_turn)."""
     return _DATA_DIR / "start.lock"

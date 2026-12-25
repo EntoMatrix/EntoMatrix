@@ -40,6 +40,8 @@ from app.services import media as media_svc
 tmp = Path(sys.argv[3])
 media_svc.media_dir = lambda: tmp / 'media'
 permits_tab.permit_reports_dir = lambda: tmp / 'reports'
+from app.ui import loan_page
+loan_page.loan_lists_dir = lambda: tmp / 'reports'
 file_manager.reveal = lambda path: None
 async def _nothing(term):
     return []
@@ -59,7 +61,8 @@ def page(dark: bool = False):
     ui.query('body').classes('dark' if dark else '')
     add_map_assets()
     opened = ui.label().props('id=opened')
-    tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'))
+    tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'),
+                                        on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'))
     tab['on_shown']()
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
 

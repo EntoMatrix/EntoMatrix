@@ -16,7 +16,7 @@ from app.models import (
 )
 from app.models.base import _utcnow
 import app.services.biological as bio_svc
-from app.services import dwc_export, permits
+from app.services import dwc_export, loans, permits
 from app.services.biological import (
     save_biological_association, save_association_as_field_occurrence)
 from app.services.events import create_collecting_event, get_or_create_exact_event
@@ -276,6 +276,7 @@ def finalize_specimen(
     source: str | None = None,
     associations=(),
     permit_ids=(),
+    loan_id: int | None = None,
 ) -> list:
     """Post-create finalization shared by every create path (Digitize standard,
     Visiting, Mounting): bind the reserved identifier code, optionally queue its
@@ -303,6 +304,7 @@ def finalize_specimen(
     once per batch via ``print_queue.next_print_group_id``).
 
     `permit_ids`: permits and projects the user put this specimen to (#180).
+    `loan_id`: the loan being digitized; the specimen becomes part of it (#186).
 
     `associations` is an iterable of ``{"rel_id", "taxon_id", "qualifier"?}`` dicts — the
     specimen is the subject; the object taxon is always recorded as its own HumanObservation
@@ -313,6 +315,10 @@ def finalize_specimen(
     """
     for permit_id in permit_ids:
         permits.decide(session, permit_id, [collection_object_id], permits.ADDED)
+    if loan_id is not None:
+        _, problems = loans.add_specimens(session, loan_id, [collection_object_id])
+        if problems:
+            raise ValueError("; ".join(problems) + ".")
     if code is not None:
         lc = assign_code(session, code, collection_object_id)
         if queue_labels:

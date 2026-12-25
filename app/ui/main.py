@@ -987,7 +987,7 @@ def index(raining: bool = False):
                     ui.tab("batch",    label="Batch tools",           icon="checklist")
                     ui.tab("taxonomy", label="Taxonomy",              icon="account_tree")
                     ui.tab("labels",   label="Labels",                icon="label")
-                    ui.tab("permits",  label="Permits & Projects",    icon="gavel")
+                    ui.tab("permits",  label="Permits & Loans",       icon="gavel")
                     # Only when a TaxonWorks connection is configured (#149): with no token
                     # every action in the tab would fail at the first request, so the tab
                     # itself is the honest place to say "not set up" — by not being there.
@@ -1307,12 +1307,30 @@ def index(raining: bool = False):
                              records_handle=_records_handle, main_tabs=main_tabs)
 
         # ================================================================
-        # TAB: PERMITS & PROJECTS  (#180)
+        # TAB: PERMITS, PROJECTS, LOANS  (#180, #186)
         # ================================================================
+        async def _digitize_loan(loan_id: int) -> None:
+            """Open Digitize for another collection, with the loan and its collection locked."""
+            if _mode_state["has_content"]() and not await confirm_dialog(
+                    title="Discard unsaved data?",
+                    body="Digitizing the loan starts with an empty form. Anything you have "
+                         "entered in Digitize and not saved will be lost.",
+                    action_label="Discard & start"):
+                return
+            if _mode_state["value"] == "visiting":
+                _mode_state["handler"]("visiting")          # empties the form
+            else:
+                _set_mode("visiting")
+            if _digitize_handle["start_loan"](loan_id):
+                main_tabs.set_value("digitize")
+            else:
+                ui.notify("This loan is no longer open.", type="warning")
+
         with ui.tab_panel("permits"):
             with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16"):
                 _permits_handle = build_permits_tab(
-                    _sf, _refreshers, on_open_specimen=_explore_open_spec)
+                    _sf, _refreshers, on_open_specimen=_explore_open_spec,
+                    on_digitize_loan=_digitize_loan)
                 _permits_dirty = [False]
 
                 def _sync_permits_dirty():

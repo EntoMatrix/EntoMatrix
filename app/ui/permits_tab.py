@@ -1,6 +1,7 @@
-"""The tab Permits & Projects (#180): the list, and one permit with its map, conditions,
-limits and specimens. The rules are in ``app/services/permits.py``; the form is
-``permit_form``. Docs: docs/permits.md.
+"""The tab Permits & Loans (#180, #186): the list of permits, projects and loans, and one
+permit with its map, conditions, limits and specimens. The rules are in
+``app/services/permits.py``; the form is ``permit_form``. A loan has its own page and form:
+``loan_page``, ``loan_form``. Docs: docs/permits.md, docs/loans.md.
 """
 from __future__ import annotations
 
@@ -12,19 +13,21 @@ from nicegui import ui
 
 from app.config import permit_reports_dir
 from app.models import Permit
-from app.services import explore, file_manager, permit_area, permit_report
+from app.services import explore, file_manager, loans, permit_area, permit_report
 from app.services import permits as svc
 from app.services.taxa import format_scientific_name
-from app.ui import dialog_keys
+from app.ui import dialog_keys, loan_page
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
-from app.ui.form_section import boxed_button, form_section, text_field
-from app.ui.permit_field import CSS as KIND_CSS
+from app.ui.document_box import document_links
+from app.ui.form_section import boxed_button, form_section
+from app.ui.loan_field import CSS as LOAN_CSS
+from app.ui.loan_form import add_by_number, build_loan_form
 from app.ui.permit_field import kind_html, status_html
 from app.ui.permit_form import build_permit_form, confirm_project, kind_choice
 from app.ui.specimen_map import build_specimen_map
 
-SCOPE = "Permits & Projects"           # its name in the unsaved-changes banner
+SCOPE = "Permits & Loans"           # its name in the unsaved-changes banner
 _PAGE = 50                             # specimen rows shown at once
 
 CSS = """<style>
@@ -35,7 +38,7 @@ CSS = """<style>
 .pm-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pm-g4 { grid-template-columns: 1.9fr 1.2fr 1fr 1.3fr; }
 @media (max-width: 1000px) {
-  .pm-wrap, .pm-top, .pm-pair { grid-template-columns: minmax(0, 1fr); }
+  .pm-wrap, .pm-top, .pm-pair, .pm-choice--3 { grid-template-columns: minmax(0, 1fr); }
   .pm-g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .pm-item { display: block; width: 100%; text-align: left; padding: 10px 12px; margin-top: 4px;
            border: 1px solid transparent; border-left-width: 3px; border-radius: 8px; cursor: pointer;
@@ -52,6 +55,7 @@ CSS = """<style>
            align-items: center; margin-top: 4px; } .pm-mini .pm-bar { height: 6px; }
 .pm-mini > :first-child { overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
 .pm-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.pm-choice--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pm-choice button { display: flex; gap: 14px; align-items: flex-start; text-align: left;
            padding: 14px 16px; border: 1.5px solid var(--tp-base-border); border-radius: 10px;
            background: var(--tp-base-background); color: inherit; cursor: pointer; }
@@ -171,16 +175,19 @@ def _bar(lim: svc.LimitState) -> str:
             f'</i><i class="m" style="width:{maybe:.1f}%"></i></span>')
 
 
-def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) -> dict:
+def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
+                      on_digitize_loan) -> dict:
     """Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
-    ui.add_head_html(KIND_CSS)
-    st: dict = {"id": None, "group": None, "shown": _PAGE, "form": None, "views": []}
+    ui.add_head_html(LOAN_CSS)
+    # What is open: a permit ("id") or a loan ("loan"), never both.
+    st: dict = {"id": None, "loan": None, "group": None, "shown": _PAGE, "form": None,
+                "views": [], "loans": []}
 
     with ui.element("div").classes("pm-wrap w-full"):
         with ui.card().classes("w-full gap-1 shadow-sm"):
             with ui.row().classes("w-full items-center no-wrap"):
-                ui.label("Permits & Projects").classes("section-label")
+                ui.label("Permits & Loans").classes("section-label")
                 ui.space()
                 boxed_button("New", "add", lambda: _go(None, new=True))
             list_box = ui.element("div").classes("w-full")
@@ -189,13 +196,19 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
     def _view() -> svc.PermitView | None:
         return next((v for v in st["views"] if v.conditions.id == st["id"]), None)
 
+    def _loan() -> loans.LoanView | None:
+        return next((v for v in st["loans"] if v.id == st["loan"]), None)
+
     def refresh() -> None:
         """Compute again and draw; an open form stays as it is."""
         with session_factory() as s:
-            st["views"] = svc.views(s)
-        if _view() is None:
-            st["id"] = st["views"][0].conditions.id if st["views"] else None
-            st["group"] = None
+            st["views"], st["loans"] = svc.views(s), loans.views(s)
+        if _view() is None and _loan() is None:
+            st.update(id=None, loan=None, group=None)
+            if st["views"]:
+                st["id"] = st["views"][0].conditions.id
+            elif st["loans"]:
+                st["loan"] = st["loans"][0].id
         _draw_list()
         if st["form"] is None:
             _draw_page()
@@ -203,7 +216,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
     def _draw_list() -> None:
         list_box.clear()
         with list_box:
-            if not st["views"]:
+            if not st["views"] and not st["loans"]:
                 ui.label("None yet.").classes("text-sm pm-soft mt-2")
             kind = ""                   # none yet; None is an entry without a kind
             for v in st["views"]:
@@ -218,17 +231,32 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
                     f'type=button aria-current={"true" if on else "false"}') \
                     .classes("pm-item" + (" pm-item--on" if on else "")) \
                     .on("click", lambda _, i=pid: _go(i))
+            if st["loans"]:
+                ui.html('<span class="material-icons" aria-hidden="true">swap_horiz</span>Loans'
+                        f'<span>{len(st["loans"])}</span>') \
+                    .classes("pm-kind pm-group").props("role=heading aria-level=2")
+            for direction, text in ((loans.OUT, "Outgoing: from you to others"),
+                                    (loans.IN, "Incoming: from others to you")):
+                group = [v for v in st["loans"] if v.direction == direction]
+                if group:
+                    ui.label(text).classes("text-xs pm-soft mt-2").props("role=heading aria-level=3")
+                for v in group:
+                    on = v.id == st["loan"]
+                    ui.html(loan_page.item_html(v), tag="button").props(
+                        f'type=button aria-current={"true" if on else "false"}') \
+                        .classes("pm-item" + (" pm-item--on" if on else "")) \
+                        .on("click", lambda _, i=v.id: _go(None, loan_id=i))
 
-    async def _go(permit_id: int | None, *, new: bool = False) -> None:
-        """Show another permit, or an empty form. Unsaved changes are not lost unasked."""
-        if not new and st["form"] is None and permit_id == st["id"]:
+    async def _go(permit_id: int | None, *, loan_id: int | None = None, new: bool = False) -> None:
+        """Show another permit or loan, or an empty form. Unsaved changes are not lost unasked."""
+        if not new and st["form"] is None and (permit_id, loan_id) == (st["id"], st["loan"]):
             return
         if not await _may_leave():
             return
         if new:
             _open_form(None)
         else:
-            st.update(id=permit_id, group=None, shown=_PAGE)
+            st.update(id=permit_id, loan=loan_id, group=None, shown=_PAGE)
             _close_form()
 
     async def _may_leave() -> bool:
@@ -239,7 +267,9 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
 
     # ── form ─────────────────────────────────────────────────────────────────
 
-    def _open_form(permit_id: int | None) -> None:
+    def _open_form(permit_id: int | None, *, loan: bool = False, loan_id: int | None = None,
+                   kind: str | None = None) -> None:
+        """The form of a permit, or with ``loan`` that of a loan; ``kind`` is chosen already."""
         main.clear()
 
         async def _cancel() -> None:
@@ -247,21 +277,30 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
                 _close_form()
 
         def _saved(saved_id: int) -> None:
-            st.update(id=saved_id, group=None, shown=_PAGE)
+            st.update(id=None if loan else saved_id, loan=saved_id if loan else None,
+                      group=None, shown=_PAGE)
             _close_form()
             _others_changed()
 
+        async def _other_kind(kind: str | None = None) -> None:
+            """A new entry becomes a loan (None), or a permit or project after all."""
+            if await _may_leave():
+                _open_form(None, loan=kind is None, kind=kind)
+
+        common = dict(on_saved=_saved, on_cancel=_cancel,
+                      on_deleted=lambda: (_close_form(), _others_changed()))
         with main:
-            st["form"] = build_permit_form(session_factory, permit_id, on_saved=_saved,
-                                           on_cancel=_cancel,
-                                           on_deleted=lambda: (_close_form(), _others_changed()))
+            st["form"] = build_loan_form(session_factory, loan_id, on_other_kind=_other_kind,
+                                         **common) if loan else \
+                build_permit_form(session_factory, permit_id, on_loan=_other_kind,
+                                  kind_first=kind, **common)
 
     def _close_form() -> None:
         st["form"] = None
         refresh()
 
     def _others_changed() -> None:
-        for key in ("permit_opts", "person_opts"):
+        for key in ("permit_opts", "loan_opts", "person_opts"):
             if key in refreshers:
                 refreshers[key]()
 
@@ -269,8 +308,15 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
 
     def _draw_page() -> None:
         main.clear()
-        v = _view()
+        v, loan = _view(), _loan()
         with main:
+            if loan is not None:
+                loan_page.draw_loan(
+                    session_factory, loan, st, on_redraw=_draw_page,
+                    on_changed=lambda: (refresh(), _others_changed()),
+                    on_edit=lambda: _open_form(None, loan=True, loan_id=loan.id),
+                    on_open_specimen=on_open_specimen, on_digitize=on_digitize_loan)
+                return
             if v is None:
                 _draw_empty()
                 return
@@ -303,11 +349,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
                     if line:
                         ui.label(line).classes("text-sm pm-soft")
                 ui.space()
-                for name, path in docs:
-                    with ui.link(target=f"/media/{path}", new_tab=True) \
-                            .classes("boxed-btn pm-doc").tooltip(name):
-                        ui.icon("description", size="18px")
-                        ui.html(html.escape(name), tag="span")
+                document_links(docs)
                 boxed_button("Edit", "edit", lambda: _open_form(c.id)).classes("shrink-0")
                 ui.button("Export report", icon="table_view", on_click=lambda: _report_dialog(v)) \
                     .props("no-caps").classes("btn-save shrink-0")
@@ -370,8 +412,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
             ui.icon("gavel", size="40px").style("color:var(--tp-base-faint)")
             ui.label("Collect specimens under a name: a collecting or export permit, or a project.")
             ui.label("Give it a time frame, people, an area and taxa, and it finds its specimens by "
-                     "itself. Or add them by hand.").classes("text-sm pm-soft")
-            ui.button("New permit or project", icon="add", on_click=lambda: _go(None, new=True)) \
+                     "itself. Or add them by hand. Loans are kept here too, in both directions.").classes("text-sm pm-soft")
+            ui.button("New permit, project or loan", icon="add", on_click=lambda: _go(None, new=True)) \
                 .props("no-caps").classes("btn-save mt-2")
 
     def _draw_map(v: svc.PermitView) -> None:
@@ -464,21 +506,11 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
         _others_changed()
 
     def _add_by_number() -> None:
-        with ui.row().classes("w-full items-center gap-2 no-wrap"):
-            field = text_field("Add by catalog number", placeholder="one or several") \
-                .classes("grow")
-
-            def _add() -> None:
-                with session_factory() as s:
-                    found, problems = svc.find_catalog_numbers(s, field.value or "")
-                for text in problems:
-                    ui.notify(text, type="warning", timeout=8000)
-                if found:
-                    # Before _decide: it draws the page, and this field with it, anew.
-                    ui.notify(f"{_many(len(found))} added.", type="positive")
-                    _decide(found, svc.ADDED)
-            field.on("keydown.enter", _add)
-            boxed_button("Add", "add", _add)
+        def _add(found: list[int]) -> None:
+            # Before _decide: it draws the page, and this field with it, anew.
+            ui.notify(f"{_many(len(found))} added.", type="positive")
+            _decide(found, svc.ADDED)
+        add_by_number(session_factory, _add)
 
     # ── report ───────────────────────────────────────────────────────────────
 

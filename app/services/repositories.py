@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, Repository
+from app.models import CollectionObject, Loan, Repository
 from app.models.base import _utcnow
 
 
@@ -162,6 +162,8 @@ def delete_repository(session: Session, repo_id: int) -> None:
             f"Cannot delete collection {display_label(r)!r}: {n} specimen(s) still "
             f"belong to it. Reassign them to another collection first."
         )
+    if n := session.query(Loan).filter(Loan.repository_id == repo_id).count():
+        raise ValueError(f"Cannot delete collection {display_label(r)!r}: {n} loan(s) name it.")
     session.delete(r)
     session.flush()
 

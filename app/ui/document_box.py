@@ -1,0 +1,70 @@
+"""Scans in the form of a permit or a loan: a quiet drop zone and the list of what is there.
+
+Nothing is stored before Save. ``documents`` is the form's list of {"name", "id"} (stored)
+and {"name", "data"} (new).
+"""
+from __future__ import annotations
+
+from nicegui import ui
+
+
+def row_button(icon: str, label: str, on_click):
+    return ui.button(icon=icon, on_click=on_click) \
+        .props(f'flat dense round size=sm aria-label="{label}"').tooltip(label)
+
+
+def drop_zone(text: str, accept: str, on_file) -> None:
+    """``on_file(name, data)`` for every file dropped or chosen."""
+    async def _uploaded(e) -> None:
+        data = e.content.read()
+        upload.reset()
+        on_file(e.name, data)
+    with ui.element("div").classes("pm-drop"):
+        ui.label(text)
+        upload = ui.upload(on_upload=_uploaded, auto_upload=True,
+                           on_rejected=lambda _: ui.notify("This kind of file cannot be used "
+                                                           "here.", type="warning")) \
+            .props(f'accept="{accept}" flat')
+
+
+def show_documents(box, documents: list[dict]) -> None:
+    box.clear()
+
+    def _changed(change) -> None:
+        change()
+        show_documents(box, documents)
+    with box:
+        for doc in documents:
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                ui.icon("description", size="20px").style("color:var(--tp-secondary)")
+                ui.label(doc["name"]).classes("ellipsis min-w-0")
+                ui.space()
+                row_button("close", f"Remove {doc['name']}",
+                           lambda _, d=doc: _changed(lambda: documents.remove(d)))
+        drop_zone("Drop a PDF or scan here or click", ".pdf,image/*",
+                  lambda name, data: _changed(
+                      lambda: documents.append({"name": name, "data": data})))
+
+
+def commit_documents(session, documents: list[dict], stored, owner_id: int, svc) -> list:
+    """Write the changes with ``svc`` (permits or loans). Returns the files to delete after
+    the commit."""
+    kept = {d["id"] for d in documents if "id" in d}
+    unlink = [svc.remove_document(session, i) for i in [d.id for d in stored] if i not in kept]
+    for doc in documents:
+        if "data" in doc:
+            svc.add_document(session, owner_id, doc["data"], doc["name"])
+    return unlink
+
+
+def snapshot(documents: list[dict]) -> tuple:
+    return tuple(d.get("id") or d["name"] for d in documents)
+
+
+def document_links(docs: list[tuple[str, str]]) -> None:
+    """(name, path in the media store) as links that open in the browser."""
+    import html
+    for name, path in docs:
+        with ui.link(target=f"/media/{path}", new_tab=True).classes("boxed-btn pm-doc").tooltip(name):
+            ui.icon("description", size="18px")
+            ui.html(html.escape(name), tag="span")

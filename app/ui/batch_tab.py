@@ -16,6 +16,7 @@ from nicegui import ui
 
 import app.services.batch_ops as batch
 import app.services.identifiers as id_svc
+import app.services.loans as loans_svc
 import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
@@ -216,8 +217,11 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 ui.label("2 · Apply to these specimens").classes("text-sm font-semibold")
                 with session_factory() as s:
                     any_permit = bool(permits_svc.list_permits(s))
+                    open_loans = {v.id: v.title for v in loans_svc.views(s)
+                                  if v.direction == loans_svc.OUT and v.status != loans_svc.RETURNED}
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
-                                **({"permit": "Add to permit / project"} if any_permit else {})},
+                                **({"permit": "Add to permit / project"} if any_permit else {}),
+                                **({"loan": "Add to loan"} if open_loans else {})},
                                value="disp").props("no-caps").classes("mt-1")
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as disp_row:
@@ -242,7 +246,14 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                     ui.button("Add", icon="add", on_click=lambda: _apply_permit(permit_sel)) \
                         .props("no-caps color=secondary")
 
+                with ui.row().classes("w-full items-end gap-2 mt-1") as loan_row:
+                    loan_sel = ui.select(open_loans, label="Loan, still out", with_input=True) \
+                        .classes("flex-1")
+                    ui.button("Add", icon="add", on_click=lambda: _apply_loan(loan_sel)) \
+                        .props("no-caps color=secondary")
+
                 def _sync_op() -> None:
+                    loan_row.set_visibility(op.value == "loan")
                     permit_row.set_visibility(op.value == "permit")
                     disp_row.set_visibility(op.value == "disp")
                     move_row.set_visibility(op.value == "move")
@@ -290,6 +301,25 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                       f"{permit_sel.options[permit_sel.value]}.", type="positive")
             if "digitize_checks" in refreshers:
                 refreshers["digitize_checks"]()          # its limits are fuller now
+
+        def _apply_loan(loan_sel) -> None:
+            if not loan_sel.value:
+                ui.notify("Choose a loan.", type="warning")
+                return
+            try:
+                with session_factory() as s, s.begin():
+                    added, problems = loans_svc.add_specimens(
+                        s, loan_sel.value, [m.co_id for m in st["matched"]])
+            except ValueError as exc:
+                ui.notify(str(exc), type="negative")
+                return
+            for text in problems[:5]:
+                ui.notify(text + ".", type="warning", timeout=8000)
+            if len(problems) > 5:
+                ui.notify(f"{len(problems) - 5} more were not added.", type="warning", timeout=8000)
+            if added:
+                ui.notify(f"Added {added} specimen(s) to {loan_sel.options[loan_sel.value]}.",
+                          type="positive")
 
         def _apply_move(target_sel) -> None:
             if not st["matched"]:

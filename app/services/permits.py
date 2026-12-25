@@ -22,7 +22,7 @@ from app.models import (CollectingEvent, CollectingEventCollector, CollectionObj
                         PermitTaxon, Person, Taxon, TaxonDetermination)
 from app.models.base import _utcnow
 from app.services import batch_ops
-from app.services import media as media_svc
+from app.services import documents
 from app.services import persons
 from app.services import taxa as taxa_svc
 from app.services.dates import day_span
@@ -670,12 +670,15 @@ def set_added(session: Session, co_id: int, permit_ids, *, loaded) -> None:
         decide(session, permit_id, [co_id], ADDED)
 
 
-def find_catalog_numbers(session: Session, text: str) -> tuple[list[int], list[str]]:
+def find_catalog_numbers(session: Session, text: str, *,
+                         repository_id: int | None = None) -> tuple[list[int], list[str]]:
     """Specimens for typed or pasted catalog numbers: (ids, what is wrong with the rest).
-    A number is unique only within its collection, so one found twice is not guessed."""
+    A number is unique only within its collection, so one found twice is not guessed;
+    ``repository_id`` looks only in that collection."""
+    where = {} if repository_id is None else {"repository_id": repository_id}
     found, problems = [], []
     for number in batch_ops.parse_catalog_numbers(text):
-        rows = session.query(CollectionObject).filter_by(catalog_number=number).all()
+        rows = session.query(CollectionObject).filter_by(catalog_number=number, **where).all()
         if len(rows) == 1:
             found.append(rows[0].id)
         elif rows:
@@ -687,26 +690,12 @@ def find_catalog_numbers(session: Session, text: str) -> tuple[list[int], list[s
 
 def add_document(session: Session, permit_id: int, data: bytes, filename: str) -> PermitDocument:
     """Store a scan in the media store and put it to the permit (once)."""
-    media, _ = media_svc._get_or_create_media(session, media_svc.store_bytes(data, filename))
-    row = session.query(PermitDocument).filter_by(permit_id=permit_id, media_id=media.id).first()
-    if row is None:
-        now = _utcnow()
-        row = PermitDocument(permit_id=permit_id, media_id=media.id, created_at=now, updated_at=now)
-        session.add(row)
-        session.flush()
-    return row
+    return documents.add(session, PermitDocument, "permit_id", permit_id, data, filename)
 
 
 def remove_document(session: Session, document_id: int) -> str | None:
-    """Take a document off its permit. Returns the file to delete AFTER the commit, if nothing
-    else uses it (``media.delete_stored_file``; commit first, unlink second)."""
-    row = session.get(PermitDocument, document_id)
-    if row is None:
-        return None
-    media_id = row.media_id
-    session.delete(row)
-    session.flush()
-    return media_svc.drop_media_if_unused(session, media_id)
+    """Take a document off its permit. Returns the file to delete after the commit, or None."""
+    return documents.remove(session, PermitDocument, document_id)
 
 
 def delete_permit(session: Session, permit_id: int) -> list[str]:

@@ -17,6 +17,8 @@ from app.services.taxa import format_scientific_name
 from app.ui import dialog_keys, ready_button
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
+from app.ui.document_box import commit_documents, drop_zone, row_button, show_documents
+from app.ui.document_box import snapshot as document_snapshot
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.people_field import build_people_field
 from app.ui.permit_field import KINDS
@@ -33,30 +35,37 @@ _ROLE = {svc.AUTO: ("collected within", "collected by any of them"),
          svc.MANUAL: ("for your information, not checked",) * 2}
 
 
+LOAN = "loan"                      # a choice of "New", with a form of its own (loan_form)
 _KIND_TEXT = {svc.PERMIT: "What you are allowed to do: reference number, who issued it, limits.",
               svc.PROJECT: "Why specimens belong together: a study, a site, a book."}
 # Suggested for a new entry when its kind is chosen.
 _KIND_MODE = {svc.PERMIT: svc.AUTO, svc.PROJECT: svc.MANUAL}
 
 
-def kind_choice(on_pick):
-    """Two large buttons, Permit and Project, nothing preselected. Returns show(kind)."""
+def big_choice(options, on_pick):
+    """Large buttons (key, name, icon, text), nothing preselected. Returns show(key)."""
     buttons = {}
-    with ui.element("div").classes("pm-choice"):
-        for kind, text in _KIND_TEXT.items():
-            name, _, icon = KINDS[kind]
-            buttons[kind] = ui.html(
+    with ui.element("div").classes(f"pm-choice pm-choice--{len(options)}"):
+        for key, name, icon, text in options:
+            buttons[key] = ui.html(
                 f'<span class="material-icons" aria-hidden="true">{icon}</span><span><b>{name}</b>'
                 f'<small>{text}</small></span><span class="material-icons pm-chosen" '
                 'aria-hidden="true">check_circle</span>', tag="button") \
                 .props(f'type=button aria-pressed=false aria-label="{name}"') \
-                .on("click", lambda _, k=kind: on_pick(k))
+                .on("click", lambda _, k=key: on_pick(k))
 
-    def show(kind: str | None) -> None:
+    def show(chosen: str | None) -> None:
         for key, button in buttons.items():
-            button.classes(**{"add" if key == kind else "remove": "pm-choice--on"})
-            button.props(f'aria-pressed={"true" if key == kind else "false"}')
+            button.classes(**{"add" if key == chosen else "remove": "pm-choice--on"})
+            button.props(f'aria-pressed={"true" if key == chosen else "false"}')
     return show
+
+
+def kind_choice(on_pick, *, with_loan: bool = False):
+    """Permit or project (or loan)?"""
+    return big_choice([(k, KINDS[k][0], KINDS[k][2], text) for k, text in _KIND_TEXT.items()]
+                      + ([(LOAN, "Loan", "swap_horiz", "Specimens that are away for a while: lent "
+                           "to somebody, or to you.")] if with_loan else []), on_pick)
 
 
 async def confirm_project(lost: list[str]) -> bool:
@@ -65,14 +74,10 @@ async def confirm_project(lost: list[str]) -> bool:
                               f"This will be removed: {', '.join(lost)}.")
 
 
-def _row_button(icon: str, label: str, on_click):
-    return ui.button(icon=icon, on_click=on_click) \
-        .props(f'flat dense round size=sm aria-label="{label}"').tooltip(label)
-
-
 def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_cancel,
-                      on_deleted) -> dict:
-    """Render into the current context. Returns {has_changes}."""
+                      on_deleted, on_loan=None, kind_first: str | None = None) -> dict:
+    """Render into the current context. Returns {has_changes}. A new entry may become a loan
+    (``on_loan``), or come from there with its kind chosen (``kind_first``)."""
     with session_factory() as s:
         p = s.get(Permit, permit_id) if permit_id is not None else None
         was = {name: getattr(p, name, None) or "" for name in (
@@ -102,9 +107,9 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                         ui.label(area.get("summary") or info.summary).classes("text-xs") \
                             .style("color:var(--tp-base-soft)")
                     ui.space()
-                    _row_button("close", "Remove area", lambda: (area.clear(), _show_area()))
+                    row_button("close", "Remove area", lambda: (area.clear(), _show_area()))
                 return
-            _drop_zone("Drop a file here or click: GeoPackage, Shapefile (.zip), GeoJSON, KML",
+            drop_zone("Drop a file here or click: GeoPackage, Shapefile (.zip), GeoJSON, KML",
                        ",".join(permit_area.SUFFIXES), _area_file)
             ui.button("Paste WKT", on_click=_paste_wkt).props("flat dense no-caps size=sm") \
                 .classes("self-start")
@@ -144,32 +149,6 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
-    def _drop_zone(text: str, accept: str, on_file) -> None:
-        async def _uploaded(e) -> None:
-            data = e.content.read()
-            upload.reset()
-            on_file(e.name, data)
-        with ui.element("div").classes("pm-drop"):
-            ui.label(text)
-            upload = ui.upload(on_upload=_uploaded, auto_upload=True,
-                               on_rejected=lambda _: ui.notify("This kind of file cannot be used "
-                                                               "here.", type="warning")) \
-                .props(f'accept="{accept}" flat')
-
-    def _show_documents() -> None:
-        document_box.clear()
-        with document_box:
-            for doc in documents:
-                with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                    ui.icon("description", size="20px").style("color:var(--tp-secondary)")
-                    ui.label(doc["name"]).classes("ellipsis min-w-0")
-                    ui.space()
-                    _row_button("close", f"Remove {doc['name']}",
-                                lambda _, d=doc: (documents.remove(d), _show_documents()))
-            _drop_zone("Drop a PDF or scan here or click", ".pdf,image/*",
-                       lambda name, data: (documents.append({"name": name, "data": data}),
-                                           _show_documents()))
-
     # ── taxa ─────────────────────────────────────────────────────────────────
 
     def _add_taxon(row_kind: str, taxon_id=None, label="", maximum=None) -> None:
@@ -184,7 +163,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                     row["maximum"] = ui.number("at most (specimens)", value=maximum, min=1,
                                                precision=0, format="%d").props("outlined dense")
                     row["maximum"].set_visibility(kind[0] != svc.PROJECT)
-                _row_button("close", "Remove row", lambda: (rows.remove(row), row["box"].delete()))
+                row_button("close", "Remove row", lambda: (rows.remove(row), row["box"].delete()))
         rows.append(row)
 
     def _maximum(row: dict) -> int | None:
@@ -194,7 +173,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     # ── the form ─────────────────────────────────────────────────────────────
 
     heading = ui.label().classes("section-label")
-    show_kind = kind_choice(lambda k: _pick_kind(k))
+    show_kind = kind_choice(lambda k: _pick_kind(k), with_loan=permit_id is None)
     with ui.element("div").classes("ce-form pm-form") as form:
         header, body = form_section("Permit", "gavel")
         kind_icon, kind_name = header.parent_slot.parent.default_slot.children[:2]
@@ -266,6 +245,9 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     async def _pick_kind(value: str) -> None:
         if value == kind[0]:
             return
+        if value == LOAN:
+            await on_loan()
+            return
         if value == svc.PROJECT:
             lost = svc.permit_only(type_.value, number.value, issued_by.value, map(_maximum, rows))
             if lost and not await confirm_project(lost):
@@ -292,7 +274,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         k = kind[0]
         show_kind(k)
         heading.set_text(("Edit " if permit_id is not None else "New ") + k if k
-                         else "New: permit or project?" if permit_id is None
+                         else "New: permit, project or loan?" if permit_id is None
                          else "Is this a permit or a project?")
         for part in (form, save, note_box):
             part.set_visibility(k is not None)
@@ -326,7 +308,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         return (kind[0], mode[0], *((f.value or "").strip() for f in (
                     title, type_, number, issued_by, first, last, remarks)),
                 people["get_value"](), area.get("wkt"),
-                tuple(d.get("id") or d["name"] for d in documents),
+                document_snapshot(documents),
                 tuple((r["kind"], r["taxon"]["taxon_id"], r["taxon"]["unpicked"](), _maximum(r))
                       for r in rows if not _is_empty(r)))
 
@@ -380,12 +362,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                     include=[svc.TaxonRow(r["taxon"]["taxon_id"], _maximum(r))
                              for r in used if r["kind"] == "include"],
                     excepted=[r["taxon"]["taxon_id"] for r in used if r["kind"] == "except"]))
-                kept = {d["id"] for d in documents if "id" in d}
-                for old in [d.id for d in saved.documents if d.id not in kept]:
-                    unlink.append(svc.remove_document(s, old))
-                for doc in documents:
-                    if "data" in doc:
-                        svc.add_document(s, saved.id, doc["data"], doc["name"])
+                unlink = commit_documents(s, documents, saved.documents, saved.id, svc)
                 saved_id = saved.id
         except IntegrityError:
             ui.notify("Not saved: a taxon or person of this permit was merged or deleted in the "
@@ -410,7 +387,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
 
     _set_mode(mode[0])
     _show_area()
-    _show_documents()
+    show_documents(document_box, documents)
     for row_kind, taxon_id, label, maximum in taxa:
         _add_taxon(row_kind, taxon_id, label, maximum)
     if not taxa:
@@ -419,4 +396,6 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     _check()
     ui.timer(0.5, _check)
     start = [_snapshot()]
+    if kind_first:
+        ui.timer(0, lambda: _pick_kind(kind_first), once=True)
     return {"has_changes": lambda: _snapshot() != start[0]}

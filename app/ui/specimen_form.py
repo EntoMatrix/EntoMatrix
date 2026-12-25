@@ -37,6 +37,7 @@ from app.models import Repository
 from app.services.vocabularies import preparation_vocab, disposition_vocab
 from app.ui.card_heading import card_heading
 from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
+from app.ui.loan_field import build_loan_field
 from app.ui.permit_field import build_permit_field, shake
 from app.ui.repository_field import build_repository_field
 from app.ui.vocab_field import build_vocab_field
@@ -129,7 +130,7 @@ def build_specimen_form(
         v_other = ""
 
     # Defaults; reassigned per policy below.
-    cat_num = inst_code_disp = coll_code_disp = repo_field = None
+    cat_num = inst_code_disp = coll_code_disp = repo_field = loan_field = None
     # Last reserved-code set pushed to the identifier select. The live-refresh
     # (timer) and refresh_codes() both re-push only when this CHANGES — see A4
     # note on refresh_codes().
@@ -169,13 +170,14 @@ def build_specimen_form(
 
         with object_body:
             if is_visiting:
+                loan_field = build_loan_field(session_factory, on_pick=lambda v, on: _take_loan(v, on))
                 # Identity up top: which collection holds it (picked from the vocabulary,
                 # or added by name), and its catalog number there — if it has one.
                 with field_grid("ce-g32"):
                     with ui.element("div").classes("lock-in w-full min-w-0") as repo_box:
                         repo_field = build_repository_field(
                             session_factory, "Collection *", exclude_default=True,
-                            on_change=lambda: _apply_prefix(), classes="w-full")
+                            on_change=lambda: _collection_changed(), classes="w-full")
                         lock_btn = ui.button(icon="lock_open") \
                             .on("click.stop", lambda: _toggle_lock()) \
                             .props("flat dense round size=sm tabindex=-1")   # Enter: to the number
@@ -508,9 +510,29 @@ def build_specimen_form(
             ui.notify("Choose the collection first, then lock it.", type="warning")
             return
         _set_lock(not _lock["on"])
+        if not _lock["on"]:
+            loan_field["unlock"]()       # the loan cannot stay without its collection
         sync_lock()
         if _lock["on"]:
             _shake_lock()
+
+    def _collection_changed() -> None:
+        """By the user: another collection cannot be in the chosen loan."""
+        loan = loan_field["view"]()
+        if loan is not None and repo_field["get_value"]() != loan.collection:
+            loan_field["clear"]()
+        _apply_prefix()
+
+    def _take_loan(loan, locked: bool) -> None:
+        """A loan was chosen: its collection comes with it, and is locked with it."""
+        if repo_field["get_value"]() != loan.collection:
+            _set_lock(False)
+            repo_field["refresh"]()
+            repo_field["set_value"](loan.collection)
+            _apply_prefix()
+        if locked and not _lock["on"]:
+            _set_lock(True)
+            sync_lock()
 
     def sync_lock() -> None:
         """Follow the locked collection when it was renamed; let go of a deleted one."""
@@ -578,12 +600,15 @@ def build_specimen_form(
         # A locked collection is carried over, not entered for this specimen.
         if is_visiting and not _lock["on"] and (repo_field["get_value"]() or "").strip():
             return True
+        if is_visiting and loan_field["has_content"]():
+            return True
         return bool(conf_chk.value) or permit_field["has_content"]()
 
     def reset() -> None:
         if cat_num is not None:
             cat_num.value = "" if is_visiting else None
         if is_visiting:
+            loan_field["reset"]()
             if not _lock["on"]:
                 repo_field["set_value"](None)
             _apply_prefix()
@@ -614,16 +639,19 @@ def build_specimen_form(
         "commit_repository": commit_repository,
         "locked_collection": locked_collection,
         "sync_lock":      sync_lock,
-        "locked":         lambda: [n for n in (locked_collection(), *permit_field["locked_names"]()) if n],
+        "locked":         lambda: [n for n in (
+            "Loan " + loan_field["view"]().title if loan_field and loan_field["is_locked"]()
+            else locked_collection(), *permit_field["locked_names"]()) if n],
         "shake_lock":     lambda: (_lock["on"] and _shake_lock(), permit_field["shake"]()),
         "counting":       counting if is_visiting else lambda: None,
         "bump_count":     bump_count,
         "taken_number":   taken_number,
-        "unlock":         lambda: (is_visiting and _set_lock(False), permit_field["unlock"]()),
+        "unlock":         lambda: (is_visiting and (_set_lock(False), loan_field["unlock"]()), permit_field["unlock"]()),
         "rem_in":         rem_in,
         "othercat_in":    othercat_in,
         "conf_chk":       conf_chk,
         "permit_field":   permit_field,
+        "loan_field":     loan_field,          # visiting only
         "get_identifier_fields": get_identifier_fields,
         "refresh_codes":  refresh_codes,
         "reset":          reset,
