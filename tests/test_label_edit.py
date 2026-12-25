@@ -1,0 +1,159 @@
+"""Leaving a label in the print queue's preview: only a changed text is stored and announced."""
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+import app.services.print_queue as pq
+from app.models import PrintQueue
+from tests.test_services import _event
+from tests.annotation_helpers import make_specimen
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _queue(session):
+    """Two identical data labels: specimens of one event."""
+    event = _event(session)
+    for i in range(2):
+        specimen = make_specimen(session, f"LBL-{i}", event_id=event.id)
+        pq.enqueue_data(session, getattr(specimen, "id", specimen))
+    session.flush()
+    return [r.id for r in session.query(PrintQueue).order_by(PrintQueue.id)]
+
+
+def _stored(session):
+    return {r.text_override for r in session.query(PrintQueue)}
+
+
+def test_edit_label(session):
+    qid, _ = _queue(session)
+    original = pq.row_current_html(session, qid)
+    assert pq.edit_label(session, qid, original) == ("unchanged", 0)
+    assert pq.edit_label(session, qid, "<div><br></div>") == ("emptied", 0)
+    assert _stored(session) == {None}
+
+    assert pq.edit_label(session, qid, "<div>Short</div>") == ("edited", 2)
+    assert pq.edit_label(session, qid, "<div>Short</div>") == ("unchanged", 0)
+    assert pq.edit_label(session, qid, original) == ("cleared", 2)
+    assert _stored(session) == {None}
+    pq.edit_label(session, qid, "<div>Short</div>")
+    assert pq.edit_label(session, qid, "") == ("cleared", 2)
+    assert pq.edit_label(session, 999, "x") == ("unchanged", 0)
+
+
+def test_an_override_from_before_the_editor_is_unchanged_too(session):
+    """Those are stored as plain text, one line per line."""
+    qid, _ = _queue(session)
+    session.get(PrintQueue, qid).text_override = "R & D\nsecond"
+    assert pq.edit_label(session, qid, pq.row_current_html(session, qid)) == ("unchanged", 0)
+
+
+_SERVER = """
+import sys
+from nicegui import ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app.ui.labels_tab import build_labels_tab
+
+@ui.page('/')
+def page():
+    # As in main.py's head script.
+    ui.add_head_html('''<script>document.addEventListener('blur', e => {
+        const el = e.target;
+        if (el.matches && el.matches('.pq-edit[contenteditable][data-qid]'))
+            emitEvent('pq_edit', {qid: el.getAttribute('data-qid'), html: el.innerHTML});
+    }, true);</script>''')
+    with ui.tabs() as tabs:
+        ui.tab('labels')
+    build_labels_tab(sessionmaker(create_engine(sys.argv[2])), refreshers={},
+                     records_handle={}, main_tabs=tabs)
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture
+def server(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        _queue(s)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    log_path = tmp_path / "server.log"
+    with log_path.open("w") as log:
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url],
+                                cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                with socket.socket() as sock:
+                    if sock.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail("server did not start:\n" + log_path.read_text())
+                time.sleep(0.1)
+            yield f"http://127.0.0.1:{port}/", engine
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+            engine.dispose()
+
+
+def test_the_preview_says_only_what_happened(server):
+    url, engine = server
+
+    def stored():
+        with Session(engine) as s:
+            return _stored(s)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 1300, "height": 1000})
+        page.goto(url)
+        page.wait_for_function("window.did_handshake")
+        label = page.locator(".pq-edit[data-qid]").first
+        expect(label).to_contain_text("Berchtesgaden")
+        note = page.locator(".q-notification")
+
+        def leave():
+            label.evaluate("el => el.blur()")
+        label.click()                                        # in and out again
+        leave()
+        page.wait_for_timeout(800)
+        expect(note).to_have_count(0)
+
+        label.fill("")                                       # emptied: the original text prints
+        leave()
+        expect(label).to_contain_text("Berchtesgaden")
+        expect(note).to_have_count(0)
+        assert stored() == {None}
+
+        label.fill("Short")
+        leave()
+        expect(note).to_contain_text("Applied edit on 2 identical labels.")
+        expect(page.locator(".pq-edit", has_text="Short")).to_have_count(2)
+        expect(note).to_have_count(0, timeout=10000)
+        label.click()                                        # an edited label, in and out
+        leave()
+        page.wait_for_timeout(800)
+        expect(note).to_have_count(0)
+
+        label.fill("")
+        leave()
+        expect(note).to_contain_text("2 labels left with no changes to the original text.")
+        expect(label).to_contain_text("Berchtesgaden")
+        assert stored() == {None}
+        browser.close()

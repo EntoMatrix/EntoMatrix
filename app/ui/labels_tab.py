@@ -84,19 +84,26 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 main_tabs.set_value("records")
 
             def _edit_label(qid, raw_html):
-                # The WYSIWYG box (or source field) hands back HTML; sanitize
-                # to the safe label subset (italics/bold survive, #45/#46).
-                # Empty or == the row's auto text clears the override (→ auto);
-                # else apply to every identical label (same auto text).
-                clean = lbl_svc.sanitize_override_html(raw_html or "")
+                # The WYSIWYG box (or source field) hands back HTML, on every blur:
+                # print_queue.edit_label says whether anything changed.
                 with _sf() as session:
                     with session.begin():
-                        auto_clean = lbl_svc.sanitize_override_html(
-                            pq_svc.row_auto_html(session, qid))
-                        new = None if (not clean or clean == auto_clean) else clean
-                        n = pq_svc.set_override_for_identical(session, qid, new)
-                verb = "Reset to auto" if new is None else "Applied edit"
-                ui.notify(f"{verb} on {n} identical label{'s' if n != 1 else ''}.", type="info")
+                        what, n = pq_svc.edit_label(session, qid, raw_html)
+                        original = pq_svc.row_auto_html(session, qid)
+                if what == "unchanged":
+                    return
+                if what == "emptied":
+                    # The sheet is the same as before, so setting it again draws nothing.
+                    ui.run_javascript(
+                        f"document.querySelectorAll('.pq-edit[data-qid=\"{qid}\"]')"
+                        f".forEach(el => {{ el.innerHTML = {json.dumps(original)}; }})")
+                    return
+                if what == "edited":
+                    ui.notify(f"Applied edit on {n} identical label{'s' if n != 1 else ''}.",
+                              type="info")
+                elif what == "cleared":
+                    ui.notify(f"{n} label{'s' if n != 1 else ''} left with no changes to the "
+                              "original text.", type="info")
                 _refresh_queue()
 
             # The contenteditable box's innerHTML cannot ride NiceGUI's event

@@ -237,6 +237,8 @@ changing the record**. The record stays master: substantial corrections are made
   `_row_auto_identity`. Editing one label applies the override to **every identical** label
   (`set_override_for_identical`); hovering highlights them. This works across batches /
   distinct event rows (identity is content, not the event id).
+- **Leaving a box is not an edit:** the preview reports every blur, and `print_queue.edit_label`
+  decides. Only a changed text is stored and announced (#148).
 - **Determination labels** carry the open-nomenclature qualifier (cf./aff.) and type status.
 
 History: a first cut had the queue edit the *record* directly (`update_collecting_event`,

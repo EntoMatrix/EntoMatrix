@@ -666,6 +666,28 @@ def set_override_for_identical(session: Session, queue_id: int, text: str | None
     return n
 
 
+def edit_label(session: Session, queue_id: int, html: str | None) -> tuple[str, int]:
+    """Store what the preview's label box holds after the user left it. Returns what
+    happened and to how many identical labels:
+
+    - ``unchanged``: the box reads as before; nothing is written (#148)
+    - ``emptied``: a label without an override was emptied; nothing to store, but the box
+      must be drawn again, because its original text is what prints
+    - ``cleared``: the override is gone (emptied, or edited back to the original text)
+    - ``edited``: the text is the new override"""
+    row = session.get(PrintQueue, queue_id)
+    text = lbl.canonical_override(html)
+    if (row is None or row.label_type == "identifier"
+            or text == lbl.canonical_override(row_current_html(session, queue_id))):
+        return "unchanged", 0
+    if text == lbl.canonical_override(row_auto_html(session, queue_id)):
+        text = None
+    if text is None and not row.text_override:
+        return "emptied", 0
+    n = set_override_for_identical(session, queue_id, text)
+    return ("edited" if text else "cleared"), n
+
+
 def build_pdf(session: Session, printed_at: str | None = None) -> bytes:
     """Render all queued labels into a single grouped PDF (see `queued_groups`)."""
     from app.services import repositories as repo_svc
