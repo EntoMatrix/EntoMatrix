@@ -124,6 +124,9 @@ async def _place(lat, lon):
     return {'country': 'Germany', 'country_code': 'DE', 'state': 'Bavaria', 'state_code': 'DE-BY',
             'region': 'Oberbayern', 'county': 'Garmisch-Partenkirchen',
             'municipality': 'Mittenwald', 'island': ''}
+from pathlib import Path
+from app.services import media
+media.media_dir = lambda: Path(sys.argv[3])                 # never the real media store
 from app.ui import collecting_event_form
 collecting_event_form.geocoding.lookup = _place
 
@@ -135,6 +138,7 @@ ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 def server(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("next")
     db_url = f"sqlite:///{tmp / 'test.db'}"
+    (media_dir := tmp / "media").mkdir()
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", db_url)
     upgrade(cfg, "head")
@@ -164,7 +168,8 @@ def server(tmp_path_factory):
         port = sock.getsockname()[1]
     log_path = tmp / "server.log"
     with log_path.open("w") as log:
-        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url],
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url,
+                                 str(media_dir)],
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 30
@@ -663,6 +668,37 @@ def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server)
     assert _rows(server, count)[0] == (objects + 1, dets)
     assert sorted(r[0] for r in _rows(
         server, "SELECT label_type FROM print_queue WHERE id > :i", i=last)) == ["data", "identifier"]
+
+
+def _stage_event_media(page, name):
+    """Attach a file to the event in the form; the text is its name."""
+    page.locator("button", has=page.get_by_text("collections", exact=True)) \
+        .filter(visible=True).last.click()
+    page.locator(".q-dialog input[type=file]").set_input_files(
+        {"name": name, "mimeType": "text/plain", "buffer": name.encode()})
+    expect(page.locator(".q-dialog").get_by_text(name).last).to_be_visible()
+    page.locator(".q-dialog").get_by_role("button", name="Close").click()
+    expect(page.locator(".q-dialog")).to_have_count(0)
+
+
+_EVENT_MEDIA = """SELECT e."dwc:locality" FROM media_attachment a JOIN media m ON m.id = a.media_id
+    JOIN collecting_event e ON e.id = a.collecting_event_id WHERE m.original_filename = :name"""
+
+
+@pytest.mark.parametrize("button, saved", [
+    ("Save Specimens and Print labels", "Saved 1 specimen"),
+    ("Save event only", "Saved collecting event")])
+def test_mounting_saves_the_events_media(open_page, server, button, saved):
+    """#177: it was dropped, and stayed in the button."""
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    name = button.split()[1] + ".txt"
+    page.get_by_label("locality", exact=True).filter(visible=True).fill(name)
+    _stage_event_media(page, name)
+    page.get_by_role("button", name=button).click()
+    page.locator(".q-dialog").get_by_role("button", name="Save anyway").click()   # incomplete
+    expect(page.get_by_text(saved)).to_be_visible()
+    assert _rows(server, _EVENT_MEDIA, name=name) == [(name,)]
 
 
 def _incremental(server, on):

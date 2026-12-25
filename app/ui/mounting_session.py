@@ -74,7 +74,7 @@ def build_mounting_session_section(
                                        # typed recordedBy, for the #173 completeness
                                        # confirm (recordedBy isn't in collect_event_fields
                                        # — it's resolved to an id only inside commit_event)
-    commit_event_annotations=None,   # (session, event_id) -> None: the shared event card's staged annotations
+    commit_event_extras=None,        # (session, event_id) -> None: the shared event card's staged annotations and media
     confirm_pending=None,   # async () -> bool: the tab's "entered but not added" stop
                             # (an association typed into the shared card but never
                             # staged); False cancels the save
@@ -487,8 +487,8 @@ def build_mounting_session_section(
                                     [ann_svc.AnnotationItem(i["term_id"], i["value"])
                                      for i in assoc["annotation_items"]])
 
-                    if commit_event_annotations is not None and event_id is not None:
-                        commit_event_annotations(s, event_id)
+                    if commit_event_extras is not None and event_id is not None:
+                        commit_event_extras(s, event_id)
 
             n = len(rows)
 
@@ -506,7 +506,7 @@ def build_mounting_session_section(
     # ── save event only ─────────────────────────────────────────────────────
 
     async def _do_save_event_only() -> None:
-        """Save just the collecting event (and its staged annotations) — for when the
+        """Save just the collecting event (and its staged annotations and media) — for when the
         specimens are not ready yet. The specimen rows are left as they are."""
         if event_id_getter() is not None:
             ui.notify("This event is already saved (it is selected in the event picker).",
@@ -543,8 +543,8 @@ def build_mounting_session_section(
                     event_ids = commit_event(s)
                     ev = svc.create_collecting_event(
                         s, **{**collect_event_fields(), **event_ids})
-                    if commit_event_annotations is not None:
-                        commit_event_annotations(s, ev.id)
+                    if commit_event_extras is not None:
+                        commit_event_extras(s, ev.id)
                     event_id = ev.id
         except Exception as exc:
             ui.notify(f"Save failed: {exc}", type="negative")

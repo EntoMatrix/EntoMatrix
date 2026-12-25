@@ -687,7 +687,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _sf,
                 collect_event_fields=lambda: ce["collect_fields"](),
                 commit_event=lambda s: ce["commit"](s),
-                commit_event_annotations=lambda s, ev_id: event_ann["commit"](s, ev_id),
+                commit_event_extras=lambda s, ev_id: (event_ann["commit"](s, ev_id),
+                                                      event_media["commit"](s, ev_id)),
                 bio_state=bio_state,
                 on_saved=lambda: _ms_on_saved(),
                 event_id_getter=lambda: state["event_id"],
@@ -1260,7 +1261,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             recent_box.set_content(_recent_html())
 
         def _ms_on_saved():
-            event_ann["clear"]()
+            event_ann["clear"](); event_media["clear"]()
             _refresh_search()
             _refresh_table()
             _mark_form_clean("Specimen Digitization")
@@ -1268,10 +1269,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 fn()
 
         def _ms_on_event_saved(eid: int):
-            # "Save event only": the staged event annotations are now on the event; link
+            # "Save event only": the staged event annotations and media are now on the event; link
             # the form to the saved event (read-only + reuse banner) so a later "Save
             # Specimens" reuses it rather than creating a second, identical event.
-            event_ann["clear"]()
+            event_ann["clear"](); event_media["clear"]()
             _refresh_search()
             _use_event(eid)
             _mark_form_clean("Specimen Digitization")
