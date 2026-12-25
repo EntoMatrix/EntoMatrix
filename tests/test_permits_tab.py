@@ -413,7 +413,7 @@ def test_an_entry_from_before_is_asked_about(world):
     page.reload()
     page.wait_for_function("window.did_handshake")
     expect(page.locator(".pm-group")).to_contain_text(["Permit or project?"])
-    page.locator(".pm-item", has_text="Alps, beetles").click()
+    _open(page, "Alps, beetles")
     page.get_by_role("button", name="Project", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("“EX-1”, issued by “Office”, 2 limits")
@@ -421,7 +421,7 @@ def test_an_entry_from_before_is_asked_about(world):
     page.get_by_role("button", name="Permit", exact=True).click()
     expect(page.locator(".pm-group")).to_contain_text(["Permit or project?", "Permits"])
     expect(page.locator(".pm-lim")).to_have_count(2)                      # nothing lost
-    page.locator(".pm-item", has_text="Weevil project").click()
+    _open(page, "Weevil project")
     page.get_by_role("button", name="Project", exact=True).click()
     expect(page.locator(".pm-group")).to_contain_text(["Permits", "Projects"])
     with Session(engine) as s:
