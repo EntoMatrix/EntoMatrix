@@ -333,6 +333,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     # ── Specimen loader ──────────────────────────────────────────────────────
     def _load_specimen(co_id: int, edit: bool = False) -> None:
         detail.clear()
+        _dirty["fn"] = None         # the form it asked is gone; the one below sets its own
 
         # Read-only condensed sheet by default (#137); "Edit" reveals the editable form.
         # A successful save (below) reloads without edit → returns to the sheet.
@@ -453,6 +454,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     # ── Event loader ─────────────────────────────────────────────────────────
     def _load_event(ev_id: int, edit: bool = False) -> None:
         detail.clear()
+        _dirty["fn"] = None
 
         # Read-only event sheet by default (#137): the place + habitat media + the specimens
         # collected there (each linking to its record). "Edit" reveals the event form.
@@ -768,23 +770,22 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 _refresh_assoc_list()
 
             def _assoc_commit(s) -> None:
-                """Apply staged associations inside the card's Save transaction."""
+                """Apply staged associations inside the card's Save transaction. The list
+                stays as it is: the save may still fail and be repeated."""
                 for ba_id in _assoc_deleted:
                     bio_svc.remove_biological_association(s, ba_id)
-                _assoc_deleted.clear()
                 for row in _assoc_rows:
                     if row["id"] is None:
                         # The object taxon is recorded as its own HumanObservation
                         # field_occurrence sharing the specimen's event (decided
                         # 2026-07-11); only the qualifier is exposed here.
-                        created = bio_svc.save_association_as_field_occurrence(
+                        bio_svc.save_association_as_field_occurrence(
                             s,
                             collection_object_id=co_id,
                             biological_relationship_id=row["rel_id"],
                             taxon_id=row["taxon_id"],
                             identification_qualifier=row.get("qualifier"),
                         )
-                        row["id"] = created.id
 
             _refresh_assoc_list()
 
@@ -797,6 +798,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
             def _assoc_entered() -> bool:
                 return bool(assoc_rel["get_value"]() or bio_state["taxon_id"]
+                            or bio_state["unpicked"]()
                             or assoc_qual["get_value"]())
 
             def _add_assoc() -> bool:
@@ -837,7 +839,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 ui.notify("Choose a taxon for the identification you started, or clear it.",
                           type="negative")
                 return False
-            if id_state["has_pending"]() and not id_state["add_pending"]():
+            if not id_state["add_pending" if id_state["has_pending"]() else "edits_done"]():
                 return False
             return not _assoc_entered() or _add_assoc()
 
@@ -910,11 +912,15 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             # "Save failed" (which would prompt a duplicate re-save). #59
             # Bytes are unlinked only now, after the commit succeeded — a rolled-back save
             # must never destroy a still-referenced file (#63).
-            media_svc.delete_unused_files(session_factory, _media_orphans)
-            ui.notify("Changes saved.", type="positive")
-            if on_saved:
-                on_saved()
-            _load_specimen(co_id)
+            try:
+                media_svc.delete_unused_files(session_factory, _media_orphans)
+                ui.notify("Changes saved.", type="positive")
+                if on_saved:
+                    on_saved()
+            finally:
+                # Always: the form still holds what was just stored, and a second Save
+                # would store it again.
+                _load_specimen(co_id)
 
         with ui.row().classes("w-full items-center gap-4 px-1"):
             ui.button("Drop changes, back to overview", icon="arrow_back",
@@ -958,6 +964,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                                 or _assoc_has_changes()
                                 or _assoc_entered()
                                 or id_state["half_entered"]() or id_state["has_pending"]()
+                                or id_state["editing"]()
                                 or _sub["ls"]["has_changes"]()
                                 or _sub["ext"]["has_changes"]()
                                 or _sub["ann"]["has_changes"]()

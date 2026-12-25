@@ -308,8 +308,24 @@ def build_identification_list(
 
     # ── Render ────────────────────────────────────────────────────────────────
 
+    _editors: list[dict] = []        # the edit form of every row shown
+
+    def _editing(but: int | None = None) -> bool:
+        """Is something changed in an edit form that is open (of another row than ``but``)?"""
+        return any(e["ix"] != but and e["open"][0] and e["changed"]() for e in _editors)
+
+    def _edits_done(but: int | None = None) -> bool:
+        """False, and a word about it, while an edit is open: drawing the list anew would
+        erase it, and taking it over could store something half typed."""
+        if _editing(but):
+            ui.notify("You are still editing an identification. Press Save there, or close it "
+                      "with the pencil to drop the changes.", type="warning", timeout=8000)
+            return False
+        return True
+
     def _refresh() -> None:
         nonlocal _dets
+        _editors.clear()
         if _persist:
             _dets = _reload_from_db()
         list_col.clear()
@@ -320,6 +336,8 @@ def build_identification_list(
                 _render_row(i, d)
 
     def _do_delete(det: dict, ix: int) -> None:
+        if not _edits_done(but=ix):
+            return
         if _persist:
             try:
                 with session_factory() as s:
@@ -397,6 +415,8 @@ def build_identification_list(
 
                 if not d["is_current"]:
                     def _do_set_current(_=None, det=d, ix=idx):
+                        if not _edits_done():
+                            return
                         _auto_tid[0] = None  # user takes manual control
                         if _persist:
                             try:
@@ -487,13 +507,15 @@ def build_identification_list(
                     _=None, det=d, ix=idx,
                     idby=e_idby_state, sx=e_sex, ts=e_type, dt=e_dtid, ql=e_qual, rm=e_rem,
                     tx=e_taxon, vb=e_verbatim,
-                ):
+                ) -> bool:
                     # Kept now: staged, det IS the row, which the new taxon goes into below.
                     old_tid = det["taxon_id"]
-                    new_tid = tx["taxon_id"] or old_tid
-                    if new_tid == -1:
-                        ui.notify("Taxon is still importing — wait a moment.", type="warning")
-                        return
+                    new_tid = tx["taxon_id"]
+                    if new_tid in (None, -1):
+                        ui.notify("Choose a taxon for the identification you are editing."
+                                  if new_tid is None else
+                                  "Taxon is still importing — wait a moment.", type="warning")
+                        return False
                     if _persist:
                         try:
                             with session_factory() as s:
@@ -519,7 +541,7 @@ def build_identification_list(
                                 on_changed()
                         except Exception as exc:
                             ui.notify(f"Failed: {exc}", type="negative")
-                            return
+                            return False
                     else:
                         # Staged: nothing is written — not even the person. A new determiner
                         # typed here used to be created immediately, so abandoning the
@@ -547,11 +569,20 @@ def build_identification_list(
                         _dets[ix]["authorship"] = au
                         # The chip re-renders from taxon_name + authorship + the current
                         # qualifier (see _render_row); _refresh() below repaints the row.
-                    _refresh()
+                    return True
+
+                def _edit_values(e=_e):
+                    return (e["taxon"]["taxon_id"], e["taxon"]["unpicked"](),
+                            *(e[k]["get_value"]() for k in ("qualifier", "identified_by",
+                                                            "type_status")),
+                            *(e[k].value or "" for k in ("date", "sex", "remarks", "verbatim")))
+                _editors.append({"ix": idx, "open": _edit_visible,
+                                 "changed": lambda v=_edit_values, was=_edit_values(): v() != was})
 
                 with ui.row().classes("items-center w-full mt-2"):
                     ui.space()
-                    boxed_button("Save", "check", _do_save_edit)
+                    boxed_button("Save", "check", lambda save=_do_save_edit, ix=idx: _edits_done(but=ix)
+                                 and save() and _refresh())
 
     # ── Add new identification ────────────────────────────────────────────────
     _add = build_identification_fields(session_factory, default_idby=_default_idby,
@@ -580,6 +611,8 @@ def build_identification_list(
             return False
         if new_tid == -1:
             ui.notify("Taxon is still importing — wait a moment.", type="warning")
+            return False
+        if not _edits_done():
             return False
 
         if _persist:
@@ -667,7 +700,11 @@ def build_identification_list(
                 "identification_remarks":   add_rem.value or None,
                 "is_current":               False,
             })
-            _auto_assign_and_mark()
+            # The new one may take over; another one never does, that would undo a choice
+            # of the user, and a Save would store it unseen.
+            if (_pick_current_idx() == len(_dets) - 1
+                    or not any(d["is_current"] for d in _dets)):
+                _auto_assign_and_mark()
             if on_changed:
                 on_changed()
 
@@ -712,7 +749,8 @@ def build_identification_list(
         if add_taxon_state["taxon_id"]:
             return False
         who, when = add_idby_state["get_value"](), add_dtid.value
-        return bool(add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
+        return bool(add_taxon_state["unpicked"]()
+                    or add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
                     or add_rem.value or add_verbatim.value
                     or (when and when != date.today().isoformat())
                     or (who and who != _default_idby()))
@@ -762,9 +800,10 @@ def build_identification_list(
 
         for det_id in _deleted_ids:
             sp_svc.delete_determination(session, det_id)
-        _deleted_ids.clear()
 
-        for d in _dets:
+        # Copies: the save may still fail after this and be repeated with the same list.
+        rows = [dict(d) for d in _dets]
+        for d in rows:
             idby_id = d.get("identified_by_id") or _person_id(d.get("identified_by"))
             if d.get("id") is None:
                 t = session.get(Taxon, d["taxon_id"])
@@ -802,14 +841,10 @@ def build_identification_list(
                     sp_svc.update_determination_taxon(
                         session, d["id"], taxon_id=d["taxon_id"],
                         **({"verbatim_identification": verbatim} if verbatim else {}))
-            d["_orig_taxon_id"] = d["taxon_id"]
-            d["_orig_verbatim"] = d.get("verbatim_identification")
 
-        current = next((d for d in _dets if d["is_current"]), None)
+        current = next((d for d in rows if d["is_current"]), None)
         if current is not None:
             sp_svc.set_determination_as_current(session, co_id, current["id"])
-
-        _baseline[0] = _snapshot()
 
     return {
         "get_dets": _state_get_dets,
@@ -821,6 +856,8 @@ def build_identification_list(
         "half_entered": _state_half_entered,
         "missing": _state_missing,
         "importing": _state_importing,
+        "editing": _editing,
+        "edits_done": _edits_done,
         "clear_entry": _clear_entry,
         "add_pending": _do_add,
         "has_changes": _state_has_changes,

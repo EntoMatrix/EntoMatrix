@@ -472,6 +472,8 @@ def build_media_button(
     def _commit_deferred(session, target_id: int) -> list[str]:
         import app.services.persons as persons_svc
         orphans: list[str] = []
+        # Copies: the save may still fail after this and be repeated with the same list.
+        items = [dict(it) for it in _def]
 
         def _rid(it) -> Optional[int]:
             if it.get("rights_holder_id"):
@@ -479,12 +481,12 @@ def build_media_button(
             name = (it.get("rights_name") or "").strip()
             return persons_svc.get_or_create_person(session, full_name=name).id if name else None
 
-        for it in _def:
+        for it in items:
             if it["kind"] == "db" and it.get("deleted"):
                 rel = media_svc.delete_attachment(session, it["att_id"])
                 if rel:
                     orphans.append(rel)
-        for it in _def:
+        for it in items:
             if it["kind"] == "new":
                 _fname = it["probe"].get("original_filename") or "upload"
                 meta = media_svc.store_bytes(it["data"], _fname)        # writes to disk now
@@ -503,14 +505,10 @@ def build_media_button(
                                        rights_holder_id=_rid(it))
                 media_svc.update_attachment(session, it["att_id"], caption=it["caption"] or "")
 
-        primary = next((it for it in _def if not it.get("deleted") and it["is_primary"]), None)
+        primary = next((it for it in items if not it.get("deleted") and it["is_primary"]), None)
         if primary is not None and primary.get("att_id"):
             media_svc.set_primary(session, target_kind=target_kind, target_id=target_id,
                                   attachment_id=primary["att_id"])
-        # Drop committed deletions and re-baseline so a second save is a no-op.
-        _def[:] = [it for it in _def if not it.get("deleted")]
-        for it in _def:
-            it["_orig"] = _def_sig(it)
         return orphans
 
     def has_changes() -> bool:
