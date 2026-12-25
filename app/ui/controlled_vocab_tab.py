@@ -472,6 +472,11 @@ def _build_repository_card(session_factory) -> None:
         except (TypeError, ValueError):
             return None
 
+    def _prefix_input():
+        return ui.input("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
+            .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
+                     "only the number behind it. Existing records are not changed.")
+
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-center gap-2 mb-1"):
             ui.label("Collections / Institutions").classes("section-label")
@@ -489,6 +494,8 @@ def _build_repository_card(session_factory) -> None:
                         "id":        str(r.id),
                         "ccode":     r.collection_code or "",
                         "cname":     r.collection_full_name,
+                        "prefix":    r.catalog_number_prefix or "",
+                        "own":       bool(r.is_default),
                         "icode":     r.institution_code or "",
                         "iname":     r.institution_full_name or "",
                         "person":    pmap.get(r.person_id, ""),
@@ -502,6 +509,7 @@ def _build_repository_card(session_factory) -> None:
             columns=[
                 {"name": "cname", "label": "Collection name", "field": "cname", "align": "left", "sortable": True},
                 {"name": "ccode", "label": "dwc:collectionCode", "field": "ccode", "align": "left", "sortable": True},
+                {"name": "prefix", "label": "Number prefix", "field": "prefix", "align": "left"},
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},
                 {"name": "icode", "label": "dwc:institutionCode", "field": "icode", "align": "left"},
                 {"name": "iname", "label": "Institution full name", "field": "iname", "align": "left"},
@@ -511,7 +519,7 @@ def _build_repository_card(session_factory) -> None:
             ],
             rows=_rows(),
             row_key="id",
-        ).classes("w-full").props("flat dense")
+        ).classes("w-full").props("flat dense wrap-cells")
         table.add_slot("body-cell-actions", """
             <q-td :props="props">
                 <q-btn flat dense round icon="edit" size="xs"
@@ -532,6 +540,10 @@ def _build_repository_card(session_factory) -> None:
             ui.label("Edit collection").classes("section-label mb-2")
             e_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection").classes("w-full")
             e_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional").classes("w-full mt-2")
+            e_prefix = _prefix_input().classes("w-full mt-2")
+            e_own = ui.label("Your own collection takes its numbers from the reserved "
+                             "identifiers, so it needs no prefix here.") \
+                .classes("text-xs mt-1").style("color:var(--tp-base-soft)")
             with ui.row().classes("w-full mt-2"):
                 e_person = build_person_field(
                     session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
@@ -559,6 +571,7 @@ def _build_repository_card(session_factory) -> None:
                                 taxonworks_institution_id=_int_or_none(e_twi.value),
                                 taxonworks_collection_id=_int_or_none(e_twc.value),
                                 person_id=e_person["commit"](s),
+                                catalog_number_prefix=e_prefix.value,
                             )
                     edit_dialog.close()
                     _refresh()
@@ -573,6 +586,8 @@ def _build_repository_card(session_factory) -> None:
         def _open_edit(row: dict):
             edit_state["id"] = int(row["id"])
             e_ccode.value = row["ccode"]; e_cname.value = row["cname"]
+            e_prefix.value = row["prefix"]
+            e_prefix.set_visibility(not row["own"]); e_own.set_visibility(row["own"])
             e_icode.value = row["icode"]; e_iname.value = row["iname"]
             e_twi.value = row["tw_inst"]; e_twc.value = row["tw_coll"]
             e_person["set_value"](row.get("person") or None)
@@ -597,6 +612,7 @@ def _build_repository_card(session_factory) -> None:
         with ui.grid(columns=2).classes("w-full gap-3"):
             a_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection")
             a_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional")
+            a_prefix = _prefix_input()
             a_person = build_person_field(
                 session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
             a_icode = ui.input("dwc:institutionCode")
@@ -622,8 +638,9 @@ def _build_repository_card(session_factory) -> None:
                             taxonworks_institution_id=_int_or_none(a_twi.value),
                             taxonworks_collection_id=_int_or_none(a_twc.value),
                             person_id=a_person["commit"](s),
+                            catalog_number_prefix=a_prefix.value,
                         )
-                for w in (a_ccode, a_cname, a_icode, a_iname, a_twi, a_twc):
+                for w in (a_ccode, a_prefix, a_cname, a_icode, a_iname, a_twi, a_twc):
                     w.value = ""
                 a_person["set_value"](None)
                 _refresh()

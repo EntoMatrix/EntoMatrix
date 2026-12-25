@@ -111,7 +111,7 @@ def server(tmp_path_factory):
             s.add(Taxon(scientific_name=name, taxon_rank="genus", nomenclatural_code="ICN",
                         created_at=now, updated_at=now))
         s.add(Repository(collection_code="EXM", collection_full_name="Example Museum",
-                         is_default=0, created_at=now, updated_at=now))
+                         catalog_number_prefix="EXM-", is_default=0, created_at=now, updated_at=now))
         s.add(CollectingEvent(locality="Reused place",
                               created_at=now, updated_at=now))
         if not s.query(BiologicalRelationship).count():
@@ -383,7 +383,8 @@ def test_reuse_last_links_the_same_event_and_refills_the_name(open_page, server)
     page.get_by_role("button", name="To visiting").click()
     before = _rows(server, "SELECT count(*) FROM collecting_event")[0][0]
     _choose_collection(page)
-    page.get_by_label("catalogNumber").filter(visible=True).fill("R-1")
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
+    page.get_by_label("catalogNumber").filter(visible=True).press_sequentially("R-1")
     _pick_taxon(page, "Enter genus")
     page.get_by_label("remarks", exact=True).filter(visible=True).fill("worn")
     page.get_by_label("dateIdentified").filter(visible=True).fill("1987-06-05")
@@ -405,14 +406,16 @@ def test_reuse_last_links_the_same_event_and_refills_the_name(open_page, server)
     expect(page.get_by_label("dateIdentified").filter(visible=True)).to_have_value("1987-06-05")
     expect(page.get_by_label("remarks", exact=True).filter(visible=True)).to_have_value("")
     _choose_collection(page)
-    page.get_by_label("catalogNumber").filter(visible=True).fill("R-2")
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
+    page.get_by_label("catalogNumber").filter(visible=True).press_sequentially("R-2")
     _button(page, "Save specimen").click()
     page.get_by_role("button", name="Save anyway").click()
     expect(last).to_have_count(2)
 
     saved = _rows(server, 'SELECT collecting_event_id FROM collection_object '
-                          'WHERE "dwc:catalogNumber" IN (\'R-1\', \'R-2\')')
-    assert len(saved) == 2 and saved[0] == saved[1]
+                          'WHERE "dwc:catalogNumber" IN (\'EXM-R-1\', \'EXM-R-2\')')
+    assert len(saved) == 2 and saved[0] == saved[1], _rows(
+        server, 'SELECT id, "dwc:catalogNumber", collecting_event_id FROM collection_object')
     assert _rows(server, "SELECT count(*) FROM collecting_event")[0][0] == before + 1
 
 
@@ -440,7 +443,7 @@ def test_a_locked_collection_stays_until_unlocked(open_page, server):
     page.get_by_role("button", name="Save anyway").click()
     expect(page.get_by_text("Last saved")).to_be_attached()
     expect(_locked(page)).to_contain_text("Example Museum")
-    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("")
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
     page.wait_for_function("window.shakes === 2")                    # reminds after the save
 
     # Renamed elsewhere: follow it, or the next save would create the old name again.
@@ -480,3 +483,35 @@ def test_mounting_marks_the_default_person_and_date(open_page):
     expect(marks).to_have_count(1)                                   # no default person set here
     page.get_by_label("dateIdentified").filter(visible=True).fill("2020")
     expect(marks).to_have_count(0)
+
+
+def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    page.get_by_label("Collection *").click()
+    page.keyboard.type("Example")
+    expect(page.locator(".pf-item:visible")).to_have_count(2)        # it, and "add Example"
+    page.keyboard.press("Enter")                                     # on to the number …
+    expect(number).to_be_focused()
+    page.keyboard.type("77", delay=50)                               # … and type at once
+    expect(number).to_have_value("EXM-77")
+    page.get_by_role("button", name="Lock collection").click()
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(number).to_have_value("EXM-")                             # ready for the next one
+
+    _pick_taxon(page, "Enter genus")                                 # the prefix alone: no number
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.locator(".reuse-last:visible")).to_have_count(2)
+    number.click()
+    page.keyboard.press("Control+a")
+    page.keyboard.type("alt 5")                                      # a legacy number is kept
+    page.get_by_role("button", name="Unlock collection").click()
+    page.locator(".pf-clear-btn:visible").first.click()
+    expect(number).to_have_value("alt 5")
+    saved = [r[0] for r in _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
+                                         'ORDER BY id DESC LIMIT 2')]
+    assert saved == [None, "EXM-77"]

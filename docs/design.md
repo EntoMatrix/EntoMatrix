@@ -600,6 +600,12 @@ read-only, tinted, blue frame (`.field-locked`), and "Locked: *name*" beside Sav
 vibrates when it is closed, after every save, and when the locked field is clicked. It opens on a
 mode change and with a new page, follows a renamed collection and lets go of a deleted one.
 
+**Catalog number prefix** (`repository.catalog_number_prefix`, Controlled Vocabularies →
+Collections). Choosing a collection in "Digitize other Collection" puts its prefix into
+catalogNumber, with the cursor behind it; it can be edited there (legacy numbers). **The prefix
+alone is no number** and saves as NULL. Another collection replaces the prefix only while
+nothing was typed. Changing it in the vocabulary never touches a record.
+
 "Reuse locality" rules:
 - It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
   has several habitats, and a wrong one is easy to miss), nor are date, collector or labels.

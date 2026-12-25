@@ -173,9 +173,10 @@ def build_specimen_form(
                     with ui.row().classes("w-full items-center no-wrap gap-1"):
                         with ui.element("div").classes("flex-1 min-w-0") as repo_box:
                             repo_field = build_repository_field(
-                                session_factory, "Collection *", exclude_default=True)
+                                session_factory, "Collection *", exclude_default=True,
+                                on_change=lambda: _apply_prefix())
                         lock_btn = ui.button(icon="lock_open", on_click=lambda: _toggle_lock()) \
-                            .props("flat dense round")
+                            .props("flat dense round tabindex=-1")   # Enter goes on to the number
                         with lock_btn:
                             lock_tip = ui.tooltip("")
                     # A chosen value is not an input, so a click is the attempt to change it.
@@ -184,7 +185,19 @@ def build_specimen_form(
                         text_field("catalogNumber", placeholder="leave empty if it has none")
                         .tooltip("The number this specimen carries in that collection. "
                                  "Optional — a specimen without one is recorded without "
-                                 "one, but cannot be exported to TaxonWorks."))
+                                 "one, but cannot be exported to TaxonWorks. If the collection "
+                                 "has a prefix, it is filled in; the prefix alone counts as "
+                                 "no number."))
+                    # The number goes behind the prefix. Tab selects the field's text, so the first
+                    # digit would replace it; focus from code puts the cursor in front of it,
+                    # after the focus event, hence the second handler.
+                    _to_end = """const i = e.target, n = i.value.length;
+                        if (i.dataset.prefix && i.value === i.dataset.prefix"""
+                    cat_num.on("focus", js_handler="e => setTimeout(() => {" + _to_end
+                               + ") i.setSelectionRange(n, n); })")
+                    cat_num.on("keydown", js_handler="e => {" + _to_end
+                               + " && i.selectionEnd === 0 && e.key.length === 1)"
+                                 " i.setSelectionRange(n, n); }")
             with field_grid("ce-g212" if is_standard else "ce-g14"):
                 if is_standard:
                     _last_codes = list(_reserved_opts())
@@ -306,8 +319,9 @@ def build_specimen_form(
                 "catalog_number is immutable; read coll_code_disp directly instead."
             )
         if is_visiting:
+            number = (cat_num.value or "").strip()
             return {
-                "catalog_number":   (cat_num.value or "").strip(),
+                "catalog_number":   "" if number == _prefix["filled"].strip() else number,
                 "collection_code":  "",
                 "institution_code": "",
             }
@@ -345,6 +359,20 @@ def build_specimen_form(
         if codes != _last_codes:
             _last_codes = codes
             cat_num.set_options({c: c for c in codes})
+
+    # ── Prefix of the catalog number (visiting only) ─────────────────────────
+    # "filled" is what the app put into the field. It is replaced when another collection is
+    # chosen, unless a number (or an edited prefix) was entered.
+    _prefix: dict = {"filled": ""}
+
+    def _apply_prefix() -> None:
+        with session_factory() as s:
+            new = repo_svc.catalog_number_prefix(s, repo_field["get_value"]())
+        old, _prefix["filled"] = _prefix["filled"], new
+        if (cat_num.value or "") in ("", old):
+            cat_num.value = new
+        cat_num._props["data-prefix"] = new
+        cat_num.update()
 
     # ── Lock: the collection stays for the next specimen (visiting only) ──────
     # "id" is the locked collection's row (None while it is still a new name): a rename or
@@ -401,6 +429,7 @@ def build_specimen_form(
         else:
             ui.notify(f"The locked collection “{name}” no longer exists. Choose another one.",
                       type="warning")
+        _apply_prefix()
 
     if is_visiting:
         _set_lock(False)
@@ -420,7 +449,7 @@ def build_specimen_form(
         """
         if is_edit:
             return False
-        if cat_num is not None and (cat_num.value or ""):
+        if cat_num is not None and (cat_num.value or "") not in ("", _prefix["filled"]):
             return True
         # preparations is now a Tier-1 default (the flagged preparation, seeded as
         # v_preps) — count it only when the user changed it away from that default,
@@ -444,8 +473,10 @@ def build_specimen_form(
     def reset() -> None:
         if cat_num is not None:
             cat_num.value = "" if is_visiting else None
-        if is_visiting and not _lock["on"]:
-            repo_field["set_value"](None)
+        if is_visiting:
+            if not _lock["on"]:
+                repo_field["set_value"](None)
+            _apply_prefix()
         count_in.value  = NEW_SPECIMEN_DEFAULTS["individual_count"]
         with session_factory() as _s:
             prep_field["set_value"](preparation_vocab.get_default_name(_s) or None)

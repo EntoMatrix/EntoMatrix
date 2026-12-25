@@ -61,6 +61,17 @@ def _clean_identity(session: Session, collection_code: str | None,
     return code, name
 
 
+def _clean_prefix(prefix: str | None) -> str | None:
+    """A trailing space is kept: it may be the separator ("NHMW 1234")."""
+    return (prefix or "").lstrip() or None
+
+
+def catalog_number_prefix(session: Session, name: str | None) -> str:
+    """The catalog number prefix of the collection with this name, "" if it has none."""
+    return session.query(Repository.catalog_number_prefix).filter(
+        Repository.collection_full_name == name).scalar() or ""
+
+
 def create_repository(
     session: Session,
     *,
@@ -71,6 +82,7 @@ def create_repository(
     taxonworks_institution_id: int | None = None,
     taxonworks_collection_id: int | None = None,
     person_id: int | None = None,
+    catalog_number_prefix: str | None = None,
 ) -> Repository:
     code, name = _clean_identity(session, collection_code, collection_full_name)
     r = Repository(
@@ -81,6 +93,7 @@ def create_repository(
         taxonworks_institution_id=taxonworks_institution_id,
         taxonworks_collection_id=taxonworks_collection_id,
         person_id=person_id,
+        catalog_number_prefix=_clean_prefix(catalog_number_prefix),
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )
@@ -100,6 +113,7 @@ def update_repository(
     taxonworks_institution_id: int | None = None,
     taxonworks_collection_id: int | None = None,
     person_id: int | None = None,
+    catalog_number_prefix: str | None = None,
 ) -> Repository:
     r = session.get(Repository, repo_id)
     if r is None:
@@ -117,6 +131,7 @@ def update_repository(
     r.taxonworks_institution_id = taxonworks_institution_id
     r.taxonworks_collection_id = taxonworks_collection_id
     r.person_id = person_id
+    r.catalog_number_prefix = _clean_prefix(catalog_number_prefix)
     r.updated_at = _utcnow()
     session.flush()
     return r

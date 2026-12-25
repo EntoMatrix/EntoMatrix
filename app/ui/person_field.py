@@ -39,7 +39,7 @@ _NAV_SCRIPT = """<script>
       'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     // By position, not by the field's own input: a filled field has hidden that.
     var next = Array.from(document.querySelectorAll(FOCUSABLE)).find(function (el) {
-      return !container.contains(el) && el.getClientRects().length > 0 &&
+      return !container.contains(el) && el.tabIndex >= 0 && el.getClientRects().length > 0 &&
         window.getComputedStyle(el).visibility !== 'hidden' &&
         (container.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
