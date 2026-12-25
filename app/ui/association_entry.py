@@ -31,7 +31,7 @@ def build_association_entry(session_factory, *, codes: list[str], on_add: Callab
 
     ids = _relationships()
 
-    header, body = form_section("New association", "add_link")
+    header, body = form_section("New association", "add_link", actions_last=True)
     with body, field_grid("ce-g241"):
         relationship = build_choice_field(list(ids), "Relationship", recent_fn=_recent)
         with ui.element("div"):
@@ -47,10 +47,11 @@ def build_association_entry(session_factory, *, codes: list[str], on_add: Callab
         codes[:] = [] if e.value else get_config().bio_assoc_default_codes
         taxon["clear"]()
 
-    with header:
+    # Add comes first for the keyboard: it is where Enter in the qualifier leads.
+    with header.classes("flex-row-reverse"):
+        boxed_button("Add association", "add", lambda: on_add())
         ui.checkbox("Show animals too", on_change=_on_show_animals).props("dense size=sm") \
             .classes("mr-2")
-        boxed_button("Add association", "add", lambda: on_add())
 
     def _refresh_relationships() -> None:
         """Relationships can be created / renamed / merged / deleted in Controlled

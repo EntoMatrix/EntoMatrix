@@ -162,7 +162,7 @@ def index():
                 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
             var all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(function(el) {
                 var s = window.getComputedStyle(el);
-                return s.display !== 'none' && s.visibility !== 'hidden';
+                return el.getClientRects().length > 0 && s.visibility !== 'hidden';
             });
             // Find the last focusable element that lives inside this q-select
             var lastInside = -1;
@@ -236,7 +236,7 @@ def index():
             'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
           var all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(function(el){
             var s = window.getComputedStyle(el);
-            return s.display!=='none' && s.visibility!=='hidden';
+            return el.getClientRects().length>0 && s.visibility!=='hidden';
           });
           var last=-1;
           for (var k=0;k<all.length;k++){ if (qs.contains(all[k])) last=k; }

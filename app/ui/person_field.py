@@ -37,13 +37,13 @@ _NAV_SCRIPT = """<script>
     // programmatic equivalent of pressing Tab (mirrors main.py's Tab-to-complete).
     var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), ' +
       'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    var all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(function (el) {
-      var s = window.getComputedStyle(el);
-      return s.display !== 'none' && s.visibility !== 'hidden';
+    // By position, not by the field's own input: a filled field has hidden that.
+    var next = Array.from(document.querySelectorAll(FOCUSABLE)).find(function (el) {
+      return !container.contains(el) && el.getClientRects().length > 0 &&
+        window.getComputedStyle(el).visibility !== 'hidden' &&
+        (container.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
-    var last = -1;
-    for (var k = 0; k < all.length; k++) { if (container.contains(all[k])) last = k; }
-    if (last >= 0 && last + 1 < all.length) all[last + 1].focus();
+    if (next) next.focus();
   }
   function ctx(el) {
     var field = el && el.closest('.custom-dropdown-field, .tw-search-wrap');

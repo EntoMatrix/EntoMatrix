@@ -19,6 +19,7 @@ CSS = """<style>
     padding: 6px 12px 12px; min-width: 0;
 }
 .ce-section--closed { padding-bottom: 6px; }
+.ce-section--actions-last { display: flex; flex-direction: column-reverse; }
 .ce-section .q-field__control, .ce-section .pf-selected-display {
     background: var(--tp-base-foreground);
 }
@@ -49,10 +50,16 @@ CSS = """<style>
 </style>"""
 
 
-def form_section(title: str, icon: str) -> tuple:
+def form_section(title: str, icon: str, *, actions_last: bool = False) -> tuple:
     """A framed form section in the current context. Returns (header, body): the header row
-    takes the section's own actions (right-aligned), the body its field grids."""
-    header, body, _ = _build(title, icon)
+    takes the section's own actions (right-aligned), the body its field grids.
+
+    ``actions_last``: Tab and Enter reach the header's actions after the fields, as an
+    "Add" button needs; it looks the same."""
+    header, body, frame = _build(title, icon)
+    if actions_last:
+        header.parent_slot.parent.move(target_index=1)
+        frame.classes(add="ce-section--actions-last")
     return header, body
 
 

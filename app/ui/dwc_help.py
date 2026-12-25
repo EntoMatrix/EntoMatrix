@@ -168,35 +168,52 @@ window.dwcHelp = (function(){
     found.delete(null);
     return found;
   }
-  // A heading spans its panel, a row is label + value: what is lit is the text itself.
-  function box(f){
+  // What is lit: the text of a heading, label + value of a row, a plain value line by line.
+  function boxes(f){
     if (f.matches(HEADINGS)) {
       const range = document.createRange(); range.selectNodeContents(f);
-      return range.getBoundingClientRect();
+      return [range.getBoundingClientRect()];
     }
+    if (f.matches('[data-dwc-term]')) return [...f.getClientRects()];
     const r = f.getBoundingClientRect();
-    if (f.tagName !== 'DT') return r;
+    if (f.tagName !== 'DT') return [r];
     const v = f.nextElementSibling.getBoundingClientRect();
-    return new DOMRect(r.left, r.top, v.right - r.left, Math.max(r.bottom, v.bottom) - r.top);
+    return [new DOMRect(r.left, r.top, v.right - r.left, Math.max(r.bottom, v.bottom) - r.top)];
   }
   // Not behind the header, a sticky bar or a dialog, nor scrolled out of the window.
   function inSight(f, r){
-    if (!r.width || !r.height) return false;
+    if (!r || !r.width || !r.height) return false;
     const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
       .find(e => e !== shade && e !== pop && !e.classList.contains('dwc-bubble')
                  && !(pop && pop.contains(e)));
     return !!top && (f.contains(top) || top.contains(f) && !top.matches('.q-dialog__backdrop'));
   }
-  // The shade has a hole over each explained field (and the ? button), so they stay bright
-  // and usable whatever stacking context they sit in.
+  // The window minus the holes, as rectangles that do not overlap: one band per stretch
+  // between two edges.
+  function around(holes){
+    const h = holes.map(r => [Math.floor(r.left), Math.floor(r.top), Math.ceil(r.right),
+                              Math.ceil(r.bottom)]).sort((a, b) => a[0] - b[0]);
+    const ys = [...new Set([0, innerHeight, ...h.flatMap(r => [r[1], r[3]])])]
+      .filter(y => y >= 0 && y <= innerHeight).sort((a, b) => a - b);
+    let path = '';
+    for (let i = 0; i + 1 < ys.length; i++) {
+      const rect = (a, b) => { if (b > a) path += `M${a} ${ys[i]}H${b}V${ys[i+1]}H${a}Z`; };
+      let x = 0;
+      for (const [l, t, r, b] of h) if (t <= ys[i] && b >= ys[i+1]) { rect(x, l); x = Math.max(x, r); }
+      rect(x, innerWidth);
+    }
+    return path || 'M0 0Z';
+  }
+  // The shade has a hole over each explained field, open choice list and the ? button, so
+  // they stay bright and usable whatever stacking context they sit in. Under a dialog the
+  // button gets none: a click there would close the dialog.
   function draw(){
     if (!timer) return;
     const holes = [], seen = new Set();
-    const hole = r => holes.push(`M${r.left} ${r.top}H${r.right}V${r.bottom}H${r.left}Z`);
     for (const [f, term] of fields()) {
-      const r = box(f);
+      const rects = boxes(f), r = rects[0];
       if (!inSight(f, f.tagName === 'DT' ? f.getBoundingClientRect() : r)) continue;
-      seen.add(f); hole(r);
+      seen.add(f); holes.push(...rects);
       let b = bubbles.get(f);
       if (!b) {
         b = document.createElement('div'); b.className = 'dwc-bubble'; b.textContent = '?';
@@ -214,9 +231,11 @@ window.dwcHelp = (function(){
     }
     for (const [f, b] of bubbles) if (!seen.has(f)) {
       b.remove(); bubbles.delete(f); if (f === current) hide(); }
-    document.querySelectorAll('.dwc-help-btn').forEach(b => hole(b.getBoundingClientRect()));
-    shade.style.clipPath =
-      `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z${holes.join('')}")`;
+    document.querySelectorAll('.dwc-help-btn').forEach(b => {
+      const r = b.getBoundingClientRect(); if (inSight(b, r)) holes.push(r); });
+    document.querySelectorAll('.q-menu, .pf-dropdown, .tw-dropdown').forEach(m => {
+      if (m.getClientRects().length) holes.push(m.getBoundingClientRect()); });
+    shade.style.clipPath = `path("${around(holes)}")`;
     if (current) place();
   }
   function hide(){
@@ -256,7 +275,7 @@ window.dwcHelp = (function(){
     place();
   }
   function place(){
-    const r = box(current), h = pop.offsetHeight;
+    const r = boxes(current)[0], h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
     pop.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + 'px';
   }
@@ -267,12 +286,18 @@ window.dwcHelp = (function(){
       return;
     }
     shade = document.createElement('div'); shade.id = 'dwc-shade';
-    shade.addEventListener('click', toggle);
+    shade.addEventListener('click', e => {
+      draw();                                      // a list may have opened just now
+      if (document.elementFromPoint(e.clientX, e.clientY) === shade) toggle();
+    });
     document.body.append(shade); root.classList.add('dwc-help');
     timer = setInterval(draw, 400); draw();
   }
   document.addEventListener('scroll', () => requestAnimationFrame(draw), true);
   addEventListener('resize', draw);
+  // A choice list opens on a click or a key: do not leave it dark until the next round.
+  for (const event of ['click', 'keyup'])
+    addEventListener(event, () => [50, 200].forEach(ms => setTimeout(draw, ms)), true);
   addEventListener('keydown', e => {
     if (e.altKey && e.shiftKey && (e.code === 'Slash' || e.key === '?')) {
       e.preventDefault(); toggle();

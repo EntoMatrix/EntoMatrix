@@ -54,6 +54,11 @@ def page():
                         entry['qualifier']['get_value'](), codes])))
     added = ui.label().props('id=added')
     out = ui.label().props('id=out')
+    with ui.dialog() as dlg, ui.card():
+        ui.label('A window')
+    ui.button('window', on_click=dlg.open)
+    ui.button('help', on_click=lambda: ui.run_javascript('dwcHelp.toggle()')) \
+        .classes('dwc-help-btn')
     ui.button('dump', on_click=lambda: out.set_text(json.dumps(dets['get_dets']())))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
@@ -102,6 +107,7 @@ def page(url):
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chromium")
         page = browser.new_page()
+        page.set_default_timeout(8000)
         page.goto(url)
         page.wait_for_function("window.did_handshake")
         yield page
@@ -156,6 +162,21 @@ def test_association_entry(page):
     expect(page.locator("#added")).not_to_be_empty()
     rel, taxon, qualifier, codes = json.loads(page.locator("#added").inner_text())
     assert rel and taxon and qualifier is None and codes == []
+
+
+def test_association_is_added_from_the_keyboard(page):
+    box = page.locator("#assoc")
+    box.get_by_text("Show animals too").click()
+    box.get_by_label("Relationship").click()
+    page.locator(".pf-item:visible").first.click()
+    _pick(page, box, "Type plant")
+    box.get_by_label("Qualifier").click()
+    page.keyboard.type("cf")
+    expect(page.locator(".pf-item:visible")).to_have_count(1)
+    page.keyboard.press("Enter")
+    expect(box.get_by_role("button", name="Add association")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#added")).to_contain_text("cf.")
 
 
 def test_closed_details_say_what_they_hold(page):
@@ -224,6 +245,51 @@ def test_help_mode_explains_panels_and_unlabelled_values(page):
     page.locator(".dwc-bubble[data-dwc='tab:Mounting Session']").hover()
     expect(pop).to_contain_text("print queue")
     expect(pop.get_by_role("link")).to_have_count(0)
+
+
+def test_a_choice_list_can_be_used_in_help_mode(page):
+    page.evaluate("dwcHelp.toggle()")
+    box = page.locator("#ids")
+    box.get_by_label("sex").click()
+    page.locator(".q-menu .q-item", has_text="female").click()
+    expect(page.locator("#dwc-shade")).to_be_visible()
+    expect(box.locator(".q-select", has_text="sex")).to_contain_text("female")
+    box.get_by_label("qualifier").click()
+    page.locator(".pf-item:visible", has_text="aff.").click()
+    expect(page.locator("#dwc-shade")).to_be_visible()
+
+
+def test_the_help_button_under_a_window_only_ends_the_help(page):
+    page.get_by_role("button", name="window").click()
+    expect(page.get_by_text("A window")).to_be_visible()
+    page.wait_for_timeout(400)
+    page.keyboard.press("Alt+Shift+Slash")
+    expect(page.locator("#dwc-shade")).to_be_visible()
+    r = page.locator(".dwc-help-btn").bounding_box()
+    page.mouse.click(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2)
+    expect(page.locator("#dwc-shade")).to_have_count(0)
+    page.wait_for_timeout(400)
+    expect(page.get_by_text("A window")).to_be_visible()
+
+
+def test_help_mode_lights_every_line_of_a_wrapped_value(page):
+    dark = page.evaluate("""() => {
+        document.body.insertAdjacentHTML('afterbegin', `<div id="wrap" style="width:230px;
+          padding:40px;font:14px/20px sans-serif">
+          <span data-dwc-term="eventDate">2024-08-10</span> ·
+          <span data-dwc-term="recordedBy">leg. Somebody Withalongname</span> ·
+          <span data-dwc-term="habitat">edge of a dry oak forest near the river</span> ·
+          <span data-dwc-term="samplingProtocol">beating tray</span></div>`);
+        dwcHelp.toggle();
+        const out = [];
+        for (const e of document.querySelectorAll('#wrap span')) for (const r of e.getClientRects())
+          for (const x of [.1, .5, .9])
+            if (document.elementFromPoint(r.left + r.width * x, r.top + r.height * .6).id === 'dwc-shade')
+              out.push(e.dataset.dwcTerm);
+        return out; }""")
+    assert dark == []
+    for term in ("eventDate", "recordedBy", "habitat", "samplingProtocol"):
+        expect(page.locator(f".dwc-bubble[data-dwc={term}]").first).to_be_visible()
 
 
 def test_every_tab_and_mode_is_explained():
