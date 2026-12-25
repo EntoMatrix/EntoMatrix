@@ -791,7 +791,7 @@ def test_permits_in_the_specimen_form(open_page, server):
     beetle = _taxon_id(server, "Otiorhynchus")
     try:
         manual, _ = _permits(server, PermitInput(title="Loan 7", kind="permit", mode="manual"), PermitInput(
-            title="Weevils 2024", kind="permit", date_from="2024-01-01", date_to="2024-12-31",
+            title="Weevils 1993", kind="permit", date_from="1993-01-01", date_to="1993-12-31",
             include=[TaxonRow(beetle, 3)]))
         expect(page.locator(".permit-select:visible")).to_have_count(1)
         _choose_permit(page, "Loan 7")
@@ -802,14 +802,14 @@ def test_permits_in_the_specimen_form(open_page, server):
         _replace_number(page, "PM-1")
         checks = page.locator(".tp-check")
         _pick_taxon(page, "Enter genus")
-        expect(checks).not_to_contain_text("Weevils 2024")               # no date entered yet
-        page.get_by_label("eventDate", exact=True).fill("2024-05-06")
-        expect(checks).to_contain_text("Covered by: Weevils 2024")
-        expect(checks).to_contain_text("Weevils 2024: Otiorhynchus 1 of 3")
+        expect(checks).not_to_contain_text("Weevils 1993")               # no date entered yet
+        page.get_by_label("eventDate", exact=True).fill("1993-05-06")
+        expect(checks).to_contain_text("Covered by: Weevils 1993")
+        expect(checks).to_contain_text("Weevils 1993: Otiorhynchus 1 of 3")
         page.get_by_label("specimens").filter(visible=True).fill("4")
-        expect(checks).to_contain_text("Weevils 2024: limit reached, Otiorhynchus 4 of 3")
-        page.get_by_label("eventDate", exact=True).fill("2023-12-30/2024-01-02")
-        expect(checks).to_contain_text("Weevils 2024, to check: Date range")
+        expect(checks).to_contain_text("Weevils 1993: limit reached, Otiorhynchus 4 of 3")
+        page.get_by_label("eventDate", exact=True).fill("1992-12-30/1993-01-02")
+        expect(checks).to_contain_text("Weevils 1993, to check: Date range")
         _button(page, "Save specimen").click()
         page.get_by_role("button", name="Save anyway").click()
         expect(page.get_by_text("Last saved")).to_be_attached()
