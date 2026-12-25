@@ -185,7 +185,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 rows = st["matched"]
                 if not rows:
                     ui.label("No specimens in the set yet.").classes("text-sm") \
-                        .style("color:var(--tp-base-soft)")
+                        .style("color:var(--tp-base-faint)")
                     return
 
                 with ui.row().classes("items-center gap-2 mt-1"):

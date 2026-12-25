@@ -498,6 +498,25 @@ def _current_taxon(co: CollectionObject) -> Taxon | None:
     return None
 
 
+def _eligible_with_taxon(cos: Iterable[CollectionObject]) -> Iterable[tuple[CollectionObject, Taxon]]:
+    """Specimens `export_decision` says are eligible, with the taxon of their current
+    determination. A specimen with no current determination is skipped."""
+    for co in cos:
+        if not export_decision(co).eligible:
+            continue
+        tx = _current_taxon(co)
+        if tx is not None:
+            yield co, tx
+
+
+def eligible_taxon_ids(cos: Iterable[CollectionObject]) -> dict[str, int]:
+    """Catalog number -> taxon id of the current determination, for the eligible
+    specimens (the same walk as `taxa_to_export`). A numberless specimen is never
+    exported (identity rule), so it is left out."""
+    return {co.catalog_number: tx.id for co, tx in _eligible_with_taxon(cos)
+            if co.catalog_number}
+
+
 def taxa_to_export(session: Session, cos: Iterable[CollectionObject]) -> list[Taxon]:
     """The distinct taxa of the current determinations of specimens `export_decision`
     says are eligible — exactly the names the spreadsheet would carry, nothing more.
@@ -505,12 +524,8 @@ def taxa_to_export(session: Session, cos: Iterable[CollectionObject]) -> list[Ta
     determination contributes nothing. Ordered by composed name for a stable report.
     """
     seen: dict[int, Taxon] = {}
-    for co in cos:
-        if not export_decision(co).eligible:
-            continue
-        tx = _current_taxon(co)
-        if tx is not None:
-            seen.setdefault(tx.id, tx)
+    for _co, tx in _eligible_with_taxon(cos):
+        seen.setdefault(tx.id, tx)
     return sorted(seen.values(), key=lambda t: taxa.compose_scientific_name(session, t))
 
 

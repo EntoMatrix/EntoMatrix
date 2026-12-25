@@ -11,10 +11,13 @@ Why ui.add_body_html() instead of NiceGUI elements:
   whose transition/overflow CSS interferes with position:fixed.
 
 Interaction model (after iNaturalist):
-  - Click map   → place / move marker; initial radius from zoom level
+  - Click map   → place / move marker; initial radius from zoom level, a round step
   - Drag marker → move point, circle + handle follow
-  - Drag handle → resize uncertainty circle
+  - Drag handle → resize uncertainty circle, in round steps (so does the slider);
+                  the number field takes any exact value
   - Geocoder    → Nominatim search, flies to result
+  - Country / Region / Site → fixed zoom levels, centred on the point, but never closer than
+    the whole uncertainty circle fits
   - Layer ctrl  → Street map | Satellite | Satellite + labels
 
 Satellite + labels: Esri WorldImagery + WorldBoundariesAndPlaces overlay.
@@ -30,25 +33,97 @@ from __future__ import annotations
 
 from typing import Callable
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 
+# The radii (m) the map offers by slider, handle and first click; 0 = no uncertainty. Each
+# prints short on a label (at most one decimal in km). Nothing below 5 m: GPS is not that
+# good, so such a point is given without an uncertainty instead.
+# Larger than the last step: type it.
+UNCERTAINTY_STEPS = (0, 5, 10, 25, 50, 100, 250, 500, 1000, 1500, 2000, 3000, 5000, 10000)
+
+# Header buttons: label, icon, Leaflet zoom level, tooltip.
+ZOOM_BUTTONS = (
+    ("Country", "public", 5, "Zoom out to the country"),
+    ("Region", "terrain", 10, "Zoom to the region around the point"),
+    ("Site", "place", 15, "Zoom in to the collecting site"),
+)
+DEFAULT_ZOOM = ZOOM_BUTTONS[0][2]        # a map of one place opens at Country
+
+
+# The base maps, shared by the picker and `specimen_map`. A layer belongs to one map, so each
+# call makes new ones.
+_TILE_LAYERS_JS = """<script>
+window.tpTileLayers = function () {
+    var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+    var img = esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    var ref = esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+    var att = 'Tiles © Esri — Esri, i-cubed, USDA, USGS, AEX, GeoEye, IGN';
+    return {
+        street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+            maxZoom: 19, className: 'tp-street-tiles'}),
+        satellite: L.tileLayer(img, {attribution: att, maxZoom: 18}),
+        satellite_labels: L.layerGroup([L.tileLayer(img, {attribution: att, maxZoom: 18}),
+                                        L.tileLayer(ref, {maxZoom: 18})])
+    };
+};
+// Go to a point, but never closer than its whole uncertainty circle (metres) fits: a closer
+// view would show a vague point as an exact one.
+// `group`: the element with the zoom buttons ([data-zoom] = level). The pressed one is marked
+// until the map is zoomed some other way.
+window.tpZoomTo = function (map, latlng, level, radius, group) {
+    var pressed = level;
+    function mark(on) {
+        group.querySelectorAll('[data-zoom]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(on && Number(b.dataset.zoom) === pressed));
+        });
+    }
+    if (map.getContainer().clientWidth) map.invalidateSize({pan: false});
+    latlng = L.latLng(latlng);
+    if (radius > 0) {
+        level = Math.max(0, Math.min(level,
+            map.getBoundsZoom(latlng.toBounds(2 * radius), false, L.point(40, 40))));
+    }
+    if (group) {
+        if (map._tpUnmark) map.off('zoomend', map._tpUnmark);
+        map._tpUnmark = function () { if (map.getZoom() !== level) mark(false); };
+        map.on('zoomend', map._tpUnmark);
+        mark(true);
+    }
+    map.setView(latlng, level);
+};
+</script>"""
+
+
 def add_map_assets() -> None:
-    """Inject Leaflet + geocoder CSS/JS into the page <head> (once per page)."""
+    """Inject Leaflet + geocoder CSS/JS into the page <head> (once per page).
+
+    Served from app/static/vendor, never a CDN: the page loads these once, so a page
+    opened before the network is up would have no map until it is reloaded."""
     ui.add_head_html(
         '<link rel="stylesheet" '
-        'href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">'
+        'href="/static/vendor/leaflet-1.9.4/leaflet.css">'
     )
     ui.add_head_html(
         '<link rel="stylesheet" '
-        'href="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.css">'
+        'href="/static/vendor/leaflet-control-geocoder-2.4.0/Control.Geocoder.css">'
     )
     ui.add_head_html(
-        '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
+        '<script src="/static/vendor/leaflet-1.9.4/leaflet.js"></script>'
     )
     ui.add_head_html(
-        '<script src="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.js"></script>'
+        '<script src="/static/vendor/leaflet-control-geocoder-2.4.0/Control.Geocoder.js"></script>'
     )
+    ui.add_head_html(
+        '<link rel="stylesheet" '
+        'href="/static/vendor/leaflet.markercluster-1.5.3/MarkerCluster.css">'
+    )
+    ui.add_head_html(
+        '<script src="/static/vendor/leaflet.markercluster-1.5.3/leaflet.markercluster.js"></script>'
+    )
+    ui.add_head_html(_TILE_LAYERS_JS)
     ui.add_head_html("""
     <style>
       /* Geocoder control — always light-themed regardless of app dark mode */
@@ -91,6 +166,9 @@ def add_map_assets() -> None:
         font-size: .75rem; font-weight: 500; letter-spacing: .04em;
         color: var(--tp-secondary, #0369a1);
       }
+      /* the active zoom button, filled like the active view in Explore; on every map */
+      [data-zoom][aria-pressed="true"] { background: var(--q-primary) !important;
+                                         color: #fff !important; }
       ._mp-btn:hover { background: rgba(3,105,161,.08); }
     </style>
     """)
@@ -128,11 +206,17 @@ def build_map_picker(
     uid = f"mp{sink_id}"
     _RO_INIT = "true" if read_only else "false"   # initial value of the JS `ro` flag
 
+    _zoom_buttons = "".join(
+        f"""<button class="_mp-btn" title="{tip}" data-zoom="{level}" aria-pressed="false"
+          onclick="var a=window['_mpapi_{uid}'];if(a)a.zoomTo({level}, this.parentNode);">
+          <i class="material-icons" style="font-size:1.1rem;">{icon}</i>{label}</button>"""
+        for label, icon, level, tip in ZOOM_BUTTONS)
+
     # ── overlay injected directly into <body> (before <div id="app">) ─────────
     # This ensures position:fixed is relative to the viewport with no
     # Quasar/Vue stacking-context parent anywhere in the ancestor chain.
     ui.add_body_html(f"""
-<div id="{uid}ov" style="
+<div id="{uid}ov" class="mp-overlay" style="
     display:none; position:fixed; inset:0; z-index:9999;
     background:rgba(0,0,0,.55);
     align-items:center; justify-content:center;">
@@ -173,9 +257,9 @@ def build_map_picker(
             -moz-appearance:textfield;"
           title="Uncertainty radius in metres">
         <span style="flex-shrink:0;">m</span>
-        <input id="{uid}uncslider" type="range" min="0" max="2000" value="0" step="1"
+        <input id="{uid}uncslider" type="range" min="0" max="{len(UNCERTAINTY_STEPS) - 1}" value="0" step="1"
           style="flex:1; min-width:0; accent-color:var(--tp-secondary,#0369a1); cursor:pointer;"
-          title="Uncertainty radius (0–2000 m)">
+          title="Uncertainty radius in round steps (type an exact value in the field)">
       </span>
       <!-- Copy sits right after the coordinates so it is clear WHAT it copies. -->
       <button id="{uid}copy" class="_mp-btn" style="display:none;"
@@ -188,10 +272,19 @@ def build_map_picker(
         <i class="material-icons" style="font-size:1.1rem;">my_location</i>Re-center
       </button>
       <span style="flex:1;"></span>
+      <span role="group" aria-label="Zoom" style="display:inline-flex; flex-shrink:0; gap:4px; margin-right:12px;">
+        {_zoom_buttons}
+      </span>
       <button onclick="document.getElementById('{uid}ov').style.display='none'"
         style="background:none;border:none;cursor:pointer;
                font-size:20px;line-height:1;padding:4px 8px;
-               color:var(--tp-base-soft,#9ca3af);">&#x2715;</button>
+               color:var(--tp-base-faint,#9ca3af);">&#x2715;</button>
+    </div>
+    <!-- shown by _watch when the map has not started -->
+    <div id="{uid}err" role="alert" style="
+        display:none; flex-shrink:0; padding:12px 16px; font-size:.9rem;
+        color:var(--tp-base-content,#000);">
+      The map could not start. Save your work, then reload the page (F5).
     </div>
     <!-- map -->
     <div id="{uid}map" style="flex:1; overflow:hidden; min-height:0;"></div>
@@ -201,7 +294,8 @@ def build_map_picker(
         padding:8px 16px; gap:12px;
         border-top:1px solid var(--tp-base-border,#e2e8f0);">
       <span style="flex:1;"></span>
-      <button onclick="document.getElementById('{uid}ov').style.display='none'"
+      <button class="{dialog_keys.ENTER} {dialog_keys.ESC}"
+        onclick="document.getElementById('{uid}ov').style.display='none'"
         style="background:var(--tp-secondary,#0369a1);color:#fff;
                border:none;cursor:pointer;font-size:.85rem;
                padding:6px 18px;border-radius:6px;">
@@ -259,25 +353,11 @@ def build_map_picker(
         var map = L.map(el, {{zoomControl:true}}).setView([48.5, 13.5], 5);
 
         /* ── Tile layers ─────────────────────────────────────────────────── */
-        var osm = L.tileLayer(
-            'https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',
-            {{attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-              maxZoom:19}}
-        );
-        var _img = 'https://server.arcgisonline.com/ArcGIS/rest/services/'
-                 + 'World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}';
-        var _ref = 'https://server.arcgisonline.com/ArcGIS/rest/services/'
-                 + 'Reference/World_Boundaries_and_Places/MapServer/tile/{{z}}/{{y}}/{{x}}';
-        var _att = 'Tiles © Esri — Esri, i-cubed, USDA, USGS, AEX, GeoEye, IGN';
-        var sat = L.tileLayer(_img, {{attribution:_att, maxZoom:18}});
-        var satLabel = L.layerGroup([
-            L.tileLayer(_img, {{attribution:_att, maxZoom:18}}),
-            L.tileLayer(_ref, {{maxZoom:18}})
-        ]);
-        var _defaultLayers = {{street: osm, satellite: sat, satellite_labels: satLabel}};
-        (_defaultLayers['{default_layer}'] || osm).addTo(map);
+        var layers = tpTileLayers();
+        (layers['{default_layer}'] || layers.street).addTo(map);
         L.control.layers(
-            {{'Street map':osm, 'Satellite':sat, 'Satellite + labels':satLabel}},
+            {{'Street map':layers.street, 'Satellite':layers.satellite,
+              'Satellite + labels':layers.satellite_labels}},
             {{}},
             {{position:'topright', collapsed:false}}
         ).addTo(map);
@@ -335,11 +415,32 @@ def build_map_picker(
             if (uncRow)      uncRow.style.flex         = 'none';
         }}
 
+        /* Round radii only: an odd one (62500, 1923) says more than is known and takes
+           space on the label. The slider's position is an index into STEPS. */
+        var STEPS = {list(UNCERTAINTY_STEPS)};
+        function stepIndex(u) {{            // the nearest step by ratio; 0 only for "none"
+            if (!(u > 0)) return 0;
+            var best = 1;
+            for (var i = 2; i < STEPS.length; i++) {{
+                if (Math.abs(Math.log(STEPS[i] / u)) < Math.abs(Math.log(STEPS[best] / u)))
+                    best = i;
+            }}
+            return best;
+        }}
+        function snap(u) {{ return STEPS[stepIndex(Math.max(u, 1))]; }}
+        /* Dragging the handle: the radius it started from counts as a step too, so a typed
+           or loaded one beyond the last step does not collapse to it. */
+        var dragFrom = 0;
+        function snapDrag(u) {{
+            var s = snap(u), far = function(r) {{ return Math.abs(Math.log(r / Math.max(u, 1))); }};
+            return dragFrom > 0 && far(dragFrom) < far(s) ? dragFrom : s;
+        }}
+
         function updateDisplay(lat, lng, u) {{
             if (coordEl)   coordEl.textContent    = lat.toFixed(6) + ', ' + lng.toFixed(6);
             if (uncRow)    uncRow.style.display   = 'flex';
             if (uncInput)  uncInput.value         = u ? Math.round(u) : '';
-            if (uncSlider) uncSlider.value        = Math.min(u ? Math.round(u) : 0, 2000);
+            if (uncSlider) uncSlider.value        = stepIndex(u);
             if (uncText)   uncText.textContent    = (u ? Math.round(u) : 0);
             if (copyBtn)   copyBtn.style.display  = 'inline-flex';
         }}
@@ -406,11 +507,11 @@ def build_map_picker(
                 if (!handle) {{
                     handle = L.marker(east,
                         {{icon:hdIcon, draggable:true, zIndexOffset:200}}).addTo(map);
+                    handle.on('dragstart', function() {{ dragFrom = unc; }});
                     handle.on('drag', function(ev) {{
                         if (!marker) return;
                         if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
-                        unc = Math.max(1, Math.round(
-                            map.distance(marker.getLatLng(), ev.target.getLatLng())));
+                        unc = snapDrag(map.distance(marker.getLatLng(), ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         updateDisplay(marker.getLatLng().lat, marker.getLatLng().lng, unc);
                     }});
@@ -418,8 +519,7 @@ def build_map_picker(
                         if (!marker) return;
                         if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
                         var c = marker.getLatLng();
-                        unc = Math.max(1, Math.round(
-                            map.distance(c, ev.target.getLatLng())));
+                        unc = snapDrag(map.distance(c, ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         handle.setLatLng(eastOf(c, unc));
                         emitCoords(c.lat, c.lng, unc);
@@ -440,7 +540,7 @@ def build_map_picker(
         map.on('click', function(ev) {{
             if (ro) return;
             var r = unc > 0 ? unc
-                  : Math.round((1 / Math.pow(2, map.getZoom())) * 2000000);
+                  : snap((1 / Math.pow(2, map.getZoom())) * 2000000);
             placeAt(ev.latlng, r);
             emitCoords(ev.latlng.lat, ev.latlng.lng, r);
         }});
@@ -462,7 +562,7 @@ def build_map_picker(
         if (uncSlider) {{
             uncSlider.addEventListener('input', function() {{
                 if (ro || !marker) return;
-                var v = parseInt(this.value, 10);
+                var v = STEPS[parseInt(this.value, 10)];
                 placeAt(marker.getLatLng(), v);
                 emitCoords(marker.getLatLng().lat, marker.getLatLng().lng, v || null);
             }});
@@ -476,7 +576,8 @@ def build_map_picker(
             }},
             setPosition: function(lat, lng, u) {{
                 placeAt(L.latLng(lat, lng), u != null ? u : unc);
-                map.setView([lat, lng], Math.max(map.getZoom(), 10));
+                tpZoomTo(map, [lat, lng], {DEFAULT_ZOOM}, unc,
+                         document.querySelector('#' + uid + 'ov [role="group"]'));
             }},
             setUncertainty: function(u) {{
                 if (marker) placeAt(marker.getLatLng(), u || 0);
@@ -494,10 +595,16 @@ def build_map_picker(
                 if (uncInput)  uncInput.disabled  = v;
                 if (uncSlider) uncSlider.disabled = v;
             }},
+            zoomTo: function(level, group) {{     // on the point; without one, where the map is
+                tpZoomTo(map, marker ? marker.getLatLng() : map.getCenter(), level,
+                         marker ? unc : 0, group);
+            }},
             recenter: function() {{
-                if (marker) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 12));
+                if (marker) tpZoomTo(map, marker.getLatLng(), Math.max(map.getZoom(), 12), unc);
             }}
         }};
+
+        document.getElementById(uid + 'err').style.display = 'none';
 
         /* "Copy" button — lat, lon, radius (tab-separated) to the clipboard */
         if (copyBtn) {{
@@ -549,6 +656,12 @@ def build_map_picker(
     def _run(js: str) -> None:
         ui.run_javascript(js)
 
+    # A map that never starts must say so instead of staying an empty box.
+    _watch = (
+        f"setTimeout(function(){{if(!window['_mpapi_{uid}'])"
+        f"document.getElementById('{uid}err').style.display='block';}},3000);"
+    )
+
     def open_map() -> None:
         # Show the overlay immediately; the init retry loop handles first-time
         # Leaflet startup, and the api.open() call handles invalidateSize.
@@ -556,7 +669,8 @@ def build_map_picker(
             f"var api=window['_mpapi_{uid}'];"
             f"if(api){{api.open();}}"
             f"else{{document.getElementById('{uid}ov').style.display='flex';"
-            f"setTimeout(function(){{var a=window['_mpapi_{uid}'];if(a)a.open();}},300);}}"
+            f"setTimeout(function(){{var a=window['_mpapi_{uid}'];if(a)a.open();}},300);"
+            f"{_watch}}}"
         )
 
     def set_position(lat: float, lon: float, uncertainty_m: float | None = None) -> None:
@@ -567,12 +681,14 @@ def build_map_picker(
         """Open the overlay and set position, waiting for Leaflet init if needed."""
         u = str(uncertainty_m) if uncertainty_m is not None else "null"
         _run(
+            f"var ov=document.getElementById('{uid}ov');ov.style.display='flex';"
             f"(function go(){{"
+            f"  if(ov.style.display==='none')return;"   # closed while waiting
             f"  var api=window['_mpapi_{uid}'];"
             f"  if(api){{api.open();api.setPosition({lat},{lon},{u});return;}}"
-            f"  document.getElementById('{uid}ov').style.display='flex';"
             f"  setTimeout(go,100);"
             f"}})();"
+            f"{_watch}"
         )
 
     def set_uncertainty(uncertainty_m: float | None) -> None:

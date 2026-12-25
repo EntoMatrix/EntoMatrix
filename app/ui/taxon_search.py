@@ -20,6 +20,7 @@ import html as _html_mod
 import re
 from types import SimpleNamespace
 
+from app.ui import dialog_keys
 from nicegui import context as _nicegui_context, ui
 
 import app.services.wcvp as wcvp_svc
@@ -29,7 +30,7 @@ import app.services.taxonworks as tw_svc
 import app.services.taxa as svc_taxa
 import app.services.import_preview as import_preview_svc
 from app.services.import_preview import PREVIEW_FIELDS, TaxonChangeRecord
-from app.ui.person_field import _NAV_SCRIPT
+from app.ui.person_field import _NAV_SCRIPT, mark_term
 
 
 # ── label helpers ─────────────────────────────────────────────────────────────
@@ -318,7 +319,7 @@ _TW_CSS = """
 .imp-table td       { padding:3px 8px;border-bottom:1px solid var(--tp-base-muted);
                       color:var(--tp-base-content);white-space:nowrap; }
 .imp-field          { color:var(--tp-base-soft);font-size:.75rem;font-family:monospace; }
-.imp-null           { color:var(--tp-base-soft); }
+.imp-null           { color:var(--tp-base-faint); }
 .imp-cell-new       { background:rgba(16,185,129,.10); }
 .dark .imp-cell-new { background:rgba(52,211,153,.12); }
 .imp-cell-upd       { background:rgba(251,191,36,.15); }
@@ -413,11 +414,12 @@ async def _show_import_preview_dialog(
                         ui.html(html_block)
 
             with ui.row().classes("justify-end gap-2 q-mt-md"):
-                ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat no-caps")
+                ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat no-caps") \
+                    .classes(dialog_keys.ESC)
                 ui.button(
                     "Apply import",
                     on_click=lambda: dlg.submit(True),
-                ).props("color=secondary no-caps")
+                ).props("color=secondary no-caps").classes(dialog_keys.ENTER)
 
         dlg.open()
 
@@ -442,8 +444,12 @@ def build_taxon_search(
     placeholder: str = "Enter genus or species name…",
     initial_taxon_id: int | None = None,
     initial_label: str = "",
+    autofocus: bool = False,
 ) -> dict:
     """Build the taxon-search widget in the current NiceGUI context.
+
+    ``autofocus``: in a dialog, put the cursor here when it opens (not with an initial
+    taxon: the search field is hidden then).
 
     Returns {'taxon_id': int|None, 'label': str, 'clear': callable}.
 
@@ -468,14 +474,14 @@ def build_taxon_search(
         with session_factory() as s:
             return fn(s)
 
-    state: dict = {"taxon_id": None, "label": "", "_task": None}
+    state: dict = {"taxon_id": None, "label": "", "_task": None, "_pick": 0}
 
     # ── layout ───────────────────────────────────────────────────────────────
     with ui.element("div").classes("tw-search-wrap").style("position:relative; width:100%"):
 
         search_inp = (
             ui.input(placeholder=placeholder)
-            .props("outlined dense")
+            .props("outlined dense" + (" autofocus" if autofocus and not initial_taxon_id else ""))
             .classes("w-full")
         )
 
@@ -492,9 +498,34 @@ def build_taxon_search(
         dropdown.style("display:none")
 
     def _show_dropdown():
-        dropdown.style("display:block")
+        # A slow source must not reopen a list the user has closed (Esc, or left the field).
+        if not state.get("_dismissed"):
+            dropdown.style("display:block")
+
+    # An import runs on while its name is fetched and its preview is open. The field may be
+    # cleared or filled with another taxon meanwhile; the late import must then not set
+    # taxon_id, or the form shows one taxon and saves another. Each pick and each clear
+    # raises "_pick"; an import goes on only while its own number is the current one.
+    def _start_import(item_html: str, label: str) -> int:
+        _enter_selected(item_html, label=label)
+        state["taxon_id"] = -1  # import in progress
+        return state["_pick"]
+
+    async def _confirm_import(pick: int, changes: list, source: str) -> bool:
+        """Ask for the import; False if it was refused or its pick is no longer current."""
+        confirmed = await _show_import_preview_dialog(changes, source, client)
+        if state["_pick"] != pick:
+            if confirmed:
+                with client:
+                    ui.notify("Not imported: the taxon was cleared or replaced meanwhile.",
+                              type="warning")
+            return False
+        if not confirmed:
+            _clear()
+        return confirmed
 
     def _enter_selected(html_content: str, label: str = "") -> None:
+        state["_pick"] += 1
         state["label"] = label
         selected_html.set_content(html_content)
         selected_display.style(add="display:flex;", remove="display:none;")
@@ -502,6 +533,7 @@ def build_taxon_search(
         _hide_dropdown()
 
     def _clear() -> None:
+        state["_pick"] += 1
         state["taxon_id"] = None
         state["label"]    = ""
         selected_html.set_content("")
@@ -663,8 +695,7 @@ def build_taxon_search(
 
     async def _on_tw_pick(r: dict, item_html: str) -> None:
         label = r.get("label") or r.get("name") or ""
-        _enter_selected(item_html, label=label)
-        state["taxon_id"] = -1  # import in progress
+        pick = _start_import(item_html, label)
 
         tw_id = r["id"]
         try:
@@ -673,9 +704,13 @@ def build_taxon_search(
                 tw_svc.fetch_otu_id_for_taxon_name(tw_id),
             )
         except Exception as exc:
+            if state["_pick"] != pick:
+                return
             with client:
                 ui.notify(f"TaxonWorks fetch failed: {exc}", type="negative")
             _clear()
+            return
+        if state["_pick"] != pick:
             return
         if tw_data is None:
             with client:
@@ -704,9 +739,7 @@ def build_taxon_search(
             _clear()
             return
 
-        confirmed = await _show_import_preview_dialog(changes, "TaxonWorks", client)
-        if not confirmed:
-            _clear()
+        if not await _confirm_import(pick, changes, "TaxonWorks"):
             return
 
         try:
@@ -798,8 +831,7 @@ def build_taxon_search(
         _show_dropdown()
 
     async def _on_wcvp_pick(row, label: str, item_html: str) -> None:
-        _enter_selected(item_html, label=label)
-        state["taxon_id"] = -1  # import in progress
+        pick = _start_import(item_html, label)
 
         # Read everything needed from the index, then close it: an open handle blocks a
         # rebuild on Windows (#104), and the import preview below awaits a user decision.
@@ -838,9 +870,7 @@ def build_taxon_search(
             _clear()
             return
 
-        confirmed = await _show_import_preview_dialog(changes, source, client)
-        if not confirmed:
-            _clear()
+        if not await _confirm_import(pick, changes, source):
             return
 
         try:
@@ -914,8 +944,7 @@ def build_taxon_search(
             _show_dropdown()
 
     async def _on_dataset_pick(row, ds, label: str, item_html: str) -> None:
-        _enter_selected(item_html, label=label)
-        state["taxon_id"] = -1  # import in progress
+        pick = _start_import(item_html, label)
 
         # Read everything needed from the index, then close it: an open handle blocks a rebuild
         # on Windows (#104), and the preview below awaits a user decision.
@@ -952,9 +981,7 @@ def build_taxon_search(
             _clear()
             return
 
-        confirmed = await _show_import_preview_dialog(changes, ds.label, client)
-        if not confirmed:
-            _clear()
+        if not await _confirm_import(pick, changes, ds.label):
             return
 
         try:
@@ -984,9 +1011,11 @@ def build_taxon_search(
         if prev and not prev.done():
             prev.cancel()
 
+        state["_dismissed"] = False
         term = (e.value or "").strip()
         if len(term) < 2:
             _hide_dropdown()
+            mark_term(dropdown, term)
             return
 
         async def _do():
@@ -994,6 +1023,7 @@ def build_taxon_search(
                 await asyncio.sleep(0.15)
 
                 dropdown.clear()
+                mark_term(dropdown, term)
 
                 if "local" in sources:
                     local = _with_session(
@@ -1038,10 +1068,22 @@ def build_taxon_search(
     state["set_query"] = _set_query
 
     async def _on_blur(_):
+        state["_dismissed"] = True
         await asyncio.sleep(0.2)
-        _hide_dropdown()
+        if state["_dismissed"]:                    # not back in the field already
+            _hide_dropdown()
 
     search_inp.on("blur", _on_blur)
+
+    def _on_focus(_):
+        # Back in the field: show the list again, also one that was answered meanwhile.
+        state["_dismissed"] = False
+        term = (search_inp.value or "").strip()
+        if (state["taxon_id"] is None and len(term) >= 2 and dropdown.default_slot.children
+                and dropdown.props.get("data-term") == term):
+            _show_dropdown()
+
+    search_inp.on("focus", _on_focus)
 
     state["clear"] = _clear
 

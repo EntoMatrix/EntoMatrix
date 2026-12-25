@@ -295,8 +295,84 @@ by its OTU only (`/biological_associations/basic` gives `object_otu_id`; §5b). 
 on TaxonWorks / Only on TaxonWorks / Host differs (only for a single leftover pair) / Can't
 compare. **A false "to add" is worse than no answer**: on a specimen with any Can't-compare
 association its other unmatched ones are Can't compare too. Tags and data attributes on
-matched associations are compared like a specimen's, and listed with every row to add.
+matched associations are compared like a specimen's, and listed with every row to add;
+a row to add, only on TaxonWorks or with a differing host carries its own tags, data
+attributes and notes in the report.
 Any lookup failure fails the whole section.
+
+### The compare report: diverged, synced, not fully checked (decided 2026-10-22)
+
+A Check's four results (occurrence, annotation, association and media compare) are merged
+per specimen by `tw_divergence.build_divergence_report`. It is the single owner of a checked
+specimen's state; the flow diagram, the plain table, the click-throughs and the report list
+all read it. Design: `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md`.
+
+- **Diverged = anything differs** for a specimen on TaxonWorks (D1): a compared DwC field, an
+  association (missing on TaxonWorks / only on TaxonWorks / host differs), a tag or data
+  attribute (on the specimen, its event or one of its associations), media missing on
+  TaxonWorks, or a duplicate catalog number. **Synced** means nothing at all differs *and*
+  every comparison could be made.
+- **One state per specimen, by urgency** (D11): leaked > diverged > not fully checked >
+  synced, so the boxes under Uploaded add up to Uploaded. In the list a specimen still
+  appears under every kind of problem it has.
+- **Not fully checked** holds per-specimen gaps only: TaxonWorks has the catalog number but
+  returned no field values (the fact, not a lag claim — §9), and associations that could not
+  be compared from our side.
+- **A failed sub-check is not a per-specimen state** (D10): it is reported once, and while
+  any kind failed no specimen counts as synced; those with no difference elsewhere are Not
+  fully checked.
+- "Confirmed with notes" associations count as matched; a term not verified on this server
+  and an ambiguous catalog number are report-level notes, not per-specimen gaps. The
+  association and media counts of what was not compared are collection-wide (the sub-checks
+  do not take the taxon scope), and their notes say "(whole collection)".
+- **Leaked counts both causes** — confidential here, or no longer eligible — everywhere: the
+  diagram box, its click-through, the badge and the heading. Badge and heading name the
+  confidential subset when it is non-zero; privacy rows come first with the padlock.
+- A missing sub-check result is accepted only for a kind reported as failed (else the
+  builder refuses: it would read as Synced). Changing the taxon scope discards every cached
+  compare; the counts read Pending until the next Check.
+
+### One Check feeds the export (decided 2026-10-23)
+
+Design: `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`.
+
+- **The Export step has no check of its own.** Step 1's Check also builds the export plan:
+  `export_occurrences` over the scoped specimens **not** in the `/identifiers` index (never
+  `dwc_occurrences` — a lag would put an uploaded specimen back into a CREATE-ONLY importer's
+  file), plus the term pre-flight (`annotation_export.check_terms`) — the one extra request.
+  No second index fetch, no second name check: the export's names are the subset of the
+  Check's `check_names` result for the taxa of the plan's specimens.
+- **Opening the Export step re-runs the Check** — switching to it, and returning to the
+  TaxonWorks tab while it is selected; a plan is never reused across visits. A starting
+  Check drops the previous plan, so a failed re-check leaves nothing exportable. A scope or
+  working-collection change drops it, and so does a save on the paths that call the
+  cross-tab refresh (`refreshers["twsync"]`: Digitize, Records, Import & Assign, Bulk import,
+  Settings) — not every write path calls it, which is why each visit re-checks. Any of
+  these during a running Check makes that Check store no plan ("Data changed during the
+  Check — Re-run Check").
+- **`tw_export_preview.build_export_preview` is the single owner** of what the preview lists
+  and whether the export may run. **The whole export is blocked** by any blocking name of the
+  plan, any value TaxonWorks would reject (`_validate_row`), a blocking or unchecked
+  annotation term (a failed term check does not fail the Check; it blocks the export with
+  "re-run the Check"), or nothing new to export. A partial file is never written.
+- **Names live in the Export step,** where they block something: only the plan's own
+  blocking names, each with its real `NameCheck.status` reason. A plan taxon with no
+  `NameCheck` at all (a determination changed while the Check ran) **fails closed**: its
+  specimens are name-blocked "not checked — re-run the Check" and it counts as a blocking
+  name. The plan is built from exactly the specimens read when the names were collected; the OTU-provenance warning,
+  Reconcile and the unvouched ids sit with them. A problem name used only by specimens
+  already on TaxonWorks blocks nothing and is not shown.
+- **The file is written by the app,** never downloaded: `dwc_export.write_export_file` saves
+  the stored `ExportResult.tsv` byte for byte into `data/taxonworks_exports/`
+  (`taxonworks_export_YYYYMMDD_HHMM.tsv`, `_2`, `_3`… in the same minute; never overwritten).
+  One export per Check. **An earlier file blocks the export:** the Check reads the archived
+  files (`dwc_export.previously_exported`, matched on institutionCode + collectionCode +
+  catalogNumber, so another collection's same number never matches); a ready specimen
+  already in a file and still not on TaxonWorks blocks with "n specimen(s) already exported
+  in <file> (<time>) and not yet on TaxonWorks — upload that file". A file that cannot be
+  read blocks too (it may hold them). Only these blocks can be lifted, by "Export again
+  anyway" and a confirm dialog naming the files — uploading both files would create every
+  such specimen twice.
 
 ### Verified API facts (probed 2026-07-25; do not re-derive)
 

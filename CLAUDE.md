@@ -12,7 +12,7 @@ linked file before working in that area**; the summaries here are not a substitu
 |------|------|
 | `docs/workflows.md` | Specimen workflows 1–3, the catalog-number exception for foreign collections, bulk import (#39), print-queue policy by create mode, plain identification labels, label editing/overrides (#37, #45/#46, #67) |
 | `docs/data_model.md` | Core tables, media store (#48, #63), external identifiers (#49), life-stage history (#50), confidential/consent flags, why person defaults live in the DB, removed columns |
-| `docs/vocabularies_geography.md` | The generic controlled-vocabulary pattern, `(name, iso_code)` identity, label geo prefix, geocoding (Overpass/Photon) with all measured dead ends, locality eligibility, the reverted boundary check |
+| `docs/vocabularies_geography.md` | The generic controlled-vocabulary pattern, `(name, iso_code)` identity, label geo prefix, geocoding (Nominatim) with all measured dead ends, locality eligibility, the reverted boundary check |
 | `docs/taxonomy.md` | Synonym integrity, synonym-aware search (#151), merging names, offline name sources/datasets, code-specific ranks, parent-rank rows, taxon search widget (#152) |
 | `docs/taxonworks.md` | §5 integration constraints, §5b importer gaps, §5c export contract (#149: eligibility, name pre-flight, OTU ids, verified API facts, emitted file), institutionCode/collectionCode namespace |
 | `docs/app_structure.md` | Tab table, Digitize layout modes, service-layer module table, data safety (#41) |
@@ -37,7 +37,7 @@ Bugs and tasks are **GitHub issues** on
 `gh issue close <n>` and reference it in the commit (`Fixes #1`).
 
 - #37 print queue: edit labels before printing · #38 printing locality labels · #39 bulk
-  import · #40 map view + analysis tools
+  import · #40 analysis tools (the map view is built)
 - #149 syncing with TaxonWorks — export, name pre-flight, Compare and media compare are built
   (`docs/taxonworks.md` §5c). "Recompare" is just running Compare again; nothing to build.
 - Epic #30 (atomic taxon names) phases #33–#36 stay open until the branch is merged.
@@ -93,7 +93,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0074). Rules that apply everywhere:
+Schema is in production use (migrations through 0076). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -119,9 +119,10 @@ Schema is in production use (migrations through 0074). Rules that apply everywhe
 - **Geography rows are identified by `(name, iso_code)`**, never by name. Exact match → reuse;
   otherwise create. No existing row is ever mutated to carry a code, and no save is refused;
   duplicates are folded with the merge tool. `events._resolve_geo_fields` is the single owner.
-- **Geocoding:** Overpass `is_in` owns the administrative hierarchy (containment; state
-  identified by its `ISO3166-2` tag); Photon supplies locality candidates only (proximity).
-  **One** Overpass request per lookup, one endpoint, no mirror failover, no Nominatim.
+- **Geocoding:** the centre point only, from **Nominatim only** (`app/services/geocoding.py`,
+  `zoom=14`, max. 1 request/s, button-triggered): country, stateProvince (by its `ISO3166-2`
+  tag), admin. region, county, municipality, island. Never `locality`; no Overpass, no Photon,
+  no fallback source: what the service does not give stays empty.
   Country and stateProvince in English, lower tiers in the local name. There is currently
   **no boundary-crossing check** — deliberately. Read the measured dead ends before touching
   any of this.
@@ -178,6 +179,7 @@ cited ones.
     the writer and the specimen-row badges. Three absolute grounds, no setting: privacy,
     certainty (any qualifier, a rank above species, or no current determination), and identity
     (no catalog number — rule 6).
+  - `tw_divergence.build_divergence_report` is the single owner of a checked specimen's state.
   - **Nothing is exported until the name pre-flight passes** (`tw_sync.check_names`; only
     `match` is exportable). A false "missing" is worse than no check.
   - **OTU ids are per-instance**, verified in reverse and never compared; the provenance stamp
@@ -201,9 +203,10 @@ cited ones.
   never copied.
 - A specimen is **one atomic Save** (specimen + IDs + event + associations); layout modes and
   the stepper only change what is visible.
-- **A row entered but not added is never dropped silently:** every Digitize Save first runs
-  `_resolve_pending` (add and save / save without it / cancel); the check panel shows the
-  same before Save. Sticky positioning in a tab needs the `.tp-main-panels` overflow rules.
+- **A row entered but not added is never dropped silently:** Next and Save add a complete one
+  and refuse a half-filled one. `digitize_tab._blockers` is the single list behind the buttons'
+  colour (red = required, orange = recommended), the check panel and Save's refusal.
+  Sticky positioning in a tab needs the `.tp-main-panels` overflow rules.
 - **Data safety (#41):** committed data is durable, in-progress edits are not. Startup runs
   checkpoint → snapshot (keep 10) → integrity check, and blocks the UI on failure.
   Unsaved-changes detection is **value-based** (`has_content()` polled by a `ui.timer`), never
@@ -211,7 +214,7 @@ cited ones.
 
 ## 7. Build phases — status
 
-Phase 1 (schema) and Phase 2 (frontend) are complete apart from the map view. Phase 3:
+Phase 1 (schema) and Phase 2 (frontend) are complete. Phase 3:
 DwC export, sync diff and media compare are **built** (§5c); a standalone validation script
 and the GeoPandas habitat enrichment are **not**.
 
@@ -254,6 +257,9 @@ and the GeoPandas habitat enrichment are **not**.
 
 - **Empty/blank option is always last** in every `ui.select`.
 - **Tab-to-complete** on all selects (global JS listener in `main.py`).
+- **Keyboard:** in every dialog Enter presses the marked main button and Esc closes
+  (`dialog_keys.py`; never mark a destructive one). Every Back/Next pair answers to ←/→
+  (`step_keys.mark`).
 - **Cross-tab refresh:** each tab registers a callable in `_refreshers`; `_on_save` runs all.
 - **Tree updates:** `tree._props['nodes'] = new_nodes; tree.update()` — never assign
   `tree.nodes`.
@@ -275,6 +281,7 @@ and the GeoPandas habitat enrichment are **not**.
   flagged `is_default` (Mounting forces `pinned`). **`disposition` has no create default.**
 - **Tier 2 — one-click default:** field starts empty; a `push_pin` button inserts the
   configured default (`identifiedBy`, `recordedBy`, `dateIdentified`). Never applied silently.
+  Exception: Mounting's identification dialog starts with `identifiedBy` + today filled in.
 - **Tier 3 — invisible default:** the default collection supplies `repository_id` at save.
 
 ## 9. Open questions

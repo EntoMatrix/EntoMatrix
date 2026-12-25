@@ -24,6 +24,8 @@ Auto-current logic:
 """
 from __future__ import annotations
 
+from datetime import date
+
 from nicegui import ui
 
 from app.ui.type_status_field import build_type_status_field
@@ -41,14 +43,87 @@ from app.services.taxa import (
     compose_scientific_name,
     compose_full_name,
     format_scientific_name,
-    render_full_name_of,
     split_scientific_name_authorship,
 )
 from app.ui.taxon_search import build_taxon_search, _local_item_html
+from app.ui.filled_mark import filled_field
 from app.ui.date_input import AUTO_CHANGED_CSS, attach_date_validation, append_today_pin
+from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
+from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.choice_field import build_choice_field
 import app.services.specimens as sp_svc
+
+
+def build_identification_fields(
+    session_factory,
+    *,
+    default_idby,
+    title: str = "Name",
+    initial: dict | None = None,
+    with_verbatim: bool = True,
+    today_pin_always: bool = False,
+    filled_in: bool = False,
+    **taxon_search,
+) -> dict:
+    """The fields of ONE identification: Name, Identified by, Sex and type, remarks.
+
+    The single definition for adding one, editing one, and the Mounting dialog.
+    ``initial`` uses the keys of the returned dict (taxon: ``taxon_id`` / ``taxon_label``);
+    ``filled_in``: identified_by and date in ``initial`` are defaults, so they are marked.
+    ``taxon_search`` goes to build_taxon_search. ``last_row`` is the row holding the
+    remarks, for the caller's button.
+    """
+    init = initial or {}
+    with ui.element("div").classes("ce-form"):
+        _, name_body = form_section(title, "account_tree")
+        with field_grid("ce-g32"):
+            _, by_body = form_section("Identified by", "person")
+            _, sex_body = form_section("Sex and type", "star_outline")
+        last_row = ui.row().classes("w-full items-center no-wrap gap-2")
+    fields: dict = {"last_row": last_row, "verbatim": None}
+    with name_body:
+        with field_grid("ce-name"):
+            with ui.element("div"):
+                fields["taxon"] = build_taxon_search(
+                    session_factory,
+                    initial_taxon_id=init.get("taxon_id"),
+                    initial_label=init.get("taxon_label") or "",
+                    **taxon_search)
+            # Closed open-nomenclature set (DB CHECK): opens on focus with cf. (first)
+            # highlighted, so one Enter adds it. Cleared = definite ID.
+            fields["qualifier"] = build_choice_field(
+                _QUAL_OPTIONS, "qualifier", initial_value=init.get("qualifier") or None)
+        if with_verbatim:
+            fields["verbatim"] = text_field(
+                "verbatimIdentification", value=init.get("verbatim") or "",
+                placeholder="blank = the name above, composed automatically",
+            ).tooltip(
+                "Record the name exactly as it was used — e.g. "
+                "'Carabus preslii pecoudellus Deuve, 1998'. The identification still links to "
+                "the taxon chosen above (for search, grouping & export); this only sets the "
+                "frozen verbatim identification. Leave blank to use the composed name.")
+    with by_body:
+        who, when = init.get("identified_by"), init.get("date")
+        with filled_field("Filled in: your default person", filled_in and who,
+                          lambda: fields["identified_by"]["get_value"]()):
+            fields["identified_by"] = build_person_field(
+                session_factory, "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
+                default_fn=default_idby, initial_value=who)
+        with filled_field("Filled in: today", filled_in and when, lambda: fields["date"].value):
+            fields["date"] = text_field("dateIdentified", value=when or "",
+                                        placeholder="YYYY-MM-DD").classes("w-full")
+            append_today_pin(fields["date"], visible_when_empty=not today_pin_always)
+            attach_date_validation(fields["date"], no_future=True)
+    with sex_body:
+        fields["sex"] = ui.select(_SEX_OPTIONS, label="sex", value=init.get("sex") or None) \
+            .props("outlined dense")
+        fields["type_status"] = build_type_status_field(
+            initial_value=init.get("type_status") or None)
+    with last_row:
+        fields["remarks"] = text_field("remarks", value=init.get("remarks") or "") \
+            .classes("flex-1")
+    return fields
 
 
 def build_identification_list(
@@ -239,12 +314,8 @@ def build_identification_list(
         if _persist:
             _dets = _reload_from_db()
         list_col.clear()
+        list_col.set_visibility(bool(_dets))     # empty, it would still take the card's gap
         with list_col:
-            if not _dets:
-                ui.label("No identifications yet.") \
-                    .classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
-                return
             for i, d in enumerate(_dets):
                 _render_row(i, d)
 
@@ -356,7 +427,7 @@ def build_identification_list(
             # ── edit panel (hidden by default) ────────────────────────────
             edit_panel = ui.element("div") \
                 .style("display:none") \
-                .classes("w-full px-2 pb-3 bg-stone-50 dark:bg-stone-900 rounded-b")
+                .classes("w-full pb-3")
             _edit_ref.append(edit_panel)
 
             with edit_panel:
@@ -365,60 +436,25 @@ def build_identification_list(
                 # on the same determination, leaving identifiedBy / dateIdentified alone. A
                 # genuine re-identification is a new determination — use "Add identification"
                 # below, which keeps the old one in the history.
-                with ui.row().classes("w-full items-center gap-2 mb-2"):
-                    e_taxon = build_taxon_search(
-                        session_factory,
-                        initial_taxon_id=d["taxon_id"],
-                        initial_label=d["taxon_label"],
-                        placeholder="Correct the taxon…",
-                    )
-                with ui.grid(columns=3).classes("w-full gap-2 mb-2"):
-                    with ui.element("div").classes("col-span-1 flex items-center gap-1"):
-                        e_idby_state = build_person_field(
-                            session_factory, "identifiedBy",
-                            default_fn=_default_idby,
-                            initial_value=d["identified_by"],
-                        )
-                    e_dtid = ui.input(
-                        "dateIdentified",
-                        value=d["date_identified"] or "",
-                        placeholder="YYYY-MM-DD",
-                    ).classes("col-span-1")
-                    append_today_pin(e_dtid, visible_when_empty=False)
-                    attach_date_validation(e_dtid, no_future=True)
-                    e_sex = ui.select(
-                        _SEX_OPTIONS, label="sex",
-                        value=d.get("sex") or "",
-                    ).classes("col-span-1 w-28")
-                with ui.grid(columns=3).classes("w-full gap-2 mb-2"):
-                    e_type = build_type_status_field(
-                        initial_value=d.get("type_status") or None,
-                        classes="col-span-1",
-                    )
-                    # Closed open-nomenclature set (DB CHECK), via the person-field custom
-                    # dropdown: opens on focus with cf. (first) highlighted, so one Enter adds
-                    # it. Cleared = definite ID. get_value() is the qualifier string.
-                    e_qual = build_choice_field(
-                        _QUAL_OPTIONS, "qualifier",
-                        initial_value=d["identification_qualifier"] or None,
-                        classes="col-span-1")
-
-                    e_rem = ui.input(
-                        "remarks",
-                        value=d["identification_remarks"] or "",
-                    ).classes("col-span-1")
-
-                # "Identified as" — the frozen verbatim identification (name as used). Seeded
-                # with the current value; edit it to record the name exactly as used. Blank
-                # recomposes from the taxon; a value that still equals the composed name of the
-                # loaded taxon is treated as "auto" so a taxon correction re-freezes it.
-                e_verbatim = ui.input(
-                    "Identified as — verbatim identification",
-                    value=d.get("verbatim_identification") or "",
-                ).classes("w-full mb-2").tooltip(
-                    "The name exactly as used (e.g. 'Carabus preslii pecoudellus Deuve, 1998'). "
-                    "Links to the taxon above for search & export; blank recomposes from that "
-                    "taxon.")
+                # The verbatim identification (name as used) is seeded with the current value.
+                # Blank recomposes from the taxon; a value that still equals the composed
+                # name of the loaded taxon counts as "auto", so a taxon correction
+                # re-freezes it.
+                _e = build_identification_fields(
+                    session_factory, default_idby=_default_idby, today_pin_always=True,
+                    title="Edit identification",
+                    placeholder="Correct the taxon…",
+                    initial={
+                        "taxon_id": d["taxon_id"], "taxon_label": d["taxon_label"],
+                        "qualifier": d["identification_qualifier"],
+                        "verbatim": d.get("verbatim_identification"),
+                        "identified_by": d["identified_by"], "date": d["date_identified"],
+                        "sex": d.get("sex"), "type_status": d.get("type_status"),
+                        "remarks": d["identification_remarks"],
+                    })
+                e_taxon, e_idby_state, e_dtid = _e["taxon"], _e["identified_by"], _e["date"]
+                e_sex, e_type, e_qual = _e["sex"], _e["type_status"], _e["qualifier"]
+                e_rem, e_verbatim = _e["remarks"], _e["verbatim"]
 
                 def _resolve_edit_verbatim(s, new_tid, loaded_tid, field_val):
                     """The verbatim to store on save: an override the user typed wins; an
@@ -523,47 +559,33 @@ def build_identification_list(
                             on_changed()
                     _refresh()
 
-                with ui.row().classes("items-center w-full"):
+                with ui.row().classes("items-center w-full mt-2"):
                     ui.button("Delete", icon="delete", on_click=_do_delete) \
                         .props("flat no-caps dense size=sm color=negative")
                     ui.space()
-                    ui.button("Save", icon="check", on_click=_do_save_edit) \
-                        .props("flat no-caps dense size=sm color=secondary")
+                    boxed_button("Save", "check", _do_save_edit)
 
     # ── Add new identification ────────────────────────────────────────────────
-    ui.separator().classes("my-3")
-    ui.label("Add identification").classes("section-label mb-1")
+    _add = build_identification_fields(session_factory, default_idby=_default_idby,
+                                       title="New identification")
+    add_taxon_state, add_idby_state, add_dtid = _add["taxon"], _add["identified_by"], _add["date"]
+    add_sex, add_type, add_qual = _add["sex"], _add["type_status"], _add["qualifier"]
+    add_rem, add_verbatim = _add["remarks"], _add["verbatim"]
 
-    add_taxon_state = build_taxon_search(session_factory)
-
-    with ui.row().classes("w-full flex-wrap gap-3 items-end mt-2"):
-        with ui.row().classes("flex-1 min-w-40 items-center gap-1"):
-            add_idby_state = build_person_field(
-                session_factory, "identifiedBy",
-                default_fn=_default_idby,
-            )
-        add_dtid = ui.input("dateIdentified", placeholder="YYYY-MM-DD").classes("w-36")
-        append_today_pin(add_dtid)
-        attach_date_validation(add_dtid, no_future=True)
-        add_sex  = ui.select(_SEX_OPTIONS, label="sex").classes("w-28")
-        add_type = build_type_status_field(classes="w-36")
-        add_qual = build_choice_field(_QUAL_OPTIONS, "qualifier", classes="w-28")
-
-        add_rem  = ui.input("remarks").classes("flex-1 min-w-40")
-
-    with ui.row().classes("w-full items-end gap-2 mt-1"):
-        add_verbatim = ui.input(
-            "Identified as — verbatim identification (optional)",
-            placeholder="blank = the name above, composed automatically",
-        ).classes("flex-1").tooltip(
-            "Record the name exactly as it was used — e.g. "
-            "'Carabus preslii pecoudellus Deuve, 1998'. The identification still links to "
-            "the taxon chosen above (for search, grouping & export); this only sets the "
-            "frozen verbatim identification. Leave blank to use the composed name.")
+    def _clear_entry() -> None:
+        """Empty the add row."""
+        add_taxon_state["clear"]()
+        add_idby_state["set_value"](None)
+        add_dtid.value = ""
+        add_sex.value  = None    # "" would float the label
+        add_type["set_value"](None)
+        add_qual["set_value"](None)
+        add_rem.value  = ""
+        add_verbatim.value = ""
 
     def _do_add(_=None) -> bool:
-        """Add the row being entered. True iff it was added — the stepper's "Add
-        identification & Next" and the Save stop-dialog advance only on True."""
+        """Add the row being entered. True iff it was added — the stepper's Next
+        and Save go on only on True."""
         new_tid = add_taxon_state["taxon_id"]
         if not new_tid:
             ui.notify("Select a taxon first.", type="warning")
@@ -661,21 +683,12 @@ def build_identification_list(
             if on_changed:
                 on_changed()
 
-        add_taxon_state["clear"]()
-        add_idby_state["set_value"](None)
-        add_dtid.value = ""
-        add_sex.value  = ""
-        add_type["set_value"](None)
-        add_qual["set_value"](None)
-        add_rem.value  = ""
-        add_verbatim.value = ""
+        _clear_entry()
         _refresh()
         return True
 
-    with ui.row().classes("w-full items-center mt-2"):
-        ui.space()
-        ui.button("Add identification", icon="add", on_click=_do_add) \
-            .props("flat no-caps color=secondary")
+    with _add["last_row"]:
+        boxed_button("Add identification", "add", _do_add)
 
     # Initial render
     _refresh()
@@ -689,14 +702,7 @@ def build_identification_list(
         nonlocal _dets
         _dets = []
         _auto_tid[0] = None
-        add_taxon_state["clear"]()
-        add_idby_state["set_value"](None)
-        add_dtid.value = ""
-        add_sex.value  = ""
-        add_type["set_value"](None)
-        add_qual["set_value"](None)
-        add_rem.value  = ""
-        add_verbatim.value = ""
+        _clear_entry()
         _refresh()
 
     def _state_refresh_person_opts() -> None:
@@ -710,20 +716,26 @@ def build_identification_list(
         return bool(_dets) or bool(add_taxon_state["taxon_id"]) \
             or bool(add_idby_state["get_value"]()) or bool(add_dtid.value) \
             or bool(add_sex.value) or bool(add_type["get_value"]()) \
-            or bool(add_qual["get_value"]()) or bool(add_rem.value)
+            or bool(add_qual["get_value"]()) or bool(add_rem.value) or bool(add_verbatim.value)
+
+    def _state_half_entered() -> bool:
+        """The add row holds something but no taxon. The user and today, as the pins put
+        them in, do not count: they are defaults, not information about a specimen."""
+        if add_taxon_state["taxon_id"]:
+            return False
+        who, when = add_idby_state["get_value"](), add_dtid.value
+        return bool(add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
+                    or add_rem.value or add_verbatim.value
+                    or (when and when != date.today().isoformat())
+                    or (who and who != _default_idby()))
+
+    def _state_importing() -> bool:
+        return add_taxon_state["taxon_id"] == -1
 
     def _state_has_pending() -> bool:
         """True while a taxon is staged in the add row but not yet added — the row that
         a Save would otherwise drop without a word."""
         return bool(add_taxon_state["taxon_id"])
-
-    def _state_pending_label() -> str:
-        """Display name of the pending row — never empty: a taxon still being
-        imported (taxon_id -1) may have no label yet, and a blank name in a warning
-        reads as a bug."""
-        if add_taxon_state["taxon_id"] == -1:
-            return add_taxon_state["label"] or "A taxon that is still importing"
-        return add_taxon_state["label"] or "An identification"
 
     def _state_has_changes() -> bool:
         """Staged mode: has anything been added, edited, deleted or re-flagged?"""
@@ -796,7 +808,9 @@ def build_identification_list(
         "clear": _state_clear,
         "has_content": _state_has_content,
         "has_pending": _state_has_pending,
-        "pending_label": _state_pending_label,
+        "half_entered": _state_half_entered,
+        "importing": _state_importing,
+        "clear_entry": _clear_entry,
         "add_pending": _do_add,
         "has_changes": _state_has_changes,
         "commit": _state_commit,

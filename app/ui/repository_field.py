@@ -19,19 +19,27 @@ save transaction, exactly like a person / vocab field.
 from __future__ import annotations
 
 import app.services.repositories as repo_svc
+from app.services.recency import by_recency, last_used
 from app.ui.vocab_field import build_vocab_field
 
 
 class _RepositoryVocab:
-    """The two methods ``build_vocab_field`` needs, answered from ``repository``."""
+    """The methods ``build_vocab_field`` needs, answered from ``repository``."""
 
     def __init__(self, *, exclude_default: bool):
         self.exclude_default = exclude_default
 
     def entries(self, session) -> list[tuple[str, str | None]]:
+        return self._as_entries(repo_svc.list_repositories(session))
+
+    def recent_entries(self, session) -> list[tuple[str, str | None]]:
+        used = last_used(session, (("collection_object", "repository_id"),))
+        return self._as_entries(by_recency(repo_svc.list_repositories(session), used))
+
+    def _as_entries(self, rows) -> list[tuple[str, str | None]]:
         return [
             (r.collection_full_name, r.collection_code)
-            for r in repo_svc.list_repositories(session)
+            for r in rows
             if not (self.exclude_default and r.is_default)
         ]
 

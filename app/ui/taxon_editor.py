@@ -1,6 +1,7 @@
 """Taxon curation dialogs: New Taxon and Edit Taxon."""
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 from sqlalchemy import or_
 
@@ -306,7 +307,7 @@ def open_new_taxon_dialog(
             form_api = _build_taxon_form(form_col, session_factory, prefill=prefill)
             with ui.row().classes("mt-4 gap-2 justify-end w-full"):
                 ui.button("Cancel", on_click=dialog.close).props("flat")
-                save_btn = ui.button("Save", icon="save").props("color=secondary")
+                save_btn = ui.button("Save", icon="save").props("color=secondary").classes(dialog_keys.ENTER)
 
     def _save():
         fields = form_api["get_fields"]()
@@ -418,7 +419,8 @@ def build_taxon_editor(session_factory, on_saved: callable) -> dict:
                 )
                 delete_btn.disable()
                 ui.button("Cancel", on_click=edit_dialog.close).props("flat")
-                save_edit_btn = ui.button("Save changes", icon="save").props("color=secondary")
+                save_edit_btn = ui.button("Save changes", icon="save").props("color=secondary") \
+                    .classes(dialog_keys.ENTER)
 
     def _open_edit():
         edit_form_col.clear()

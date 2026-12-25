@@ -28,7 +28,7 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 |-----|---------|
 | **Digitize** | Main specimen entry form: collecting event (search/create), taxon (local-first search + TW fallback), sex, count, preparations, notes. Saves to DB. Standard/Visiting modes queue **no** labels (see "Print-queue policy by create mode"); only Mounting queues a sheet. Two layouts (see "Digitize layout modes"). |
 | **Records** | View/edit a single specimen or collecting event (search → detail edit form). The shared `specimen_form` / `collecting_event_form` widgets. Reached directly or drilled into from Explore (`open_specimen` / `open_event` handle). |
-| **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. Service: `app/services/explore.py`. Map view is Phase C (not built). |
+| **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. Service: `app/services/explore.py`. A **map** view shows one dot per matching specimen (`app/ui/specimen_map.py`, also on the Records sheets). |
 | **Taxonomy** | Checklist tree (family → synonyms). Filter by rank. Links to TaxonPages. Rebuilds on every tab switch and on every save (via `_refreshers["taxonomy_tree"]`). |
 | **Labels** | Generate identifier label batches (4-char codes). Preview + download PDF. Reprint a whole batch if unused. Staged-codes dashboard. Also queues **plain identification labels** (no specimen) — N copies of a chosen name + determiner/date/sex/type status/qualifier. |
 | **Print queue** | Preview and print all staged labels in one grouped PDF (per queue addition; data/identifier/determination column-aligned per specimen). Saves the PDF to `printed_pdf_dir` on print, then clears the queue. |
@@ -55,10 +55,10 @@ duplicate form):
   mode ignores the stepper** (it keeps its own multi-specimen staging layout).
 
 **A row entered but not added is never dropped silently.** An identification or biological
-association sitting in its add row is not part of the specimen yet; Save stops and asks
-(add it and save / save without it / cancel) instead of discarding it, and the check panel
-beside the form shows it — together with missing event essentials and existing events at the
-same coordinates and date — before Save is pressed. Build detail → design.md "Check panel".
+association sitting in its add row is added by Next / Save when it is complete; when a part
+is missing, the button is red, names the part and refuses. Moving with the step chips or the
+arrow keys is always possible and leaves the entry in its form. Build detail → design.md
+"Next and Save say whether they are ready".
 
 **Why this is a policy, not an incidental:** a specimen record is atomic (specimen + IDs +
 event + associations save together), so "commit a card and advance" can only mean *advance
@@ -88,14 +88,17 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `name_source.py` | The generic offline-name-source engine (DwC Archive → SQLite index → search → import chain). WCVP is one instance; user datasets are others. See "Offline name sources" below |
 | `datasets.py` | User-added name datasets (**experimental**): install from a chosen file → `data/name_sources/<slug>/`, rebuild, remove, `import_all` |
 | `bulk_import.py` | Bulk import (#39): staged wholesale import, two `kind`s — `create_occurrence_dataset` (records, the primary path: catalogNumber required, collection column, dedup on `UNIQUE(repository_id, catalogNumber)`, reuses the event/determination save + the taxon resolver) and `create_taxon_dataset` (name checklist / internal resolver). Shared: `restage` / `set_dataset_code` (resolve-once) / `import_ready` (resumable) / `retry_errored` / `progress` / `blocker_summary`. |
-| `dwc_export.py` | DwC export (#149): `export_decision` (the single owner of "may this specimen leave the building, and with which fields blanked" — read by both the comparison and the writer, so they cannot disagree), `occurrence_row` (the projection), `export_occurrences` (validate + write the TSV). See §5c. |
+| `dwc_export.py` | DwC export (#149): `export_decision` (the single owner of "may this specimen leave the building, and with which fields blanked" — read by both the comparison and the writer, so they cannot disagree), `occurrence_row` (the projection), `export_occurrences` (validate + write the TSV), `write_export_file` / `previously_exported` (the `data/taxonworks_exports/` archive). See §5c. |
 | `tw_sync.py` | TaxonWorks sync (#149): `check_names` (the pre-flight gating any export), `taxa_to_export`, `otu_instance_state` / `reconcile_otu_ids` (per-instance OTU ids, verified in reverse). Read-only except `reconcile_otu_ids`. |
 | `batch_ops.py` | Batch tools (#78): `fetch_by_taxon` / `match_catalog_numbers` (both **scoped to a working `repository_id`**) + `apply_disposition` / `apply_repository`. **Cross-collection safety is structural** — `_load_in_scope` re-asserts every specimen belongs to the working collection before any write, so a bulk op can never touch a specimen held in another collection. `catalog_number` is never changed. |
 | `annotations.py` | Annotations: the local `annotation_term` vocabulary (tags and data attributes, allowed targets), colour and value validation, `set`/`add` annotations on specimens, events and associations, term merge rules. |
 | `tw_links.py` | The single owner of link / fetch / unlink / verify for TW keywords, data-attribute predicates and biological relationships. `tw_host` is stamped from the fetch, never assumed. The launch sync is gone; verification is explicit. |
-| `annotation_export.py` | `TW:Tag` / `TW:DataAttribute` columns for the DwC export, plus the term pre-flight that blocks the download. |
+| `annotation_export.py` | `TW:Tag` / `TW:DataAttribute` columns for the DwC export, plus the term pre-flight that blocks the export. |
 | `tw_annotation_compare.py` | Compare for annotations (TaxonWorks tab). |
 | `tw_association_compare.py` | Read-only association compare (#149): TaxonWorks associations per specimen (`/basic` + plain, joined), host OTU → taxon name, matching and divergence groups, association tags / data attributes |
+| `tw_export_preview.py` | The Export step's decision, pure (#149): `build_export_preview` sorts the Check's export plan into ready / name blocks / rejected, and says whether the export may run and why not (`docs/taxonworks.md` §5c). |
+| `file_manager.py` | `reveal(path)`: show a file selected in the OS file manager (best effort; Windows/macOS untested). |
+| `tw_divergence.py` | The per-specimen divergence report (#149): `build_divergence_report` merges a Check's four results into one state per specimen (leaked / diverged / not fully checked / synced) and its problems by kind. Pure; the single owner of a checked specimen's state (`docs/taxonworks.md` §5c). |
 | `biological.py` | Biological-association CRUD plus the biological-relationship vocabulary: `relationship_vocab`, `create_` / `rename_` / `merge_relationships` (merge refuses a linked absorbed entry). The launch sync is removed; linking and verifying live in `tw_links.py`. |
 
 ### UI modules for annotations (`app/ui/`)
@@ -106,6 +109,14 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `annotation_chips.py` | Annotation chips on record sheets (see design.md "Annotation chips"). |
 | `tw_vocab_section.py` | The two Controlled Vocabularies sub-tabs (Tags & data attributes, Biological relationships). |
 | `merge_target_list.py` | Shared merge-target picker. |
+
+### UI modules for the TaxonWorks tab (`app/ui/`)
+
+| Module | Role |
+|--------|------|
+| `tw_sync_tab.py` | The tab: Collections (flow diagram, the one Check), Export (header, action column, Names block), What cannot be exported. |
+| `tw_divergence_view.py` | Renders a Check's divergence report as one grouped specimen list (design.md "TaxonWorks tab — the compare report"). |
+| `tw_export_view.py` | Renders the Export step's preview: summary badges and the three specimen headings (design.md "TaxonWorks tab — the Export step"). |
 
 ### Data safety (crash recovery + unsaved-changes guard) — decided
 
@@ -127,6 +138,18 @@ The durability guarantee and the three mechanisms that back it (#41):
   one per launch, **keep last 10** (`DEFAULT_KEEP`). Checkpoint-first so each copy is
   self-contained (the WAL caveat above). Pruned by the timestamp embedded in the filename,
   **not** mtime — `copy2` copies the source's mtime, so mtimes are not creation order.
+- **A silent window is not a closed one (`session_resume.py`, `auto_shutdown.py`).** An open
+  "leave page?" dialog freezes the page, so to the server it looks disconnected; close-to-quit
+  used to stop the server after ~14 s of that, under a form with unsaved edits. Now a page's
+  session is kept for `RECONNECT_SECONDS` (10 min) and the page resumes it with the form intact,
+  while a real close is reported by the page itself (`pagehide` beacon) and quits after 8 s. The
+  timeout is set on the page, not in `ui.run` (NiceGUI derives its ping interval from the global
+  one), and NiceGUI's own prune of disconnected sessions older than 60 s is replaced. Input made while
+  disconnected is held until the page has identified itself again (NiceGUI dropped it silently,
+  leaving the screen and the server with different values). Restarting
+  the server still loses unsaved forms. Tested in `tests/test_session_resume.py`.
+- **Logging:** `alembic/env.py` must not apply the ini's logging inside the app (it silenced all
+  INFO lines), and `httpx` stays at WARNING because its INFO lines contain the TaxonWorks token.
 - **Unsaved-changes detection + banner.** A scope-aware bottom banner ("Unsaved changes in:
   *tab*") plus a `beforeunload` guard fire while a data-entry area has unsaved edits (in-app
   tab switches keep the SPA alive, so they never warn). **The banner lists only areas other
@@ -166,7 +189,7 @@ verified (FK enforcement, exclusive-arc CHECK, coordinate bounds).
 
 **Phase 2 — Frontend.** ✅ **Largely complete.**
 NiceGUI app with 5 tabs: Digitize, Taxonomy, Labels, Print queue, Import & Assign.
-Leaflet map view: not yet built (coordinates stored, map tab deferred).
+Specimen map: `app/ui/specimen_map.py` (Explore → Map, and the Records sheets); design in `docs/design.md`.
 Biological association UI: CRUD in DB, UI not yet built.
 
 **Phase 3 — Validation, export, sync tools.** 🟡 **Started (#149).**

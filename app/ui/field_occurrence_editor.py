@@ -7,6 +7,7 @@ sex / lifeStage / remarks / confidential. Opened from an association row in Reco
 """
 from __future__ import annotations
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.field_occurrence as fo_svc
@@ -15,6 +16,7 @@ from app.models import FieldOccurrence
 from app.services.taxa import format_scientific_name
 from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS, SEX_OPTIONS
 from app.ui.taxon_search import build_taxon_search
+from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
 from app.ui.choice_field import build_choice_field
 from app.ui.external_id_panel import build_external_id_button
@@ -90,7 +92,7 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
                 initial_value=cur["qualifier"] or None, classes="flex-1")
             type_in = ui.input("typeStatus", value=cur["type_status"]).classes("flex-1")
         with ui.row().classes("w-full gap-2 items-end"):
-            idby = build_person_field(session_factory, "identifiedBy",
+            idby = build_person_field(session_factory, "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
                                       initial_value=cur["identified_by"], classes="flex-1")
             date_in = ui.input("dateIdentified", value=cur["date_identified"]).classes("flex-1")
 
@@ -146,7 +148,8 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
 
         with ui.row().classes("w-full justify-end gap-2 mt-3"):
             ui.button("Abort", on_click=dlg.close).props("flat")
-            ui.button("Save & close", icon="save", on_click=_save).classes("btn-save")
+            ui.button("Save & close", icon="save", on_click=_save) \
+                .classes(f"btn-save {dialog_keys.ENTER}")
 
     # Delete the dialog when it closes, per the timer-leak rule.
     dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)

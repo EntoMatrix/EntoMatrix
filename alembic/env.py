@@ -1,3 +1,4 @@
+import logging
 import sys
 import os
 from pathlib import Path
@@ -10,7 +11,10 @@ _project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(_project_root))
 
 config = context.config
-if config.config_file_name is not None:
+# Only the alembic command line needs the ini's logging. Inside the app (db_bootstrap) it
+# would raise the root logger to WARN and silence every later INFO line, e.g. why the
+# server shut down.
+if config.config_file_name is not None and not logging.getLogger().handlers:
     fileConfig(config.config_file_name)
 
 # Override DB URL with the absolute data-dir path so alembic always targets

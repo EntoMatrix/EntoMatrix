@@ -37,6 +37,7 @@ import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
 from app.services.biological import get_relationship_options
 from app.config import get_config
+from app.ui.live_select import set_options_if_changed
 from app.ui.date_input import attach_date_validation
 from app.ui.event_completeness import confirm_incomplete_event
 from app.ui.taxon_search import build_taxon_search, _render_tw_label
@@ -180,7 +181,9 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         clearable=True,
                         label="identifier *",
                     ).classes("w-48")   # wide enough for a full code, e.g. JJPC-00304
-                    count_in  = ui.number("n", value=1, min=0, precision=0).classes("w-20")
+                    count_in  = ui.number("specimens", value=1, min=0, precision=0) \
+                        .classes("w-24") \
+                        .tooltip("Number of specimens under this identifier (individualCount)")
                     sex_sel   = ui.select(SEX_OPTIONS, label="sex").classes("w-28")
                     prep_field = build_vocab_field(
                         session_factory, preparation_vocab, "preparations",
@@ -229,7 +232,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         label="Relationship",
                         clearable=True,
                     ).classes("w-full")
-                    ui.timer(2.0, lambda: host_rel_sel.set_options(
+                    ui.timer(2.0, lambda: set_options_if_changed(host_rel_sel, 
                         {r.id: r.name for r in _with_session(get_relationship_options)}))
                     host_ts = build_taxon_search(
                         session_factory,
@@ -1068,7 +1071,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             ).classes("text-sm mb-3").style("color:var(--tp-base-soft)")
 
             upload_status = ui.label("No file loaded.").classes("text-sm italic") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             # Which columns the workflow read, and which it ignored. A misspelt or
             # unsupported header is otherwise dropped in silence — "1413 rows loaded"
             # tells the user nothing about whether their localities came with them.

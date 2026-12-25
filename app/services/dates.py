@@ -2,11 +2,15 @@
 
 Accepted, all normalised to ISO 8601 (YYYY, YYYY-MM, or YYYY-MM-DD):
     ISO         : YYYY, YYYY-MM, YYYY-MM-DD
+    Year first  : YYYY/MM/DD, YYYY.MM.DD, YYYY MM DD   (year first is always year-month-day)
     European    : DD.MM.YYYY, MM.YYYY            (dot-separated; NOT US MM/DD)
     Spelled     : "10. Juni 2026", "June 2026"  (English + German month names, day-first, #95)
     US/spelled  : "Aug 11, 2026", "August 11 2026" (month-first, comma optional; the
                   iNaturalist copy-paste format, #174)
     Roman month : "10.IV.2020", "IV.2020"       (I–XII, the entomological convention)
+    Any order   : 4-digit year + month as a word or Roman numeral + 1–2 digit day, with any
+                  separators or none: "2020-IV-10", "IV/10/2020", "10IV2020". Each part can
+                  only be one thing, so there is nothing to guess.
 
 Intervals (ISO 8601 `<date>/<date>`) are accepted when allow_interval=True — eventDate,
 dateIdentified, and life-stage dates.
@@ -27,6 +31,7 @@ _ISO_YEAR_MONTH = re.compile(r'^\d{4}-\d{1,2}$')
 _ISO_FULL       = re.compile(r'^\d{4}-\d{1,2}-\d{1,2}$')
 _EU_FULL        = re.compile(r'^(\d{1,2})\.(\d{1,2})\.(\d{4})$')   # DD.MM.YYYY
 _EU_MONTH_YEAR  = re.compile(r'^(\d{1,2})\.(\d{4})$')              # MM.YYYY
+_YEAR_FIRST     = re.compile(r'(\d{4})([/.])(\d{1,2})\2(\d{1,2})')    # YYYY/MM/DD, YYYY.MM.DD
 _SPACE_FULL     = re.compile(r'^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$') # YYYY MM DD
 
 # Month names, English + German, full and common abbreviations (#95). Values are the month
@@ -53,13 +58,49 @@ _MONTH_NAME_DATE = re.compile(
     r'^(?:(\d{1,2})[.\s]+)?([A-Za-zäöüÄÖÜ]+)\.?[.\s]+(\d{4})$'
 )
 
-# `MonthName DD, YYYY` — the US order, day AFTER the month name, comma optional: "Aug 11,
-# 2026", "August 11 2026" (#174, the format iNaturalist shows on an observation page, so a
-# copy-paste needs it accepted). Distinct from `_MONTH_NAME_DATE` above (day-before-month)
-# by requiring the month word FIRST — the two never both match the same string.
-_MONTH_DAY_YEAR = re.compile(
-    r'^([A-Za-zäöüÄÖÜ]+)\.?\s+(\d{1,2}),?\s+(\d{4})$'
-)
+_TOKENS = re.compile(r'\d+|[A-Za-zäöüÄÖÜ]+')
+_ONLY_SEPARATORS = re.compile(r'[\s.,/_\-–—]*')
+
+
+def _unambiguous_parts(raw: str) -> str | None:
+    """``D.M.YYYY`` when *raw* is exactly a 4-digit year, a lettered month and a 1–2 digit day,
+    in any order; else None. An impossible day (31.VI) is left for the caller to report.
+
+    A dash or slash at either end is not a separator but half a range ("10.IV.2020/"), which
+    must stay an error (#69) and not lose its open end."""
+    if re.search(r'^[\s.,]*[/_\-–—]|[/_\-–—][\s.,]*$', raw):
+        return None
+    if not _ONLY_SEPARATORS.fullmatch(_TOKENS.sub("", raw)):
+        return None
+    tokens = _TOKENS.findall(raw)
+    if len(tokens) != 3:
+        return None
+    years = [t for t in tokens if t.isdigit() and len(t) == 4]
+    days = [t for t in tokens if t.isdigit() and len(t) <= 2]
+    months = [_MONTHS[t.lower()] for t in tokens if t.lower() in _MONTHS]
+    if not (len(years) == len(days) == len(months) == 1):
+        return None
+    return f"{days[0]}.{months[0]}.{years[0]}"
+
+
+def _normalise_year_first(raw: str) -> str:
+    """``YYYY/MM/DD`` (or dots) → ``YYYY-MM-DD``, alone or as the start of an interval (an end
+    is reached through the caller's split at the first "/").
+
+    As a start, the other end must be a complete date too: "2020/1/2/2021" could be
+    2020/1/2 to 2021 or 2020 to 1/2/2021, so it stays as it is and is refused.
+    """
+    def iso(m: re.Match) -> str:
+        return f"{m[1]}-{m[3]}-{m[4]}"
+
+    def complete(part: str) -> bool:
+        return len(parse_dwc_date(part)[0]) == 10
+
+    if m := _YEAR_FIRST.fullmatch(raw):
+        return iso(m)
+    if (m := re.match(_YEAR_FIRST.pattern + r"\s*/\s*(.+)$", raw)) and complete(m[5]):
+        return f"{iso(m)}/{m[5]}"
+    return raw
 
 
 def _normalise_month_name(raw: str) -> str:
@@ -70,6 +111,9 @@ def _normalise_month_name(raw: str) -> str:
     month name or the word is not a known month, so the caller's existing branches (and their
     error messages) still apply.
     """
+    if (parts := _unambiguous_parts(raw)) is not None:
+        return parts
+
     m = _MONTH_NAME_DATE.match(raw)
     if m:
         day, word, year = m.group(1), m.group(2).lower(), m.group(3)
@@ -77,14 +121,6 @@ def _normalise_month_name(raw: str) -> str:
         if num is None:
             return raw
         return f"{day}.{num}.{year}" if day else f"{num}.{year}"
-
-    m = _MONTH_DAY_YEAR.match(raw)
-    if m:
-        word, day, year = m.group(1).lower(), m.group(2), m.group(3)
-        num = _MONTHS.get(word)
-        if num is None:
-            return raw
-        return f"{day}.{num}.{year}"
 
     return raw
 
@@ -135,9 +171,16 @@ def _expand_abbreviated_range(raw: str) -> str | None:
     if not left or not right:
         return None
 
+    # Year first: nothing shared stands at its end, so a left end without a year means nothing.
+    if re.match(r'\d{4}\D', right) and not re.search(r'\d{4}', left):
+        return None
+
     iso_right, err = parse_dwc_date(right)
     if err:
         return None
+
+    if _unambiguous_parts(left) is not None:      # both ends complete → nothing to share
+        return f"{left}/{right}"
 
     tokens = [t for t in left.split(".") if t]
     y, m = iso_right[:4], iso_right[5:7]
@@ -172,7 +215,7 @@ def parse_dwc_date(
 
     Accepted input:
       ISO 8601  : YYYY, YYYY-MM, YYYY-MM-DD  (zero-padding normalised)
-      Space-sep : YYYY MM DD             → YYYY-MM-DD
+      Year first: YYYY/MM/DD, YYYY.MM.DD, YYYY MM DD → YYYY-MM-DD
       European  : DD.MM.YYYY, D.M.YYYY  → YYYY-MM-DD
                   MM.YYYY               → YYYY-MM
       Interval  : <date>/<date>  (when allow_interval=True; eventDate only)
@@ -182,6 +225,9 @@ def parse_dwc_date(
     raw = raw.strip()
     if not raw:
         return ("", None)
+
+    # Year-first dates to YYYY-MM-DD, before "/" is read as an interval separator below.
+    raw = _normalise_year_first(raw)
 
     # Normalize YYYY MM DD (space-separated) to YYYY-MM-DD before further checks.
     m = _SPACE_FULL.match(raw)

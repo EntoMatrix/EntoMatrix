@@ -61,6 +61,40 @@ at module level, so the engine and DB are always ready when config is first acce
 Config is persisted to `data/config.json` (flat JSON, one key per field).
 It survives DB resets, which is intentional.
 
+**Loading screen ("Entering Weevilspace", `boot_screen.py`)** comes in two forms built
+from one source:
+
+- **Splash** — `run.py` writes `data/splash.html` and opens it as a local file *first*,
+  before NiceGUI or the service layer load (those imports stay light:
+  `app/services/__init__.py` re-exports lazily). It needs no server: the weevils drift
+  while it loads the app's image `/static/beetle_white.png` every 100 ms. Once that
+  answers, the weevils fade out (0.38 s), leaving badge and title, and it switches to the
+  app with `#tp-boot=<start ms>`. After 60 s without an answer it says the app did not
+  start (and keeps checking). A file cannot read browser storage, so the theme comes from
+  `config.theme`, which the page copies from `localStorage` on every load and toggle.
+  Even when the server is already running the window opens on the splash, because a
+  Chromium app window keeps the taskbar identity of the address it opened with, and the
+  app-menu entry's `StartupWMClass` names the splash's (`launcher.app_window_id`, measured).
+  If the splash cannot be written, or a local file might open in a text editor instead of a
+  browser (`launcher.opens_local_files`), `run.py` waits for the port and opens the app directly.
+- **Overlay** — `index()` adds the same screen before NiceGUI's `#app`. Arriving from the
+  splash it starts on that same still picture (and strips the marker from the address),
+  waits until `#app` has drawn its layout and the browser is idle, then plays the jump
+  (weevils burst back in, cubic acceleration) and fades out 0.8 s into it. Opened without
+  the marker (a reload) it drifts for at least 1.5 s first.
+- **Why the switch is a still picture:** while the browser swaps the splash for the ~1 MB
+  app page it shows a frozen frame (Firefox) or a blank one (Chromium), then is busy
+  setting the page up (measured: a 338 ms block). Motion at that moment breaks visibly; a
+  still picture does not. For the same reason nothing in that picture loads: the badge is
+  inline SVG merged into one path (with 87 paths the browser painted mid-markup, before
+  the title, and the badge jumped), the title uses system fonts (Roboto is a web font),
+  and font size / line height are pinned (Quasar's page styles shifted the card ~2 px).
+  Measured in Chromium (video, frame by frame): the card is pixel-identical across the
+  switch.
+
+Both use the app's tokens (`theme_tokens.CSS`, shared with `main.py`) and weevil icons,
+and stand still under "reduce motion".
+
 ### Data directory
 
 All mutable data lives in `data/` at the project root. This directory is never
@@ -70,6 +104,7 @@ committed to git.
 |---|---|
 | `data/collection.db` | SQLite database (WAL mode) |
 | `data/config.json` | Application settings (TW token, default names, etc.) |
+| `data/splash.html` | Start-up splash page, rewritten on every launch (`boot_screen.py`) |
 
 Both paths are computed as absolute paths derived from `__file__` in their respective
 modules (`app/database.py`, `app/config.py`), so the app works correctly regardless of
@@ -189,6 +224,19 @@ attach_date_validation(inp, allow_interval=True)   # eventDate (range allowed)
 
 ---
 
+### Two greys: read or recede
+
+The palette is TaxonPages' (`theme_tokens.py`; source: `src/assets/css/vars.css` in
+SpeciesFileGroup/taxonpages). Grey text uses one of two tokens, by purpose:
+
+| Token | Light | For |
+|---|---|---|
+| `--tp-base-soft` | `107,114,128` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
+| `--tp-base-faint` | `156,163,175` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, rank labels, separators, ✕, scrollbar |
+
+A note that tells the user what to do or what will happen is `soft`, even beside an empty
+list. In dark mode both are the same grey. Never hard-code a grey for text.
+
 ### Auto-fill tiers
 
 Every field in every form falls into exactly one of three tiers. The tier determines how
@@ -216,6 +264,18 @@ inside it), for every Tier 2 field without exception.
 | `identifiedBy` | user's full name |
 | `recordedBy` | user's full name |
 | `dateIdentified` | today's full date (e.g. `"2026-10-06"`, `date_input.append_today_pin`) — the full date, not the year, so identification activity is countable per day/month; the determination label still prints only the year |
+
+**What the app filled in is marked** where that is not obvious (`filled_mark.py`): a small grey
+wand on the field's edge, its tooltip says where the value came from, and it goes once the value
+is another one. Used for what "Detect location" wrote and for Mounting's default person and
+date, whose fields also pulse once when the window opens (tried and rejected: coloured fields).
+Not for constants such as `pinned`, nor for a value inserted with a pin.
+
+**Exception — Mounting:** a new identification starts with `identifiedBy` (the configured
+default) and `dateIdentified` (today) already filled in; the user removes them with the ✕.
+A stored identification opens as it was saved, so a removed value stays removed.
+
+Every `dateIdentified` field shows a ✕ at the right while it holds a value (`append_today_pin`).
 
 **Placement (mandatory):** the button must be a **sibling adjacent** to the field (in a flex
 row), **not** inside the field's `add_slot("append")`. Quasar QSelect intercepts all events
@@ -273,6 +333,10 @@ def _refresh_field_display():
 
 ui.timer(2.0, _refresh_field_display)
 ```
+
+**A searchable select (`with_input=True`) on a timer goes through
+`live_select.set_options_if_changed`**: pushing even an equal list resets the typed filter, so
+the full list reappears under the typed text and a click takes the wrong record.
 
 The `ui.timer(2.0, ...)` is mandatory. NiceGUI renders each page once at load time;
 any field whose value comes from mutable state (config, database) will be stale without
@@ -354,7 +418,7 @@ is what these render; this table is only the visual vocabulary.
 | glyph | source field | states + colour |
 |---|---|---|
 | `lock` | `confidential` / `event_confidential` | amber `#b45309` — this record's own flag (rules 1–2) |
-| `person_off` | `ExportDecision.recorded_by_state` | `confidential` **red `#dc2626`**; `blocked` amber; `redacted` `var(--tp-base-soft)` (rules 3–4) |
+| `person_off` | `ExportDecision.recorded_by_state` | `confidential` **red `#dc2626`**; `blocked` amber; `redacted` `var(--tp-base-faint)` (rules 3–4) |
 | `question_mark` | `ExportDecision.determination_reasons` | amber — the determination's own certainty (rule 5) |
 
 Three rules govern the set, and they are what keep it from growing into a row of icons:
@@ -426,21 +490,43 @@ overflow is lifted **only** for the panel containing `.tp-dig-root` (`:has`), so
 changes. Anything that sticks *below* the fixed header offsets by `--tp-header-h`, which a
 `ResizeObserver` in `main.py` keeps equal to the header's height.
 
-**"Add identification & Next":** on the Identifications step the Next button reads
-"Add identification & Next" whenever a taxon is staged in the add row
-(`det_state["has_pending"]`, polled by a `ui.timer` — picking a taxon fires no event the tab
-sees) and then runs the list's own `add_pending` before advancing; a failed add keeps the
-step. The separate "Add identification" button stays for further determinations. Chip clicks
-and ←/→ do **not** add — the check panel and the Save stop cover a row left behind that way.
+**Next and Save say whether they are ready (`ready_button.py`).** One list,
+`digitize_tab._blockers()`, decides the colour and text of both buttons, the check panel's
+required rows and Save's refusal, in both layouts (not Mounting, which has its own Save):
 
-**Arrow keys:** a global `keydown` head-script emits a `tp-step-nav` event (handled by
-`ui.on("tp-step-nav", …)` → `_step_nav`) on ←/→, but only when the stepper bar is visible
-and focus is **not** in an input/textarea/select/`.q-field`/`.q-menu` (so arrows still work
-inside fields and dropdowns).
+| Colour | Meaning | Click |
+|---|---|---|
+| blue | ready | Next adds a complete identification and moves on; Save adds complete entries and saves |
+| orange outline | recommended event fields are missing (`missing_event_fields`) | works; Save asks as before |
+| red outline | required input missing, entry half filled in, malformed event value | stays (Save: goes to that step), cursor in the field |
+
+- Required: identifier code (visiting: the collection) and one identification. Nothing is
+  required for the event. An association may be empty or complete; only a relationship, only
+  a taxon or only a qualifier blocks.
+- An add row with other content but no taxon is half filled in; `identifiedBy` = the user and
+  `dateIdentified` = today do not count (`det_state["half_entered"]`).
+- The text beside the button names what is missing; "Clear entry" beside it empties
+  half-filled entries only, never what was already added.
+- **Chips and arrow keys only move**, without adding or checking: they are the way past an
+  unfinished step. What was entered stays in its form.
+- **The empty fields are outlined in the same colour**, in Mounting too: red = must be filled
+  in, orange = should be, none = optional or done (`field_outlines`; a new recommended field
+  needs its label in `_RECOMMENDED_FIELDS`). Since they are in
+  view on the event step, Next only counts them; Save names them. A reused, read-only event
+  has no outlines, so there Next names them too.
+- Mounting recommends an identification per row: "Set identification" is orange until it is set,
+  and Save asks before saving without one (one question together with missing event fields).
+  In its window the taxon name and "Apply" are red until a taxon is chosen.
+- A step that has been left shows a green tick, an orange ring or a red ring on its chip.
+
+**Arrow keys:** wherever there is a Back/Next pair, ←/→ press those buttons (Controlled
+Vocabularies, TaxonWorks); in the Digitize steps → moves on without Next's check. Owner: `app/ui/step_keys.py`; a new pair calls
+`step_keys.mark(name, bar, prev_btn, next_btn)`. Not in a field or open list, not with a
+modifier key, and not behind an open dialog or map.
 
 ---
 
-### Check panel (`check_panel.py`) and the "entered but not added" stop
+### Check panel (`check_panel.py`)
 
 A warning-edged card to the right of the Digitize form, in **every** Digitize mode and both
 layouts, after TaxonWorks' "Soft Validation" box but in this app's tokens (left border
@@ -456,16 +542,17 @@ dialogs would otherwise be the first to say.
 - **Layout.** A 300px column, `position:sticky` below the header (see "Anchored Back/Next"
   for why sticky works here at all). An empty panel is `visibility:hidden`, not removed, so
   the form does not jump sideways when the first finding appears. Below 1100px there is no
-  room beside the form: the column becomes `position:fixed` over the bottom-right corner
-  (and is `display:none` while empty).
+  room beside the form: the panel is hidden and the same findings stand without group
+  headings, everything missing in one line ("Missing: Country · Date · …"), in the bar with Back / Next (`check_strip()`, between the two buttons) or
+  Save (own line above the buttons). In a narrow window these bars stay in sight in every
+  mode: at the window's bottom, below the header once scrolled past. `scroll-padding` keeps
+  a field reached with Tab clear of them.
 - **Findings (`digitize_tab._check_findings`):**
   0. *Required inputs missing* — `Identifier code is missing` (standard), `Collection is
-     missing` (visiting), `Identification is missing`. They come from
-     `_required_missing`, the **one** list Save's `_validate` also refuses on, so panel and
-     validation cannot disagree. In Mounting: `Row N has no identification`
+     missing` (visiting), `Taxon name is missing`. They come from
+     `_blockers` (see "Next and Save say whether they are ready"). In Mounting: `Row N has no identification`
      (`ms_state["rows_without_identification"]`).
-  1. *Identification entered but not added* (not in Mounting, which has no add row) — fix
-     `Add`; it replaces "Identification is missing" while a taxon waits in the add row.
+  1. *Half-filled entries* — an identification or association with a part missing.
   2. *Collecting Event: X is missing* — one row per label from
      `validation.missing_event_fields`, the **same** function as the Save-time
      "event is missing…" dialog (#173), which stays. Shown for a reused event too.
@@ -475,14 +562,86 @@ dialogs would otherwise be the first to say.
      link that opens the event in Records** to examine it; `Use` reuses it through the
      normal reuse path (read-only fields, detach-and-copy banner). The query is cached on the
      `(lat, lon, date)` triple and dropped by the cross-tab refresher `digitize_checks`.
-  4. *Biological association entered but not added* (a relationship or a taxon alone
-     counts) — fix `Add`.
-- **Save stop.** `digitize_tab._resolve_pending` runs **first** in both Save paths (the
-  standard/visiting Save and, via `confirm_pending`, the Mounting Save): with a row from 1
-  or 4 pending it asks *Add and save / Save without it / Cancel* (`confirm_dialog.choose`).
-  "Add and save" aborts if a row cannot be added (no relationship yet, taxon still
-  importing) rather than saving without it. It runs before validation so "Add at least one
-  identification" is never shown for an identification that is merely waiting to be added.
+- **In a narrow window** what the button already says (`at_button`) is left out of the bar.
+- **Nothing entered is dropped.** Save adds complete entries first (`_add_entered`) and
+  refuses half-filled ones; the Mounting Save does the same for an association
+  (`confirm_pending`).
+
+### Collecting event form (`collecting_event_form.py`) and starting from an existing record
+
+**Four framed sections** (`form_section(title, icon)`: accent bar, icon, title, own actions top
+right). *Place* spans the width: coordinates, then country … municipality, then locality |
+verbatimLocality | island; Map / Clear / Detect location sit in its header. Clear empties
+the whole section (every `PLACE_FIELDS` field and the marker), and nothing outside it. Below it, three
+equal columns: *Date*, *Ecology* (habitat, samplingProtocol), *Recorded by* (recordedBy,
+fieldNumber). `verbatimLabel`, Confidential and the caller's buttons share the last line.
+Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
+columns. A new event field goes into the section it belongs to, never below the frame.
+
+**Detect location** is greyed out until latitude and longitude are both valid, and its
+tooltip says what is wrong (`_refresh_lookup_btn` owns that state). General rule: a control
+that cannot work yet is disabled *with the reason in its tooltip*, not left to fail on click.
+Blue means clickable, grey means not available (so the cards' Clear buttons are blue too).
+
+**Three buttons instead of a standing search field** (Digitize, `_REUSE_MODES`). No search
+field is visible until one is clicked; clicking the active one again closes it.
+
+| Button | Searches | A pick |
+|---|---|---|
+| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
+| Detach and copy | events | everything copied into a new, editable event; search closes |
+| Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
+
+**Nothing is carried over to the next specimen by itself**, except a locked collection. "Keep event"
+and "Keep determination" are gone: a forgotten checkbox produced wrong records, and "Keep event"
+saved a second, identical event for every further specimen. A "Reuse last" button was tried and
+removed again (December 2026): for the identification it easily copies a wrong date, for the event
+"Reuse existing event" does the same, with the newest events first.
+
+**The one lock: the collection** ("Digitize other Collection", `specimen_form` `_lock`). Locked =
+read-only, tinted, blue frame (`.field-locked`), and "Locked: *name*" beside Save. The lock sits
+inside the field, so it is clear what it belongs to, and shows only once a collection is chosen. The lock
+vibrates when it is closed, after every save, and when the locked field is clicked. It opens on a
+mode change and with a new page, follows a renamed collection and lets go of a deleted one.
+
+**Catalog number prefix** (`repository.catalog_number_prefix`, Controlled Vocabularies →
+Collections). Choosing a collection in "Digitize other Collection" puts its prefix into
+catalogNumber, with the cursor behind it; it can be edited there (legacy numbers). **The prefix
+alone is no number** and saves as NULL. Another collection replaces the prefix only while
+nothing was typed. Changing it in the vocabulary never touches a record.
+
+**"+1": previous number + 1** (`specimen_form` `_number`, `specimens.next_catalog_number`). Offered
+only for a collection set to *incremental* (`repository.catalog_number_incremental`, off by
+default: many identifiers are not consecutive, some not numerical).
+- The field starts with the prefix alone. A click fills in the number after the one **entered
+  last** in this collection with the same beginning. Not the highest: one mistyped 99999 would lead
+  all later numbers astray. A number typed before the click stays and is the first.
+- On until clicked again, and it closes the collection lock; opening the lock switches it off.
+- The prefix alone still saves no number; the next one continues from the last real number.
+- **A taken number is never skipped**: red field, and Save names it (also without "+1").
+- It changes a value at every save, so it is loud when on: solid end of the field, a tab "add
+  previous number +1", and the number itself beside Save, to compare with the label.
+
+"Reuse locality" rules:
+- It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
+  has several habitats, and a wrong one is easy to miss), nor are date, collector or labels.
+- Fields already entered stay. If an event was *linked*, it is let go together with its data:
+  its date and collector were never entered for the new event.
+- The place of a confidential event sets **Confidential** on the new event (with a notice);
+  otherwise the withheld place would reach the export through an unmarked event.
+- One place = all place columns equal. Places that read the same carry their event number.
+
+**Origin chip** (`_set_origin`, card header). A new event is the normal case and shows
+nothing. Otherwise a chip names the source: *Linked to #99* (filled, with the event's summary
+line below the title), *Copied from #99*, *Locality from #99*. Clicking it opens that event in
+Records, except over unsaved changes there. The locality chip goes as soon as the place no
+longer matches. A linked event is reloaded whenever it changes elsewhere (`_sync_linked`), also
+just before detaching, so a copy never carries outdated values. No "· text" status notes beside a title: a state worth showing gets a chip.
+
+Switching from one reused event to another unlocks the form before loading: a locked
+dropdown refuses to be emptied and would keep the first event's value.
+
+---
 
 ## 4. Date input widget (date_input.py)
 
@@ -634,12 +793,17 @@ build_person_field(
     session_factory,
     label: str,
     *,
+    used_in,
     default_fn=None,
     initial_value: str | None = None,
     on_change=None,
     classes: str = "flex-1",
 ) -> dict
 ```
+
+**`used_in`** — required: the FK columns the field stands for (`persons.USED_AS_RECORDED_BY`,
+`…_IDENTIFIED_BY`, `…_RIGHTS_HOLDER`, `…_CONTACT`). It decides what "recently used" means for
+this field — see §6b "Order of the list".
 
 **`default_fn`** — zero-argument callable returning the push_pin default string. Called at
 click time, never at render time (so the default is always current even if config changes
@@ -898,6 +1062,11 @@ client-side JS event-delegation handler defined in `person_field._NAV_SCRIPT`.
    .dark .pf-item.dropdown-item--active { background: rgb(30,41,59) !important; }
    ```
 
+**Enter waits for the list.** Every fill calls `mark_term(dropdown, term)`; while the list still
+answers an older text, Enter is held and replayed, so fast typing never picks from the old list.
+Until then Tab and mouse clicks wait too (max. 1.5 s); typing on cancels the Enter. An Enter
+that is given up says so. A slow source never reopens a taxon list the user has closed.
+
 The JS handler listens on the document in capture phase. On ArrowDown/ArrowUp it moves
 the `dropdown-item--active` class through the visible `.pf-item` children (wrapping at
 both ends). On Enter it clicks the active item; if no item is active but exactly one item
@@ -916,6 +1085,22 @@ inp.on("focus", lambda _: _update_dropdown(inp.value or ""))
 This is present in `person_field.py` and `type_status_field.py`. Omit it for async
 widgets (e.g. taxon search) where showing results on every focus would trigger unwanted
 API calls.
+
+### Order of the list
+
+An **empty** field on a DB-backed vocabulary (persons, every `Vocabulary`, biological
+relationships) opens with the **most recently used entry first**; never-used entries follow
+alphabetically. As soon as something is typed, the matches are alphabetical. The first row is
+highlighted, so click + Enter takes the last used entry.
+
+"Used" is derived, never stored (`services/recency.py`): the latest `updated_at` among the
+records pointing at the entry, queried when the field opens. For persons it counts per field.
+Closed standard lists (sex, qualifier, typeStatus) keep their fixed order.
+
+### Label of a filled field
+
+The selected display carries the field's name in small type (`.pf-selected-label`), as a
+filled text input does. Every custom dropdown must render it.
 
 ### Blur guard — orphaned input text
 
@@ -1123,14 +1308,14 @@ Each row represents one specimen. Rows are added/removed dynamically. Per-row fi
 
 | Field | Tier | Default |
 |---|---|---|
-| `n` (individual count) | 1 | `1` |
+| `specimens` (individualCount) | 1 | `1` |
 | `preparations` | 1 | `pinned` |
 | `lifeStage` | 1 | `adult` |
 | `disposition` | 1 | `in collection` (hardcoded at save) |
 | `basisOfRecord` | 1 | `PreservedSpecimen` (hardcoded at save) |
 | `institutionCode` | 3 | from config |
 | `collectionCode` | 3 | from config |
-| identification | per-row modal | none (required before save) |
+| identification | per-row modal | taxon: none (required before save); `identifiedBy` and `dateIdentified`: the configured person and today |
 
 The catalog number is shown as `[auto]` and assigned at save time.
 
@@ -1144,7 +1329,7 @@ When an identification is set, the row shows:
 
 #### Set identification modal
 
-Contains all fields of the identification form:
+`build_identification_fields(with_verbatim=False)` — the fields of the identification form:
 
 | Field | Widget |
 |---|---|
@@ -1153,7 +1338,7 @@ Contains all fields of the identification form:
 | `dateIdentified` | `ui.input` + `attach_date_validation(no_future=True)` |
 | `sex` | `ui.select` (`_SEX_OPTIONS`) |
 | `typeStatus` | `build_type_status_field` |
-| `identificationQualifier` | `ui.input` |
+| `qualifier` | `build_choice_field` (the closed list) |
 | `remarks` | `ui.input` |
 
 Buttons: **Cancel** / **Apply to all below** / **Apply**. "Apply to all below" copies the
@@ -1232,15 +1417,103 @@ Next** buttons that wrap around, so the sections form a ring. Always enabled —
 Digitize stepper (a layout *preference*), this is the only layout here, because the lists
 (people, countries, states) grow without bound.
 
-Two build constraints, both learned the hard way:
+Build constraint, learned the hard way:
 
-- **Do not reuse the Digitize `.tp-stepper-bar` chip bar.** Its ←/→ handler is a *global*
-  `keydown` listener doing `document.querySelector('.tp-stepper-bar')` — the **first** such
-  bar in the document. This is a single-page app, so a second bar with that class lets one
-  steal the other's arrow keys. NiceGUI's own tabs need no JS.
 - **Label the Prev / Next buttons.** Quasar draws its own `‹ ›` arrows *inside* the tab strip
   to scroll it when it overflows; two unlabelled arrow pairs side by side read as one control
   with two meanings.
+
+### Form cards, headings and sections
+
+The look of the collecting event form is the look of every data-entry form (Digitize, its
+Mounting rows and "Set identification" dialog, the Records edit forms):
+
+- **Card heading** — `card_heading(title)` (`card_heading.py`): Specimen = `bug_report`,
+  Identifications / Specimens to be labeled = `label` (all in the text colour), Collecting
+  Event = `place` blue, Biological Associations = `eco` green. The leaf means associations
+  only; Ecology is `forest`.
+- **Framed sections** — `form_section(title, icon)` (`form_section.py`) returns
+  `(header, body)`: accent bar, icon, title, the section's own actions top right, fields in a
+  `field_grid`. Related fields share a section. 8 px between fields and between sections.
+- **One field look** — outlined and dense: `text_field`, `.props("outlined dense")` on selects
+  and numbers, like the custom dropdowns.
+- **Actions** — `boxed_button`, blue; the one filled button is the card's or page's Save.
+- **Seldom-used fields** — `collapsed_section(title, icon, summary_fn)`: starts closed and
+  shows in its header what the hidden fields hold.
+- **No empty space** — no "nothing here yet" lines (the check panel says what is missing).
+  Hide a container that has nothing to show: empty, it still takes the parent's gap. In
+  Digitize the first card and the check panel start level.
+- **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
+  `build_association_entry` (Digitize, Records).
+
+### Keyboard order in a section with an "Add" button
+
+Enter in a dropdown moves to the next focusable element **in page order**. A section whose
+header holds the "Add" button is built with `form_section(…, actions_last=True)`: the header
+comes after the fields in the page and is only shown above them, so Enter/Tab lead to Add.
+
+### Clearing finer place levels
+
+Replacing or clearing a filled country, stateProvince or county empties the finer
+administrative levels. Filling in an empty one does not, and the locality is never touched:
+it is typed by hand (`_level_changed` in `collecting_event_form.py`).
+
+### Help mode (`dwc_help.py`)
+
+Works like the help of TaxonWorks: the "?" in the header (or Alt+Shift+/, also inside a
+dialog) shades the page and leaves bright, each with a "?" bubble, everything it can explain.
+Pointing at a bubble hides the others and shows its text. A click on the shaded page, Esc, the
+"?" or the shortcut ends it; the bright fields stay usable. It runs in the browser on the
+visible labels, so **a new or renamed one needs a line in the matching dict**:
+
+| Explained | Dict | Text |
+|---|---|---|
+| Darwin Core field of a form | `LABELS` | official definition, up to four examples, link to `dwc.tdwg.org/list/` |
+| panel standing for a class (Specimen → `MaterialEntity`, Identifications → `Identification`, Collecting Event → `Event`, Place → `dcterms:Location`, Biological Associations → `ResourceRelationship`, Name → `Taxon`) | `CLASSES` | the same, for the class |
+| row of the read-only Records pages | `SHEET_LABELS` | the same |
+| value shown without a label (name, date, collector …) | wrap it in `mark(term, html)` | the same |
+| tab, sub-tab, Digitize mode | `TABS` | our own: what it is for |
+
+The Darwin Core texts are the standard's own (CC BY 4.0), stored in
+`app/static/dwc_terms.json` and built by `scripts/build_dwc_terms.py`, so they work offline.
+Open choice lists are cut out of the shade too; the "?" button is not while a dialog covers
+it (the click would close the dialog). What is not Darwin Core (admin. region, Collection) gets no bubble. Bubbles sit on a corner or
+beside a row, never on the text.
+
+### Specimen map
+
+Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
+Explore → Map (between Events and Dashboard) and by the Records sheets: above the specimen list
+on an event, at the end of the left column on a specimen.
+
+- **One dot per specimen.** 12 px; dots closer than 14 px form a numbered 22 px circle
+  (wider from 100 on; small, so that the place names stay readable); a click zooms in, and
+  specimens on exactly the same point fan out. Specimens without coordinates are counted below.
+- **Blue with a white ring**, not TaxonPages' red: blue means clickable here, as in the picker.
+- **A clicked dot shows its uncertainty circle**; a sheet always shows it.
+- The popup is the shared specimen row (`record_summary`) plus "Open record", fetched on click.
+- Dark mode recolours the street map only, never the satellite image.
+- On a sheet the mouse wheel scrolls the page until the map is clicked. The header has the
+  picker's Country / Region / Site buttons (`map_picker.ZOOM_BUTTONS`), centred on the point.
+- **A map of one place opens at Country** (`DEFAULT_ZOOM`), sheet and picker alike; Explore opens
+  on all its dots.
+- **No automatic zoom goes into the uncertainty circle** (`tpZoomTo`, both maps): Site stops
+  where the whole circle still fits, and so does a click on a numbered circle, which then fans out. Only the user's own zooming goes closer.
+- **The pressed zoom button stays filled** (`aria-pressed`) until the map is zoomed another way.
+- Explore's **Large map** opens the same map, at the same place, in a dialog that only Esc, its
+  X or "Open record" closes.
+- Never set `position` on a marker's class: Leaflet needs its own, or the markers move.
+
+### Enter and Esc in dialogs
+
+Owner: `app/ui/dialog_keys.py`. **Esc closes** every dialog and the map. **Enter presses the
+main button**, which each dialog marks with `.classes(dialog_keys.ENTER)`: Save, Apply, Add,
+or Close where there is nothing to save. Do not mark a red or orange button (delete, merge,
+"Save anyway") or a real either/or question: a stray Enter must not answer those. Never add
+a `keydown.enter` handler to a field in a dialog; it would run the action twice. A `persistent`
+dialog also marks its Cancel button with `dialog_keys.ESC`. Since Enter saves, an "add" row in
+a dialog must start empty: a prefilled one would be saved by just closing. Text typed into a
+pick-from-list field but not picked holds Enter back, with a message; Esc closes an open list first.
 
 ### Merge dialogs (Persons and the generic vocabulary cards)
 
@@ -1298,8 +1571,14 @@ drawn as a fixed-layout SVG flow diagram (`tw_sync_tab.flow_diagram_svg`), with 
 Total ─┬─ Not eligible ── Leaked
        └─ Eligible ─┬─ Not uploaded
                     └─ Uploaded ─┬─ Synced
-                                 └─ Diverged
+                                 ├─ Diverged
+                                 └─ Not fully checked   (only when non-zero)
 ```
+
+The Uploaded boxes count by `tw_divergence.build_divergence_report` (`docs/taxonworks.md`
+§5c, "The compare report"), each specimen in exactly one of them. *Not fully checked* is red
+and re-runs the Check on click. *Leaked* counts by the same report and holds both causes
+(confidential here, or no longer eligible), so it matches the report's Leaked heading.
 
 - **Box size never encodes the count.** Every box is `_FLOW_BOX_H` tall whatever its number;
   only the label carries the value. A proportional diagram would render a single leaked
@@ -1308,7 +1587,7 @@ Total ─┬─ Not eligible ── Leaked
   light and a dark page background; the theme vars flip meaning between the two. This is the
   exception to the usual rule, and it applies only to the diagram — the icons and badges
   around it sit on a plain surface and use the vars normally.
-- **Red means "needs attention now"**: `Diverged` and `Leaked` share it. Everything else is
+- **Red means "needs attention now"**: `Diverged`, `Leaked` and `Not fully checked` share it. Everything else is
   its own hue with no severity ordering implied.
 - **A column of children straddles its own parent's midpoint**, not the canvas centre — only
   the first column may use the centre, since every later parent is itself off-centre whenever
@@ -1327,3 +1606,96 @@ Pure function of its inputs: no NiceGUI or Vue beyond the literal markup, so it 
 on its own. Note the Vue-directive constraint that shapes how it is mounted — `ui.element`
 silently drops the `add_slot` directive, so the SVG rides inside a one-row headerless
 `ui.table` (the one mechanism verified to work here).
+
+## TaxonWorks tab — the compare report (layout B)
+
+Below the flow diagram, a Check renders **one grouped list of the specimens that need
+attention on TaxonWorks** (`app/ui/tw_divergence_view.py`, drawing a
+`tw_divergence.DivergenceReport`; spec `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md`).
+Top to bottom:
+
+1. **State badges** (`_status_badge`): leaked / diverged / not fully checked ("— re-run
+   the Check") in `negative`, synced in `positive`, each only when non-zero. A specimen is counted
+   once. Leaked counts both causes and names the confidential subset when non-zero
+   ("3 leaked — 1 confidential"); so does its heading ("Leaked (3) — 1 confidential").
+2. **One red line per sub-check that could not run** ("Associations could not be checked:
+   … — run Check again."), never repeated per specimen. No toast states it as well.
+3. **One heading per kind, most urgent first**: Duplicate catalog numbers on TaxonWorks ·
+   Leaked · Field differs · Associations · Tags and data attributes · Media · Not fully
+   checked — re-run the Check · Confirmed with notes. A `section-label` with the
+   `sync_problem` icon, red; only *Confirmed with notes* is muted (`hourglass_empty`, grey).
+   Headings are open, not expansions: the list is the point of the report. Each heading has a
+   **Show in Explore** button for its specimens.
+4. Under a heading, each specimen is **the shared specimen row** (`record_summary.specimen_html`
+   fed by `record_sheet._co_summary`, all rows loaded in one session) with a **3px left bar**
+   (`var(--q-negative)`; `var(--tp-base-border)` under the muted heading), an **Open in
+   TaxonWorks** link at its right (per record for a duplicate), and one `.text-xs` line per
+   difference under it. A specimen with two kinds of problem is under both headings. Leaked
+   rows (privacy first) state their cause, also show the specimen's field differences and,
+   for a privacy leak, the `lock_open` icon. Media rows keep **Prepare files** (stage the files for drag-and-drop).
+5. **Every kind keeps its heading slot** (`slot_states`): a slot kind (duplicate, leaked,
+   field, association, annotation, media) with nothing to report is one muted line in its own
+   position: a `check_circle` (`positive`), the heading text in `section-label` style
+   (`var(--tp-base-soft)`) and a small "no differences"; if its check failed, the
+   `_ICON_PENDING` icon (grey) and "not checked" instead, never a false "no differences". No
+   rows, no Show in Explore. Then the report's
+   muted notes (unverified terms, ambiguous catalog numbers, what was not compared).
+   When no specimen in scope is on TaxonWorks, these lines are replaced by "No specimens in
+   scope are on TaxonWorks yet — nothing was compared." — an empty compare must not read as
+   "no differences" (#166).
+
+**Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
+surface where 600 falls under ~3:1. Bars and icons use Quasar `negative`.
+
+The report has no Names block: names block the export, not the compare, so they live in the
+Export step (below). Not yet uploaded, orphans, moved specimens and namespace mismatches are
+not rendered (the last three wait for #178).
+
+## TaxonWorks tab — the Export step
+
+Step 2 previews **step 1's Check**; it has no check of its own (`tw_sync_tab.py` draws the
+header and action column, `app/ui/tw_export_view.py` the preview of a
+`tw_export_preview.ExportPreview`; spec `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`).
+Opening the step (or returning to the TaxonWorks tab with it selected) clears it and re-runs
+the Check (the same `_on_check_repo` call), showing
+its progress in the status line; if a Check is already running, it shows "Checking…" and
+renders when that Check ends — never a second Check, never an "already running" toast.
+
+1. **Header, two columns that never wrap under each other** (`flex-nowrap`, left
+   `flex-1 min-w-0`).
+   - *Left:* the `section-label`; the working collection and the taxon scope (or "Whole
+     collection") as **chips** in `--tp-secondary` (outline, rounded) with a small "change in
+     step 1" link; "Checked HH:MM · **Re-run Check**"; the four "Before uploading in
+     TaxonWorks" notes, `text-xs` muted, item 2 listing the Check's preparations.
+   - *Right, top- and right-aligned (the action column):* before export, **Export spreadsheet
+     (.tsv)** (`no-caps color=secondary`, icon `save`), enabled only when the preview allows
+     it; a disabled button's tooltip sits on a wrapping div. Under it each block reason in red,
+     the blocking terms (muted) with the "Fix them in Controlled Vocabularies → Tags & data
+     attributes (Verify), then run Check again." hint, then "Open TaxonWorks → DwC-A Import".
+     After export the same spot shows **Next: upload in TaxonWorks** (opens the DwC-A Import
+     page in a new tab), "✓ Exported HH:MM · n specimens · *file name*" (the file name is a
+     link that reveals the file in the file manager; tooltip = full path) and "Export again?
+     Re-run the Check first." When the only block is an earlier, not yet uploaded export
+     file (or an unreadable one), a low-emphasis **Export again anyway** button sits under the
+     reasons; it opens a confirm dialog naming the files ("Export anyway", `negative`). After a
+     failed Check: a disabled button and "Check failed — Re-run Check"; after a Check during
+     which data changed, "Data changed during the Check — Re-run Check"; with no current plan
+     (e.g. after Reconcile once the plan was dropped), "No current Check — Re-run Check".
+2. **Summary badges** (`_status_badge`): `n ready to export` (primary), `n already on
+   TaxonWorks` (grey), `n withheld` (grey), and only when non-zero `n names block the export`
+   (blocking plus unchecked names) and `n values TaxonWorks would reject` (negative; counts
+   values, like the block reason, not specimens). Then the redacted-collector note.
+3. **Names block**, only when something is wrong there: a neutral `section-label` "Names
+   blocking export (n)", one line per name of *this export* — "name (rank) — reason", the
+   reason from `NAME_REASON`, never "missing" unless it is — with candidates, and for a missing
+   name "Open TaxonWorks → New taxon name"; a red line when names of the export were not
+   checked at all ("re-run the Check"); then the amber OTU-provenance warning with
+   **Reconcile OTU ids by name** (the button comes only with the warning) and the stored OTU
+   ids that could not be vouched for.
+4. **Three headings, always in their slot**: *Ready to export* (no bar), *Name blocks export*
+   and *Value TaxonWorks would reject* (red heading, 3px `var(--q-negative)` left bar, the
+   reason or the `_validate_row` messages in red under each row). Rows are the shared full
+   Explore row (`record_summary.explore_row_html`), loaded by specimen id. An empty heading is
+   one line: green `check_circle`, the heading muted, "none". Withheld and
+   already-on-TaxonWorks specimens are counts only. Advisory name notes, the annotation
+   columns and local-only annotations follow as muted information.

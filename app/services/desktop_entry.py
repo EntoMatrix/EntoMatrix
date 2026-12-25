@@ -22,6 +22,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.config import splash_path
+from app.services.launcher import app_window_id
+
 _log = logging.getLogger(__name__)
 
 _ENTRY_NAME = "collection-database.desktop"
@@ -72,15 +75,11 @@ def _render(repo: Path) -> str:
         # Wayland taskbar-icon fix. A chromeless Chromium `--app` window carries no
         # per-window icon in the core Wayland protocol; KWin instead resolves the
         # window's app_id to a .desktop file and shows its Icon=. Chromium derives
-        # that app_id from the URL *host* — measured as "chrome-127.0.0.1__-Default"
-        # for our fixed http://127.0.0.1:8080 front door, and identical for any
-        # other port (the port is not part of it); `--class` does NOT override it.
-        # Matching that exact string here makes KWin paint the centred woodcut the
-        # instant the window maps, instead of a generic monogram until the page
-        # favicon loads (which only happened after a server restart). Value is
-        # Chromium/Chrome-specific (Brave/Edge would differ); this install uses
-        # Chromium. Re-measure with a KWin script if the front-door URL host changes.
-        "StartupWMClass=chrome-127.0.0.1__-Default\n"
+        # that app_id from the address the window was OPENED with and keeps it after
+        # navigating. Every launcher-opened window opens on the start-up splash file
+        # (run.py), so this names the splash's id (launcher.app_window_id, measured).
+        # Matching it makes KWin paint the woodcut the instant the window maps.
+        f"StartupWMClass={app_window_id(splash_path().as_uri())}\n"
         "Categories=Science;Database;\n"
     )
 

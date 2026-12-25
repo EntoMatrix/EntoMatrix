@@ -14,7 +14,7 @@ Search taxon names, import them with synonymy status, authorship and their paren
     - streamlined workflow to assign unique identifiers for collections (such as my own) which have been digitized without unique identifiers
 #### Georeferencing
 - georeference using the point-radius method, by drawing a circle on a map.
-- Based on the coordinates: Automatic retrieval of country, province, region, county and municipality via the [Overpass API](https://overpass-api.de/), which returns the administrative areas that actually contain the point, and of the locality via the [Photon Geocoding API](https://photon.komoot.io/), which finds named features near it.
+- Based on the coordinates: Automatic retrieval of country, province, region, county and municipality via [Nominatim](https://nominatim.org/) (OpenStreetMap), for the administrative areas containing the point. The locality is entered by hand.
 - A warning when the uncertainty circle reaches across an administrative boundary.
 #### Biological Associations
 - Using the definitions for Biological Relationships (e.g. "collected from" or "feeding observed in the wild on") that we defined for TaxonWorks. The definitions get updated live from TaxonWorks via the API.

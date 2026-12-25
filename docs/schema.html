@@ -779,7 +779,7 @@ erDiagram
     (JJPC in JJPC-00304), and the default collection must have one. Source for the identifier label's full collection name and the Settings
     default collection. DwC-mapping columns carry the dwc: prefix; full names + TW ids are
     local. TaxonWorks stores the institution (Repository) and collection (Namespace) under
-    separate ids. STRICT. Migrations 0045, 0072.</div>
+    separate ids. STRICT. Migrations 0045, 0072, 0075, 0076.</div>
   <table>
     <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
     <tbody>
@@ -787,6 +787,8 @@ erDiagram
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-dwc"><a href="https://dwc.tdwg.org/list/#dwc_institutionCode">dwc:institutionCode</a></td><td></td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">institution_full_name</td><td></td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-dwc"><a href="https://dwc.tdwg.org/list/#dwc_collectionCode">dwc:collectionCode</a></td><td>nullable; partial UNIQUE (<code>uq_repository_collection_code</code>, WHERE NOT NULL); never blank (CHECK) — the label join key. Required on the default collection (<code>ck_repository_default_has_code</code>)</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">catalog_number_prefix</td><td>nullable; never blank (CHECK <code>ck_repository_catalog_number_prefix_not_blank</code>), a trailing space is kept — what the collection's catalog numbers start with, separator included (<code>MHC-</code>); only fills the field in Digitize → other collection, never applied to records (migration 0075)</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">catalog_number_incremental</td><td>NOT NULL, DEFAULT 0, 0/1 (CHECK <code>ck_repository_catalog_number_incremental</code>) — 1 = its numbers are counted up, so Digitize → other collection offers "+1" (migration 0076)</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">collection_full_name</td><td>NOT NULL, UNIQUE, never blank — the collection's identity; prints on the identifier label</td></tr>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">taxonworks_institution_id</td><td>TW Repository id (nullable)</td></tr>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">taxonworks_collection_id</td><td>TW Namespace id (nullable)</td></tr>

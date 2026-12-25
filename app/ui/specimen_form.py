@@ -32,7 +32,11 @@ from nicegui import ui
 
 import app.services.identifiers as id_svc
 import app.services.repositories as repo_svc
+from app.services.specimens import catalog_number_taken, next_catalog_number
+from app.models import Repository
 from app.services.vocabularies import preparation_vocab, disposition_vocab
+from app.ui.card_heading import card_heading
+from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
 from app.ui.repository_field import build_repository_field
 from app.ui.vocab_field import build_vocab_field
 from app.vocab import (
@@ -132,7 +136,7 @@ def build_specimen_form(
 
     with ui.card().classes("w-full shadow-sm") as card:
         with ui.row().classes("items-center gap-2 mb-1 w-full"):
-            ui.label("Specimen").classes("section-label")
+            card_heading("Specimen")
             if is_edit and identity_label:
                 ui.label(identity_label).classes("text-sm font-mono") \
                     .style("color:var(--tp-base-soft)")
@@ -144,31 +148,73 @@ def build_specimen_form(
             if not is_edit:
                 ui.space()
                 ui.button("Clear", icon="clear", on_click=lambda: reset()) \
-                    .props("flat dense no-caps size=sm color=grey") \
+                    .props("flat dense no-caps size=sm") \
                     .tooltip("Clear this card's unsaved fields")
-        ui.separator().classes("mb-3")
+        ui.separator()
 
-        if is_visiting:
-            # Identity up top: which collection holds it (picked from the vocabulary,
-            # or added by name), and its catalog number there — if it has one.
-            with ui.row().classes("w-full flex-wrap gap-3 items-end"):
-                repo_field = build_repository_field(
-                    session_factory, "Collection *", exclude_default=True,
-                    classes="flex-1 min-w-56")
-                cat_num = (
-                    ui.input("catalogNumber", placeholder="leave empty if it has none")
-                    .classes("w-56")
-                    .tooltip("The number this specimen carries in that collection. "
-                             "Optional — a specimen without one is recorded without "
-                             "one, but cannot be exported to TaxonWorks."))
-            with ui.row().classes("w-full flex-wrap gap-3 items-end mt-2"):
-                count_in = ui.number("n", value=v_count, min=0, precision=0).classes("w-20")
-                prep_field = build_vocab_field(
-                    session_factory, preparation_vocab, "preparations",
-                    initial_value=v_preps or None, classes="flex-1 min-w-40",
-                )
-        else:
-            with ui.row().classes("w-full flex-wrap gap-3 items-end"):
+        def _count():
+            return ui.number("specimens", value=v_count, min=0, precision=0) \
+                .props("outlined dense") \
+                .tooltip("Number of specimens under this identifier (individualCount)")
+
+        def _preparations() -> dict:
+            return build_vocab_field(session_factory, preparation_vocab, "preparations",
+                                     initial_value=v_preps or None)
+
+        with ui.element("div").classes("ce-form"):
+            _, object_body = form_section("Object", "qr_code_2")
+            details_body, refresh_details = collapsed_section(
+                "Details", "tune", lambda: _details_summary())
+
+        with object_body:
+            if is_visiting:
+                # Identity up top: which collection holds it (picked from the vocabulary,
+                # or added by name), and its catalog number there — if it has one.
+                with field_grid("ce-g32"):
+                    with ui.element("div").classes("lock-in w-full min-w-0") as repo_box:
+                        repo_field = build_repository_field(
+                            session_factory, "Collection *", exclude_default=True,
+                            on_change=lambda: _apply_prefix(), classes="w-full")
+                        lock_btn = ui.button(icon="lock_open") \
+                            .on("click.stop", lambda: _toggle_lock()) \
+                            .props("flat dense round size=sm tabindex=-1")   # Enter: to the number
+                        with lock_btn:
+                            lock_tip = ui.tooltip("")
+                    # A chosen value is not an input, so a click is the attempt to change it.
+                    repo_box.on("click", lambda: _lock["on"] and _shake_lock())
+                    with ui.element("div").classes("count-in w-full min-w-0") as num_box:
+                        ui.label("add previous number +1").classes("count-tab")
+                        cat_num = text_field(
+                            "catalogNumber", placeholder="leave empty if it has none") \
+                            .classes("w-full")
+                        # Over the field, not in it: its tooltip would open as well.
+                        count_btn = ui.button("+1", on_click=lambda: _toggle_count()) \
+                            .props("flat dense no-caps tabindex=-1").classes("count-btn")
+                        with count_btn:
+                            count_tip = ui.tooltip("")
+                        taken_lbl = ui.label("").classes("count-taken-note")
+                        taken_lbl.set_visibility(False)
+                        with cat_num:
+                            ui.tooltip(
+                                "The number this specimen carries in that collection. "
+                                "Optional — a specimen without one is recorded without "
+                                "one, but cannot be exported to TaxonWorks. If the collection "
+                                "has a prefix, it is filled in; the prefix alone counts as "
+                                "no number.")
+                    # The number goes behind the prefix. Tab selects the field's text, so the first
+                    # digit would replace it; focus from code puts the cursor in front of it. Both
+                    # happen after the focus event, hence the delay. A key that comes first
+                    # settles it, or a late move would undo a Ctrl+A.
+                    _to_end = """const i = e.target, end = () => {
+                        if (i.dataset.prefix && i.value === i.dataset.prefix)
+                            i.setSelectionRange(i.value.length, i.value.length); };"""
+                    cat_num.on("focus", js_handler="e => {" + _to_end + """ i.waiting = true;
+                        setTimeout(() => { if (i.waiting) end(); i.waiting = false; }); }""")
+                    cat_num.on("keydown", js_handler="e => {" + _to_end + """
+                        if ((i.waiting || i.selectionEnd === 0) && e.key.length === 1
+                            && !e.ctrlKey && !e.metaKey) end();
+                        i.waiting = false; }""")
+            with field_grid("ce-g212" if is_standard else "ce-g14"):
                 if is_standard:
                     _last_codes = list(_reserved_opts())
                     cat_num = ui.select(
@@ -176,79 +222,75 @@ def build_specimen_form(
                         with_input=True,
                         clearable=True,
                         label="identifier *",
-                    ).classes("w-48")   # wide enough for a full code, e.g. JJPC-00304
-                count_in = ui.number("n", value=v_count, min=0, precision=0).classes("w-20")
-                prep_field = build_vocab_field(
-                    session_factory, preparation_vocab, "preparations",
-                    initial_value=v_preps or None, classes="flex-1 min-w-40",
-                )
-            if is_standard:
-                # Skip the DB read while the card is hidden (Mounting / Visiting mode);
-                # refresh_codes() itself only re-pushes when the set changed (A4).
-                def _refresh_code_opts():
-                    if card.visible:
-                        refresh_codes()
-                ui.timer(2.0, _refresh_code_opts)
+                    ).props("outlined dense")
+                count_in = _count()
+                prep_field = _preparations()
+        if is_standard:
+            # Skip the DB read while the card is hidden (Mounting / Visiting mode);
+            # refresh_codes() itself only re-pushes when the set changed (A4).
+            def _refresh_code_opts():
+                if card.visible:
+                    refresh_codes()
+            ui.timer(2.0, _refresh_code_opts)
 
-        with ui.expansion("More fields").classes("w-full mt-2"):
-            with ui.grid(columns=4).classes("w-full gap-3"):
-                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage", value=v_stage).classes("col-span-1")
+        with details_body:
+            with field_grid("ce-g3"):
+                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage", value=v_stage) \
+                    .props("outlined dense")
                 # disposition is an open controlled vocab (#76) — same custom-dropdown
                 # UX as preparations; commit(session) → disposition_id at save time.
                 disp_field = build_vocab_field(
                     session_factory, disposition_vocab, "disposition",
-                    initial_value=v_disp or None, classes="col-span-1",
-                )
-                basis_sel = ui.select(BASIS_OPTIONS, label="basisOfRecord", value=v_basis).classes("col-span-1")
-                if is_standard:
-                    _coll0, _inst0 = _default_repo_codes()
-                    inst_code_disp = (
-                        ui.input("institutionCode", value=_inst0)
-                        .props("readonly outlined dense")
-                        .classes("col-span-1")
-                        .tooltip("The default collection (set in Settings) — "
-                                 "applies to every new record")
-                    )
-                    coll_code_disp = (
-                        ui.input("collectionCode", value=_coll0)
-                        .props("readonly outlined dense")
-                        .classes("col-span-1")
-                        .tooltip("The default collection (set in Settings) — "
-                                 "applies to every new record")
-                    )
-                elif is_edit:
-                    # The collection is editable: a specimen may be re-homed to
-                    # another collection when gifted. catalog_number stays
-                    # immutable (shown read-only in the header).
-                    repo_field = build_repository_field(
-                        session_factory, "Collection",
-                        initial_value=init.get("collection_name") or None,
-                        classes="col-span-2")
-                    repo_field["element"].tooltip(
-                        "Change only when re-homing this specimen to another "
-                        "collection (gifting). Its catalogNumber travels with it.")
-                    if not init.get("catalog_number"):
-                        # Fill-once: a specimen saved without a catalog number may be
-                        # given one; from then on it is immutable like any other.
-                        cat_num = (
-                            ui.input("catalogNumber",
-                                     placeholder="none yet — can be set once")
-                            .props("dense").classes("col-span-2")
-                            .tooltip("This specimen has no catalog number. Enter one "
-                                     "here if it has since been given one; after "
-                                     "saving it can no longer be changed."))
+                    initial_value=v_disp or None)
+                basis_sel = ui.select(BASIS_OPTIONS, label="basisOfRecord", value=v_basis) \
+                    .props("outlined dense")
+            if is_standard:
+                _coll0, _inst0 = _default_repo_codes()
+                _tip = "The default collection (set in Settings) — applies to every new record"
+                with field_grid("ce-g32"):
+                    inst_code_disp = text_field("institutionCode", value=_inst0) \
+                        .props("readonly").tooltip(_tip)
+                    coll_code_disp = text_field("collectionCode", value=_coll0) \
+                        .props("readonly").tooltip(_tip)
+            elif is_edit:
+                # The collection is editable: a specimen may be re-homed to
+                # another collection when gifted. catalog_number stays
+                # immutable (shown read-only in the header).
+                repo_field = build_repository_field(
+                    session_factory, "Collection",
+                    initial_value=init.get("collection_name") or None)
+                repo_field["element"].tooltip(
+                    "Change only when re-homing this specimen to another "
+                    "collection (gifting). Its catalogNumber travels with it.")
+                if not init.get("catalog_number"):
+                    # Fill-once: a specimen saved without a catalog number may be
+                    # given one; from then on it is immutable like any other.
+                    cat_num = (
+                        text_field("catalogNumber",
+                                   placeholder="none yet — can be set once")
+                        .tooltip("This specimen has no catalog number. Enter one "
+                                 "here if it has since been given one; after "
+                                 "saving it can no longer be changed."))
             othercat_in = (
-                ui.input("otherCatalogNumbers", value=v_other)
-                .classes("w-full mt-3")
+                text_field("otherCatalogNumbers", value=v_other)
                 .tooltip("Catalog numbers this specimen carried at previous owning "
                          "collections (free text). Its own catalogNumber is fixed.")
             )
-            rem_in = ui.input("materialEntityRemarks", value=v_rem).classes("w-full mt-3")
+            rem_in = text_field("materialEntityRemarks", value=v_rem)
+
+        def _details_summary() -> str:
+            """What the closed section holds, so nothing in it is overlooked."""
+            return " · ".join(v for v in (
+                stage_sel.value, disp_field["get_value"](), basis_sel.value,
+                repo_field["get_value"]() if is_edit else None,
+                (othercat_in.value or "").strip(), (rem_in.value or "").strip()) if v)
+
+        refresh_details()
 
         # Footer: the Confidential flag (left) shares one line with the caller's
         # widgets (media / external-id / life-stage buttons, right) to save vertical
         # space. A confidential specimen is dropped entirely from the DwC export.
-        with ui.row().classes("w-full items-center justify-between mt-2"):
+        with ui.row().classes("w-full items-center justify-between"):
             conf_chk = (
                 ui.checkbox(
                     "Confidential",
@@ -293,8 +335,9 @@ def build_specimen_form(
                 "catalog_number is immutable; read coll_code_disp directly instead."
             )
         if is_visiting:
+            number = (cat_num.value or "").strip()
             return {
-                "catalog_number":   (cat_num.value or "").strip(),
+                "catalog_number":   "" if number in _no_number() else number,
                 "collection_code":  "",
                 "institution_code": "",
             }
@@ -333,6 +376,184 @@ def build_specimen_form(
             _last_codes = codes
             cat_num.set_options({c: c for c in codes})
 
+    # ── Catalog number: prefix and "+1" (visiting only) ──────────────────────
+    # "filled" is what the app put into the field: the collection's prefix, or with "+1" the
+    # next number. It is replaced as long as nothing else was entered.
+    # "stem" is what the counted numbers start with, "" for plain digits. "+1" sets it, so a
+    # single legacy number in between does not lead the series astray. "open": there is no
+    # number of the series yet, the stem is only where to look for one.
+    _number: dict = {"prefix": "", "filled": "", "count": False, "stem": "", "open": False,
+                     "incremental": False}
+
+    def _next_number() -> str | None:
+        with session_factory() as s:
+            repo_id = repo_svc.id_by_name(s, repo_field["get_value"]())
+            found = repo_id and next_catalog_number(
+                s, repo_id, _number["stem"], strict=not _number["open"])
+        if not found:
+            return None
+        _number["stem"], number = found
+        _number["open"] = False
+        return number
+
+    def _no_number() -> set[str]:
+        """Field contents that are no number: only what the numbers start with."""
+        return {"", _number["prefix"].strip()} | (
+            {_number["stem"].strip()} if _number["count"] else set())
+
+    def _fill_number() -> None:
+        _number["filled"] = (_number["count"] and _next_number()) or _number["prefix"]
+        cat_num.value = _number["filled"]
+
+    def _apply_prefix() -> None:
+        name = repo_field["get_value"]()
+        untouched = (cat_num.value or "") in ("", _number["prefix"], _number["filled"])
+        with session_factory() as s:
+            _number["prefix"], _number["incremental"] = repo_svc.catalog_number_settings(s, name)
+        if not _number["incremental"]:
+            _set_count(False)
+        if untouched:
+            _fill_number()
+        cat_num._props["data-prefix"] = _number["prefix"]
+        cat_num.update()
+        lock_btn.set_visibility(bool(name))
+        count_btn.set_visibility(_number["incremental"])     # the collection's own setting
+
+    def follow_settings() -> None:
+        """Prefix or "incremental" was changed in Controlled Vocabularies meanwhile."""
+        with session_factory() as s:
+            now = repo_svc.catalog_number_settings(s, repo_field["get_value"]())
+        if now != (_number["prefix"], _number["incremental"]):
+            _apply_prefix()
+
+    def _set_count(on: bool) -> None:
+        _number["count"] = on
+        count_btn.props(f'aria-label="{"Stop adding +1" if on else "Add previous number +1"}" '
+                        f"aria-pressed={'true' if on else 'false'}")
+        count_tip.set_text("On: every specimen gets the previous number +1. Click to stop." if on
+                           else "Add previous number +1, for this and the next specimens")
+        num_box.classes(**{"add" if on else "remove": "count-on"})
+
+    def _toggle_count() -> None:
+        value = cat_num.value or ""
+        if _number["count"]:
+            _set_count(False)
+            if value == _number["filled"]:
+                _fill_number()
+            return
+        prefix = _number["prefix"]
+        kept = prefix if value.startswith(prefix) else ""     # may itself end in a digit
+        beginning = kept + value[len(kept):].rstrip("0123456789")
+        typed = beginning != value
+        _number["stem"], _number["open"] = (beginning, False) if typed else (value or prefix, True)
+        _set_count(True)
+        if not _lock["on"]:              # the next specimen has to be in the same collection
+            _set_lock(True)
+            sync_lock()
+        if not typed:
+            if _next_number():
+                _fill_number()
+            else:
+                ui.notify("This collection has no number"
+                          + (f" starting with “{_number['stem']}”" if _number["stem"] else "")
+                          + " yet. Type the first one; the next specimens get +1.",
+                          type="info")
+        bump_count()
+
+    def bump_count() -> None:
+        ui.run_javascript("""setTimeout(() => {
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            document.querySelectorAll('.count-on .count-btn .q-btn__content, .count-chip')
+                .forEach(e => e.animate({transform: ['scale(1)', 'scale(1.3)', 'scale(1)']}, 500));
+        }, 100)""")
+
+    def counting() -> str | None:
+        """While "+1" is on: the number as it would be saved ("" = none). Else None."""
+        return get_identifier_fields()["catalog_number"] if _number["count"] else None
+
+    def taken_number() -> str | None:
+        """The entered number if another specimen of the collection has it; marks the field."""
+        number = get_identifier_fields()["catalog_number"]
+        with session_factory() as s:
+            repo_id = number and repo_svc.id_by_name(s, repo_field["get_value"]())
+            taken = bool(repo_id) and catalog_number_taken(s, repo_id, number)
+        num_box.classes(**{"add" if taken else "remove": "count-taken"})
+        taken_lbl.set_text(f"{number} already exists in this collection" if taken else "")
+        taken_lbl.set_visibility(taken)
+        return number if taken else None
+
+    # ── Lock: the collection stays for the next specimen (visiting only) ──────
+    # "id" is the locked collection's row (None while it is still a new name): a rename or
+    # deletion elsewhere must not make the next save create the old name again.
+    _lock: dict = {"on": False, "id": None}
+
+    def _shake_lock() -> None:
+        ui.run_javascript(f"""setTimeout(() => {{
+            const icon = getElement({lock_btn.id})?.$el.querySelector('.q-icon');
+            if (!icon || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            icon.animate([0, -13, 13, -13, 13, -8, 0].map((r, i) => ({{
+                transform: `translateX(${{Math.sign(r) * (i < 5 ? 3 : 1)}}px) rotate(${{r}}deg)`}})),
+                700);
+        }}, 100)""")
+
+    def _set_lock(on: bool) -> None:
+        _lock["on"], _lock["id"] = on, None
+        repo_field["set_readonly"](on)
+        lock_btn.props(f"icon={'lock' if on else 'lock_open'} "
+                       f'aria-label="{"Unlock" if on else "Lock"} collection"')
+        lock_tip.set_text("Locked: this collection stays for the next specimens. Click to unlock."
+                          if on else "Keep this collection for the next specimens")
+        repo_box.classes(add="field-locked") if on else repo_box.classes(remove="field-locked")
+        if not on and _number["count"]:
+            _toggle_count()
+
+    def _toggle_lock() -> None:
+        if not _lock["on"] and not repo_field["get_value"]():
+            ui.notify("Choose the collection first, then lock it.", type="warning")
+            return
+        _set_lock(not _lock["on"])
+        sync_lock()
+        if _lock["on"]:
+            _shake_lock()
+
+    def sync_lock() -> None:
+        """Follow the locked collection when it was renamed; let go of a deleted one."""
+        if not _lock["on"]:
+            return
+        name = repo_field["get_value"]()
+        with session_factory() as s:
+            if _lock["id"] is None:
+                _lock["id"] = repo_svc.id_by_name(s, name)
+                return
+            repo = s.get(Repository, _lock["id"])
+            now = repo.collection_full_name if repo else None
+        if now == name:
+            return
+        locked_id, counted = _lock["id"], _number["count"]
+        _number["count"] = False         # not switched off: only the name is exchanged
+        _set_lock(False)
+        repo_field["refresh"]()
+        repo_field["set_value"](now)
+        if now:
+            _set_lock(True)
+            _lock["id"] = locked_id
+            _number["count"] = counted
+        else:
+            _set_count(False)
+            ui.notify(f"The locked collection “{name}” no longer exists. Choose another one.",
+                      type="warning")
+        _apply_prefix()
+
+    if is_visiting:
+        _set_count(False)
+        _set_lock(False)
+        _apply_prefix()
+        ui.timer(2.0, lambda: (sync_lock(), follow_settings()))
+
+    def locked_collection() -> str | None:
+        """The name of the locked collection, None when nothing is locked."""
+        return repo_field["get_value"]() if _lock["on"] else None
+
     def has_content() -> bool:
         """True if the user has entered uncommitted data in this card.
 
@@ -343,7 +564,8 @@ def build_specimen_form(
         """
         if is_edit:
             return False
-        if cat_num is not None and (cat_num.value or ""):
+        if cat_num is not None and (cat_num.value or "") != _number["filled"] \
+                and (cat_num.value or "").strip() not in _no_number():
             return True
         # preparations is now a Tier-1 default (the flagged preparation, seeded as
         # v_preps) — count it only when the user changed it away from that default,
@@ -357,7 +579,8 @@ def build_specimen_form(
                 return True
         except (TypeError, ValueError):
             pass
-        if is_visiting and (repo_field["get_value"]() or "").strip():
+        # A locked collection is carried over, not entered for this specimen.
+        if is_visiting and not _lock["on"] and (repo_field["get_value"]() or "").strip():
             return True
         if conf_chk.value:
             return True
@@ -367,7 +590,9 @@ def build_specimen_form(
         if cat_num is not None:
             cat_num.value = "" if is_visiting else None
         if is_visiting:
-            repo_field["set_value"](None)
+            if not _lock["on"]:
+                repo_field["set_value"](None)
+            _apply_prefix()
         count_in.value  = NEW_SPECIMEN_DEFAULTS["individual_count"]
         with session_factory() as _s:
             prep_field["set_value"](preparation_vocab.get_default_name(_s) or None)
@@ -377,6 +602,7 @@ def build_specimen_form(
         rem_in.value      = ""
         othercat_in.value = ""
         conf_chk.value    = False
+        refresh_details()
 
     return {
         "card":           card,
@@ -391,6 +617,13 @@ def build_specimen_form(
         "coll_code_disp": coll_code_disp,
         "repo_field":     repo_field,
         "commit_repository": commit_repository,
+        "locked_collection": locked_collection,
+        "sync_lock":      sync_lock,
+        "shake_lock":     _shake_lock,
+        "counting":       counting if is_visiting else lambda: None,
+        "bump_count":     bump_count,
+        "taken_number":   taken_number,
+        "unlock":         lambda: _set_lock(False),
         "rem_in":         rem_in,
         "othercat_in":    othercat_in,
         "conf_chk":       conf_chk,

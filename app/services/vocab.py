@@ -23,6 +23,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.models.base import _utcnow
+from app.services.recency import by_recency, last_used
 
 # Sentinel: "the caller said nothing about the code" — distinct from an explicit None,
 # which means "clear it". Only meaningful for a code-bearing vocab (see ``code_attr``).
@@ -157,9 +158,18 @@ class Vocabulary:
         able to offer "Limburg (BE-VLI)" and "Limburg (NL-LI)" as distinct picks, because
         choosing one has to be unambiguous at save time.
         """
+        return self._as_entries(self.list(session))
+
+    def recent_entries(self, session: Session) -> list[tuple[str, str | None]]:
+        """``entries()`` with the most recently used first — the list an empty field opens
+        with. Never-used entries follow alphabetically."""
+        return self._as_entries(by_recency(
+            self.list(session), last_used(session, self._fk_references(session))))
+
+    def _as_entries(self, rows) -> list[tuple[str, str | None]]:
         return [(self._name(o),
                  getattr(o, self.code_attr) if self.code_attr else None)
-                for o in self.list(session)]
+                for o in rows]
 
     # ── writes ────────────────────────────────────────────────────────────────
 

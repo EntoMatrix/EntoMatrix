@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 
 from sqlalchemy import and_
@@ -76,6 +78,37 @@ def _require_catalog_number_in_own_collection(
         raise ValueError(
             "A specimen in your own collection must have a catalog number. Only a "
             "specimen held in another collection may be saved without one.")
+
+
+def catalog_number_taken(session: Session, repository_id: int, catalog_number: str) -> bool:
+    return session.query(CollectionObject.id).filter(
+        CollectionObject.repository_id == repository_id,
+        CollectionObject.catalog_number == catalog_number).first() is not None
+
+
+def next_catalog_number(session: Session, repository_id: int, stem: str, *,
+                        strict: bool = False) -> tuple[str, str] | None:
+    """One higher than the number of the specimen entered last in this collection, among the
+    numbers that start with ``stem``: ("MHC-", "MHC-0046") after "MHC-0045", the first being
+    what the numbers of that series start with. None if there is none.
+
+    ``strict``: nothing but digits may follow the stem, so that a single legacy number
+    ("MHC-old-5", or "alt 5" with an empty stem) does not lead a running series astray.
+
+    The last one, not the highest: a mistyped 99999 must not lead every later number astray.
+    The result can therefore be taken already; the caller has to say so, never skip ahead."""
+    numbers = session.query(CollectionObject.catalog_number).filter(
+        CollectionObject.repository_id == repository_id,
+        CollectionObject.catalog_number.isnot(None)).order_by(CollectionObject.id.desc())
+    for (number,) in numbers:
+        if not number.startswith(stem):
+            continue
+        # Only what follows the stem counts: a prefix may itself end in a digit.
+        m = re.fullmatch(r"(.*?)([0-9]+)", number[len(stem):])
+        if m and not (strict and m[1]):
+            series = stem + m[1]
+            return series, series + str(int(m[2]) + 1).zfill(len(m[2]))
+    return None
 
 
 def _refuse_duplicate_catalog_number(
@@ -197,7 +230,7 @@ def create_determination(
 def save_specimen_entry(
     session: Session,
     *,
-    taxon_id: int,
+    taxon_id: int | None,
     event_id: int | None,
     event_fields: dict,
     specimen_fields: dict,
@@ -207,11 +240,15 @@ def save_specimen_entry(
     """Orchestrator: create/reuse event, then specimen, then determination in
     one transaction. Caller owns session.begin().
 
+    ``taxon_id`` None: the specimen is saved unidentified (Mounting, after asking).
+
     ``reuse_event`` (Import & Assign): when no ``event_id`` is given, reuse an
     existing collecting_event that is 100% identical to ``event_fields`` instead of
     always inserting a new one (`get_or_create_exact_event`), so a batch sharing a
     collecting event does not spawn one identical event row per specimen. Off by
     default — other paths keep creating fresh events."""
+    if taxon_id is None and determination_fields:
+        raise ValueError("An identification needs a taxon.")
     if event_id is None:
         if reuse_event:
             ce, _ = get_or_create_exact_event(session, **event_fields)
@@ -222,9 +259,10 @@ def save_specimen_entry(
         eid = event_id
 
     co = create_collection_object(session, collecting_event_id=eid, **specimen_fields)
-    create_determination(
-        session, collection_object_id=co.id, taxon_id=taxon_id, **determination_fields
-    )
+    if taxon_id is not None:
+        create_determination(
+            session, collection_object_id=co.id, taxon_id=taxon_id, **determination_fields
+        )
     return co
 
 
@@ -253,7 +291,8 @@ def finalize_specimen(
         labels, so nothing is queued (the code is still bound).
       - Mounting: ``True`` — these are freshly mounted specimens that need a whole
         sheet printed, so the identifier, data (occurrence) and determination
-        labels are all queued. The identifier row sits with the data row so the
+        labels are all queued (no determination label for an unidentified one). The
+        identifier row sits with the data row so the
         pair can be matched while cutting the sheet (the print service interleaves
         identifier ↔ data per specimen).
       - Visiting: irrelevant (no ``code``, nothing queued).
@@ -276,8 +315,10 @@ def finalize_specimen(
                                print_group_id=print_group_id, source=source)
             enqueue_data(session, collection_object_id,
                          print_group_id=print_group_id, source=source)
-            enqueue_determination(session, collection_object_id,
-                                  print_group_id=print_group_id, source=source)
+            if session.query(TaxonDetermination.id).filter_by(
+                    collection_object_id=collection_object_id, is_current=1).first():
+                enqueue_determination(session, collection_object_id,
+                                      print_group_id=print_group_id, source=source)
     created = []
     for assoc in associations:
         ba = save_association_as_field_occurrence(

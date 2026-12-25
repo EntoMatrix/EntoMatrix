@@ -1,0 +1,656 @@
+"""Next and Save on the Digitize tab: red while something required is missing or an entry is
+half filled in, orange for recommended fields; a complete entry is added by the button."""
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from app.models import BiologicalRelationship, CollectingEvent, Repository, Taxon
+from app.services.identifiers import reserve_sequential_codes
+from app.services.validation import missing_event_fields
+from app.ui.digitize_tab import _RECOMMENDED_FIELDS
+from app.ui.ready_button import summary
+
+REPO = Path(__file__).resolve().parents[1]
+
+_SERVER = """
+import asyncio, dataclasses, sys
+from nicegui import app as ng_app, ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app.models import Taxon
+from app.ui import digitize_tab, form_section, ready_button, step_keys, taxon_search, theme_tokens
+from app.ui.map_picker import add_map_assets
+
+# TaxonWorks without a network: it knows "Quercus robur" (already here as Quercus once
+# imported) and "Quercus nova" (new here), and takes a while to send either.
+async def _names(term):
+    return [{'id': i, 'label': n, 'name': n.split()[1]} for i, n in
+            ((1, 'Quercus robur'), (2, 'Quercus nova')) if term in n]
+async def _name(tw_id):
+    return {'cached': {1: 'Quercus robur', 2: 'Quercus nova'}[tw_id], 'nomenclatural_code': 'icn'}
+async def _slow(tw_id):
+    await asyncio.sleep(1.5)
+    return {'id': tw_id}
+async def _no_otu(tw_id):
+    return None
+def _import(session, tw, **_):
+    if tw['id'] == 1:
+        return session.query(Taxon).filter_by(scientific_name='Quercus').one()
+    now = '2026-01-01T00:00:00'
+    taxon = Taxon(scientific_name='Quercus nova', taxon_rank='species',
+                  nomenclatural_code='ICN', created_at=now, updated_at=now)
+    session.add(taxon)
+    session.flush()
+    return taxon
+tw = taxon_search.tw_svc
+tw.search_taxon_names, tw.fetch_taxon_name = _names, _name
+tw.fetch_full_classification, tw.fetch_otu_id_for_taxon_name = _slow, _no_otu
+taxon_search.svc_taxa.get_or_create_from_tw_data = _import
+real = digitize_tab.get_config
+factory = sessionmaker(create_engine(sys.argv[2]))
+ng_app.add_static_files('/static', 'app/static')
+
+@ui.page('/taxon-search')
+def search_page():
+    state = taxon_search.build_taxon_search(factory)
+    chosen = ui.label().mark('chosen').props('data-testid=chosen')
+    ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
+    ui.button('Clear it', on_click=state['clear'])
+
+@ui.page('/{layout}')
+def page(layout: str):
+    digitize_tab.get_config = lambda: dataclasses.replace(real(), digitize_layout=layout)
+    add_map_assets()
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    for css in (form_section.CSS, ready_button.CSS, step_keys.HEAD_HTML):
+        ui.add_head_html(css)
+    digitize_tab.build_digitize_tab(
+        factory, refreshers={}, mark_form_clean=lambda *_: None, bio_codes=[],
+        mode_state=(mode := {'value': 'standard', 'handler': None, 'has_content': None}),
+        on_open_event=lambda _: None)
+    def switch(value):
+        mode['value'] = value
+        mode['handler'](value)
+    for value in ('standard', 'visiting', 'mounting'):
+        ui.button('To ' + value, on_click=lambda v=value: switch(v))
+
+async def _place(lat, lon):
+    return {'country': 'Germany', 'country_code': 'DE', 'state': 'Bavaria', 'state_code': 'DE-BY',
+            'region': 'Oberbayern', 'county': 'Garmisch-Partenkirchen',
+            'municipality': 'Mittenwald', 'island': ''}
+from app.ui import collecting_event_form
+collecting_event_form.geocoding.lookup = _place
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("next")
+    db_url = f"sqlite:///{tmp / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        now = "2026-01-01T00:00:00"
+        s.add(Taxon(scientific_name="Otiorhynchus", taxon_rank="genus",
+                    nomenclatural_code="ICZN", created_at=now, updated_at=now))
+        for name in ("Quercus", "Fagus"):
+            s.add(Taxon(scientific_name=name, taxon_rank="genus", nomenclatural_code="ICN",
+                        created_at=now, updated_at=now))
+        s.add(Repository(collection_code="EXM", collection_full_name="Example Museum",
+                         catalog_number_prefix="EXM-", is_default=0, created_at=now, updated_at=now))
+        s.add(CollectingEvent(locality="Reused place",
+                              created_at=now, updated_at=now))
+        if not s.query(BiologicalRelationship).count():
+            s.add(BiologicalRelationship(name="collected from", created_at=now, updated_at=now))
+        for r in s.query(Repository):
+            r.is_default = 0
+        s.flush()
+        s.add(Repository(collection_code="TEST", collection_full_name="Test Collection",
+                         is_default=1, created_at=now, updated_at=now))
+        s.flush()
+        reserve_sequential_codes(s, "TEST", 5)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    log_path = tmp / "server.log"
+    with log_path.open("w") as log:
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url],
+                                cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                with socket.socket() as sock:
+                    if sock.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail("server did not start:\n" + log_path.read_text())
+                time.sleep(0.1)
+            yield f"http://127.0.0.1:{port}/", engine
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+@pytest.fixture
+def open_page(server):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 1300, "height": 1000})
+        page.set_default_timeout(8000)
+
+        def _open(layout):
+            page.goto(server[0] + layout)
+            page.wait_for_function("window.did_handshake")
+            return page
+        yield _open
+        browser.close()
+
+
+def _pick_taxon(page, placeholder):
+    page.get_by_placeholder(placeholder).filter(visible=True).fill("Otiorhynchus")
+    page.locator(".tw-dropdown-item:visible").first.click()
+
+
+def _button(page, name):
+    return page.get_by_role("button", name=name, exact=True).filter(visible=True)
+
+
+REQUIRED, RECOMMENDED = re.compile("btn-required"), re.compile("btn-recommended")
+
+
+def _outline(page, label):
+    """red / orange / None: the colour of the field's border."""
+    return page.evaluate("""label => {
+        const f = [...document.querySelectorAll('.tp-dig-root input')].find(e =>
+          e.getClientRects().length && [e.ariaLabel, e.placeholder].some(t => t?.startsWith(label)));
+        return {'rgb(198, 40, 40)': 'red', 'rgb(180, 83, 9)': 'orange'}[
+          getComputedStyle(f.closest('.q-field').querySelector('.q-field__control'), ':before')
+            .borderTopColor] || null; }""", label)
+
+
+def test_next_blocks_adds_and_recommends(open_page, server):
+    page = open_page("single_card")
+    nxt, save = _button(page, "Next"), _button(page, "Save specimen")
+    note, chip = page.locator(".ready-note:visible"), page.locator(".tp-step-chip")
+
+    expect(nxt).to_have_class(REQUIRED)
+    expect(note).to_contain_text("Identifier code is missing")
+    assert _outline(page, "identifier") == "red" and _outline(page, "specimens") is None
+    nxt.click()
+    expect(page.get_by_label("identifier *")).to_be_focused()        # stays, cursor in the field
+    page.locator(".tp-step-chip.active").click()
+    page.locator(".section-label:visible").first.click()
+    page.keyboard.press("Escape")
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("ArrowRight")                                # the way past it
+    expect(chip.nth(1)).to_have_class(re.compile("active"))
+    expect(chip.nth(0)).to_have_class(re.compile("step-required"))
+
+    expect(note).to_contain_text("Taxon name is missing")
+    assert _outline(page, "Enter genus") == "red" and _outline(page, "qualifier") is None
+    nxt.click()
+    expect(page.get_by_placeholder("Enter genus")).to_be_focused()
+    _pick_taxon(page, "Enter genus")
+    expect(nxt).not_to_have_class(REQUIRED)
+    nxt.click()                                                      # adds and moves on
+    expect(chip.nth(2)).to_have_class(re.compile("active"))
+    expect(chip.nth(1)).to_have_class(re.compile("step-ok"))
+
+    expect(nxt).to_have_class(RECOMMENDED)
+    expect(note).to_contain_text("6 recommended fields are empty")
+    for field in ("latitude", "longitude", "country", "stateProvince", "municipality",
+                  "eventDate", "recordedBy"):
+        assert _outline(page, field) == "orange", field
+    assert _outline(page, "locality") is None
+    page.get_by_label("latitude").fill("47.5")
+    page.get_by_label("eventDate", exact=True).fill("2024-05-06")
+    page.get_by_label("eventDate", exact=True).blur()
+    expect(note).to_contain_text("5 recommended fields are empty")
+    assert [_outline(page, f) for f in ("latitude", "longitude", "eventDate")] == [
+        None, "orange", None]
+    page.get_by_label("latitude").fill("")
+    nxt.click()                                                      # orange still works
+    expect(chip.nth(2)).to_have_class(re.compile("step-recommended"))
+
+    page.get_by_label("Relationship").click()
+    page.locator(".pf-item:visible").first.click()
+    expect(note).to_contain_text("Missing: Identifier code · Associated taxon")
+    _button(page, "Clear entry").click()
+    expect(note).to_have_text(re.compile("Identifier code is missing$"))
+    expect(save).to_have_class(REQUIRED)
+    save.click()                                                     # goes to what is missing
+    expect(chip.nth(0)).to_have_class(re.compile("active"))
+    expect(page.get_by_label("identifier *")).to_be_focused()
+    page.get_by_label("identifier *").click()
+    page.locator(".q-menu .q-item").first.click()
+    expect(nxt).not_to_have_class(REQUIRED)
+
+    chip.nth(3).click()
+    page.get_by_label("Relationship").click()
+    page.locator(".pf-item:visible").first.click()
+    page.get_by_text("Show animals too").click()
+    _pick_taxon(page, "Type plant")
+    expect(save).to_have_class(RECOMMENDED)
+    save.click()                                                     # adds the association
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Last saved")).to_be_attached()
+    expect(chip.nth(0)).to_have_class(re.compile("active"))
+    with server[1].connect() as c:
+        counts = [c.execute(text(f"SELECT count(*) FROM {t}")).scalar() for t in
+                  ("collection_object", "biological_association")]
+        dets = c.execute(text("SELECT count(*) FROM taxon_determination "
+                              "WHERE collection_object_id IS NOT NULL")).scalar()
+    assert counts == [1, 1] and dets == 1
+
+
+def _taxon_id(server, name):
+    with server[1].connect() as c:
+        return c.execute(text('SELECT id FROM taxon WHERE "dwc:scientificName" = :n'),
+                         {"n": name}).scalar()
+
+
+def _pick(page, term, name):
+    page.locator("input:visible").first.fill(term)
+    page.locator(".tw-dropdown-item:visible").filter(has_text=name).first.click()
+
+
+def test_a_cleared_import_does_not_come_back(open_page, server):
+    page = open_page("taxon-search")
+    chosen = page.get_by_test_id("chosen")
+    _pick(page, "Quercus rob", "Quercus robur")
+    expect(chosen).to_have_text("chosen -1")                         # importing
+    page.get_by_role("button", name="Clear it").click()
+    page.wait_for_timeout(2200)                                      # it has arrived by now
+    expect(chosen).to_have_text("chosen None")
+
+    _pick(page, "Quercus rob", "Quercus robur")                      # left alone it is chosen
+    expect(chosen).to_have_text(f"chosen {_taxon_id(server, 'Quercus')}")
+
+
+def test_another_taxon_replaces_a_running_import(open_page, server):
+    page = open_page("taxon-search")
+    chosen, fagus = page.get_by_test_id("chosen"), _taxon_id(server, "Fagus")
+    _pick(page, "Quercus rob", "Quercus robur")
+    page.get_by_role("button", name="Clear it").click()
+    _pick(page, "Fagus", "Fagus")
+    expect(chosen).to_have_text(f"chosen {fagus}")
+    page.wait_for_timeout(2200)
+    expect(chosen).to_have_text(f"chosen {fagus}")
+    expect(page.locator(".tw-selected-content")).to_contain_text("Fagus")
+
+
+def test_an_import_cleared_while_its_window_is_open_is_not_applied(open_page, server):
+    page = open_page("taxon-search")
+    _pick(page, "Quercus nov", "Quercus nova")
+    apply = page.get_by_role("button", name="Apply import")
+    expect(apply).to_be_visible()
+    page.get_by_role("button", name="Clear it", include_hidden=True).dispatch_event("click")
+    expect(page.get_by_test_id("chosen")).to_have_text("chosen None")
+    apply.click()
+    expect(page.get_by_text("Not imported")).to_be_visible()
+    expect(page.get_by_test_id("chosen")).to_have_text("chosen None")
+    assert _taxon_id(server, "Quercus nova") is None
+
+
+def test_a_reused_events_empty_fields_are_named(open_page):
+    page = open_page("single_card")
+    page.locator(".tp-step-chip").nth(2).click()
+    page.get_by_role("button", name="Reuse existing event").click()
+    page.get_by_label("Search events to reuse").fill("Reused place")
+    page.locator(".q-menu .q-item").first.click()
+    expect(page.locator(".ready-note:visible")).to_contain_text(
+        "Recommended: Coordinates, country, state/province, municipality, date, recorded by")
+    page.wait_for_timeout(500)                                       # the border colour fades
+    assert _outline(page, "municipality") is None
+
+
+def test_a_button_that_is_not_ready_stays_readable_under_the_mouse(open_page):
+    page = open_page("normal")
+    save = _button(page, "Save specimen")
+    expect(save).to_have_class(REQUIRED)
+    save.hover()
+    page.wait_for_timeout(500)
+    colour, background = save.evaluate(
+        "b => [getComputedStyle(b).color, getComputedStyle(b).backgroundColor]")
+    assert colour == "rgb(198, 40, 40)"
+    alpha = re.search(r"(?:, |/ )([\d.]+)\)$", background)
+    assert float(alpha.group(1)) <= 0.15, background
+
+
+def test_a_half_entered_second_identification_blocks(open_page):
+    page = open_page("normal")
+    save, note = _button(page, "Save specimen"), page.locator(".ready-note:visible")
+    expect(note).to_have_text(re.compile("Missing: Identifier code · Taxon name$"))
+    _pick_taxon(page, "Enter genus")
+    expect(note).to_have_text(re.compile("Identifier code is missing$"))
+    page.get_by_role("button", name="Add identification").click()
+    remarks = page.get_by_label("remarks", exact=True).filter(visible=True)
+    remarks.fill("worn")
+    expect(note).to_have_text(re.compile("Missing: Identifier code · Taxon name$"))
+    save.click()
+    expect(page.get_by_text("Select an identifier code first.")).to_be_visible()
+    _button(page, "Clear entry").click()
+    expect(remarks).to_have_value("")
+    expect(note).to_have_text(re.compile("Identifier code is missing$"))
+
+
+def test_what_is_required_comes_first_and_alone():
+    b = [{"what": "Identifier code", "text": "Identifier code is missing"},
+         {"what": "Taxon name", "text": "Taxon name is missing"}]
+    assert summary(b[:1], ["Date"]) == ("required", "Identifier code is missing")
+    assert summary(b, []) == ("required", "Missing: Identifier code · Taxon name")
+    assert summary([], ["Coordinates", "Date"]) == ("recommended", "Recommended: Coordinates, date")
+    assert summary([], ["Date"], in_view=True) == ("recommended", "1 recommended field is empty")
+    assert summary([], []) == ("", "")
+
+
+def test_every_recommended_field_can_be_outlined():
+    assert set(_RECOMMENDED_FIELDS) == set(missing_event_fields({}, recorded_by=False))
+
+
+def _rows(server, sql, **values):
+    with server[1].connect() as c:
+        return c.execute(text(sql), values).all()
+
+
+def _choose_collection(page):
+    page.get_by_label("Collection *").click()
+    page.locator(".pf-item:visible").filter(has_text="Example Museum").first.click()
+
+
+def _replace_number(page, text_):
+    """As a person does it. ``fill`` selects and types in the instant of the focus, while
+    the field puts the cursor behind the prefix."""
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    number.click()
+    page.wait_for_timeout(100)
+    page.keyboard.press("Control+a")
+    page.keyboard.type(text_)
+    expect(number).to_have_value(text_)
+
+
+def _locked(page):
+    return page.locator(".field-locked:visible")
+
+
+def test_nothing_is_carried_over_and_an_event_can_be_reused(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    before = _rows(server, "SELECT count(*) FROM collecting_event")[0][0]
+    _choose_collection(page)
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    expect(number).to_have_value("EXM-")
+    number.press_sequentially("R-1")
+    page.get_by_label("dateIdentified").filter(visible=True).fill("1987-06-05")
+    page.get_by_label("municipality").fill("Mittenwald")
+    page.get_by_label("eventDate", exact=True).fill("2024-06-15")
+    _save_with_name(page)
+    expect(page.get_by_text("Last saved")).to_be_attached()
+
+    expect(page.get_by_label("municipality")).to_have_value("")
+    expect(page.get_by_label("dateIdentified").filter(visible=True)).to_have_value("")
+    expect(page.get_by_label("Collection *")).to_be_visible()
+    page.get_by_role("button", name="Reuse existing event").click()
+    page.get_by_label("Search events to reuse").fill("Mittenwald")
+    page.locator(".q-menu .q-item").first.click()
+    expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
+    _choose_collection(page)
+    expect(number).to_have_value("EXM-")
+    number.press_sequentially("R-2")
+    _save_with_name(page)
+    expect(page.get_by_label("municipality")).to_have_value("")
+
+    saved = _rows(server, 'SELECT collecting_event_id FROM collection_object '
+                          'WHERE "dwc:catalogNumber" IN (\'EXM-R-1\', \'EXM-R-2\')')
+    assert len(saved) == 2 and saved[0] == saved[1]
+    assert _rows(server, "SELECT count(*) FROM collecting_event")[0][0] == before + 1
+
+
+def test_a_locked_collection_stays_until_unlocked(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    lock, bar = page.get_by_role("button", name="Lock collection"), page.get_by_role(
+        "button", name="Locked: Example Museum")
+    expect(lock).to_be_hidden()                                      # nothing to lock yet
+    expect(_locked(page)).to_have_count(0)
+    _choose_collection(page)
+    lock.click()
+    expect(_locked(page)).to_contain_text("Example Museum")
+    expect(bar).to_be_visible()
+
+    page.evaluate("""() => { window.shakes = 0; const a = Element.prototype.animate;
+        Element.prototype.animate = function (...x) {
+            if (this.textContent === 'lock') window.shakes++; return a.apply(this, x); }; }""")
+    _locked(page).click()                                            # an attempt to change it
+    page.wait_for_function("window.shakes === 1")
+    _replace_number(page, "L-1")
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Last saved")).to_be_attached()
+    expect(_locked(page)).to_contain_text("Example Museum")
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
+    page.wait_for_function("window.shakes === 2")                    # reminds after the save
+
+    # Renamed elsewhere: follow it, or the next save would create the old name again.
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET collection_full_name = 'Example Museum Vienna' "
+                       "WHERE collection_full_name = 'Example Museum'"))
+    expect(_locked(page)).to_contain_text("Example Museum Vienna")
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET collection_full_name = 'Example Museum' "
+                       "WHERE collection_full_name = 'Example Museum Vienna'"))
+    expect(_locked(page)).not_to_contain_text("Vienna")
+
+    page.get_by_role("button", name="To standard").click()           # another mode: let go
+    expect(bar).to_be_hidden()
+    page.get_by_role("button", name="To visiting").click()
+    expect(_locked(page)).to_have_count(0)
+    expect(page.get_by_label("Collection *")).to_be_visible()
+
+
+def test_looked_up_fields_are_marked_until_changed(open_page):
+    page = open_page("normal")
+    marks = page.locator(".filled-mark:visible")
+    page.get_by_label("latitude").fill("47.442")
+    page.get_by_label("longitude").fill("11.261")
+    page.get_by_role("button", name="Detect location").click()
+    expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
+    expect(marks).to_have_count(5)                                   # no island: nothing filled
+    page.get_by_label("municipality").fill("Krün")
+    expect(marks).to_have_count(4)
+
+
+def test_mounting_marks_the_default_person_and_date(open_page):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    page.get_by_role("button", name="Set identification").first.click()
+    marks = page.locator(".filled-mark:visible")
+    expect(marks).to_have_count(1)                                   # no default person set here
+    page.get_by_label("dateIdentified").filter(visible=True).fill("2020")
+    expect(marks).to_have_count(0)
+
+
+def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    page.get_by_label("Collection *").click()
+    page.keyboard.type("Example")
+    expect(page.locator(".pf-item:visible")).to_have_count(2)        # it, and "add Example"
+    page.keyboard.press("Enter")                                     # on to the number …
+    expect(number).to_be_focused()
+    page.keyboard.type("77", delay=50)                               # … and type at once
+    expect(number).to_have_value("EXM-77")
+    page.get_by_role("button", name="Lock collection").click()
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(number).to_have_value("EXM-")                             # ready for the next one
+
+    status = page.get_by_text("Last saved")
+    first = status.text_content()
+    _pick_taxon(page, "Enter genus")                                 # the prefix alone: no number
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(status).not_to_have_text(first)
+    _replace_number(page, "alt 5")                                      # a legacy number is kept
+    page.get_by_role("button", name="Unlock collection").click()
+    page.locator(".pf-clear-btn:visible").first.click()
+    expect(number).to_have_value("alt 5")
+    saved = [r[0] for r in _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
+                                         'ORDER BY id DESC LIMIT 2')]
+    assert saved == [None, "EXM-77"]
+
+
+def _save_with_name(page):
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+
+
+def test_plus_one_counts_on_from_the_last_number(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    plus, stop = (page.get_by_role("button", name=n, exact=True)
+                  for n in ("Add previous number +1", "Stop adding +1"))
+    chip = page.locator(".count-chip:visible")
+    expect(plus).to_be_hidden()                                      # no collection yet
+    _choose_collection(page)
+    expect(number).to_have_value("EXM-")                             # nothing by itself
+    expect(plus).to_be_hidden()                                      # not set for this collection
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET catalog_number_incremental = 1 "
+                       "WHERE collection_full_name = 'Example Museum'"))
+    expect(plus).to_be_visible()
+    _replace_number(page, "EXM-C-098")
+    plus.click()                                                     # a typed number stays
+    expect(number).to_have_value("EXM-C-098")
+    expect(_locked(page)).to_have_count(1)                           # same collection
+    expect(chip).to_contain_text("EXM-C-098")
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-099")
+    _replace_number(page, "EXM-C-998")                                         # corrected: on from there
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-999")
+
+    stop.click()
+    expect(number).to_have_value("EXM-")
+    expect(chip).to_have_count(0)
+    plus.click()                                                     # from the database
+    expect(number).to_have_value("EXM-C-999")
+    _replace_number(page, "EXM-")                                              # one without a number
+    expect(chip).to_contain_text("no number")
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-999")
+
+    _replace_number(page, "EXM-C-097")                                         # runs into a taken one
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-098")
+    expect(page.locator(".count-taken:visible")).to_have_count(1)
+    expect(page.locator(".count-taken-note:visible")).to_have_text(
+        "EXM-C-098 already exists in this collection")
+    before = _rows(server, "SELECT count(*) FROM collection_object")
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.wait_for_timeout(800)
+    assert _rows(server, "SELECT count(*) FROM collection_object") == before
+
+    page.get_by_role("button", name="Unlock collection").click()     # lets go of both
+    expect(plus).to_be_visible()
+    expect(number).to_have_value("EXM-")
+
+
+def test_mounting_marks_the_missing_identification_and_taxon(open_page):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    open_it = page.get_by_role("button", name="Set identification").filter(visible=True)
+    expect(open_it).to_have_class(re.compile("boxed-recommended"))
+    open_it.click()
+    dialog, apply_ = page.locator(".det-dialog"), page.get_by_role("button", name="Apply", exact=True)
+    expect(apply_).to_have_class(re.compile("btn-required"))
+    colour = """() => getComputedStyle(document.querySelector('.det-dialog .q-field'
+        + ':has([placeholder^="Enter genus"]) .q-field__control'), ':before').borderColor"""
+    page.wait_for_timeout(500)                                       # the colour fades in
+    red = page.evaluate(colour)
+    apply_.click()
+    expect(dialog).to_be_visible()                                   # refused
+    dialog.get_by_placeholder("Enter genus").fill("Otior")
+    page.locator(".tw-dropdown-item:visible").first.click()
+    expect(apply_).not_to_have_class(re.compile("btn-required"))
+    page.wait_for_timeout(500)
+    assert page.evaluate(colour) != red
+    apply_.click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("button", name="Set identification").filter(visible=True)).to_have_count(0)
+
+
+def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    count = "SELECT (SELECT count(*) FROM collection_object), " \
+            "(SELECT count(*) FROM taxon_determination WHERE collection_object_id IS NOT NULL)"
+    objects, dets = _rows(server, count)[0]
+    last = _rows(server, "SELECT coalesce(max(id), 0) FROM print_queue")[0][0]
+    save = page.get_by_role("button", name="Save Specimens and Print labels")
+    save.click()
+    question = page.locator(".q-dialog").get_by_text("Row 1 has no identification", exact=True)
+    expect(question).to_be_visible()
+    page.get_by_role("button", name="Cancel").click()
+    expect(question).to_have_count(0)
+    assert _rows(server, count)[0] == (objects, dets)
+    save.click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Saved 1 specimen")).to_be_visible()
+    assert _rows(server, count)[0] == (objects + 1, dets)
+    assert sorted(r[0] for r in _rows(
+        server, "SELECT label_type FROM print_queue WHERE id > :i", i=last)) == ["data", "identifier"]
+
+
+def _incremental(server, on):
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET catalog_number_incremental = :on "
+                       "WHERE collection_full_name = 'Example Museum'"), {"on": on})
+
+
+def test_plus_one_keeps_to_its_series(open_page, server):
+    _incremental(server, 1)
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    _choose_collection(page)
+    _replace_number(page, "7098")                                    # old numbers, no prefix
+    page.get_by_role("button", name="Add previous number +1", exact=True).click()
+    _save_with_name(page)
+    expect(number).to_have_value("7099")
+    _replace_number(page, "odd 5")                                   # a single other one
+    _save_with_name(page)
+    expect(number).to_have_value("7099")
+
+    page.get_by_role("button", name="Stop adding +1", exact=True).click()
+    _replace_number(page, "EXM-D-098")
+    page.get_by_role("button", name="Add previous number +1", exact=True).click()
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-D-099")
+    _replace_number(page, "EXM-D-")                                  # only the digits deleted
+    expect(page.locator(".count-chip:visible")).to_contain_text("no number")
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-D-099")
+    assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
+                         'ORDER BY id DESC LIMIT 1') == [(None,)]
+    _incremental(server, 0)

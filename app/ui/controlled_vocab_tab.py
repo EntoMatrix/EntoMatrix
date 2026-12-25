@@ -1,6 +1,8 @@
 """Controlled Vocabularies tab — manage people and other reference lists."""
 from __future__ import annotations
 
+from app.ui import step_keys
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.labels as lbl_svc
@@ -9,6 +11,7 @@ import app.services.repositories as repo_svc
 from app.services.vocabularies import VOCAB_REGISTRY
 from app.ui.confirm_dialog import confirm
 from app.ui.merge_target_list import build_merge_target_list
+from app.services.persons import USED_AS_CONTACT
 from app.ui.person_field import build_person_field
 from app.ui.tw_vocab_section import build_annotation_terms_section, build_relationships_section
 
@@ -25,10 +28,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
     # states) grow without bound. Always on — unlike the Digitize stepper, which is a
     # layout preference, this is the only layout.
     #
-    # NiceGUI's own tabs, deliberately NOT the Digitize `.tp-stepper-bar` chips: that bar
-    # is driven by a global keydown handler that grabs `document.querySelector(
-    # '.tp-stepper-bar')` — the FIRST such bar on the page. Reusing the class in this
-    # single-page app would let one bar steal the other's ←/→ keys.
+    # NiceGUI's own tabs; ←/→ press Prev/Next (step_keys).
     _sections: list[tuple[str, str]] = (
         [("people", "People"), ("repository", "Collections / Institutions"),
          ("annotations", "Tags & data attributes"),
@@ -58,6 +58,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
 
     prev_btn.on_click(lambda: _cycle(-1))
     next_btn.on_click(lambda: _cycle(+1))
+    step_keys.mark("vocabularies", section_tabs, prev_btn, next_btn)
 
     with ui.tab_panels(section_tabs, value=_keys[0]).classes("w-full").props("keep-alive"):
         with ui.tab_panel("people").classes("p-0"):
@@ -195,7 +196,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
 
                     with ui.row().classes("w-full justify-end gap-2 mt-3"):
                         ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                        ui.button("Save", on_click=_save_edit).props("no-caps color=secondary")
+                        ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
 
                 def _open_edit(row: dict):
                     edit_state["id"] = int(row["id"])
@@ -246,7 +247,7 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
                                 .style("color:#f97316")
                             merge_absorb_label = ui.label("").classes("font-semibold text-sm truncate")
 
-                        ui.icon("arrow_forward").style("color:var(--tp-base-soft); font-size:1.5rem; flex-shrink:0")
+                        ui.icon("arrow_forward").style("color:var(--tp-base-faint); font-size:1.5rem; flex-shrink:0")
 
                         with ui.column().classes("flex-1 gap-1 min-w-0"):
                             ui.label("Kept — receives all references") \
@@ -471,6 +472,17 @@ def _build_repository_card(session_factory) -> None:
         except (TypeError, ValueError):
             return None
 
+    def _prefix_input():
+        return ui.input("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
+            .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
+                     "only the number behind it. Existing records are not changed.")
+
+    def _incremental_box():
+        return ui.checkbox("Incremental catalog numbers") \
+            .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
+                     "add previous number +1. Leave it off for identifiers that are not "
+                     "consecutive or not numerical.")
+
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-center gap-2 mb-1"):
             ui.label("Collections / Institutions").classes("section-label")
@@ -488,6 +500,9 @@ def _build_repository_card(session_factory) -> None:
                         "id":        str(r.id),
                         "ccode":     r.collection_code or "",
                         "cname":     r.collection_full_name,
+                        "prefix":    r.catalog_number_prefix or "",
+                        "incr":      "yes" if r.catalog_number_incremental else "",
+                        "own":       bool(r.is_default),
                         "icode":     r.institution_code or "",
                         "iname":     r.institution_full_name or "",
                         "person":    pmap.get(r.person_id, ""),
@@ -501,6 +516,8 @@ def _build_repository_card(session_factory) -> None:
             columns=[
                 {"name": "cname", "label": "Collection name", "field": "cname", "align": "left", "sortable": True},
                 {"name": "ccode", "label": "dwc:collectionCode", "field": "ccode", "align": "left", "sortable": True},
+                {"name": "prefix", "label": "Number prefix", "field": "prefix", "align": "left"},
+                {"name": "incr", "label": "Incremental", "field": "incr", "align": "left"},
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},
                 {"name": "icode", "label": "dwc:institutionCode", "field": "icode", "align": "left"},
                 {"name": "iname", "label": "Institution full name", "field": "iname", "align": "left"},
@@ -510,7 +527,7 @@ def _build_repository_card(session_factory) -> None:
             ],
             rows=_rows(),
             row_key="id",
-        ).classes("w-full").props("flat dense")
+        ).classes("w-full").props("flat dense wrap-cells")
         table.add_slot("body-cell-actions", """
             <q-td :props="props">
                 <q-btn flat dense round icon="edit" size="xs"
@@ -531,9 +548,14 @@ def _build_repository_card(session_factory) -> None:
             ui.label("Edit collection").classes("section-label mb-2")
             e_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection").classes("w-full")
             e_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional").classes("w-full mt-2")
+            e_prefix = _prefix_input().classes("w-full mt-2")
+            e_incr = _incremental_box()
+            e_own = ui.label("Your own collection takes its numbers from the reserved "
+                             "identifiers, so it needs no prefix here.") \
+                .classes("text-xs mt-1").style("color:var(--tp-base-soft)")
             with ui.row().classes("w-full mt-2"):
                 e_person = build_person_field(
-                    session_factory, "Contact / owner (person)", classes="w-full")
+                    session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
             e_icode = ui.input("dwc:institutionCode").classes("w-full mt-2")
             e_iname = ui.input("Institution full name").classes("w-full mt-2")
             with ui.row().classes("w-full gap-2 mt-2"):
@@ -558,6 +580,8 @@ def _build_repository_card(session_factory) -> None:
                                 taxonworks_institution_id=_int_or_none(e_twi.value),
                                 taxonworks_collection_id=_int_or_none(e_twc.value),
                                 person_id=e_person["commit"](s),
+                                catalog_number_prefix=e_prefix.value,
+                                catalog_number_incremental=e_incr.value,
                             )
                     edit_dialog.close()
                     _refresh()
@@ -567,11 +591,14 @@ def _build_repository_card(session_factory) -> None:
 
             with ui.row().classes("w-full justify-end gap-2 mt-3"):
                 ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary")
+                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
 
         def _open_edit(row: dict):
             edit_state["id"] = int(row["id"])
             e_ccode.value = row["ccode"]; e_cname.value = row["cname"]
+            e_prefix.value = row["prefix"]; e_incr.value = bool(row["incr"])
+            e_prefix.set_visibility(not row["own"]); e_incr.set_visibility(not row["own"])
+            e_own.set_visibility(row["own"])
             e_icode.value = row["icode"]; e_iname.value = row["iname"]
             e_twi.value = row["tw_inst"]; e_twc.value = row["tw_coll"]
             e_person["set_value"](row.get("person") or None)
@@ -596,8 +623,10 @@ def _build_repository_card(session_factory) -> None:
         with ui.grid(columns=2).classes("w-full gap-3"):
             a_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection")
             a_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional")
+            a_prefix = _prefix_input()
+            a_incr = _incremental_box()
             a_person = build_person_field(
-                session_factory, "Contact / owner (person)", classes="w-full")
+                session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
             a_icode = ui.input("dwc:institutionCode")
             a_iname = ui.input("Institution full name")
             a_twi = ui.input("TW institution id")
@@ -621,8 +650,11 @@ def _build_repository_card(session_factory) -> None:
                             taxonworks_institution_id=_int_or_none(a_twi.value),
                             taxonworks_collection_id=_int_or_none(a_twc.value),
                             person_id=a_person["commit"](s),
+                            catalog_number_prefix=a_prefix.value,
+                            catalog_number_incremental=a_incr.value,
                         )
-                for w in (a_ccode, a_cname, a_icode, a_iname, a_twi, a_twc):
+                a_incr.value = False
+                for w in (a_ccode, a_prefix, a_cname, a_icode, a_iname, a_twi, a_twc):
                     w.value = ""
                 a_person["set_value"](None)
                 _refresh()
@@ -733,7 +765,7 @@ def _build_vocab_section(session_factory, spec) -> None:
 
             with ui.row().classes("w-full justify-end gap-2 mt-3"):
                 ui.button("Cancel", on_click=edit_dialog.close).props("flat no-caps")
-                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary")
+                ui.button("Save", on_click=_save_edit).props("no-caps color=secondary").classes(dialog_keys.ENTER)
 
         def _open_edit(row: dict):
             edit_state["id"] = int(row["id"])
@@ -764,7 +796,7 @@ def _build_vocab_section(session_factory, spec) -> None:
                     ui.label("Absorbed — deleted after merge") \
                         .classes("text-xs uppercase tracking-wide").style("color:#f97316")
                     merge_absorb_label = ui.label("").classes("font-semibold text-sm truncate")
-                ui.icon("arrow_forward").style("color:var(--tp-base-soft); font-size:1.5rem; flex-shrink:0")
+                ui.icon("arrow_forward").style("color:var(--tp-base-faint); font-size:1.5rem; flex-shrink:0")
                 with ui.column().classes("flex-1 gap-1 min-w-0"):
                     ui.label("Kept — receives all references") \
                         .classes("text-xs uppercase tracking-wide").style("color:var(--tp-secondary)")

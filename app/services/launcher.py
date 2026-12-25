@@ -26,8 +26,11 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.services import notify as _notify
 
@@ -90,6 +93,21 @@ def _chromium_browser() -> list[str] | None:
     return None
 
 
+def app_window_id(url: str) -> str:
+    """The Wayland app_id Chromium gives an ``--app=<url>`` window (default profile).
+
+    Chromium builds it from the address the window is OPENED with — host, ``_``, then the
+    path with ``/`` turned into ``_`` — and keeps it when the page later navigates
+    elsewhere. Measured on Chromium/KDE Wayland, 2026-10-23:
+    ``http://127.0.0.1:8080/`` → ``chrome-127.0.0.1__-Default`` (the port is not part of
+    it), and ``file:///tmp/…/splash.html`` → ``chrome-__tmp_…_splash.html-Default``, the
+    same after the splash switched to the app. ``--class`` does not override it.
+    Chromium/Chrome-specific (Brave/Edge would differ).
+    """
+    parts = urlsplit(url)
+    return f"chrome-{parts.netloc.split(':')[0]}_{parts.path.replace('/', '_')}-Default"
+
+
 def chromium_available() -> bool:
     """True if a Chromium-class browser for app mode is installed.
 
@@ -98,6 +116,74 @@ def chromium_available() -> bool:
     than only at the next launch.
     """
     return _chromium_browser() is not None
+
+
+def _sandboxed(exe: str | None) -> bool:
+    """True for a snap browser (or Ubuntu's wrapper script for one): it cannot read files
+    outside the folders it was given."""
+    if not exe:
+        return False
+    path = Path(exe)
+    try:
+        if "/snap/" in str(path) or path.resolve().name == "snap":
+            return True
+        return path.stat().st_size < 10_000 and b"/snap/" in path.read_bytes()
+    except OSError:
+        return False
+
+
+def opens_local_files(mode: str) -> bool:
+    """True if `open_ui` will show a local .html file (the splash) in a browser.
+
+    Without a browser Python knows by name, `webbrowser` hands a file to the program its
+    type is associated with (Windows, xdg-open), which may be a text editor. The http
+    address of the app never has that problem."""
+    if mode == "app" and (browser := _chromium_browser()) is not None:
+        return not _sandboxed(browser[0])
+    try:
+        ctrl = webbrowser.get()
+    except webbrowser.Error:
+        return False
+    return isinstance(ctrl, webbrowser.UnixBrowser) and not _sandboxed(shutil.which(ctrl.name))
+
+
+_start_lock = None          # the open lock file; the system releases it when we exit
+
+
+def _claim(path: Path) -> bool:
+    """Take the start lock without waiting. False: another launcher holds it."""
+    global _start_lock
+    try:
+        handle = open(path, "a+b")
+    except OSError as exc:
+        _log.warning("No start lock (%s), starting without it.", exc)
+        return True
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return False
+    _start_lock = handle
+    return True
+
+
+def wait_for_turn(lock_path: Path, serving: Callable[[], bool]) -> bool:
+    """True: this process starts the server. False: another one already serves the app.
+
+    The app can be started a second time while the first start still migrates or downloads
+    and has not opened its port. Then wait until it serves, or ends (it failed, or was just
+    shutting down) and leaves the start to us."""
+    while not serving():
+        if _claim(lock_path):
+            return True
+        time.sleep(0.3)
+    return False
 
 
 def open_ui(url: str, mode: str = "tab") -> None:

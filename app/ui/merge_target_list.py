@@ -44,7 +44,7 @@ def build_merge_target_list(on_pick) -> dict:
         with box:
             if not hits:
                 ui.label("No entry matches.").classes("text-sm px-3 py-2") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             if len(hits) > _MERGE_LIST_CAP:
                 ui.label(f"Showing {_MERGE_LIST_CAP} of {len(hits)} — type to narrow.") \
                     .classes("text-xs px-3 py-1").style("color:var(--tp-base-soft)")

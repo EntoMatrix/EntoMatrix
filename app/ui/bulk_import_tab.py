@@ -99,7 +99,7 @@ def build_bulk_import_tab(session_factory, refreshers: dict | None = None) -> No
                         for d in bi.list_datasets(s)]
         with lists:
             if not datasets:
-                ui.label("No staged datasets yet.").style("color:var(--tp-base-soft)")
+                ui.label("No staged datasets yet.").style("color:var(--tp-base-faint)")
             for did, name, counts in datasets:
                 with ui.row().classes("items-center gap-3 w-full"):
                     ui.button(name, icon="folder_open",

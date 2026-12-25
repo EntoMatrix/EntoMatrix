@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.life_stage as ls_svc
@@ -121,7 +122,7 @@ def build_life_stage_button(
         with rows:
             if not items:
                 ui.label("No life-stage history yet.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             for it in items:
                 with ui.row().classes("items-center gap-2 w-full"):
                     parts = [it["life_stage"], it["basis_of_record"]]
@@ -143,7 +144,7 @@ def build_life_stage_button(
             ui.separator().classes("my-1")
             ui.label("Add a life stage").classes("text-sm font-medium")
             with ui.row().classes("items-end gap-2 w-full"):
-                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage", value="larva") \
+                stage_sel = ui.select(LIFE_STAGE_OPTIONS, label="lifeStage") \
                     .props("dense").classes("w-32")
                 basis_sel = ui.select(BASIS_OPTIONS, label="basisOfRecord",
                                       value="HumanObservation").props("dense").classes("w-48")
@@ -151,13 +152,18 @@ def build_life_stage_button(
                 attach_date_validation(date_in, allow_interval=True)
 
             def _save_close():
-                if (stage_sel.value or "").strip():
+                # The stage starts empty: a prefilled one was saved by just closing.
+                if not stage_sel.value and (date_in.value or "").strip():
+                    ui.notify("Pick a lifeStage for this date, or empty the date.",
+                              type="warning")
+                    return
+                if stage_sel.value:
                     _add(stage_sel.value, basis_sel.value, date_in.value)
                 dlg.close()
 
             with ui.row().classes("w-full justify-end gap-2 mt-2"):
                 ui.button("Abort", on_click=dlg.close).props("flat")
-                ui.button("Save & close", on_click=_save_close).props("color=secondary")
+                ui.button("Save & close", on_click=_save_close).props("color=secondary").classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda ev: (_sync_after_close() if not ev.value else None))
         # #65: rebuilt on every open, so it must be removed on close — otherwise each
         # open leaves a hidden dialog behind, and the person/vocab fields inside it keep

@@ -116,134 +116,47 @@ consistency, so they're FK vocabs with merge. `municipality` + `locality` stay f
 service** (`_resolve_geo_fields` in `events.py` maps the name keys → `*_id` via get_or_create
 in `create`/`update_collecting_event`), so the event form keeps its geocode-input widgets +
 boundary-warning UI **unchanged** — only the service + the model-read sites resolve by FK.
-Language policy: country + stateProvince in English (Photon `lang=en`), the rest local.
+Language policy: country + stateProvince in English (`name:en`), the rest local.
 
-**Geocoding: containment vs proximity (decided 2026-07-10; `collecting_event_form._reverse_geocode`, #40).**
-The two services answer **different questions**, and the administrative hierarchy must come from
-the one that answers *containment*:
+**Geocoding: Nominatim only, centre point only (decided 2026-12-24; `app/services/geocoding.py`,
+#40).** A lookup fills country, stateProvince, admin. region, county, municipality and island, and
+never touches `locality`, which is the user's own field. (The map's place *search* box uses Photon.)
 
-- **Overpass `is_in` owns the hierarchy.** It returns the polygons that actually *contain* the
-  point. The **state is identified by its `ISO3166-2` tag**, never by `admin_level` — the level
-  differs by country (`DE-BY` sits at L4, `GR-J` at L5), so a positional rule is wrong. The
-  country relation carries `ISO3166-1`, which supplies `dwc:countryCode` from the data (see
-  "No hardcoded country codes"). English names come from `name:en`, present on country/state
-  everywhere tested; the lower tiers have none and are stored with their local `name`, which is
-  the language policy anyway. `administrative_region` (Regierungsbezirk) is an L5 that is *not*
-  itself the ISO state.
-- **Photon owns locality candidates only.** `/reverse` is a **proximity search** with an implicit
-  radius (~1 km; the `radius` param has a low ceiling — 3 km and 10 km returned the same 1.15 km
-  of results). Its `city`/`county`/`state` describe the **nearest feature**, not the query point,
-  so they are wrong whenever that feature lies across a boundary (measured: at 47.68,11.12 Photon
-  reports `Seehausen am Staffelsee`; the point is inside `Uffing am Staffelsee`). Never read the
-  hierarchy from Photon. Candidates must be **distance-filtered against the uncertainty circle**
-  using the geometry Photon returns (it carries no distance field).
-- Photon *does* return wetlands, streams, peaks and `place=locality` — the earlier claim that it
-  yields "only buildings/streets" was false — so the Overpass `around:` block that re-fetched them
-  is redundant. (It uniquely supplies a peak's `ele`.) Where nothing is within its radius it
-  returns **zero features** (open sea, steppe), which must not blank the form: Overpass still
-  answers, and Photon's hierarchy stays only as an explicit degraded fallback when Overpass fails.
+- **Three requests**, spaced to Nominatim's limit of 1 per second (~3 s in all): `jsonv2` in the
+  local language (ISO tags, island), `geocodejson` in English (country, state) and `geocodejson` in
+  the local language (`admin.levelN`). Only the button triggers a lookup, never a pin drag, which is
+  what earned 429s before.
+- **`zoom=14`, not a street zoom.** There Nominatim looks up the area *containing* the point.
+  Measured on Uffing am Staffelsee's own polygon: 14 of 14 points ~80 m inside / outside the
+  boundary were right.
+- **The state is the lowest-level `ISO3166-2-lvlN` tag**, never a fixed level (`DE-BY` L4, `GR-M`
+  L5, `PT-11` L6; IT also codes its provinces at L6). Its **name is read by that level** from
+  `geocodejson`, not from the `jsonv2` entry before the tag: `jsonv2` drops a second entry with the
+  same label but keeps its tag, so central Tokyo (35.6586, 139.7454) gave `Minato` / `JP-13`.
+- **Municipality level is per country (measured).** L7 is the municipality in GR and PT, but a
+  grouping of municipalities in DE (VGem), IT (Unione dei Comuni), ES (comarca) and FR
+  (arrondissement), where L8 is the municipality (`_MUNI_LEVELS_L8_FIRST`). Extend that set only
+  after checking a real point.
+- **Known gap:** Nominatim leaves out the German Regierungsbezirk and usually the island (Crete,
+  Elba and Hiddensee gave none). Those fields stay empty and the message says so. Its `/details`
+  endpoint is for debugging, not for programs.
+- **All looked-up fields are blanked before a lookup**, so the previous point's values cannot
+  survive one that fails or finds nothing. A failure says why; a 403/429 is never retried.
 
-**What counts as a locality — allow by KEY, exclude by VALUE (decided 2026-07-12).** Two
-questions, deliberately answered by two different mechanisms in `collecting_event_form.py`:
+**Dead ends (measured, do not retry):**
 
-1. **May a named feature be *shown* at all?** → `_locality_eligible()` — an **allowlist of keys**
-   (`natural` `place` `water` `waterway` `leisure` `boundary` `landuse` `geological`) with a
-   **blocklist of values inside them**. Every value under an allowed key is eligible unless
-   explicitly excluded, so OSM's long tail (`natural=blowhole`, `arch`, `place=archipelago`) and
-   anything OSM adds later come along **for free** — an allowlist of *values* drops them silently.
-   Every other key (`shop` `amenity` `building` `highway` `railway` `tourism` `man_made` …) is not
-   a place at all, so a **new key can never surprise us with a supermarket**. The exclusions inside
-   the allowed keys are short and stable: individual **plants** (`natural=tree`/`tree_row`/
-   `tree_group`/`tree_stump`/`shrub` — `natural=tree` alone is ~34 M objects, the biggest single
-   noise source), `natural=coastline` (a line, not a place), the **administrative** `place=*`
-   values (they already have their own fields), and `landuse` outside `forest`/`wood`/`meadow`
-   (a named landuse polygon carries the toponym of the wood or meadow itself — *Bodener Wald*,
-   *Neuhüttenwiese* — but the rest of the key is settlement and sports).
-2. **May it be filled in *automatically*?** → `_LOCALITY_KV`, an allowlist of `(key, value)` with a
-   **priority**. Deciding which name silently lands in the record is exactly the *silent wrong
-   value* of §2, so an **eligible-but-unranked** tag is **offered in the menu and never
-   auto-filled** — the field stays empty until the user picks it. Nothing useful is dropped;
-   nothing unvetted is written.
-
-**Selection: highest priority wins; distance only breaks ties** — then the enclosing Overpass area
-as a fallback (`_apply_locality`). And **filter before capping**: the code cut to the nearest
-`_MAX_LOCALITY_POINTS` *before* applying the allowlist, so noise could evict the real locality from
-the candidate budget entirely. Measured at the **Flugplatzheide** (48.3255, 10.8995) — a protected
-heath tagged `natural=heath` **and** `boundary=protected_area` — Photon returns **29 named
-features**, of which **ten are `building=dormitory`** (C8, C9, B3 …) and four are
-`information=board` panels repeating the heath's own name. A named heath 200 m away with a dorm
-between it and the point would have vanished from *both* the menu and the auto-fill, in silence.
-After the fix: 29 features → **1 eligible** → auto-fills *Flugplatzheide*. (A dual-tagged object is
-why both of its tags must be eligible: Photon indexes it under only one of them.)
+- **Overpass `is_in`** (used until 2026-12-24) had every field including region and island, but the
+  public server answered in 0.2 s, refused (`502 at capacity`) or hung, and then refused all
+  connections from this computer after ~60 test requests in half an hour. Its mirrors time out or
+  hold regional data only (`overpass.osm.ch`: HTTP 200 with zero rows for Germany).
+- **Photon `/reverse`** is a *proximity* search: its city / county / state describe the nearest
+  feature (at 47.68,11.12 it says `Seehausen am Staffelsee`; the point is in `Uffing`).
 
 **Language policy is per tier, and `name:en` is not the default (fixed 2026-07-12).** `_admin_name`
 preferred `name:en` for *every* tier, so an Augsburg lookup filed the Regierungsbezirk as **Swabia**
 instead of **Schwaben** — a tier with no English exonym any German label would use. Only **country
 and stateProvince** are English (`english=True`); admin. region / county / municipality / island are
 the **local** name, by policy and not merely because OSM often lacks a `name:en` for them.
-
-**One Overpass request per lookup — never two in parallel (measured 2026-07-10; dead end, do
-not retry).** The hierarchy and the enclosing-areas blocks look separable (`is_in` admin ≈ 2–24 s,
-areas ≈ 1.2 s), and splitting them into two concurrent requests to fill the island/locality fields
-sooner is the obvious move. It is **8× slower and fails outright** — the public instance grants an
-IP only a couple of concurrent slots, so the second request queues behind the first, times out, and
-the retry backoff compounds. Six runs, alternating, 20 s apart:
-
-| shape | median | max | succeeded |
-|---|---|---|---|
-| one combined query | **3.72 s** | 13.75 s | 6/6 |
-| two parallel queries | 29.19 s | 37.18 s | **0/6** |
-
-`is_in` is evaluated once and both blocks pivot off it, so bundling is cheaper server-side too.
-The failure is *silent-ish* in the UI: a failed admin query drops into the degraded Photon
-fallback, which sets `administrative_region = ""` (Photon has no Regierungsbezirk), so the symptom
-is a mysteriously empty admin-region field, not an error.
-
-**Progressive fill (decided).** Photon (~0.15 s) and Overpass (~3.7 s median) each write **their
-own** fields the moment they land — never one `gather` applied after the slowest returns, which
-made a locality known at 150 ms wait on a 24 s containment query. Each geocode-owned field carries
-its own spinner; the button reads "Detecting…" and disables. **All geocode-owned fields are blanked
-before a lookup starts**: with sources landing separately the previous point's values would
-otherwise sit in the form during the new lookup, and a source that finds nothing (Photon returns
-zero features at 26.015/101.883) would leave them there permanently. Empty + spinner = being looked
-up; empty after = nothing there. A locality carried over from another specimen's coordinates is the
-"silent wrong value" of §2.
-
-**Nominatim is not used** (rejected for per-IP rate limiting after 429s from firing on every pin
-drag; the manual Lookup button removed that condition, but the `ISO3166-2` tag makes its only
-remaining advantage — per-country level→field mapping — unnecessary). Its 1 req/s policy also
-rules it out for the 4-point perimeter boundary check.
-
-**Overpass retries** (`_overpass_post`): 429/502/503/504 + transport errors, backoff 1 s then 3 s,
-three attempts, under a **hard 40 s deadline** (each attempt's timeout is shrunk to the time
-remaining, or a fresh 25 s attempt started at t=26 s would run to 51 s). A 4xx is **not** retried —
-that is a bug in our query, not a busy server. Measured: `is_in` at 26.015/101.883 returned 504
-once, then answered on retry.
-
-**No mirror failover (measured 2026-07-10; dead end, do not add).** `overpass-api.de` allows only
-**2 concurrent queries per IP** (`/api/status`), and it load-balances between two backends
-(`gall.` / `lambert.openstreetmap.de`) — which is why one `is_in` costs 1.2 s or 24 s. Adding
-mirrors looks like the obvious hedge. It is not, on the Augsburg point:
-
-| endpoint | result |
-|---|---|
-| `overpass-api.de` | 1.13 s, 6 admin rows ✓ |
-| `overpass.kumi.systems` | ReadTimeout at 35 s |
-| `overpass.private.coffee` | ReadTimeout at 35 s |
-| `overpass.osm.jp` | ConnectError |
-| `overpass.osm.ch` | **HTTP 200, zero admin rows** — regional (Swiss) data only |
-
-`osm.ch` is the trap: it *succeeds* with an empty result for a German point, so a failover would
-silently report "this point lies in no administrative area" and blank the hierarchy — a silent
-wrong value (§2), which is worse than the honest failure. One endpoint, honest errors.
-
-**Errors must say why** (`_overpass_status` / `_overpass_failure_message`). "Overpass unavailable"
-gives the user nothing to act on. On failure, read `/api/status` (plain text; needs a `User-Agent`
-or Apache answers 406) and report the slot budget: *0 of 2 query slots free for this computer*
-(rate-limited — wait), or *2 of 2 free, so this looks like server load* (retry now). If the status
-page is unreachable too, **suggest** a rate limit, never assert one. The degraded Photon fallback
-also states that the fields came from the nearest feature rather than the containing areas, so the
-user knows to check them.
 
 **Boundary-crossing check — one combined `is_in` (measured 2026-07-10).** Whether the uncertainty
 *circle* crosses a boundary cannot be answered by any single query at the centre. Two dead ends are

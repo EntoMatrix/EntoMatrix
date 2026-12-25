@@ -26,6 +26,12 @@ class Repository(Base, TimestampMixin):
     collection_full_name:      Mapped[str]           = mapped_column(String, nullable=False)
     taxonworks_institution_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     taxonworks_collection_id:  Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # What this collection's catalog numbers start with, separator included ("MHC-"): Digitize
+    # puts it into the catalogNumber field (migration 0075). Never applied to existing records.
+    catalog_number_prefix:     Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # 1 = its catalog numbers are counted up: Digitize offers "+1" (migration 0076).
+    catalog_number_incremental: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0")
     # The user's own/home collection — used to stamp new specimens and generate
     # catalog numbers. At most one repository is the default (migration 0050, #83);
     # the default is held *here*, in the vocab, not as a code string in config.json.
@@ -46,6 +52,11 @@ class Repository(Base, TimestampMixin):
             name="ck_repository_collection_code_not_blank"),
         CheckConstraint("length(trim(collection_full_name)) > 0",
                         name="ck_repository_name_not_blank"),
+        CheckConstraint(
+            "catalog_number_prefix IS NULL OR length(trim(catalog_number_prefix)) > 0",
+            name="ck_repository_catalog_number_prefix_not_blank"),
+        CheckConstraint("catalog_number_incremental IN (0, 1)",
+                        name="ck_repository_catalog_number_incremental"),
         # The default collection's code is the catalog-number prefix.
         CheckConstraint('is_default = 0 OR "dwc:collectionCode" IS NOT NULL',
                         name="ck_repository_default_has_code"),

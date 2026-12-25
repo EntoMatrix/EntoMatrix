@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from app.ui import dialog_keys
 from nicegui import ui
 import app.services.taxonomy as tax_svc
 from app.ui.taxon_search import build_taxon_search
@@ -121,7 +122,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                                 ui.label(f"• [{it['issue']}] {it['name']} — {it['detail']}") \
                                   .classes("text-xs").style("color:var(--tp-base-soft)")
                         with ui.row().classes("justify-end w-full mt-2"):
-                            ui.button("Close", on_click=dlg.close).props("flat")
+                            ui.button("Close", on_click=dlg.close).props("flat").classes(dialog_keys.ENTER)
                     dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
                     dlg.open()
 

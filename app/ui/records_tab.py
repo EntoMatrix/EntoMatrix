@@ -20,10 +20,10 @@ from app.services.taxa import (
     format_scientific_name,
     split_scientific_name_authorship,
 )
-from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
-from app.ui.choice_field import build_choice_field
+from app.ui.card_heading import card_heading
+from app.ui.association_entry import build_association_entry
 from app.ui.field_occurrence_editor import open_field_occurrence_editor
-from app.ui.taxon_search import build_taxon_search, _local_item_html
+from app.ui.taxon_search import _local_item_html
 from app.ui.identification_list import build_identification_list
 from app.ui.collecting_event_form import build_collecting_event_form
 from app.ui.specimen_form import build_specimen_form
@@ -145,6 +145,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 })
             return out
 
+        _recent_box: list = [None]     # the start list, while it is on the page
         _rows_cache: list[dict] = []   # the rows behind the options; see the wrapper below
 
         def _apply_specimen_rows() -> None:
@@ -168,10 +169,11 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             no-op and the active filter survives.
             """
             new_rows = _specimen_rows()
-            if [(r["value"], r["label"]) for r in new_rows] == \
-               [(r["value"], r["label"]) for r in _rows_cache]:
+            same = [(r["value"], r["label"]) for r in new_rows] == \
+                [(r["value"], r["label"]) for r in _rows_cache]
+            _rows_cache[:] = new_rows       # marks such as "confidential" are only in the html
+            if same:
                 return                      # unchanged → don't clobber the user's filter typing
-            _rows_cache[:] = new_rows
             spec_select.set_options({r["value"]: r["label"] for r in _rows_cache})
 
         def _attach_option_html() -> None:
@@ -247,53 +249,59 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     _mode = {"kind": "specimen"}
     _RECENT_LIMIT = 10
 
+    _recent_shown: list = [None]             # (mode, rows) as drawn
+
+    def _recent_rows() -> tuple[str, list[tuple[int, str]]]:
+        """Mode and (id, html) of the 10 records updated last, as the start list shows them.
+
+        Specimens reuse `_rows_cache` (the search dropdown's own cache, no extra query).
+        Events are read fresh: `_ev_opts_cache` holds only the summary, without the
+        confidentiality flag and the specimen count."""
+        if _mode["kind"] == "specimen":
+            return "specimen", [(r["value"], r["html"]) for r in _rows_cache[:_RECENT_LIMIT]]
+        events = _with_session(lambda s: ev_svc.recent_events(s, limit=_RECENT_LIMIT))
+        return "event", [(e.id, rs.event_html(summary=e.summary, n_specimens=e.n_specimens,
+                                              confidential=e.confidential)) for e in events]
+
+    def _refresh_recent_list() -> None:
+        """A record was added or changed elsewhere: the start list must show it. Compares
+        what is displayed, so a changed mark counts as well."""
+        box = _recent_box[0]
+        if box is None or box.is_deleted:        # deleted: a record is open instead
+            return
+        if _recent_rows() != _recent_shown[0]:
+            box.clear()
+            with box:
+                _render_recent_list()
+
     def _render_recent_list() -> None:
         """Shown when nothing is selected (#145/#176): a clickable list of the 10
         most-recently-updated records in the active mode, so the user can jump back to
-        something they just touched without searching.
-
-        Specimens reuse `_rows_cache` (the search dropdown's own option cache — no
-        extra query). Events fetch fresh via `ev_svc.recent_events` instead of reading
-        `_ev_opts_cache`: that cache only holds `{id: summary}`, missing the
-        confidentiality flag and specimen count `rs.event_html` needs, and its
-        change-detection is a plain dict `==` — order-insensitive, so a reorder with
-        an unchanged summary (e.g. only `county` or elevation edited, neither of
-        which `format_locality_label` shows) would leave it silently stale."""
-        if _mode["kind"] == "specimen":
-            rows = _rows_cache[:_RECENT_LIMIT]
-            title = "Recently updated specimens"
-        else:
-            rows = _with_session(lambda s: ev_svc.recent_events(s, limit=_RECENT_LIMIT))
-            title = "Recently updated events"
+        something they just touched without searching."""
+        kind, rows = _recent_shown[0] = _recent_rows()
+        open_record = _open_specimen if kind == "specimen" else _open_event
         with ui.card().classes("w-full shadow-sm"):
-            ui.label(title).classes("section-label")
+            ui.label(f"Recently updated {kind}s").classes("section-label")
             if not rows:
                 ui.label("Nothing yet.").classes("text-caption text-grey")
                 return
             with ui.column().classes("w-full gap-0"):
-                if _mode["kind"] == "specimen":
-                    for r in rows:
-                        with ui.row().classes(
-                            "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                            "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
-                        ).on("click", lambda co_id=r["value"]: _open_specimen(co_id)):
-                            ui.html(r["html"]).classes("flex-1")
-                else:
-                    for r in rows:
-                        with ui.row().classes(
-                            "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                            "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
-                        ).on("click", lambda ev_id=r.id: _open_event(ev_id)):
-                            ui.html(rs.event_html(
-                                summary=r.summary, n_specimens=r.n_specimens,
-                                confidential=r.confidential,
-                            )).classes("flex-1")
+                for record_id, html in rows:
+                    with ui.row().classes(
+                        "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
+                        "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
+                    ).on("click", lambda record_id=record_id: open_record(record_id)):
+                        ui.html(html).classes("flex-1")
+
+    ui.timer(2.0, _refresh_recent_list)
 
     def _clear_detail():
         detail.clear()
         _dirty["fn"] = None
         with detail:
-            _render_recent_list()
+            _recent_box[0] = ui.column().classes("w-full")
+            with _recent_box[0]:
+                _render_recent_list()
 
     # ── Mode toggle ──────────────────────────────────────────────────────────
     def _set_mode_specimen():
@@ -575,8 +583,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         # ── Identifications card ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            ui.label("Identifications").classes("section-label mb-2")
-            ui.separator().classes("mb-2")
+            card_heading("Identifications")
+            ui.separator()
             # Staged: identification edits live in memory until "Save changes" runs
             # id_state["commit"](s). on_changed only nudges the dirty poll — nothing is
             # written, so the cross-tab refresh must not fire here either (#54).
@@ -590,7 +598,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         # ── Collecting Event card ─────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-3 mb-1 flex-wrap"):
-                ui.label("Collecting Event").classes("section-label")
+                card_heading("Collecting Event")
                 if ev_id:
                     ev_label_str = f"Event #{ev_id}"
                     if ev_n > 1:
@@ -599,7 +607,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         "color:var(--tp-warning, #f59e0b)" if ev_n > 1
                         else "color:var(--tp-base-soft)"
                     )
-            ui.separator().classes("mb-3")
+            ui.separator()
 
             # A shared event (n>1) opens read-only ("view"); the event is only
             # written on Save once the user deliberately unlocks it ("Edit all").
@@ -642,7 +650,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             _ev_ann: dict = {"h": None}   # the event's annotation handle (None: no event)
             if ev_id is None:
                 ui.label("No collecting event linked.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
                 ev_ce = None
             else:
                 # Shared widget (same form as Digitize); seeded from the snapshot.
@@ -671,10 +679,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         # ── Biological Associations card ───────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            ui.label("Biological Associations").classes("section-label mb-2")
-            ui.separator().classes("mb-3")
+            card_heading("Biological Associations")
+            ui.separator()
 
-            assoc_col = ui.column().classes("w-full gap-1 mb-3")
+            assoc_col = ui.column().classes("w-full gap-1")
 
             # Staged, like the identifications above: the rows loaded from the DB, plus any
             # added in this session (id=None), minus any removed (their ids queued in
@@ -704,10 +712,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
             def _refresh_assoc_list():
                 assoc_col.clear()
+                assoc_col.set_visibility(bool(_assoc_rows))
                 with assoc_col:
-                    if not _assoc_rows:
-                        ui.label("No associations.").classes("text-sm italic") \
-                            .style("color:var(--tp-base-soft)")
                     for i, a in enumerate(_assoc_rows):
                         with ui.row().classes("items-center gap-2 w-full"):
                             ui.icon("link", size="xs") \
@@ -780,32 +786,15 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
             _refresh_assoc_list()
 
-            ui.separator().classes("my-2")
-            ui.label("Add association").classes("text-sm font-medium mb-1")
-            ui.label(
-                "Add one association at a time. Associations are saved with the specimen "
-                "when you press “Save changes”."
-            ).classes("text-xs mb-2").style("color:var(--tp-base-soft)")
-
-            # Same UI as the Digitize association card: relationship rendered as the
-            # custom-dropdown (a peer of the taxon field, not overlooked); the compact
-            # qualifier sits on the Add row.
-            rel_opts = _with_session(bio_svc.get_relationship_options)
-            _rel_name_to_id = {r.name: r.id for r in rel_opts}
-            assoc_rel = build_choice_field(
-                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2")
-
-            bio_codes_local: list[str] = list(get_config().bio_assoc_default_codes)
-            bio_state = build_taxon_search(
-                session_factory,
-                nomenclatural_codes=bio_codes_local,
-                sources=("local", "taxonworks", "wcvp", "datasets"),
-                placeholder="Type plant or fungus name…",
-            )
+            entry = build_association_entry(
+                session_factory, codes=list(get_config().bio_assoc_default_codes),
+                on_add=lambda: _add_assoc())
+            assoc_rel, bio_state = entry["relationship"], entry["taxon"]
+            assoc_qual = entry["qualifier"]
 
             def _add_assoc():
                 rel_name = assoc_rel["get_value"]()
-                rel_id   = _rel_name_to_id.get(rel_name)
+                rel_id   = entry["rel_id"]()
                 taxon_id = bio_state["taxon_id"]
                 if not rel_id:
                     ui.notify("Select a relationship first.", type="warning")
@@ -827,22 +816,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         "fo_id":        None,
                         "object_label": bio_state["label"] or f"taxon #{taxon_id}",
                     })
-                    bio_state["clear"]()
-                    assoc_rel["set_value"](None)
-                    assoc_qual["set_value"](None)
+                    entry["clear"]()
                     _refresh_assoc_list()
                 except Exception as exc:
                     ui.notify(f"Failed: {exc}", type="negative")
-
-            # The qualifier — only identification field exposed at data entry; compact,
-            # beside the Add button (mirrors Digitize's row beside "Show animals too").
-            with ui.row().classes("w-full items-center gap-3 mt-2"):
-                assoc_qual = build_choice_field(
-                    IDENTIFICATION_QUALIFIER_OPTIONS, "Qualifier", classes="w-40")
-                ui.space()
-                # "Add", not "Save": it stages the association; the card's Save writes it.
-                ui.button("Add association", icon="add", on_click=_add_assoc) \
-                    .props("flat no-caps color=secondary")
 
         # ── Save bar ─────────────────────────────────────────────────────────
         def _collect_co_fields(session) -> dict:
@@ -976,13 +953,13 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-2 mb-1"):
-                ui.label("Collecting Event").classes("section-label")
+                card_heading("Collecting Event")
                 ui.label(f"#{ev_id} — {n} specimen{'s' if n != 1 else ''}") \
                     .classes("text-sm").style(
                         "color:var(--tp-warning, #f59e0b)" if shared
                         else "color:var(--tp-base-soft)"
                     )
-            ui.separator().classes("mb-3")
+            ui.separator()
 
             # The specimens-collected list lives on the read-only event PAGE, not the form.
 

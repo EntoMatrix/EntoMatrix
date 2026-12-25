@@ -10,6 +10,9 @@ Settings live.
 """
 from __future__ import annotations
 
+
+from app.ui import step_keys
+from app.ui import dialog_keys
 from nicegui import ui
 import app.services.person_defaults as pd_svc
 import app.services as svc
@@ -19,8 +22,9 @@ import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
 from app.services.label_text import format_event_preview_html
-from app.ui.taxon_search import build_taxon_search
-from app.ui.choice_field import build_choice_field
+from app.ui.card_heading import card_heading
+from app.ui.live_select import set_options_if_changed
+from app.ui.association_entry import build_association_entry
 from app.ui.identification_list import build_identification_list
 from app.ui.mounting_session import build_mounting_session_section
 from app.ui.recent_events import build_recent_events_card
@@ -34,14 +38,61 @@ from app.ui.life_stage_panel import build_life_stage_button
 from app.ui.annotation_panel import (build_annotation_button,
                                      confirm_staged_on_existing_event)
 from app.ui.event_completeness import confirm_incomplete_event
-from app.ui.check_panel import build_check_panel
-from app.ui.confirm_dialog import choose
+from app.ui.check_panel import build_check_panel, check_strip
+from app.ui.ready_button import field_outlines, focus_field, ready_note, summary
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
 import app.services.annotations as ann_svc
-from app.services.biological import check_staged_relationships, get_relationship_options
+from app.services.biological import check_staged_relationships
 from app.services.validation import validate_event_fields, missing_event_fields
-from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
+
+
+# mode → (button, icon, tooltip, search-field label)
+_REUSE_MODES = {
+    "reuse": ("Reuse existing event", "link",
+              "Link this specimen to an existing event", "Search events to reuse…"),
+    "copy": ("Detach and copy", "fork_right",
+             "Copy everything from an event into a new, editable one",
+             "Search events to copy…"),
+    "locality": ("Reuse locality", "place",
+                 "Copy only the place (coordinates, administrative fields, island, locality)",
+                 "Search localities…"),
+}
+# validation.missing_event_fields label → the fields it stands for: (key, label on the page)
+_RECOMMENDED_FIELDS = {
+    "Coordinates": (("decimal_latitude", "latitude"), ("decimal_longitude", "longitude")),
+    "Country": (("country", "country"),),
+    "State/province": (("state_province", "stateProvince"),),
+    "Municipality": (("municipality", "municipality"),),
+    "Date": (("event_date", "eventDate"),),
+    "Recorded by": ((None, "recordedBy"),),
+}
+_REUSE_CSS = """<style>
+/* empty, it would still take the card's gap */
+.ev-banner:empty { display: none; }
+.ev-chip {
+    display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px;
+    padding: 3px 6px 3px 8px; font-size: 12px; font-weight: 500; line-height: 18px;
+    white-space: nowrap; cursor: pointer;
+    background: color-mix(in srgb, var(--tp-secondary) 14%, transparent);
+    color: var(--tp-secondary);
+}
+.ev-chip .q-icon { font-size: 14px; }
+.ev-chip:hover { background: color-mix(in srgb, var(--tp-secondary) 26%, transparent); }
+.ev-chip:focus-visible { outline: 2px solid var(--tp-secondary); outline-offset: 2px; }
+.ev-chip--link { background: var(--mode-standard); color: #fff; }
+.ev-chip--link:hover {
+    background: color-mix(in srgb, var(--mode-standard) 85%, #000);
+}
+.ev-summary { font-size: 13px; color: var(--tp-base-soft); }
+</style>"""
+
+# origin → (chip text, icon); icons as on the button that leads there
+_ORIGIN_CHIPS = {
+    "link": ("Linked to #{}", "link"),
+    "copy": ("Copied from #{}", "fork_right"),
+    "locality": ("Locality from #{}", "place"),
+}
 
 
 def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_clean, bio_codes,
@@ -71,6 +122,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             lambda s: {o.id: o.summary
                        for o in svc.search_collecting_events(s, "")}
         )
+
+    def _locality_opts() -> dict:
+        return _with_session(
+            lambda s: {o.event_id: o.summary for o in ev_svc.locality_options(s)})
 
     # Recent specimens are shown as a compact, fully-visible list (the old
     # 10-column table truncated everything) — last 8, rendered through the SAME
@@ -116,7 +171,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
     # max-w is set by _apply_digitize_layout (max-w-7xl normal / max-w-5xl mounting /
     # max-w-4xl single-card); never hard-coded here.
     with dig_root:
-        dig_container = ui.column().classes("flex-1 min-w-0 px-4 pt-6 pb-16 gap-4")
+        dig_container = ui.column().classes("flex-1 min-w-0 px-4 pt-2 pb-16 gap-4")
     with dig_container:
 
         # ── STEP HEADER (single-card mode only) ──────────────────
@@ -170,7 +225,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 staged_store=media_store,
                 tooltip="Specimen media (attached on Save)"))
 
-        with ui.row().classes("w-full flex-wrap gap-4 items-start"):
+        with ui.row().classes("w-full flex-wrap gap-4 items-start") as spec_row:
             # Shared specimen-field block (see app/ui/specimen_form.py).
             # Widgets are unpacked into locals so the save/validate/wipe
             # paths below reference them unchanged.
@@ -200,13 +255,13 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             with ui.card().classes("shadow-sm flex-1 min-w-[360px]") \
                     as identification_card:
                 with ui.row().classes("items-center gap-2 mb-1 w-full"):
-                    ui.label("Identifications").classes("section-label")
+                    card_heading("Identifications")
                     ui.space()
                     ui.button("Clear", icon="clear",
                               on_click=lambda: det_state["clear"]()) \
-                        .props("flat dense no-caps size=sm color=grey") \
+                        .props("flat dense no-caps size=sm") \
                         .tooltip("Clear unsaved identifications")
-                ui.separator().classes("mb-3")
+                ui.separator()
                 det_state = build_identification_list(_sf)
 
         def _active_media() -> dict:
@@ -228,33 +283,160 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # ── COLLECTING EVENT ─────────────────────────────────────
         with ui.card().classes("w-full shadow-sm") as event_card:
             with ui.row().classes("items-center gap-3 mb-1 w-full"):
-                ui.label("Collecting Event").classes("section-label")
-                event_status = ui.html("· new event").classes("event-new")
+                card_heading("Collecting Event")
+                event_chip = ui.row().classes("items-center")
                 ui.space()
                 ui.button("Clear", icon="clear",
                           on_click=lambda: _clear_event_card()) \
-                    .props("flat dense no-caps size=sm color=grey") \
+                    .props("flat dense no-caps size=sm") \
                     .tooltip("Clear the event selection and fields")
+            event_summary = ui.html("").classes("ev-summary")
+            event_summary.set_visibility(False)
 
-            ui.separator().classes("mb-3")
+            # Where the event data came from. A new event is the normal case and shows
+            # nothing; otherwise a chip names the source event and opens it in Records.
+            # "place" is the reused locality as filled in: once it differs, the chip goes.
+            _origin: dict = {"place": None}
 
+            def _place_now() -> dict:
+                fields = ce["collect_fields"]()
+                return {k: fields.get(k) for k in ev_svc.PLACE_FIELDS}
+
+            def _set_origin(kind, eid=None, summary: str = "") -> None:
+                _origin["place"] = _place_now() if kind == "locality" else None
+                event_chip.clear()
+                event_summary.set_content(summary)
+                event_summary.set_visibility(bool(summary))
+                if kind is None:
+                    return
+                text, icon = _ORIGIN_CHIPS[kind]
+                with event_chip, ui.element("button").props("type=button") \
+                        .classes(f"ev-chip ev-chip--{kind}") as chip:
+                    ui.icon(icon)
+                    ui.label(text.format(eid))
+                    ui.icon("chevron_right")
+                    ui.tooltip(f"View event #{eid} in Records")
+                chip.on("click", lambda: _view_origin(eid))
+
+            def _view_origin(eid: int) -> None:
+                if _with_session(lambda s: svc.get_event(s, eid)) is None:
+                    ui.notify("That event no longer exists.", type="warning")
+                    return
+                on_open_event(eid)
+
+            ui.separator()
+
+            # Three ways to start from an existing record; each opens the one search field
+            # below in its own mode (label, options, what a pick does). No search field is
+            # shown until a button is clicked.
+            ui.add_head_html(_REUSE_CSS)
+            _search: dict = {"mode": None, "quiet": False}
+            _search_btns: dict = {}
+            with ui.row().classes("items-center gap-2 w-full"):
+                for _m, (_text, _icon, _tip, _) in _REUSE_MODES.items():
+                    _search_btns[_m] = (
+                        ui.button(_text, icon=_icon, on_click=lambda m=_m: _toggle_search(m))
+                        .props("flat no-caps dense").classes("boxed-btn").tooltip(_tip))
             event_sel = (
-                ui.select(options=_event_opts(), with_input=True,
-                           clearable=True, label="Search existing events…")
-                .classes("w-full mb-4")
-                .tooltip("Type any locality, date, or collector name")
+                ui.select(options={}, with_input=True, clearable=True, label=" ")
+                .props("outlined dense hide-bottom-space")
+                .classes("w-full")
             )
-            ui.timer(2.0, lambda: event_sel.set_options(_event_opts()))
+            event_sel.set_visibility(False)
+
+            def _set_search(value=None) -> None:
+                """Offer the current mode's options and show `value`, without that counting
+                as a pick."""
+                _search["quiet"] = True
+                try:
+                    opts = _locality_opts() if _search["mode"] == "locality" else _event_opts()
+                    set_options_if_changed(event_sel, opts)
+                    event_sel.value = value if value in opts else None
+                finally:
+                    _search["quiet"] = False
+
+            def _sync_linked() -> None:
+                """Keep a linked event as it is in the database. It is shown read-only here
+                but can be edited elsewhere (its chip opens it in Records); stale fields
+                would be copied by "Detach & copy to edit"."""
+                linked = state["event_id"]
+                if linked is None:
+                    return
+                current = _with_session(lambda s: _read_event(s, linked))
+                if current is None:
+                    _close_search()
+                    _select_event(None)         # deleted or merged away elsewhere
+                    _set_origin(None)
+                    ui.notify("The reused event no longer exists. Its data stay in the form "
+                              "as a new event.", type="warning", multi_line=True)
+                elif current != state["event_loaded"]:
+                    _select_event(linked)
+
+            def _refresh_search() -> None:
+                _sync_linked()
+                if _search["mode"] is not None:
+                    _set_search(event_sel.value)
+
+            def _show_search_mode(mode) -> None:
+                _search["mode"] = mode
+                for m, btn in _search_btns.items():
+                    btn.classes(add="active") if m == mode else btn.classes(remove="active")
+                event_sel.set_visibility(mode is not None)
+
+            def _close_search() -> None:
+                """Hide the search. Never touches the linked event or the fields."""
+                _set_search(None)
+                _show_search_mode(None)
+
+            def _toggle_search(mode: str) -> None:
+                if _search["mode"] == mode:
+                    _close_search()
+                    return
+                _show_search_mode(mode)
+                event_sel.set_label(_REUSE_MODES[mode][3])
+                _set_search(state["event_id"] if mode == "reuse" else None)
+                # Cursor and list as soon as the box is on the page. A fixed delay here lost
+                # the first letters typed.
+                ui.run_javascript(f"""(function go(n) {{
+                    const q = getElement({event_sel.id})?.$refs?.qRef;
+                    if (!q || !q.$el.offsetParent) {{
+                        if (n) requestAnimationFrame(() => go(n - 1));
+                        return;
+                    }}
+                    q.focus(); q.showPopup();
+                }})(60)""")
+
+            def _on_search_pick(eid) -> None:
+                if _search["quiet"]:
+                    return
+                if _search["mode"] == "reuse":
+                    _select_event(eid)          # None (the ✕) unlinks
+                    return
+                if eid is None:
+                    return
+                if _search["mode"] == "copy":
+                    _select_event(eid)
+                    if state["event_id"] == eid:
+                        _detach_to_edit()
+                        return
+                elif _reuse_locality(eid):
+                    _close_search()
+                    return
+                ui.notify("That event no longer exists.", type="warning")
+                _refresh_search()
+
+            ui.timer(2.0, _refresh_search)
 
             # Reuse banner (orange "shared by N" + Detach-&-copy); populated
             # when an existing event is reused, cleared otherwise.
-            event_banner = ui.column().classes("w-full")
+            event_banner = ui.column().classes("w-full ev-banner")
 
             def _on_event_field_edit(_=None):
                 if not state["populating"] and state["event_id"] is not None:
-                    state["event_id"] = None
-                    event_status.set_content("· new event (edited)")
-                    event_status.classes(remove="event-linked", add="event-new")
+                    source, state["event_id"] = state["event_id"], None
+                    _set_origin("copy", source)
+                elif _origin["place"] is not None and _place_now() != _origin["place"]:
+                    _set_origin(None)       # no longer that event's locality
 
             # Event media (staged; committed to the event on Save). Built
             # into the form's footer so it shares the Confidential line.
@@ -285,75 +467,99 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
             _refreshers["person_opts"] = _refresh_person_opts
 
+            def _read_event(s, eid: int):
+                """(form snapshot, summary line, number of specimens), or None if it is gone."""
+                ev = svc.get_event(s, eid)
+                if ev is None:
+                    return None
+                # Snapshot everything inside the session; `ev` is detached
+                # after _with_session closes (lazy recorded_by_person would
+                # raise DetachedInstanceError). The widget's load() blanks
+                # None and stringifies numerics.
+                snapshot = {
+                    "country":                          ev.country_obj.name if ev.country_obj else None,
+                    "country_iso":                      ev.country_obj.iso_code if ev.country_obj else None,
+                                    "state_province":                   ev.state_province_obj.name if ev.state_province_obj else None,
+                    "state_province_iso":               ev.state_province_obj.iso_code if ev.state_province_obj else None,
+                    "administrative_region":            ev.administrative_region_obj.name if ev.administrative_region_obj else None,
+                    "county":                           ev.county_obj.name if ev.county_obj else None,
+                    "municipality":                     ev.municipality,
+                    "island":                           ev.island_obj.name if ev.island_obj else None,
+                    "locality":                         ev.locality,
+                    "verbatim_locality":                ev.verbatim_locality,
+                    "event_date":                       ev.event_date,
+                    "verbatim_event_date":              ev.verbatim_event_date,
+                    "decimal_latitude":                 ev.decimal_latitude,
+                    "decimal_longitude":                ev.decimal_longitude,
+                    "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters,
+                    "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters,
+                    "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters,
+                    "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
+                    "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
+                    "field_number":                     ev.field_number,
+                    "verbatim_label":                   ev.verbatim_label,
+                    "recorded_by": ev.recorded_by_person.full_name if ev.recorded_by_person else None,
+                    "confidential": ev.confidential,
+                }
+                preview = format_event_preview_html(ev)
+                n_shared = ev_svc.count_co_at_event(s, eid)
+                return snapshot, preview, n_shared
+
             def _select_event(eid):
                 if eid is None:
+                    # Unlinked: its data stay in the form, as a copy.
+                    if state["event_id"] is not None:
+                        _set_origin("copy", state["event_id"])
                     state["event_id"] = None
-                    event_status.set_content("· new event")
-                    event_status.classes(remove="event-linked", add="event-new")
                     ce["set_readonly"](False)
                     _hide_reuse_banner()
                     return
-                def _load_event(s):
-                    ev = svc.get_event(s, eid)
-                    if ev is None:
-                        return None
-                    # Snapshot everything inside the session; `ev` is detached
-                    # after _with_session closes (lazy recorded_by_person would
-                    # raise DetachedInstanceError). The widget's load() blanks
-                    # None and stringifies numerics.
-                    snapshot = {
-                        "country":                          ev.country_obj.name if ev.country_obj else None,
-                        "country_iso":                      ev.country_obj.iso_code if ev.country_obj else None,
-                                        "state_province":                   ev.state_province_obj.name if ev.state_province_obj else None,
-                        "state_province_iso":               ev.state_province_obj.iso_code if ev.state_province_obj else None,
-                        "administrative_region":            ev.administrative_region_obj.name if ev.administrative_region_obj else None,
-                        "county":                           ev.county_obj.name if ev.county_obj else None,
-                        "municipality":                     ev.municipality,
-                        "island":                           ev.island_obj.name if ev.island_obj else None,
-                        "locality":                         ev.locality,
-                        "verbatim_locality":                ev.verbatim_locality,
-                        "event_date":                       ev.event_date,
-                        "verbatim_event_date":              ev.verbatim_event_date,
-                        "decimal_latitude":                 ev.decimal_latitude,
-                        "decimal_longitude":                ev.decimal_longitude,
-                        "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters,
-                        "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters,
-                        "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters,
-                        "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
-                        "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
-                        "field_number":                     ev.field_number,
-                        "verbatim_label":                   ev.verbatim_label,
-                        "recorded_by": ev.recorded_by_person.full_name if ev.recorded_by_person else None,
-                        "confidential": ev.confidential,
-                    }
-                    preview = format_event_preview_html(ev)
-                    n_shared = ev_svc.count_co_at_event(s, eid)
-                    return snapshot, preview, n_shared
-
-                loaded = _with_session(_load_event)
+                loaded = _with_session(lambda s: _read_event(s, eid))
                 if loaded is None:
                     return
                 snapshot, ev_preview, ev_n = loaded
-                state["event_n"] = ev_n
+                state["event_loaded"] = loaded      # what the form shows; see _sync_linked
+                # Unlock first: a locked dropdown refuses to be emptied, so switching from one
+                # reused event to another would keep the first one's collector / habitat
+                # wherever the second has none.
+                ce["set_readonly"](False)
                 ce["load"](snapshot)
                 state["event_id"] = eid
-                event_status.set_content(ev_preview)
-                event_status.classes(remove="event-new", add="event-linked")
+                _set_origin("link", eid, ev_preview)
                 ce["set_readonly"](True)
                 _show_reuse_banner(eid, ev_n)
 
-            event_sel.on_value_change(lambda e: _select_event(e.value))
+            event_sel.on_value_change(lambda e: _on_search_pick(e.value))
+
+            def _reuse_locality(eid: int) -> bool:
+                """Fill only the Place section from event `eid`; what is entered stays a new
+                event. A linked event is let go together with its data: its date and
+                collector were never entered for this one."""
+                def _read(s):
+                    place = ev_svc.place_snapshot(s, eid)
+                    return place and (place, ev_svc.place_is_confidential(s, eid))
+
+                found = _with_session(_read)
+                if found is None:
+                    return False
+                snap, conf = found
+                if state["event_id"] is not None:
+                    state["event_id"] = None
+                    ce["set_readonly"](False)
+                    _hide_reuse_banner()
+                    ce["reset"]()
+                ce["load_place"](snap, confidential=conf)
+                _set_origin("locality", eid)
+                if conf:
+                    ui.notify("This locality belongs to a confidential event, so this event "
+                              "was marked Confidential too.", type="warning",
+                              multi_line=True, timeout=8000)
+                return True
 
             def _use_event(eid: int) -> None:
-                """Reuse an existing event (check-panel suggestion). Through the picker
-                when it lists the event, so the picker shows what is linked; directly
-                otherwise (the picker holds only the most recent events)."""
-                if eid in event_sel.options and event_sel.value != eid:
-                    event_sel.value = eid       # its change handler links the event
-                else:
-                    # The picker already shows this id (e.g. after Detach & copy), so
-                    # assigning it again fires no change — link directly.
-                    _select_event(eid)
+                """Reuse an existing event (check-panel suggestion, Mounting's recent events)."""
+                _close_search()
+                _select_event(eid)
                 if state["event_id"] != eid:
                     # Deleted or merged away since it was suggested: say so, and drop
                     # the cached suggestion rather than leave a dead "Use" button.
@@ -363,119 +569,74 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # ── BIOLOGICAL ASSOCIATIONS ───────────────────────────────
         with ui.card().classes("w-full shadow-sm") as bio_card:
             with ui.row().classes("items-center gap-2 mb-1 w-full"):
-                ui.label("Biological Associations").classes("section-label")
+                card_heading("Biological Associations")
                 ui.space()
                 ui.button("Clear", icon="clear",
                           on_click=lambda: _clear_bio_card()) \
-                    .props("flat dense no-caps size=sm color=grey") \
+                    .props("flat dense no-caps size=sm") \
                     .tooltip("Clear staged associations")
-            ui.separator().classes("mb-3")
+            ui.separator()
 
-            # Relationship — the custom-dropdown look of the taxon/person fields
-            # (snap-to-first, one keystroke), so it reads as a peer of the taxon
-            # field below and isn't overlooked. Names map back to their ids.
-            rel_options_list = _with_session(get_relationship_options)
-            _rel_name_to_id = {r.name: r.id for r in rel_options_list}
-            rel_field = build_choice_field(
-                list(_rel_name_to_id.keys()), "Relationship", classes="w-full mb-2")
+            entry = build_association_entry(
+                _sf, codes=bio_codes, on_add=lambda: _add_assoc())
+            rel_field, bio_obj_state = entry["relationship"], entry["taxon"]
+            bio_qual = entry["qualifier"]
 
-            def _refresh_rel_options() -> None:
-                """Relationships can be created / renamed / merged / deleted in
-                Controlled Vocabularies: re-query so this card never offers a stale one."""
-                fresh = {r.name: r.id for r in _with_session(get_relationship_options)}
-                _rel_name_to_id.clear()
-                _rel_name_to_id.update(fresh)
-                rel_field["set_options"](list(fresh.keys()))
+            def _add_assoc() -> bool:
+                """Stage the association being entered. True iff it was staged."""
+                rel_name = rel_field["get_value"]()
+                rel_id   = entry["rel_id"]()
+                taxon_id = bio_obj_state["taxon_id"]
+                if not rel_id:
+                    ui.notify("Select a relationship first.", type="warning")
+                    return False
+                if not taxon_id:
+                    ui.notify("Select an associated taxon first.", type="warning")
+                    return False
+                if taxon_id == -1:
+                    ui.notify("Taxon is still being imported — please wait a moment.", type="warning")
+                    return False
+                bio_state["associations"].append({
+                    "rel_id":      rel_id,
+                    "rel_name":    rel_name,
+                    "taxon_id":    taxon_id,
+                    "qualifier":   bio_qual["get_value"](),
+                    "taxon_label": bio_obj_state["label"],
+                    # Per-association staged media + external links; persist
+                    # across list re-renders (passed as staged_store) and are
+                    # committed to the new association id on Save.
+                    "media_items": [],
+                    "extid_items": [],
+                })
+                bio_obj_state["clear"]()
+                rel_field["set_value"](None)
+                bio_qual["set_value"](None)
+                _refresh_assoc_list()
+                return True
 
-            ui.timer(2.0, _refresh_rel_options)
+            def _assoc_blocker() -> dict | None:
+                """What keeps the association being entered from being added: a part of it
+                is missing. None when the row is empty or complete."""
+                rel, taxon = rel_field["get_value"](), bio_obj_state["taxon_id"]
+                if taxon == -1:
+                    what, text = "Associated taxon", "The associated taxon is still importing"
+                elif rel and not taxon:
+                    what, text = "Associated taxon", "Associated taxon is missing"
+                elif not rel and (taxon or bio_qual["get_value"]()):
+                    what, text = "Relationship", "Relationship is missing"
+                else:
+                    return None
+                return {"step": 3, "group": "Biological Associations", "key": "assoc-half",
+                        "what": what, "text": text, "error": f"{text}: complete the "
+                        "biological association or clear it.", "clear": entry["clear"],
+                        "field": "Relationship" if what == "Relationship" else "Type plant"}
 
-            # Object taxon search — bio_codes list is read on each keystroke
-            bio_obj_state = build_taxon_search(
-                _sf,
-                nomenclatural_codes=bio_codes,
-                sources=("local", "taxonworks", "wcvp", "datasets"),
-                placeholder="Type plant or fungus name…",
-            )
-
-            with ui.row().classes("items-center gap-3 mt-3"):
-                show_animals_cb = ui.checkbox(
-                    "Show animals too",
-                    value=False,
-                )
-
-                def _on_show_animals(e):
-                    if e.value:
-                        bio_codes.clear()  # empty = no nomenclatural code filter
-                    else:
-                        bio_codes.clear()
-                        bio_codes.extend(get_config().bio_assoc_default_codes)
-                    bio_obj_state["clear"]()
-
-                show_animals_cb.on_value_change(_on_show_animals)
-
-                # The qualifier is small — a compact snap-to-first field beside the
-                # checkbox, not a full-width row. Only identification field exposed.
-                bio_qual = build_choice_field(
-                    IDENTIFICATION_QUALIFIER_OPTIONS, "Qualifier", classes="w-40")
-
-                ui.space()
-
-                def _add_assoc() -> bool:
-                    """Stage the association being entered. True iff it was staged."""
-                    rel_name = rel_field["get_value"]()
-                    rel_id   = _rel_name_to_id.get(rel_name)
-                    taxon_id = bio_obj_state["taxon_id"]
-                    if not rel_id:
-                        ui.notify("Select a relationship first.", type="warning")
-                        return False
-                    if not taxon_id:
-                        ui.notify("Select an associated taxon first.", type="warning")
-                        return False
-                    if taxon_id == -1:
-                        ui.notify("Taxon is still being imported — please wait a moment.", type="warning")
-                        return False
-                    bio_state["associations"].append({
-                        "rel_id":      rel_id,
-                        "rel_name":    rel_name,
-                        "taxon_id":    taxon_id,
-                        "qualifier":   bio_qual["get_value"](),
-                        "taxon_label": bio_obj_state["label"],
-                        # Per-association staged media + external links; persist
-                        # across list re-renders (passed as staged_store) and are
-                        # committed to the new association id on Save.
-                        "media_items": [],
-                        "extid_items": [],
-                    })
-                    bio_obj_state["clear"]()
-                    rel_field["set_value"](None)
-                    bio_qual["set_value"](None)
-                    _refresh_assoc_list()
-                    return True
-
-                def _assoc_pending() -> str | None:
-                    """What is entered in the add row but not staged, as display text —
-                    None when the row is empty. A relationship or taxon alone counts:
-                    half an association is still something the user meant to keep."""
-                    rel = rel_field["get_value"]() or ""
-                    taxon = bio_obj_state["label"] if bio_obj_state["taxon_id"] else ""
-                    if not (rel or taxon):
-                        return None
-                    return " — ".join(x for x in (rel, taxon) if x)
-
-                (
-                    ui.button("Add association", icon="add", on_click=_add_assoc)
-                    .props("flat color=secondary")
-                )
-
-            assoc_list_col = ui.column().classes("w-full gap-1 mt-3")
+            assoc_list_col = ui.column().classes("w-full gap-1")
 
             def _refresh_assoc_list():
                 assoc_list_col.clear()
+                assoc_list_col.set_visibility(bool(bio_state["associations"]))
                 with assoc_list_col:
-                    if not bio_state["associations"]:
-                        ui.label("No associations added — associations are saved atomically when the specimen is saved.") \
-                            .classes("text-sm italic") \
-                            .style("color:var(--tp-base-soft)")
                     for i, a in enumerate(bio_state["associations"]):
                         with ui.row().classes("items-center gap-2 w-full"):
                             ui.icon("link", size="xs") \
@@ -518,7 +679,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # Built here so it appears below Collecting Event + Bio
         # Associations (the sections shared by both modes).
         # Hidden by default; mode toggle controls visibility.
-        with ui.column().classes("w-full gap-4") as ms_section:
+        with ui.column().classes("tp-dig-part w-full gap-4") as ms_section:
             ms_state = build_mounting_session_section(
                 _sf,
                 collect_event_fields=lambda: ce["collect_fields"](),
@@ -528,7 +689,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 on_saved=lambda: _ms_on_saved(),
                 event_id_getter=lambda: state["event_id"],
                 recorded_by_getter=lambda: ce["recby_get"](),
-                confirm_pending=lambda: _resolve_pending(),
+                confirm_pending=lambda: _add_entered_for_mounting(),
                 confirm_event_annotations=lambda ev_id: confirm_staged_on_existing_event(
                     _sf, event_ann, ev_id),
                 event_has_content=lambda: ce["has_content"](),
@@ -542,24 +703,37 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         ms_section.set_visibility(False)
 
         # ── SAVE BAR ─────────────────────────────────────────────
-        with ui.row().classes("w-full items-center gap-4 px-1") as std_save_row:
-            keep_event = ui.checkbox("Keep event")
-            keep_det   = ui.checkbox("Keep determination")
+        with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1") as std_save_row:
+            locked_btn = ui.button(icon="lock", on_click=lambda: _show_locked()) \
+                .props("flat no-caps dense").classes("boxed-btn") \
+                .tooltip("This collection stays for the next specimens. Click to go to its lock.")
+            locked_btn.set_visibility(False)
+            # The number is on the first step, Save on the last: show what will be saved.
+            count_chip = ui.button(on_click=lambda: _show_locked()).props("flat no-caps dense") \
+                .classes("count-chip") \
+                .tooltip("The catalog number that will be saved; it goes up by one after every "
+                         "save. Compare it with the label. Click to go to it.")
+            count_chip.set_visibility(False)
+            save_strip = check_strip(own_line=True)
             ui.space()
             status_lbl = ui.label("").classes("text-sm italic").style("color:var(--tp-base-soft)")
-            save_btn   = ui.button("Save specimen", icon="save").classes("btn-save")
+            with ui.row().classes("items-center gap-3 no-wrap ml-auto min-w-0"):  # wraps as one
+                show_save_state = ready_note(lambda: _clear_half_entries(None))
+                save_btn = ui.button("Save specimen", icon="save").classes("btn-save shrink-0")
 
         # ── STEP NAV (single-card mode, non-final steps) ─────────
         # Back / Next between cards; shown only in single-card mode and
         # only before the last step (the last step shows the save bar
         # above, whose Save performs the single real commit). Buttons are
         # wired in the layout-logic block below.
-        with ui.row().classes("tp-sticky-bar w-full items-center gap-3 px-1") \
+        with ui.row().classes("tp-dig-actions tp-sticky-bar w-full items-center gap-3 px-1 no-wrap") \
                 as step_nav_row:
             back_btn = ui.button("Back", icon="chevron_left").props("flat")
+            nav_strip = check_strip()
             ui.space()
+            show_next_state = ready_note(lambda: _clear_half_entries(_step_idx[0]))
             next_btn = ui.button("Next") \
-                .props("icon-right=chevron_right").classes("btn-save")
+                .props("icon-right=chevron_right").classes("btn-save shrink-0")
         step_nav_row.set_visibility(False)
 
         # ── RECENT SPECIMENS ──────────────────────────────────────
@@ -587,11 +761,18 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             event_banner.clear()
 
         def _detach_to_edit():
-            state["event_id"] = None
-            ce["set_readonly"](False)
-            _hide_reuse_banner()
-            event_status.set_content("· new event (editable copy)")
-            event_status.classes(remove="event-linked", add="event-new")
+            # In the card's context: a reload replaces the banner holding the clicked button,
+            # and nothing can be sent to the browser from a deleted button's context.
+            with event_card:
+                _sync_linked()          # copy the event as it is now, not as it was when linked
+                _close_search()
+                source = state["event_id"]
+                if source is None:
+                    return              # deleted meanwhile: already let go, with a notice
+                state["event_id"] = None
+                ce["set_readonly"](False)
+                _hide_reuse_banner()
+                _set_origin("copy", source)
 
         def _show_reuse_banner(eid: int, n: int):
             event_banner.clear()
@@ -629,47 +810,71 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 "confidential":      1 if active["conf_chk"].value else 0,
             }
 
-        def _required_missing() -> list[dict]:
-            """The required specimen / identification inputs still missing (standard
-            and visiting). ONE list for both readers: Save refuses on the first entry's
-            ``error``, the check panel shows every entry's ``text`` — so the panel can
-            never promise a save that the validation then refuses, or the reverse."""
+        def _blockers() -> list[dict]:
+            """What keeps the specimen from being saved (standard and visiting), in the
+            order of the steps. The ONE list behind the colour of Next and Save, their text,
+            the check panel and Save's own refusal, so they cannot disagree.
+
+            ``step``: the card; ``what`` / ``text``: for the page; ``error``: Save's message;
+            ``field``: where the cursor goes; ``clear``: empties a half-filled entry."""
             out: list[dict] = []
+
+            def add(step, key, what, text, error, field=None, clear=None):
+                out.append({"step": step, "group": _STEP_LABELS[step], "key": key, "what": what,
+                            "text": text, "error": error, "field": field, "clear": clear})
+
             active = _active_spec[0]
             ident = active["get_identifier_fields"]()
             if active["policy"] == "visiting":
                 # Only the collection is required. A foreign collection's
                 # specimen may have no catalog number at all (migration 0072).
                 if not (active["repo_field"]["get_value"]() or "").strip():
-                    out.append({
-                        "group": "Specimen", "key": "spec-collection",
-                        "text": "Collection is missing",
-                        "error": "Choose the collection this specimen belongs to."})
-            else:  # standard
-                # Membership derives from the default collection's code
-                # (#83); institutionCode is optional metadata on the repo.
-                if not ident["collection_code"]:
-                    out.append({
-                        "group": "Specimen", "key": "spec-default-collection",
-                        "text": "No default collection is set (Settings)",
-                        "error": "No default collection set. Open Settings to choose one."})
-                elif not ident["catalog_number"]:
-                    out.append({
-                        "group": "Specimen", "key": "spec-identifier",
-                        "text": "Identifier code is missing",
-                        "error": "Select an identifier code first."})
-            if not det_state["get_dets"]():
-                out.append({
-                    "group": "Identifications", "key": "det-missing",
-                    "text": "Identification is missing",
-                    "error": "Add at least one identification."})
-            return out
+                    add(0, "spec-collection", "Collection", "Collection is missing",
+                        "Choose the collection this specimen belongs to.", "Collection")
+                taken = active["taken_number"]()
+                if taken:
+                    add(0, "spec-number-taken", "another catalog number",
+                        f"{taken} already exists in this collection",
+                        f"{taken} already exists in this collection. Enter another number.",
+                        "catalogNumber")
+            # standard: membership derives from the default collection's code
+            # (#83); institutionCode is optional metadata on the repo.
+            elif not ident["collection_code"]:
+                add(0, "spec-default-collection", "Default collection",
+                    "No default collection is set (Settings)",
+                    "No default collection set. Open Settings to choose one.")
+            elif not ident["catalog_number"]:
+                add(0, "spec-identifier", "Identifier code", "Identifier code is missing",
+                    "Select an identifier code first.", "identifier")
+            half = det_state["half_entered"]()
+            if det_state["importing"]():
+                add(1, "det-importing", "Taxon name", "The taxon is still importing",
+                    "The taxon is still importing. Wait a moment.")
+            elif half and det_state["get_dets"]():
+                add(1, "det-half", "Taxon name", "Taxon name is missing",
+                    "Choose a taxon for the identification you started, or clear it.",
+                    "Enter genus", det_state["clear_entry"])
+            elif not det_state["has_pending"]() and not det_state["get_dets"]():
+                add(1, "det-missing", "Taxon name", "Taxon name is missing",
+                    "Choose a taxon for the identification.", "Enter genus",
+                    det_state["clear_entry"] if half else None)
+            bad_event = validate_event_fields(ce["collect_fields"]())
+            if bad_event:
+                add(2, "ev-invalid", "Correct event data", bad_event, bad_event)
+            assoc = _assoc_blocker()
+            return out + ([assoc] if assoc else [])
 
-        def _validate() -> str | None:
-            missing = _required_missing()
-            if missing:
-                return missing[0]["error"]
-            return validate_event_fields(ce["collect_fields"]())
+        def _recommended() -> list[str]:
+            """Event fields worth filling in; Save asks about them but never refuses."""
+            return missing_event_fields(ce["collect_fields"](),
+                                        recorded_by=bool(ce["recby_get"]()))
+
+        def _clear_half_entries(step: int | None) -> None:
+            """Empty the half-filled entries of one step (None: of all)."""
+            for b in _blockers():
+                if b["clear"] and step in (None, b["step"]):
+                    b["clear"]()
+            _sync_ready()
 
         def _clear_after_save():
             _active_spec[0]["reset"]()
@@ -679,25 +884,22 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             rel_field["set_value"](None)
             bio_qual["set_value"](None)
             _refresh_assoc_list()
-            if not keep_event.value:
-                event_sel.value = None
-                state["event_id"] = None
-                event_status.set_content("· new event")
-                event_status.classes(remove="event-linked", add="event-new")
-                ce["set_readonly"](False)
-                _hide_reuse_banner()
-                ce["reset"]()
-            if not keep_det.value:
-                det_state["clear"]()
+            _clear_event_card()
+            det_state["clear"]()
+
+        def _show_locked() -> None:
+            _go_to_step(0)
+            ui.run_javascript(f"""setTimeout(() => getElement({_active_spec[0]["card"].id})
+                ?.$el.scrollIntoView({{block: 'nearest'}}), 50)""")
+            _active_spec[0]["shake_lock"]()
 
         # Per-card "Clear" handlers (header buttons). Each resets only its
         # own card's uncommitted fields — used to discard a typo or a
         # wrong pick without touching the other cards or saving.
         def _clear_event_card():
-            event_sel.value = None
+            _close_search()
             state["event_id"] = None
-            event_status.set_content("· new event")
-            event_status.classes(remove="event-linked", add="event-new")
+            _set_origin(None)
             ce["set_readonly"](False)
             _hide_reuse_banner()
             ce["reset"]()
@@ -739,51 +941,32 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                        for a in bio_state["associations"])
             )
 
-        async def _resolve_pending() -> bool:
-            """Stop a Save that would drop a row entered but never added.
+        def _add_entered() -> bool:
+            """Add the complete entries still in their forms, so Save never drops one.
+            False if one could not be added (it has said why)."""
+            if (_mode_state["value"] != "mounting" and det_state["has_pending"]()
+                    and not det_state["add_pending"]()):
+                return False
+            return not rel_field["get_value"]() or _add_assoc()
 
-            An identification or association sitting in its add row is not part of the
-            specimen yet, so Save would discard it without a word. Ask instead: add it
-            and save, save without it, or cancel. Returns True iff the save may go on.
-            Runs BEFORE validation, so "Add at least one identification" is not shown
-            for an identification that is merely waiting to be added.
-            """
-            pending: list[tuple[str, callable]] = []
-            if _mode_state["value"] != "mounting" and det_state["has_pending"]():
-                pending.append((f"Identification: {det_state['pending_label']()}",
-                                det_state["add_pending"]))
-            assoc = _assoc_pending()
-            if assoc:
-                pending.append((f"Biological association: {assoc}", _add_assoc))
-            if not pending:
-                return True
-            try:
-                choice = await choose(
-                    title="Entered but not added",
-                    body="\n".join(text for text, _ in pending)
-                         + "\n\nSaving now would leave this out of the specimen.",
-                    options=[("skip", "Save without it", "warning"),
-                             ("add", "Add and save", "secondary")],
-                )
-            except Exception as exc:
-                ui.notify(f"Save failed: {exc}", type="negative")
+        async def _add_entered_for_mounting() -> bool:
+            blocker = _assoc_blocker()
+            if blocker:
+                ui.notify(blocker["error"], type="negative")
+                focus_field(blocker["field"])
                 return False
-            if choice is None:
-                return False
-            if choice == "add":
-                # A row that cannot be added (no relationship yet, taxon still
-                # importing) has already said why — stop rather than save without it.
-                for _text, add in pending:
-                    if not add():
-                        return False
-            return True
+            return _add_entered()
 
         async def _on_save():
-            if not await _resolve_pending():
+            _active_spec[0]["sync_lock"]()
+            blockers = _blockers()
+            if blockers:
+                ui.notify(blockers[0]["error"], type="negative")
+                _go_to_step(blockers[0]["step"])
+                if blockers[0]["field"]:
+                    focus_field(blockers[0]["field"])
                 return
-            err = _validate()
-            if err:
-                ui.notify(err, type="negative")
+            if not _add_entered():
                 return
             try:
                 _with_session(lambda s: check_staged_relationships(
@@ -925,7 +1108,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                     target_id=_ba.object_field_occurrence_id,
                                     value=_ex["value"],
                                 )
-                event_sel.set_options(_event_opts())
+                _refresh_search()
                 spec["refresh_codes"]()
                 ui.notify(f"Saved — specimen #{saved_id}  [{id_svc.catalog_label(code)}]",
                           type="positive")
@@ -939,12 +1122,18 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
             event_media["clear"]()
             _refresh_table()
+            active["sync_lock"]()               # a collection that was new now has its row
             _clear_after_save()
             # In single-card mode, return to the first step for the next
             # specimen (no-op in normal mode).
             _step_idx[0] = 0
+            _visited.clear()
             _refresh_card_visibility()
             _mark_form_clean("Specimen Digitization")
+            if active["locked_collection"]():
+                active["shake_lock"]()
+            if active["counting"]() is not None:
+                active["bump_count"]()
             for fn in _refreshers.values():
                 fn()
 
@@ -975,32 +1164,30 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
         def _check_findings() -> list[dict]:
             out: list[dict] = []
-            if _mode_state["value"] == "mounting":
+            is_mounting = _mode_state["value"] == "mounting"
+            if is_mounting:
+                assoc = _assoc_blocker()
+                blockers = [assoc] if assoc else []
                 # Mounting has no identifier field (codes are reserved at Save) and
-                # no add row; its required input is an identification per row.
+                # no add row; an identification per row is recommended (Save asks).
                 for n in ms_state["rows_without_identification"]():
                     out.append({"group": "Identifications", "key": f"ms-det-{n}",
-                                "text": f"Row {n} has no identification"})
+                                "text": f"Row {n} has no identification",
+                                "missing": "Identification"})
             else:
-                det_pending = det_state["has_pending"]()
-                for m in _required_missing():
-                    # An identification waiting in the add row is reported as
-                    # "entered but not added" (with its Add button), not as missing.
-                    if m["key"] == "det-missing" and det_pending:
-                        continue
-                    out.append({k: m[k] for k in ("group", "key", "text")})
-                if det_pending:
-                    out.append({
-                        "group": "Identifications", "key": "det-pending",
-                        "text": f"{det_state['pending_label']()} is entered but not added",
-                        "fix": ("Add", det_state["add_pending"]),
-                    })
-            for label in missing_event_fields(
-                    ce["collect_fields"](), recorded_by=bool(ce["recby_get"]())):
+                blockers = _blockers()
+            single = _is_stepper()
+            for b in blockers:
+                # A malformed value is said at the button; here it would flicker while typing.
+                if b["key"] != "ev-invalid":
+                    out.append({"group": b["group"], "key": b["key"], "text": b["text"],
+                                "missing": b["what"], "at_button": not is_mounting})
+            for label in _recommended():
                 # "Coordinates" is the one plural label.
                 verb = "are" if label == "Coordinates" else "is"
                 out.append({"group": "Collecting Event", "key": f"ev-missing-{label}",
-                            "text": f"{label} {verb} missing"})
+                            "text": f"{label} {verb} missing", "missing": label,
+                            "at_button": not is_mounting and (single or not blockers)})
             # Suggest only while a NEW event is being entered; a reused event is
             # already one of them.
             if state["event_id"] is None:
@@ -1010,17 +1197,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         "group": "Existing event at these coordinates and date",
                         "key": f"ev-match-{m['id']}",
                         "text": f"{m['label']} · {n} specimen{'' if n == 1 else 's'}",
+                        "strip_text": f"Same place and date: {m['label']}",
                         "on_click": lambda eid=m["id"]: on_open_event(eid),
                         "tooltip": "Examine this event in Records",
                         "fix": ("Use", lambda eid=m["id"]: _use_event(eid)),
                     })
-            assoc = _assoc_pending()
-            if assoc:
-                out.append({
-                    "group": "Biological Associations", "key": "assoc-pending",
-                    "text": f"{assoc} is entered but not added",
-                    "fix": ("Add", _add_assoc),
-                })
             return out
 
         def _refresh_checks():
@@ -1036,7 +1217,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
         def _ms_on_saved():
             event_ann["clear"]()
-            event_sel.set_options(_event_opts())
+            _refresh_search()
             _refresh_table()
             _mark_form_clean("Specimen Digitization")
             for fn in _refreshers.values():
@@ -1047,7 +1228,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # the form to the saved event (read-only + reuse banner) so a later "Save
             # Specimens" reuses it rather than creating a second, identical event.
             event_ann["clear"]()
-            event_sel.set_options(_event_opts())
+            _refresh_search()
             _use_event(eid)
             _mark_form_clean("Specimen Digitization")
             for fn in _refreshers.values():
@@ -1062,8 +1243,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # stepper) is computed in one place — _refresh_card_visibility.
             _active_spec[0] = spec_visiting if is_visiting else spec
             _step_idx[0] = 0
+            _visited.clear()
             _apply_digitize_layout()
             # Full wipe on every toggle to avoid unsaved state leaking
+            spec_visiting["unlock"]()
             spec["reset"]()
             spec_visiting["reset"]()
             det_state["clear"]()
@@ -1076,10 +1259,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_extid["clear"](); spec_extid_v["clear"]()
             spec_ls["clear"](); spec_ls_v["clear"]()
             spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
-            event_sel.value = None
+            _close_search()
             state["event_id"] = None
-            event_status.set_content("· new event")
-            event_status.classes(remove="event-linked", add="event-new")
+            _set_origin(None)
             ce["set_readonly"](False)
             _hide_reuse_banner()
             ce["reset"]()
@@ -1095,6 +1277,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _STEP_LABELS = ["Specimen", "Identifications",
                         "Collecting Event", "Biological Associations"]
 
+        _visited: set[int] = set()        # steps left once since the last save
+
+        def _is_stepper() -> bool:
+            return (get_config().digitize_layout == "single_card"
+                    and _mode_state["value"] != "mounting")
+
         def _step_cards():
             first = (spec_visiting["card"]
                      if _mode_state["value"] == "visiting" else specimen_card)
@@ -1109,17 +1297,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _chip = ui.element("div").classes("tp-step-chip") \
                     .on("click", lambda _e, idx=_i: _go_to_step(idx))
                 with _chip:
-                    ui.label(str(_i + 1)).classes("tp-step-num")
+                    _num = ui.label(str(_i + 1)).classes("tp-step-num")
                     ui.label(_lbl)
-                _step_chip_els.append(_chip)
+                _step_chip_els.append((_chip, _num))
 
         def _refresh_card_visibility():
             mode = _mode_state["value"]
             is_ms       = mode == "mounting"
             is_standard = mode == "standard"
             is_visiting = mode == "visiting"
-            single = (get_config().digitize_layout == "single_card"
-                      and not is_ms)
+            single = _is_stepper()
             cards = _step_cards()
             _step_idx[0] = max(0, min(_step_idx[0], len(cards) - 1))
             cur_card = cards[_step_idx[0]]
@@ -1134,6 +1321,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             }
             for card, vis in base.items():
                 card.set_visibility(vis and (not single or card is cur_card))
+            # An empty row would still take the column's gap.
+            spec_row.set_visibility(
+                any(c.visible for c in (specimen_card, spec_visiting["card"], identification_card)))
             ms_section.set_visibility(is_ms)
             last = _step_idx[0] == len(cards) - 1
             step_header_row.set_visibility(single)
@@ -1143,28 +1333,58 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # window, so a long card (Collecting Event) never scrolls them away.
             (std_save_row.classes(add="tp-sticky-bar") if single
              else std_save_row.classes(remove="tp-sticky-bar"))
-            _sync_next_label()
-            for i, chip in enumerate(_step_chip_els):
+            _sync_ready()
+            for i, (chip, _num) in enumerate(_step_chip_els):
                 (chip.classes(add="active") if i == _step_idx[0]
                  else chip.classes(remove="active"))
             back_btn.set_enabled(_step_idx[0] > 0)
 
-        def _next_adds_identification() -> bool:
-            return (_step_cards()[_step_idx[0]] is identification_card
-                    and det_state["has_pending"]())
+        show_outlines = field_outlines(".tp-dig-root")
+        _chip_marks: list = [None] * len(_step_chip_els)
 
-        _next_label = ["Next"]
-
-        def _sync_next_label():
-            label = ("Add identification & Next" if _next_adds_identification()
-                     else "Next")
-            if label != _next_label[0]:
-                _next_label[0] = label
-                next_btn.set_text(label)
+        def _sync_ready() -> None:
+            """Colour and text of Next and Save, the outlines of the empty fields and the
+            marks on the step chips."""
+            is_mounting = _mode_state["value"] == "mounting"
+            assoc = _assoc_blocker()
+            blockers = ([assoc] if assoc else []) if is_mounting else _blockers()
+            recommended = _recommended()
+            values = ce["collect_fields"]()
+            show_outlines(
+                [b["field"] for b in blockers if b["field"]],
+                # A reused event is read-only here: nothing to fill in.
+                [] if state["event_id"] is not None else
+                [field for label in recommended for key, field in _RECOMMENDED_FIELDS[label]
+                 if key is None or values.get(key) in (None, "")])
+            if is_mounting:
+                return
+            locked = _active_spec[0]["locked_collection"]()
+            locked_btn.set_text(f"Locked: {locked}")
+            locked_btn.set_visibility(bool(locked))
+            number = _active_spec[0]["counting"]()
+            count_chip.set_text(f"{number or 'no number'}  +1")
+            count_chip.set_visibility(number is not None)
+            step = _step_idx[0]
+            here = [b for b in blockers if b["step"] == step]
+            show_next_state(next_btn, *summary(here, recommended if step == 2 else [],
+                                                # Not outlined on a reused event: name them.
+                                                in_view=state["event_id"] is None),
+                            any(b["clear"] for b in here))
+            show_save_state(save_btn, *summary(blockers, recommended),
+                            any(b["clear"] for b in blockers))
+            for i, (chip, num) in enumerate(_step_chip_els):
+                mark = ("" if i == step or i not in _visited
+                        else "required" if any(b["step"] == i for b in blockers)
+                        else "recommended" if i == 2 and recommended else "ok")
+                if mark != _chip_marks[i]:
+                    _chip_marks[i] = mark
+                    chip.classes(remove="step-ok step-recommended step-required")
+                    if mark:
+                        chip.classes(add=f"step-{mark}")
+                    num.set_text("✓" if mark == "ok" else str(i + 1))
 
         def _apply_digitize_layout():
-            single = (get_config().digitize_layout == "single_card"
-                      and _mode_state["value"] != "mounting")
+            single = _is_stepper()
             # Mounting is a row table plus the event card — it needs no more than 5xl.
             width = ("max-w-4xl" if single
                      else "max-w-5xl" if _mode_state["value"] == "mounting"
@@ -1174,20 +1394,28 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _refresh_card_visibility()
 
         def _go_to_step(i: int):
+            if i != _step_idx[0]:
+                _visited.add(_step_idx[0])
             _step_idx[0] = max(0, min(i, len(_step_cards()) - 1))
             _refresh_card_visibility()
 
         def _step_nav(delta: int):
-            if (get_config().digitize_layout != "single_card"
-                    or _mode_state["value"] == "mounting"):
+            if not _is_stepper():
                 return
             _go_to_step(_step_idx[0] + delta)
 
         def _on_next():
-            # On the Identifications step, Next first adds the identification being
-            # entered — the step most often left by forgetting "Add identification".
-            # A failed add (taxon still importing) keeps the user on the step.
-            if _next_adds_identification() and not det_state["add_pending"]():
+            # Next means "this step is done": it adds a complete identification and stays,
+            # with the cursor in the field, while something required is missing.
+            step = _step_idx[0]
+            here = [b for b in _blockers() if b["step"] == step]
+            if here:
+                _sync_ready()
+                if here[0]["field"]:
+                    focus_field(here[0]["field"])
+                return
+            if (_step_cards()[step] is identification_card and det_state["has_pending"]()
+                    and not det_state["add_pending"]()):
                 return
             _step_nav(1)
 
@@ -1195,8 +1423,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         next_btn.on_click(_on_next)
         # Value-based, like the unsaved-changes poll: picking a taxon fires no event
         # this tab sees.
-        ui.timer(0.5, _sync_next_label)
-        ui.on("tp-step-nav", lambda e: _step_nav(int(e.args)))
+        ui.timer(0.5, _sync_ready)
+        # The arrow keys and the chips only move: they are the way past an unfinished step.
+        with step_header_row:
+            _forward = ui.element("span").classes("hidden").on("click", lambda: _step_nav(1))
+        step_keys.mark("digitize", step_header_row, back_btn, _forward)
 
         # Apply the configured layout now (also re-applied on mode switch
         # and after saving the Settings dialog).
@@ -1222,11 +1453,14 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         ui.timer(1.0, _sync_dig_dirty)
 
     with dig_root:
-        _check = build_check_panel(findings_fn=_check_findings)
+        _check = build_check_panel(
+            findings_fn=_check_findings,
+            strips=(save_strip, nav_strip, ms_state["check_strip"]))
 
     def _reset_layout():
         """Re-apply the configured layout from its first step (Settings changed it)."""
         _step_idx[0] = 0
+        _visited.clear()
         _apply_digitize_layout()
 
     return {"reset_layout": _reset_layout}

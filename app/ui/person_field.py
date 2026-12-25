@@ -37,13 +37,13 @@ _NAV_SCRIPT = """<script>
     // programmatic equivalent of pressing Tab (mirrors main.py's Tab-to-complete).
     var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), ' +
       'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    var all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(function (el) {
-      var s = window.getComputedStyle(el);
-      return s.display !== 'none' && s.visibility !== 'hidden';
+    // By position, not by the field's own input: a filled field has hidden that.
+    var next = Array.from(document.querySelectorAll(FOCUSABLE)).find(function (el) {
+      return !container.contains(el) && el.tabIndex >= 0 && el.getClientRects().length > 0 &&
+        window.getComputedStyle(el).visibility !== 'hidden' &&
+        (container.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
-    var last = -1;
-    for (var k = 0; k < all.length; k++) { if (container.contains(all[k])) last = k; }
-    if (last >= 0 && last + 1 < all.length) all[last + 1].focus();
+    if (next) next.focus();
   }
   function ctx(el) {
     var field = el && el.closest('.custom-dropdown-field, .tw-search-wrap');
@@ -57,6 +57,57 @@ _NAV_SCRIPT = """<script>
     var items = Array.from(drop.querySelectorAll(sel));
     return items.length ? { items: items, field: field } : null;
   }
+  // Enter typed faster than the server answers must not pick from the list of the text
+  // before ("aff" picked "cf."): wait until the list belongs to the text, then replay it.
+  // `data-term` is stamped by mark_term; after 1.5 s without an answer Enter gives up and says so.
+  // Until then Tab and the mouse wait too: leaving the field would wipe the text, and a
+  // click on Save would save without it. Typing on cancels the Enter.
+  function outdated(el) {
+    var field = el && el.closest && el.closest('.custom-dropdown-field, .tw-search-wrap');
+    var drop = field && el.tagName === 'INPUT' && !el.readOnly
+               && field.querySelector('.pf-dropdown, .tw-dropdown');
+    return !!drop && (drop.getAttribute('data-term') || '') !== el.value.trim();
+  }
+  var waiting = null;              // the input whose Enter is being held
+  function notPicked(text, why) {
+    if (window.Quasar) Quasar.Notify.create({type: 'warning', position: 'bottom',
+      message: '“' + text + '” was not picked: ' + why});
+  }
+  ['pointerdown', 'mousedown', 'click'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (!waiting || !e.isTrusted) return;
+      var own = waiting.closest('.custom-dropdown-field, .tw-search-wrap');
+      if (own && own.contains(e.target)) return;         // picking a row by hand
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (waiting && e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing || !outdated(e.target)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    var el = e.target, until = performance.now() + 1500;
+    if (e.repeat || waiting) return;
+    var text = el.value.trim();
+    waiting = el;
+    (function wait() {
+      var gone = document.activeElement !== el;
+      var changed = el.value.trim() !== text;
+      if (!gone && !changed && outdated(el) && performance.now() < until) {
+        setTimeout(wait, 15); return;
+      }
+      waiting = null;
+      if (gone) return;                                  // Esc, or a row picked by hand
+      if (changed) {
+        if (el.value.trim()) notPicked(text, 'the text changed before the list was ready.');
+        return;
+      }
+      if (outdated(el)) { notPicked(text, 'the list is not ready yet. Press Enter again.'); return; }
+      el.dispatchEvent(new KeyboardEvent('keydown',
+        {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
+    })();
+  }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
     var c = ctx(document.activeElement);
@@ -91,6 +142,12 @@ _NAV_SCRIPT = """<script>
   }, true);
 })();
 </script>"""
+
+def mark_term(dropdown, term: str) -> None:
+    """Record which text `dropdown` now answers; Enter waits for it (see _NAV_SCRIPT)."""
+    dropdown.props["data-term"] = (term or "").strip()
+    dropdown.update()
+
 
 _CSS = """<style>
 /* ── person field ── */
@@ -127,6 +184,7 @@ _CSS = """<style>
 }
 .dark .pf-new-badge { background: rgba(14,165,233,.15); color: rgb(14,165,233); }
 .pf-selected-display {
+    position: relative;
     align-items: center; gap: 8px;
     border: 1px solid rgba(0,0,0,0.24); border-radius: 4px;
     min-height: 40px; padding: 4px 8px 4px 12px;
@@ -135,7 +193,11 @@ _CSS = """<style>
 .dark .pf-selected-display { border-color: rgba(255,255,255,0.24); }
 .pf-selected-display:hover { border-color: rgba(0,0,0,0.38); }
 .dark .pf-selected-display:hover { border-color: rgba(255,255,255,0.38); }
-.pf-selected-content { flex: 1; min-width: 0; font-size: .9rem; }
+.pf-selected-content { flex: 1; min-width: 0; font-size: .9rem; line-height: 18px; padding-top: 12px; }
+.pf-selected-label {
+    position: absolute; top: 3px; left: 12px; right: 28px; font-size: 10px; line-height: 12px;
+    opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .pf-clear-btn {
     cursor: pointer; color: rgb(156,163,175);
     padding: 2px 4px; flex-shrink: 0; line-height: 1;
@@ -148,6 +210,7 @@ def build_person_field(
     session_factory,
     label: str,
     *,
+    used_in,
     default_fn=None,
     initial_value: str | None = None,
     on_change=None,
@@ -157,6 +220,9 @@ def build_person_field(
 
     Parameters
     ----------
+    used_in:
+        The FK columns this field stands for (``persons.USED_AS_…``). Clicking into the
+        empty field lists the persons most recently used there first.
     default_fn:
         Zero-argument callable returning the push_pin default string. Called
         at click time.  If None, no push_pin button is rendered.
@@ -192,6 +258,7 @@ def build_person_field(
             .style("display:none")
         )
         with sel_display:
+            ui.label(label).classes("pf-selected-label")
             sel_content = ui.html("").classes("pf-selected-content")
             clear_btn = ui.html('<span class="pf-clear-btn" title="Clear">✕</span>')
             clear_btn.on("click", lambda _: _clear())
@@ -255,6 +322,7 @@ def build_person_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         real = term.strip()
         f = real.lower()
         items: list = []
@@ -262,7 +330,12 @@ def build_person_field(
         with dropdown:
             # Existing matches first, so the auto-highlighted top row is the best
             # match — Enter takes it directly (no ArrowDown needed).
-            for name in sorted(_known):
+            if f:
+                names = sorted(_known)
+            else:
+                with session_factory() as s:
+                    names = persons_svc.recent_person_names(s, used_in)
+            for name in names:
                 if not f or f in name.lower():
                     item = ui.element("div").classes("pf-item")
                     with item:
@@ -298,6 +371,7 @@ def build_person_field(
         term = (e.value or "").strip()
         if not term:
             dropdown.style("display:none")
+            mark_term(dropdown, "")
             return
         _update_dropdown(term)
 

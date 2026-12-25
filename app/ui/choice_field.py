@@ -18,7 +18,7 @@ import html as _html
 from nicegui import ui
 
 # Reuse the person field's dropdown CSS + keyboard-nav script (single source).
-from app.ui.person_field import _CSS, _NAV_SCRIPT
+from app.ui.person_field import _CSS, _NAV_SCRIPT, mark_term
 
 
 def build_choice_field(
@@ -27,11 +27,14 @@ def build_choice_field(
     *,
     initial_value: str | None = None,
     on_change=None,
+    recent_fn=None,
     classes: str = "",
 ) -> dict:
     """Render a closed-list dropdown. Returns {get_value, set_value, set_readonly}.
 
     ``get_value()`` is the chosen string, or None when cleared (a definite / empty choice).
+    ``recent_fn()`` (only for a DB-backed list) returns the options most recently used first;
+    the empty field opens in that order, typing filters in list order as always.
     Blank entries in *options* are ignored — clearing the field (the ✕) is the "none" choice.
     """
     ui.add_head_html(_CSS)
@@ -47,6 +50,7 @@ def build_choice_field(
         inp = ui.input(label, value="").props("outlined dense clearable").classes("w-full")
         sel_display = ui.element("div").classes("pf-selected-display").style("display:none")
         with sel_display:
+            ui.label(label).classes("pf-selected-label")
             sel_content = ui.html("").classes("pf-selected-content")
             clear_btn = ui.html('<span class="pf-clear-btn" title="Clear">✕</span>')
             clear_btn.on("click", lambda _: _clear())
@@ -75,10 +79,14 @@ def build_choice_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         f = term.strip().lower()
         items: list = []
         with dropdown:
-            for opt in _opts:                  # list order preserved (cf. first)
+            shown = _opts                      # list order preserved (cf. first)
+            if not f and recent_fn is not None:
+                shown = [o for o in recent_fn() if o in _opts]
+            for opt in shown:
                 if not f or f in opt.lower():
                     item = ui.element("div").classes("pf-item")
                     with item:
@@ -95,9 +103,9 @@ def build_choice_field(
 
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)               # let a click on a row register first
-        dropdown.style("display:none")
         if _value[0] is None and inp.value:
-            inp.value = ""
+            inp.value = ""                     # shows the whole list, so before hiding it
+        dropdown.style("display:none")
 
     inp.on("blur", _on_blur)
 

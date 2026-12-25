@@ -13,9 +13,11 @@ from __future__ import annotations
 import calendar as _calendar
 import html as _html
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.ui.record_summary as rs
+from app.ui.specimen_map import build_specimen_map
 from app.ui.annotation_chips import add_chip_css, chip_html
 
 
@@ -113,7 +115,7 @@ _CSS = """<style>
 .dark .ex-fav:hover { background: rgba(56,189,248,.12); }
 .ex-fav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-fav-star { color: #f59e0b; flex-shrink: 0; font-size: 1rem; }
-.ex-fav-empty { font-size: .78rem; color: var(--tp-base-soft, #9ca3af); padding: 2px 6px; line-height: 1.4; }
+.ex-fav-empty { font-size: .78rem; color: var(--tp-base-faint, #9ca3af); padding: 2px 6px; line-height: 1.4; }
 /* flat specimen list — the same two-line record-summary row as the Records picker,
    given the picker's clickable/hover/separator chrome */
 .ex-spec-row { padding: 6px 10px; border-radius: 6px; cursor: pointer;
@@ -133,7 +135,7 @@ _CSS = """<style>
    regardless of the rank word's length (Superfamily vs Family) */
 .ex-rank  { display: inline-block; width: 5.6rem; text-align: right; flex-shrink: 0;
             align-self: center; font-size: .58rem; font-weight: 600;
-            text-transform: uppercase; letter-spacing: .07em; color: var(--tp-base-soft, #9ca3af); }
+            text-transform: uppercase; letter-spacing: .07em; color: var(--tp-base-faint, #9ca3af); }
 .ex-name  { line-height: 1.2; }
 .ex-h-superfamily { margin-top: 20px; }
 .ex-h-superfamily .ex-name { font-size: 1.45rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -348,7 +350,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             # ── search groups + toolbar ───────────────────────────────────
             with ui.card().classes("w-full shadow-sm"):
                 groups_box = ui.column().classes("w-full gap-0")
-                with ui.row().classes("items-center gap-3 mt-2 w-full"):
+                with ui.row().classes("items-center gap-x-1 gap-y-2 mt-2 w-full"):
                     count_lbl = ui.label("").classes("text-sm") \
                         .style("color:var(--tp-base-soft)")
                     ui.space()
@@ -356,6 +358,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                     specimens_btn = ui.button("Specimens", icon="list") \
                         .props("dense no-caps flat").tooltip("Flat list of matching specimens")
                     events_btn = ui.button("Events", icon="place").props("dense no-caps flat")
+                    map_btn = ui.button("Map", icon="map").props("dense no-caps flat") \
+                        .tooltip("The matching specimens on a map")
                     dashboard_btn = ui.button("Dashboard", icon="insights") \
                         .props("dense no-caps flat").tooltip("Charts for the filtered set")
                     csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
@@ -430,7 +434,6 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 # field submits (= Add filter), so the whole dialog is keyboard-only.
                 inp = ui.input(label, placeholder="YYYY-MM-DD").props(
                     "dense outlined" + (" autofocus" if autofocus else "")).classes("w-full")
-                inp.on("keydown.enter", lambda: _do())
                 with ui.menu().props("no-parent-event") as menu:
                     ui.date().bind_value(inp).props("minimal today-btn")
                     with ui.row().classes("justify-end w-full"):
@@ -443,7 +446,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             to_in = _date_field("To (optional)")
             with ui.row().classes("justify-end w-full gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Add filter", on_click=_do).props("dense no-caps unelevated")
+                ui.button("Add filter", on_click=_do).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
@@ -458,7 +462,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
             ui.html('<div class="ex-tag" style="background:none;padding:0">Disposition</div>')
             if not dispositions:
                 ui.label("No dispositions defined yet.").classes("text-xs italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             else:
                 with ui.row().classes("items-center gap-2 w-full no-wrap"):
                     sel = ui.select({did: name for did, name in dispositions}, label="Disposition") \
@@ -623,7 +627,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
     def _render_taxa(groups):
         if not groups:
             ui.label("No specimens match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             return
         prev: list[str] = []   # header names already printed (catalogue: print on change)
         for g in groups:
@@ -674,34 +678,16 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
         the Records picker uses; click to open in Records."""
         if not rows:
             ui.label("No specimens match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             return
         for r in rows:
-            row = ui.html(rs.specimen_html(
-                catalog=r.catalog,
-                name=r.taxon_name or r.taxon_label,
-                rank=r.taxon_rank,
-                authorship=r.authorship,
-                qualifier=r.identification_qualifier,
-                hosts=r.hosts,
-                sex=r.sex,
-                count=r.count,
-                locality=r.locality_place,     # place only — date/collector/hosts shown separately
-                event_date=r.event_date,
-                recorded_by=r.recorded_by,
-                identified_by=r.identified_by,
-                date_identified=r.date_identified,
-                confidential=r.confidential,
-                event_confidential=r.event_confidential,
-                recorded_by_state=r.recorded_by_state,
-                determination_reasons=r.determination_reasons,
-            )).classes("ex-spec-row w-full")
+            row = ui.html(rs.explore_row_html(r)).classes("ex-spec-row w-full")
             row.on("click", lambda _, c=r.co_id: on_open_specimen(c))
 
     def _render_events(evs):
         if not evs:
             ui.label("No events match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-soft)")
+                .style("color:var(--tp-base-faint)")
             return
         for g in evs:
             exp = ui.expansion().classes("w-full").props("dense")
@@ -731,6 +717,49 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                         determination_reasons=lot.determination_reasons,
                     ))
                     row.on("click", lambda _, c=lot.co_id: on_open_specimen(c))
+
+    def _render_map(rows):
+        """One dot per matching specimen; those without coordinates are counted below."""
+        by_id = {r.co_id: r for r in rows if r.lat is not None and r.lon is not None}
+        missing = len(rows) - len(by_id)
+        if not by_id:
+            ui.label("No matching specimen has coordinates." if rows else "No specimens match.") \
+                .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
+            return
+        points = [(r.co_id, r.lat, r.lon, r.uncertainty_m) for r in by_id.values()]
+        note = (f'Not shown: {missing} specimen{"s" if missing != 1 else ""} without coordinates.'
+                if missing else "")
+
+        def _map(height, on_open):          # one key: the large map opens where this one is
+            build_specimen_map(points, lambda co_id: rs.explore_row_html(by_id[co_id]),
+                               height=height, on_open=on_open, key="explore")
+
+        def _note():
+            if note:
+                ui.label(note).classes("text-xs").style("color:var(--tp-base-soft)")
+
+        def _open_large():
+            with ui.dialog().props("persistent") as dlg, \
+                    ui.card().classes("p-3 gap-2").style("width:96vw; max-width:96vw; height:94vh; max-height:94vh"):
+                with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                    ui.label(count_lbl.text).classes("text-sm")
+                    _note()
+                    ui.space()
+                    ui.button(icon="close", on_click=dlg.close).classes(dialog_keys.ESC) \
+                        .props('flat round dense aria-label="Close"').tooltip("Close (Esc)")
+
+                def _open_record(co_id):
+                    dlg.close()
+                    on_open_specimen(co_id)
+                _map("calc(94vh - 72px)", _open_record)
+            dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+            dlg.open()
+
+        _map("max(420px, 70vh)", on_open_specimen)
+        with ui.row().classes("w-full items-center gap-3"):
+            ui.button("Large map", icon="open_in_full", on_click=_open_large) \
+                .props("flat dense no-caps size=sm")
+            _note()
 
     def _effective_dates():
         """(show_collecting, show_identification) — the explicit Dates selection if the
@@ -805,7 +834,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
         if all(d.total == 0 for _l, d in cohorts):
             with ui.column().classes("gap-1 mt-3"):
                 ui.label("No specimens match.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
                 if can_compare and not compare:
                     ui.label("The searches are combined with AND. To chart each search "
                              "separately, switch to “Compare searches”.") \
@@ -941,11 +970,13 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 _render_specimens(_with(lambda s: ex_svc.query_specimens(s, flt, id_scope=state["id_scope"])))
             elif state["view"] == "events":
                 _render_events(_with(lambda s: ex_svc.events(s, flt, id_scope=state["id_scope"])))
+            elif state["view"] == "map":
+                _render_map(_with(lambda s: ex_svc.query_specimens(s, flt, id_scope=state["id_scope"])))
             else:
                 _render_dashboard()   # fetches its own cohorts (combined or per-search)
 
     _view_btns = {"taxa": taxa_btn, "specimens": specimens_btn,
-                  "events": events_btn, "dashboard": dashboard_btn}
+                  "events": events_btn, "map": map_btn, "dashboard": dashboard_btn}
 
     def _set_view(v):
         state["view"] = v
@@ -956,6 +987,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
     taxa_btn.on_click(lambda: _set_view("taxa"))
     specimens_btn.on_click(lambda: _set_view("specimens"))
     events_btn.on_click(lambda: _set_view("events"))
+    map_btn.on_click(lambda: _set_view("map"))
     dashboard_btn.on_click(lambda: _set_view("dashboard"))
 
     def _export():
@@ -1013,10 +1045,10 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                 dlg.close(); _refresh_favorites()
                 ui.notify("Favorite saved.", type="positive")
 
-            name_in.on("keydown.enter", lambda _: do_save())
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=do_save).props("dense no-caps unelevated")
+                ui.button("Save", on_click=do_save).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
@@ -1034,10 +1066,10 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                     ui.notify(str(e), type="warning"); return
                 dlg.close(); _refresh_favorites()
 
-            name_in.on("keydown.enter", lambda _: do_rename())
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=do_rename).props("dense no-caps unelevated")
+                ui.button("Save", on_click=do_rename).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 

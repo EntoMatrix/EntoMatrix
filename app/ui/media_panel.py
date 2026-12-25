@@ -13,12 +13,14 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.media as media_svc
 import app.services.person_defaults as pd_svc
 from app.config import get_config
 from app.vocab import LICENSE_OPTIONS
+from app.services.persons import USED_AS_RIGHTS_HOLDER
 from app.ui.person_field import build_person_field
 from app.models import Person
 
@@ -352,7 +354,7 @@ def build_media_button(
         with gallery:
             if not items:
                 ui.label("No media yet — drop or choose files above.") \
-                    .classes("text-sm italic").style("color:var(--tp-base-soft)")
+                    .classes("text-sm italic").style("color:var(--tp-base-faint)")
             for it in shown:
                 _render_card(it)
 
@@ -396,7 +398,7 @@ def build_media_button(
             # rightsHolder (person field, Tier-2 push_pin inside the field)
             _rh = {}
             _rh["field"] = build_person_field(
-                session_factory, "rightsHolder",
+                session_factory, "rightsHolder", used_in=USED_AS_RIGHTS_HOLDER,
                 default_fn=_default_rights_holder,
                 initial_value=it["rights_name"] or None,
                 on_change=lambda e=it: _set_rights(e, _rh["field"]),
@@ -435,7 +437,7 @@ def build_media_button(
             gallery = ui.row().classes("w-full flex-wrap gap-3")
             _rebuild()
             with ui.row().classes("w-full justify-end mt-1"):
-                ui.button("Close", on_click=dlg.close).props("flat")
+                ui.button("Close", on_click=dlg.close).props("flat").classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda ev: (_sync_after_close() if not ev.value else None))
         # #65: rebuilt on every open, so it must be removed on close — otherwise each
         # open leaves a hidden dialog behind, and the person/vocab fields inside it keep

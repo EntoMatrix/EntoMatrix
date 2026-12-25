@@ -1,0 +1,48 @@
+"""config.json is never emptied or reverted behind the user's back."""
+import json
+
+import pytest
+
+import app.config as config
+
+BROKEN = '{"tw_token": "secret", "theme": "dark",}'
+
+
+@pytest.fixture
+def path(tmp_path, monkeypatch):
+    p = tmp_path / "config.json"
+    monkeypatch.setattr(config, "_CONFIG_PATH", p)
+    monkeypatch.setattr(config, "_instance", None)
+    monkeypatch.setattr(config, "load_problem", None)
+    return p
+
+
+def test_theme_never_touches_an_unreadable_file(path):
+    path.write_text(BROKEN)
+    assert config.get_config().tw_token == ""
+    assert config.load_problem
+    config.save_theme("light")
+    assert path.read_text() == BROKEN
+    assert config.get_config().theme == "light"
+
+
+def test_theme_keeps_what_was_changed_on_disk(path):
+    path.write_text(json.dumps({"tw_token": "old", "theme": "dark"}))
+    config.get_config()
+    path.write_text(json.dumps({"tw_token": "by hand", "theme": "dark", "unknown": 1}))
+    config.save_theme("light")
+    assert json.loads(path.read_text()) == {"tw_token": "by hand", "theme": "light", "unknown": 1}
+
+
+def test_opening_the_page_creates_no_settings_file(path):
+    config.save_theme("auto")
+    assert not path.exists()
+
+
+def test_saving_keeps_a_copy_of_an_unreadable_file(path):
+    path.write_text(BROKEN)
+    config.save_config(config.get_config())
+    assert path.with_name("config.unreadable-1.json").read_text() == BROKEN
+    assert config.reload_config().theme == "auto" and config.load_problem is None
+    config.save_config(config.get_config())
+    assert len(list(path.parent.iterdir())) == 2

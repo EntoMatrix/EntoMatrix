@@ -14,9 +14,6 @@ import argparse
 import logging
 import sys
 from pathlib import Path
-# Alias NiceGUI's `app`: a later `import app.ui.main` binds the name `app` to our
-# own top-level package, which would shadow this and break `app.on_startup` below.
-from nicegui import ui, app as ng_app
 
 # Log lines carry '—'/'…'/'→' (see the service modules). A default Windows console
 # is cp850/cp1252, which cannot encode them, so every such record would trip a
@@ -30,6 +27,10 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 logging.basicConfig(level=logging.INFO)
+# httpx logs every request URL at INFO, and TaxonWorks takes its project token as a URL
+# parameter: at INFO the token would be written to the log / system journal.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 _args = argparse.ArgumentParser(description="Collection Database launcher")
 _args.add_argument("--no-browser", action="store_true",
@@ -44,14 +45,9 @@ _cli = _args.parse_args()
 # and warns about on every measurement — harmless noise, so quiet it to errors.
 logging.getLogger("weasyprint").setLevel(logging.ERROR)
 
-# If a server is already running on our port — the launcher was clicked while the
-# app is already open, or a previous instance is still up — do NOT try to bind a
-# second one (that fails with "address already in use", and Terminal=false hides the
-# error, so the launch appears to do nothing). Instead just open a window pointing at
-# the running server and exit. Makes launching idempotent. Skipped under
-# --no-browser so a debug/headless run still surfaces a bind clash. Checked before
-# any DB work, so we never touch the file another instance owns.
-_APP_URL = "http://127.0.0.1:8080"
+import app.ui.boot_screen as _boot_screen
+
+_APP_URL = _boot_screen.APP_URL
 
 def _already_serving() -> bool:
     import socket
@@ -59,12 +55,52 @@ def _already_serving() -> bool:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", 8080)) == 0
 
-if not _cli.no_browser and _already_serving():
+# Open the window FIRST, before anything slow loads (NiceGUI alone takes ~0.5 s to
+# import, the service layer and start-up checks more): the "Entering Weevilspace"
+# splash is a local file, so it shows at once and switches to the app by itself once
+# the server answers (app/ui/boot_screen.py). Only light modules are imported here.
+# Every launcher-opened window starts on the splash, even when the server is already
+# up, so a Chromium app window always carries the same taskbar identity, the one the
+# app-menu entry names (desktop_entry.py). If the splash cannot be written, fall back
+# to opening the app's address once the server listens (below), loudly. The same where a
+# local file might open in a text editor instead of the browser (launcher.opens_local_files).
+_splash_opened = False
+if not _cli.no_browser:
     import app.services.launcher as _launcher
-    from app.config import get_config as _get_config
-    logging.getLogger(__name__).info("Server already running — opening a window.")
-    _launcher.open_ui(_APP_URL, _get_config().launch_mode)
+    from app import config as _early_config
+
+    _launch_cfg = _early_config.get_config()
+    try:
+        _splash = None
+        if _launcher.opens_local_files(_launch_cfg.launch_mode):
+            _splash = _boot_screen.write_splash(_early_config.splash_path(), _launch_cfg.theme)
+    except (OSError, ValueError) as _exc:
+        logging.getLogger(__name__).warning(
+            "Could not write the start-up splash (%s); opening the app once the "
+            "server is up instead.", _exc)
+    else:
+        if _splash is not None:
+            _launcher.open_ui(_splash.as_uri(), _launch_cfg.launch_mode)
+            _splash_opened = True
+
+# If a server is already running on our port — the launcher was clicked while the
+# app is already open, or a previous instance is still up — do NOT try to bind a
+# second one (that fails with "address already in use", and Terminal=false hides the
+# error, so the launch appears to do nothing). The splash just opened switches to the
+# running server at once; exit. Makes launching idempotent. Skipped under
+# --no-browser so a debug/headless run still surfaces a bind clash. Checked before
+# any DB work, so we never touch the file another instance owns. An instance that is still
+# starting (migrations, the first-launch download) has no port yet: wait_for_turn waits for it.
+if not _cli.no_browser and not _launcher.wait_for_turn(
+        _early_config.start_lock_path(), _already_serving):
+    logging.getLogger(__name__).info("Server already running — opened a window.")
+    if not _splash_opened:
+        _launcher.open_ui(_APP_URL, _launch_cfg.launch_mode)
     raise SystemExit(0)
+
+# Alias NiceGUI's `app`: a later `import app.ui.main` binds the name `app` to our
+# own top-level package, which would shadow this and break `app.on_startup` below.
+from nicegui import ui, app as ng_app
 
 ng_app.add_static_files('/static', Path(__file__).parent / 'app' / 'static')
 
@@ -109,16 +145,36 @@ _pdf_backend.ensure_chromium()
 
 import app.ui.main  # registers the @ui.page('/') route  # noqa: F401
 
-# Open the UI once the server is up. NiceGUI's own show= uses the same on_startup
-# hook, so it fires late enough that the page is being served. We do it here (not
-# in the shell launchers) because the tab-vs-app choice lives in config.json, which
-# only Python reads — one cross-platform owner. --no-browser opts a debug/headless
-# run out. show=False so NiceGUI doesn't also open a second tab.
-if not _cli.no_browser:
-    import app.services.launcher as _launcher
-    from app.config import get_config as _get_config
+# Fallback when the splash could not be written: open the app's address once the
+# server accepts connections. on_startup alone is too early: uvicorn runs the startup
+# hooks BEFORE it binds the port (uvicorn/server.py: startup() then create_server()),
+# so an already-running browser got "connection refused". Like NiceGUI's own show=
+# (nicegui/helpers.py schedule_browser), wait in a thread until the port is open. We
+# open windows here (not in the shell launchers) because the tab-vs-app choice lives
+# in config.json, which only Python reads — one cross-platform owner. --no-browser
+# opts a debug/headless run out. show=False so NiceGUI doesn't also open a second tab.
+if not _cli.no_browser and not _splash_opened:
+    import threading
+    import time
 
-    ng_app.on_startup(lambda: _launcher.open_ui(_APP_URL, _get_config().launch_mode))
+    def _open_when_listening() -> None:
+        deadline = time.monotonic() + 60
+        while not _already_serving():
+            if time.monotonic() > deadline:
+                logging.getLogger(__name__).warning(
+                    "Server did not start listening on %s within 60 s; "
+                    "not opening a browser window.", _APP_URL)
+                return
+            time.sleep(0.1)
+        _launcher.open_ui(_APP_URL, _launch_cfg.launch_mode)
+
+    ng_app.on_startup(lambda: threading.Thread(
+        target=_open_when_listening, daemon=True).start())
+
+# Keep a page's form while its window is only silent, and learn when it is really closed.
+import app.services.session_resume as _session_resume
+
+_session_resume.install(ng_app)
 
 # Close-to-quit (end-user front door only): when the last window closes, the server
 # shuts down with a desktop notification, so nothing lingers invisibly.

@@ -15,7 +15,8 @@ from app.services.dates import parse_dwc_date
 
 
 def append_today_pin(inp, *, visible_when_empty: bool = True) -> None:
-    """Add a push_pin button that inserts today's date into a DwC date input.
+    """Add a push_pin button that inserts today's date into a DwC date input, and the ✕
+    that empties it (looks like the person field's, whose CSS it uses).
 
     The Tier-2 one-click default for every dateIdentified field (see design.md →
     Auto-fill tiers). Shared so the standard, records, mounting and plain-label
@@ -32,6 +33,9 @@ def append_today_pin(inp, *, visible_when_empty: bool = True) -> None:
         )
         if visible_when_empty:
             btn.bind_visibility_from(inp, "value", lambda v: not v)
+        ui.html('<span class="pf-clear-btn text-sm" title="Clear">✕</span>') \
+            .on("click", lambda _: inp.set_value("")) \
+            .bind_visibility_from(inp, "value", bool)
 
 # Shared CSS for the .auto-changed animation.  Import and inject this in any
 # widget that uses the auto_fix_high pulsing indicator.
@@ -47,8 +51,8 @@ AUTO_CHANGED_CSS = """
 
 
 _FORMAT_HINT = {
-    False: "Expected: YYYY, YYYY-MM, YYYY-MM-DD, YYYY MM DD, or European DD.MM.YYYY / MM.YYYY.",
-    True:  "Expected: YYYY-MM-DD, YYYY-MM-DD/YYYY-MM-DD, YYYY MM DD, or European equivalents.",
+    False: "Expected: YYYY, YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, European DD.MM.YYYY / MM.YYYY, or a Roman month (5.VI.1987).",
+    True:  "Expected: YYYY-MM-DD, YYYY-MM-DD/YYYY-MM-DD, YYYY/MM/DD, European equivalents, or a Roman month (5.VI.1987).",
 }
 
 

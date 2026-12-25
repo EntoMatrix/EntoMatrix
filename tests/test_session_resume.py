@@ -1,0 +1,187 @@
+"""A silent window keeps its form and the server; a closed one quits it.
+
+On 2026-12-24 an open "leave page?" dialog froze the page, close-to-quit took the silence
+for a closed window, and the server stopped under a form with unsaved edits. These tests
+drive a real browser against a real server with close-to-quit switched on.
+"""
+import logging
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+REPO = Path(__file__).resolve().parents[1]
+
+# Prunes every second with no minimum age, so a session NiceGUI would delete after 60 s
+# is at risk at once. Desktop notifications are switched off.
+_SERVER = """
+import logging, sys
+logging.basicConfig(level=logging.INFO)
+from nicegui import Client, app as ng_app, ui
+from app.services import auto_shutdown, notify, session_resume
+
+notify.notify = lambda *a, **k: None
+session_resume.install(ng_app)
+auto_shutdown.register(ng_app, grace=3)
+ng_app.timer(1, lambda: Client.prune_instances(client_age_threshold=0.5))
+
+@ui.page('/', reconnect_timeout=float(sys.argv[2]))
+def page():
+    ui.add_head_html('''<script>window.addEventListener('beforeunload', function(e){
+        if (window.dirty) { e.preventDefault(); e.returnValue = ''; } });</script>''')
+    field = ui.input('locality')
+    ui.button('echo', on_click=lambda: out.set_text('server has: ' + (field.value or '')))
+    out = ui.label('')
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture
+def serve(tmp_path):
+    procs = []
+
+    def _start(reconnect: float):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        log_path = tmp_path / "server.log"
+        with log_path.open("w") as log:
+            proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), str(reconnect)],
+                                    cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+        procs.append(proc)
+        deadline = time.monotonic() + 30
+        while True:
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    return proc, f"http://127.0.0.1:{port}/", log_path
+            if proc.poll() is not None or time.monotonic() > deadline:
+                pytest.fail("server did not start:\n" + log_path.read_text())
+            time.sleep(0.1)
+
+    yield _start
+    for proc in procs:
+        if proc.poll() is None:
+            proc.terminate()
+        proc.wait(timeout=10)
+
+
+@pytest.fixture
+def browser():
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chromium")
+        yield b
+        b.close()
+
+
+def _fill(page, url):
+    page.goto(url)
+    page.wait_for_function("window.did_handshake")
+    page.get_by_label("locality").click()
+    page.keyboard.type("Barberino di Mugello")
+    page.get_by_role("button", name="echo").click()
+    expect(page.get_by_text("server has: Barberino di Mugello")).to_be_visible()
+
+
+def test_open_leave_dialog_keeps_server_and_form(serve, browser):
+    proc, url, log = serve(reconnect=600)
+    page = browser.new_page()
+    _fill(page, url)
+    dialogs = []
+    page.on("dialog", lambda d: dialogs.append(d))   # left open, as a user would
+    page.evaluate("window.dirty = true; setTimeout(() => location.reload(), 0)")
+    client_wait = time.monotonic() + 20          # ping loss 6 s + old timeouts 3 s + 5 s
+    while time.monotonic() < client_wait:
+        assert proc.poll() is None, "server quit under an open dialog:\n" + log.read_text()
+        page.wait_for_timeout(500)
+    assert len(dialogs) == 1
+    dialogs[0].dismiss()                         # "stay on page"
+    # Typed at once, before the page has reconnected: must reach the server all the same.
+    page.get_by_label("locality").click()
+    page.keyboard.press("End")
+    page.keyboard.type("!")
+    page.get_by_role("button", name="echo").click()
+    expect(page.get_by_text("server has: Barberino di Mugello!")).to_be_visible(timeout=15000)
+    expect(page.locator("#popup")).to_have_attribute("aria-hidden", "true")
+    assert len(dialogs) == 1, "the page tried to reload again"
+
+
+def test_closing_the_window_quits_soon_and_says_why(serve, browser):
+    proc, url, log = serve(reconnect=600)
+    page = browser.new_page()
+    _fill(page, url)
+    page.close(run_before_unload=True)
+    proc.wait(timeout=12)
+    assert "Last window closed" in log.read_text()
+
+
+def test_reload_does_not_quit(serve, browser):
+    proc, url, _ = serve(reconnect=600)
+    page = browser.new_page()
+    _fill(page, url)
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    page.wait_for_timeout(9000)
+    assert proc.poll() is None
+    page.get_by_role("button", name="echo").click()
+    expect(page.get_by_text("server has:")).to_be_visible()
+
+
+def test_window_lost_without_a_word_quits_after_the_timeout(serve, browser):
+    proc, url, log = serve(reconnect=2)
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.add_init_script("navigator.sendBeacon = () => true")   # a crash sends nothing
+    _fill(page, url)
+    ctx.close()
+    proc.wait(timeout=20)
+    assert "did not reconnect" in log.read_text()
+
+
+def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(serve, browser):
+    proc, url, log = serve(reconnect=600)
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.add_init_script("navigator.sendBeacon = () => true")    # reported by hand below
+    _fill(page, url)
+    page.evaluate("""async () => {
+        window.socket.disconnect();
+        await fetch('/_window_closed/' + window.clientId, {method: 'POST'});
+        window.socket.connect();
+    }""")
+    expect(page.locator("#popup")).to_have_attribute("aria-hidden", "true")
+    ctx.close()
+    proc.wait(timeout=20)
+    assert "Last window closed" in log.read_text()
+
+
+def test_app_page_keeps_sessions_for_minutes():
+    src = (REPO / "app" / "ui" / "main.py").read_text(encoding="utf-8")
+    assert '@ui.page("/", reconnect_timeout=RECONNECT_SECONDS)' in src
+
+
+def test_migrating_leaves_the_apps_logging_alone(tmp_path):
+    from alembic.command import upgrade
+    from alembic.config import Config
+    cfg = Config(str(REPO / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{tmp_path / 't.db'}")
+    root = logging.getLogger()
+    before = root.level
+    root.setLevel(logging.INFO)
+    try:
+        upgrade(cfg, "head")
+        assert root.level == logging.INFO
+    finally:
+        root.setLevel(before)
+
+
+def test_request_urls_are_not_logged():
+    """TaxonWorks URLs carry the project token."""
+    src = (REPO / "run.py").read_text(encoding="utf-8")
+    assert re.search(r'\("httpx", "httpcore"\):\s+logging\.getLogger\(_name\)'
+                     r'\.setLevel\(logging\.WARNING\)', src)

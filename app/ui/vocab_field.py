@@ -21,7 +21,7 @@ import html as _html
 from nicegui import ui
 
 # Reuse the person field's dropdown CSS + keyboard-nav script (single source).
-from app.ui.person_field import _CSS, _NAV_SCRIPT
+from app.ui.person_field import _CSS, _NAV_SCRIPT, mark_term
 
 # The ISO-code chip on a code-bearing vocab row ("Limburg  NL-LI"). It lives here, not in
 # person_field's shared _CSS: a person has no ISO code, and only this widget renders one.
@@ -80,6 +80,7 @@ def build_vocab_field(
         )
         sel_display = ui.element("div").classes("pf-selected-display").style("display:none")
         with sel_display:
+            ui.label(label).classes("pf-selected-label")
             sel_content = ui.html("").classes("pf-selected-content")
             clear_btn = ui.html('<span class="pf-clear-btn" title="Clear">✕</span>')
             clear_btn.on("click", lambda _: _clear())
@@ -155,6 +156,7 @@ def build_vocab_field(
 
     def _update_dropdown(term: str) -> None:
         dropdown.clear()
+        mark_term(dropdown, term)
         real = term.strip()
         f = real.lower()
         items: list = []
@@ -163,7 +165,13 @@ def build_vocab_field(
             # match — Enter takes it directly (no ArrowDown needed). One row per vocab
             # ROW, not per name: "Limburg (BE-VLI)" and "Limburg (NL-LI)" are separate
             # picks, and choosing one must be unambiguous at save time.
-            for name, code in sorted(_entries, key=lambda e: (e[0], e[1] or "")):
+            # An empty field opens with the most recently used entry first.
+            if f:
+                entries = sorted(_entries, key=lambda e: (e[0], e[1] or ""))
+            else:
+                with session_factory() as s:
+                    entries = vocab.recent_entries(s)
+            for name, code in entries:
                 if not f or f in name.lower():
                     item = ui.element("div").classes("pf-item")
                     with item:
@@ -189,6 +197,7 @@ def build_vocab_field(
         term = (e.value or "").strip()
         if not term:
             dropdown.style("display:none")
+            mark_term(dropdown, "")
             return
         _update_dropdown(term)
 

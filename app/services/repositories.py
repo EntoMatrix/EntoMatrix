@@ -61,6 +61,18 @@ def _clean_identity(session: Session, collection_code: str | None,
     return code, name
 
 
+def _clean_prefix(prefix: str | None) -> str | None:
+    """A trailing space is kept: it may be the separator ("NHMW 1234")."""
+    return (prefix or "").lstrip() or None
+
+
+def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bool]:
+    """(prefix, "" if none; whether the numbers are counted up) of the collection ``name``."""
+    row = session.query(Repository.catalog_number_prefix, Repository.catalog_number_incremental) \
+        .filter(Repository.collection_full_name == name).first()
+    return (row[0] or "", bool(row[1])) if row else ("", False)
+
+
 def create_repository(
     session: Session,
     *,
@@ -71,6 +83,8 @@ def create_repository(
     taxonworks_institution_id: int | None = None,
     taxonworks_collection_id: int | None = None,
     person_id: int | None = None,
+    catalog_number_prefix: str | None = None,
+    catalog_number_incremental: bool = False,
 ) -> Repository:
     code, name = _clean_identity(session, collection_code, collection_full_name)
     r = Repository(
@@ -81,6 +95,8 @@ def create_repository(
         taxonworks_institution_id=taxonworks_institution_id,
         taxonworks_collection_id=taxonworks_collection_id,
         person_id=person_id,
+        catalog_number_prefix=_clean_prefix(catalog_number_prefix),
+        catalog_number_incremental=int(catalog_number_incremental),
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )
@@ -100,6 +116,8 @@ def update_repository(
     taxonworks_institution_id: int | None = None,
     taxonworks_collection_id: int | None = None,
     person_id: int | None = None,
+    catalog_number_prefix: str | None = None,
+    catalog_number_incremental: bool = False,
 ) -> Repository:
     r = session.get(Repository, repo_id)
     if r is None:
@@ -117,6 +135,8 @@ def update_repository(
     r.taxonworks_institution_id = taxonworks_institution_id
     r.taxonworks_collection_id = taxonworks_collection_id
     r.person_id = person_id
+    r.catalog_number_prefix = _clean_prefix(catalog_number_prefix)
+    r.catalog_number_incremental = int(catalog_number_incremental)
     r.updated_at = _utcnow()
     session.flush()
     return r
@@ -144,6 +164,12 @@ def delete_repository(session: Session, repo_id: int) -> None:
         )
     session.delete(r)
     session.flush()
+
+
+def id_by_name(session: Session, name: str | None) -> int | None:
+    """The id of the collection with exactly this name, None if there is none."""
+    return session.query(Repository.id).filter(
+        Repository.collection_full_name == name).scalar()
 
 
 def get_or_create_by_name(session: Session, name: str) -> Repository:

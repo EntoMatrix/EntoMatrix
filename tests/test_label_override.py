@@ -93,8 +93,9 @@ class TestDeterminationWithoutACurrentIdentification:
     `_co_to_det_label` returned None."""
 
     def _specimen_without_det(self, session, code_prefix="TEST"):
-        """A real specimen with NO determination — save_specimen_entry always makes one
-        (taxon_id is NOT NULL), so the object is created directly."""
+        """A specimen without a determination but with a queued determination label: what is
+        left when the identification is deleted after queueing. (An unidentified specimen
+        gets no such row in the first place — finalize_specimen.)"""
         ce = _event(session)
         _b, codes = reserve_sequential_codes(session, code_prefix, 1)
         code = codes[0]
@@ -102,9 +103,14 @@ class TestDeterminationWithoutACurrentIdentification:
             session, collecting_event_id=ce.id, catalog_number=code,
             repository_id=ensure_repo(session, "TEST"),
         )
+        group = pq.next_print_group_id(session)
         finalize_specimen(session, collection_object_id=co.id, code=code,
-                          queue_labels=True, print_group_id=pq.next_print_group_id(session),
-                          source=pq.SOURCE_MOUNTING)
+                          queue_labels=True, print_group_id=group, source=pq.SOURCE_MOUNTING)
+        session.flush()
+        assert session.query(PrintQueue).filter_by(
+            label_type="determination", collection_object_id=co.id).count() == 0
+        pq.enqueue_determination(session, co.id, print_group_id=group,
+                                 source=pq.SOURCE_MOUNTING)
         session.flush()
         return co
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from app.ui import dialog_keys
 from nicegui import ui
 import app.services.identifiers as id_svc
 import app.services.labels as lbl_svc
@@ -187,7 +188,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     source.set_visibility(False)
                     with ui.row().classes("justify-end w-full gap-2 mt-1"):
                         ui.button("Abort").props("flat").on_click(dlg.close)
-                        save_btn = ui.button("Save & close").props("color=primary")
+                        save_btn = ui.button("Save & close").props("color=primary").classes(dialog_keys.ENTER)
 
                 # Seed both surfaces (editor innerHTML set imperatively so Vue
                 # never re-binds/clobbers it; the textarea via its value).
@@ -432,7 +433,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     with codes_container:
                         ui.label("No reserved codes.") \
                           .classes("text-sm italic mt-2") \
-                          .style("color:var(--tp-base-soft)")
+                          .style("color:var(--tp-base-faint)")
                     return
                 with codes_container:
                     for b in batches:

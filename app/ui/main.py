@@ -8,9 +8,12 @@ All DB access goes through app.services — no ORM queries in this file.
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 
+from app.ui import dwc_help, form_section, ready_button, specimen_map, step_keys
+from app.ui import dialog_keys
 from nicegui import ui, app, run
 
 from app.database import get_engine, get_session_factory
@@ -19,7 +22,9 @@ import app.services.taxonworks as tw_svc
 import app.services.wcvp as wcvp_svc
 import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
-from app.config import get_config, reload_config, save_config, media_dir
+from app import config as app_config
+from app.config import get_config, reload_config, save_config, save_theme, media_dir
+from app.services.session_resume import RECONNECT_SECONDS
 
 # Serve the managed media store so attached images/files render in the browser
 # (range-request aware → also handles audio/video). Registered once at import.
@@ -27,12 +32,14 @@ app.add_media_files("/media", media_dir())
 import app.services.person_defaults as pd_svc
 import app.services.db_safety as db_safety
 import app.services.launcher as launcher
+from app.ui.live_select import set_options_if_changed
 from app.ui.import_assign import build_import_assign_tab
 from app.ui.controlled_vocab_tab import build_controlled_vocab_tab
 from app.ui.batch_tab import build_batch_tab
 from app.ui.bulk_import_tab import build_bulk_import_tab
 from app.ui.tw_sync_tab import build_tw_sync_tab
 from app.ui.map_picker import add_map_assets
+from app.services.persons import USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY, USED_AS_RIGHTS_HOLDER
 from app.ui.person_field import build_person_field
 from app.ui.digitize_tab import build_digitize_tab
 from app.ui.taxonomy_tab import build_taxonomy_tab
@@ -40,6 +47,8 @@ from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
 import app.ui.record_summary as _record_summary
+import app.ui.boot_screen as _boot_screen
+import app.ui.theme_tokens as _theme_tokens
 from app.ui.confirm_dialog import confirm as confirm_dialog
 
 # ---------------------------------------------------------------------------
@@ -63,15 +72,28 @@ with _sf() as _s:
 # Page
 # ---------------------------------------------------------------------------
 
-@ui.page("/")
+@ui.page("/", reconnect_timeout=RECONNECT_SECONDS)
 def index():
 
     # ── dark mode (Quasar integration) ──────────────────────────────────
     dark_mode = ui.dark_mode()
 
+    def _remember_theme(stored) -> None:
+        # Copy the browser's choice into config.json for the start-up splash, a local
+        # file that cannot read browser storage (boot_screen.py). No choice → "auto".
+        # Called after the theme is applied: a file that cannot be written must not stop that.
+        theme = stored if stored in ("dark", "light") else "auto"
+        try:
+            save_theme(theme)
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Theme not saved: %s", exc)
+            ui.notify(f"The theme could not be saved for the start-up screen: {exc}",
+                      type="warning")
+
     async def _init_theme():
-        is_dark = await ui.run_javascript(
-            "document.documentElement.classList.contains('dark')"
+        is_dark, stored = await ui.run_javascript(
+            "[document.documentElement.classList.contains('dark'),"
+            " localStorage.getItem('tp-theme')]"
         )
         if is_dark:
             dark_mode.enable()
@@ -79,6 +101,7 @@ def index():
         else:
             dark_mode.disable()
             theme_btn.props("icon=dark_mode")
+        _remember_theme(stored)
 
     async def _toggle_theme():
         is_dark = await ui.run_javascript("""
@@ -92,10 +115,16 @@ def index():
         else:
             dark_mode.disable()
             theme_btn.props("icon=dark_mode")
+        _remember_theme("dark" if is_dark else "light")
 
     # ── Tab-to-complete on select dropdowns ─────────────────────────────
     # When a q-select is focused and the filtered dropdown has exactly one
     # visible item, Tab selects it instead of moving focus away.
+    ui.add_head_html(dialog_keys.HEAD_HTML)
+    ui.add_head_html(step_keys.HEAD_HTML)
+    ui.add_head_html(form_section.CSS)
+    ui.add_head_html(ready_button.CSS)
+    ui.add_head_html(dwc_help.HEAD_HTML)
     ui.add_head_html(_record_summary.CSS)   # the shared record-summary styles
     ui.add_head_html("""
     <script>
@@ -134,7 +163,7 @@ def index():
                 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
             var all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(function(el) {
                 var s = window.getComputedStyle(el);
-                return s.display !== 'none' && s.visibility !== 'hidden';
+                return el.tabIndex >= 0 && el.getClientRects().length > 0 && s.visibility !== 'hidden';
             });
             // Find the last focusable element that lives inside this q-select
             var lastInside = -1;
@@ -208,7 +237,7 @@ def index():
             'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
           var all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(function(el){
             var s = window.getComputedStyle(el);
-            return s.display!=='none' && s.visibility!=='hidden';
+            return el.tabIndex>=0 && el.getClientRects().length>0 && s.visibility!=='hidden';
           });
           var last=-1;
           for (var k=0;k<all.length;k++){ if (qs.contains(all[k])) last=k; }
@@ -218,10 +247,8 @@ def index():
     })();
     </script>""")
 
-    # ── Digitize single-card stepper: chip styling + arrow-key nav ───────
-    # The stepper header (.tp-stepper-bar) is shown only in single-card mode;
-    # ←/→ move between cards, but only when the bar is visible and the user is
-    # not typing in a field (so arrow keys still work inside inputs/selects).
+    # ── Digitize single-card stepper: chip styling (arrow keys: step_keys) ───────
+    # The stepper header (.tp-stepper-bar) is shown only in single-card mode.
     ui.add_head_html("""
     <style>
       .tp-step-chip {
@@ -241,7 +268,10 @@ def index():
         font-size:.72rem; background:rgba(0,0,0,.10);
       }
       .tp-step-chip.active .tp-step-num { background:rgba(255,255,255,.25); }
-      .tp-step-sep { color:var(--tp-base-soft); opacity:.45; padding:0 2px; }
+      .tp-step-chip.step-ok .tp-step-num { background:rgb(22,163,74); color:#fff; }
+      .tp-step-chip.step-recommended .tp-step-num { box-shadow:0 0 0 2px var(--tp-warning); }
+      .tp-step-chip.step-required .tp-step-num { box-shadow:0 0 0 2px var(--tp-danger); }
+      .tp-step-sep { color:var(--tp-base-faint); opacity:.45; padding:0 2px; }
       /* Anchoring inside the Digitize tab. Quasar makes every tab panel a scroll
          container (.q-panel-parent overflow:hidden, .q-panel.scroll overflow:auto),
          and position:sticky then sticks to that never-scrolling box, i.e. not at all.
@@ -271,24 +301,6 @@ def index():
       }
       bind();
     })();
-    document.addEventListener('keydown', function(e){
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      var a = document.activeElement;
-      if (a) {
-        var tag = (a.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || tag === 'select'
-            || a.isContentEditable) return;
-        if (a.closest && a.closest('.q-field, .q-select, .q-editor, .q-menu')) return;
-      }
-      var bar = document.querySelector('.tp-stepper-bar');
-      if (!bar) return;
-      var st = window.getComputedStyle(bar);
-      if (st.display === 'none' || st.visibility === 'hidden') return;
-      if (window.emitEvent) {
-        e.preventDefault();
-        emitEvent('tp-step-nav', e.key === 'ArrowRight' ? 1 : -1);
-      }
-    }, true);
     </script>""")
 
     # ── Favicons ─────────────────────────────────────────────────────────
@@ -296,8 +308,9 @@ def index():
     # window / taskbar icon. The SVG favicon was dropped deliberately: Chromium
     # prefers it when setting the Wayland window icon, and our vector silhouette
     # (beetle_blue.svg) sits ~41px left of centre, so the taskbar showed an
-    # off-centre beetle. The framed woodcut PNG is centred — it is the icon we
-    # want everywhere — and a sized PNG at a stable /static URL also gives Chromium
+    # off-centre beetle. The PNG (the loading screen's badge: white woodcut weevil on a
+    # black rounded square with a blue rim) is centred — it is the icon we want
+    # everywhere — and a sized PNG at a stable /static URL also gives Chromium
     # an unambiguous raster, so the app-window icon is deterministic (no monogram
     # placeholder while an SVG is rasterised). Cold-start icon determinism on
     # Wayland is additionally pinned via the window class → .desktop match; see
@@ -358,7 +371,7 @@ def index():
       .pq-dlg-editor div    { min-height:1.5em; }
       .pq-dlg-source .q-field__native { font-family:monospace; font-size:.85rem;
                         line-height:1.45; min-height:120px; }
-      .pq-prev-empty  { font-size:.85rem; font-style:italic; color:var(--tp-base-soft); }
+      .pq-prev-empty  { font-size:.85rem; font-style:italic; color:var(--tp-base-faint); }
     </style>
     <script>
     (function(){
@@ -679,45 +692,17 @@ def index():
     })();
     </script>""")
 
+    # ── loading screen while the browser sets up the page ("Entering Weevilspace") ──
+    ui.add_body_html(_boot_screen.HTML)
+
     # ── Leaflet + geocoder assets ────────────────────────────────────────
     add_map_assets()
+    ui.add_head_html(specimen_map.HEAD_HTML)
 
     # ── CSS variables + dark overrides (TaxonPages palette) ─────────────
     ui.add_head_html("""
     <style>
-      :root {
-        --tp-primary:           rgb(0,0,0);
-        --tp-primary-content:   rgb(255,255,255);
-        --tp-secondary:         rgb(3,105,161);
-        --tp-secondary-hover:   #075985;
-        --tp-base-background:   rgb(245,247,251);
-        --tp-base-foreground:   rgb(255,255,255);
-        --tp-base-muted:        rgb(226,232,240);
-        --tp-base-soft:         rgb(156,163,175);
-        --tp-base-lighter:      rgb(55,65,81);
-        --tp-base-border:       rgb(203,213,225);
-        --tp-base-content:      rgb(0,0,0);
-        /* Digitize mode accents (segmented toggle) — all ≥4.5:1 with white text,
-           used in BOTH themes so the active segment's label stays readable. */
-        --mode-standard:        rgb(3,105,161);   /* sky-700  */
-        --mode-mounting:        rgb(180,83,9);    /* amber-800 */
-        --mode-visiting:        rgb(15,118,110);  /* teal-700  */
-      }
-      .dark {
-        --tp-primary:           rgb(23,23,23);
-        --tp-primary-content:   rgb(255,255,255);
-        --tp-secondary:         rgb(14,165,233);
-        --tp-secondary-hover:   #0284c7;
-        --tp-base-background:   rgb(23,23,23);
-        --tp-base-foreground:   rgb(38,38,38);
-        --tp-base-muted:        rgb(48,48,48);
-        --tp-base-soft:         rgb(200,200,200);
-        --tp-base-lighter:      rgb(220,220,220);
-        --tp-base-border:       rgb(55,55,55);
-        --tp-base-content:      rgb(255,255,255);
-        /* mode accents inherit the deep, white-text-safe :root set (they read
-           fine as saturated fills on the dark surface). */
-      }
+""" + _theme_tokens.CSS + """
       body              { background:var(--tp-base-background); color:var(--tp-base-content);
                           font-size:15px; }
       /* Header is LIGHT overall; only the TITLE row is a grey bar (#142), so the tab row
@@ -758,8 +743,6 @@ def index():
       .app-tabs .q-tabs__indicator  { background:var(--tp-secondary) !important; }
       .section-label    { font-size:.75rem; font-weight:700; letter-spacing:.1em;
                           text-transform:uppercase; color:var(--tp-base-soft); }
-      .event-linked     { color:var(--tp-secondary); font-size:.875rem; font-style:italic; }
-      .event-new        { color:var(--tp-base-soft);  font-size:.875rem; font-style:italic; }
       /* Quasar dense input / select — make field text and labels readable */
       .q-field__native,
       .q-field__input   { font-size:15px !important; }
@@ -768,8 +751,6 @@ def index():
       .q-item__label    { font-size:.9375rem; }
       .q-card           { border:1px solid var(--tp-base-border) !important;
                           background:var(--tp-base-foreground) !important; }
-      .btn-save         { background:var(--tp-secondary) !important; color:#fff !important; }
-      .btn-save:hover   { background:var(--tp-secondary-hover) !important; }
       .q-table thead tr th       { color:var(--tp-base-lighter); font-size:.8rem; }
       .q-table tbody tr td       { border-bottom:1px solid var(--tp-base-muted);
                                    color:var(--tp-base-content); }
@@ -779,6 +760,7 @@ def index():
       /* dark: Quasar input / select */
       .dark .q-field__control   { background:var(--tp-base-foreground) !important; }
       .dark .q-field__label     { color:var(--tp-base-soft) !important; }
+      .dark input[type=number]  { color-scheme:dark; }     /* the up / down arrows */
       .dark .q-field__native,
       .dark .q-field__input     { color:var(--tp-base-content) !important; }
       .dark .q-separator        { background:var(--tp-base-border); }
@@ -795,7 +777,7 @@ def index():
       .tax-rank       { display:inline-block; width:5.6rem; text-align:right;
                         flex-shrink:0; font-size:.58rem; font-weight:600;
                         text-transform:uppercase; letter-spacing:.07em;
-                        color:var(--tp-base-soft); margin-right:8px; align-self:center; }
+                        color:var(--tp-base-faint); margin-right:8px; align-self:center; }
       /* Flatten the tree's per-level indentation so every name lines up at the same
          column — hierarchy is carried by the rank label + type size (catalogue style),
          not by indentation. Collapse/expand still works via the node arrows. */
@@ -864,11 +846,11 @@ def index():
       .rc-list  { display:flex; flex-direction:column; }
       .rc-list > .rs-row { padding:5px 2px; border-bottom:1px solid var(--tp-base-border); }
       .rc-list > .rs-row:last-child { border-bottom:none; }
-      .rc-empty { font-size:.82rem; color:var(--tp-base-soft); padding:8px 2px; }
+      .rc-empty { font-size:.82rem; color:var(--tp-base-faint); padding:8px 2px; }
       /* scrollbar */
       ::-webkit-scrollbar       { width:5px; height:5px; }
       ::-webkit-scrollbar-track { background:var(--tp-base-muted); }
-      ::-webkit-scrollbar-thumb { background:var(--tp-base-soft); border-radius:3px; }
+      ::-webkit-scrollbar-thumb { background:var(--tp-base-faint); border-radius:3px; }
             /* ── Beetle (ICZN) icon — from Scan230308213350-0001.svg via potrace */
       .iczn-tab .q-tab__label::before {
         content: '';
@@ -928,6 +910,13 @@ def index():
                 "font-size:1.1rem; font-weight:300; letter-spacing:.12em;"
             )
             ui.space()
+            (
+                ui.button(icon="help_outline")
+                .props("flat round dense").classes("dwc-help-btn")
+                .style("color:rgb(156,163,175)")
+                .tooltip("Explain this page: tabs, panels and Darwin Core fields (Alt+Shift+/)")
+                .on("click", js_handler="() => window.dwcHelp.toggle()")
+            )
             (
                 ui.button(icon="settings", on_click=lambda: _open_settings())
                 .props("flat round dense")
@@ -1058,6 +1047,14 @@ def index():
                 ).classes("text-sm font-medium")
 
     ui.timer(0.1, _init_theme, once=True)
+
+    # ── Unreadable settings file ─────────────────────────────────────────
+    if app_config.load_problem:
+        ui.timer(0.6, lambda m=app_config.load_problem: ui.notify(
+            f"data/config.json cannot be read, so the default settings are in use: {m}. "
+            "Correct the file and restart the app. Saving in Settings writes a new file; "
+            "the old one is kept beside it.",
+            type="negative", multi_line=True, timeout=0, close_button="OK"), once=True)
 
     # ── App-mode fallback notice ─────────────────────────────────────────
     # The launcher (in this same process) sets launcher.app_mode_fallback when
@@ -1247,6 +1244,7 @@ def index():
         # ================================================================
         # Built only when a connection is configured — same condition as the tab itself,
         # or the panel would exist with no tab able to reach it.
+        _twsync_handle = None
         if get_config().taxonworks_enabled:
             with ui.tab_panel("twsync"):
                 with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
@@ -1258,7 +1256,8 @@ def index():
                         _explore_handle["open_groups"](groups)
                         main_tabs.set_value("explore")
 
-                    build_tw_sync_tab(_sf, _refreshers, open_explore=_twsync_open_explore)
+                    _twsync_handle = build_tw_sync_tab(
+                        _sf, _refreshers, open_explore=_twsync_open_explore)
 
         # ================================================================
         # TAB: CONTROLLED VOCABULARIES
@@ -1285,6 +1284,9 @@ def index():
             refresh_persons = _refreshers.get("person_opts")
             if refresh_persons:
                 refresh_persons()
+        elif e.value == "twsync" and _twsync_handle is not None:
+            # Opening the TaxonWorks tab with its Export step selected re-runs the Check.
+            await _twsync_handle["on_shown"]()
         elif e.value == "labels":
             # Rebuild the print-queue preview now that the panel is visible, so the
             # autogrow label editors size to their content (they can't measure
@@ -1613,7 +1615,7 @@ def index():
                 if not datasets:
                     with _ds_list:
                         ui.label("No datasets added.").classes("text-xs").style(
-                            "color:var(--tp-base-soft)")
+                            "color:var(--tp-base-faint)")
                     return
                 for ds in datasets:
                     with _ds_list:
@@ -1732,7 +1734,7 @@ def index():
                             .props('accept=".zip" flat dense').classes("w-full")
 
                     with ui.row().classes("w-full justify-end mt-1"):
-                        ui.button("Close", on_click=dlg.close).props("flat")
+                        ui.button("Close", on_click=dlg.close).props("flat").classes(dialog_keys.ENTER)
 
                 # Per the dialog timer-leak rule: the timer dies with the dialog.
                 dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
@@ -1950,7 +1952,7 @@ def index():
                 label="Default collection (from Collections vocabulary)",
                 with_input=True,
             ).classes("w-full mt-1")
-            ui.timer(2.0, lambda: default_collection_sel.set_options(_repo_opts()))
+            ui.timer(2.0, lambda: set_options_if_changed(default_collection_sel, _repo_opts()))
 
             # Read-only echo of the selected collection's codes — edited in the
             # Collections vocabulary card, never here.
@@ -2084,17 +2086,17 @@ def index():
             with _sf() as _s_init:
                 _idby_init, _recby_init, _rights_init = pd_svc.get_defaults(_s_init)
             idby_state = build_person_field(
-                _sf, "Default identifiedBy",
+                _sf, "Default identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
                 initial_value=_idby_init,
                 classes="w-full mt-1",
             )
             recby_state_cfg = build_person_field(
-                _sf, "Default recordedBy",
+                _sf, "Default recordedBy", used_in=USED_AS_RECORDED_BY,
                 initial_value=_recby_init,
                 classes="w-full mt-1",
             )
             rights_state_cfg = build_person_field(
-                _sf, "Default media rightsHolder",
+                _sf, "Default media rightsHolder", used_in=USED_AS_RIGHTS_HOLDER,
                 initial_value=_rights_init,
                 classes="w-full mt-1",
             )
@@ -2191,7 +2193,8 @@ def index():
 
             with ui.row().classes("mt-4 gap-2 justify-end w-full"):
                 ui.button("Cancel", on_click=settings_dialog.close).props("flat")
-                ui.button("Save", on_click=_save_settings).props("color=secondary")
+                ui.button("Save", on_click=_save_settings).props("color=secondary") \
+                    .classes(dialog_keys.ENTER)
 
     def _open_settings():
         # Re-read from disk: the cached instance can be stale (edited on disk, or by a

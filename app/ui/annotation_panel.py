@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.annotations as ann_svc
@@ -207,7 +208,7 @@ def build_annotation_button(
             if not tags:
                 ui.label("No tags are offered here — add or allow them in Controlled "
                          "Vocabularies.").classes("text-xs italic") \
-                    .style("color:var(--tp-base-soft)")
+                    .style("color:var(--tp-base-faint)")
             for tid in tags:
                 t = terms[tid]
                 with ui.row().classes("items-center gap-2"):
@@ -290,7 +291,7 @@ def build_annotation_button(
 
             with ui.row().classes("w-full justify-end gap-2 mt-2"):
                 ui.button("Abort", on_click=dlg.close).props("flat")
-                ui.button("Save & close", on_click=_save_close).props("color=secondary")
+                ui.button("Save & close", on_click=_save_close).props("color=secondary").classes(dialog_keys.ENTER)
         # #65: rebuilt per open, so delete on close or its timers leak.
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()

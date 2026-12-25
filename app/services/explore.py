@@ -263,6 +263,7 @@ class SpecimenRow:
     recorded_by: str | None = None
     lat: float | None = None
     lon: float | None = None
+    uncertainty_m: float | None = None
     # The composed data-label content (locality + date + collector + associated
     # species). Specimens with the same content are the same "data" and collapse into
     # one checklist row by default — the print-queue "identical labels" notion (#37),
@@ -525,6 +526,24 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
     return q.filter(and_(*group_clauses))
 
 
+def specimen_rows_by_id(session: Session, co_ids) -> dict[int, SpecimenRow]:
+    """The full Explore row of each given specimen, keyed by ``co_id``.
+
+    One batched ``query_specimens`` call over the ids' catalog numbers, then filtered to
+    ``co_ids``: catalog numbers repeat across collections, so a same-numbered specimen of
+    another collection is dropped. A specimen without a catalog number is absent."""
+    ids = set(co_ids)
+    if not ids:
+        return {}
+    numbers = {n for (n,) in session.query(CollectionObject.catalog_number)
+               .filter(CollectionObject.id.in_(ids)) if n is not None}
+    if not numbers:
+        return {}
+    rows = query_specimens(session, [{"op": "and", "facets": [
+        {"kind": "catalog_numbers", "key": tuple(sorted(numbers))}]}])
+    return {r.co_id: r for r in rows if r.co_id in ids}
+
+
 def query_specimens(session: Session, filters: list[dict] | None = None,
                     *, combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
     """Specimens matching the facet filters, with display fields for list/map/CSV.
@@ -627,6 +646,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             recorded_by=(ev.recorded_by_person.full_name if (ev and ev.recorded_by_person) else None),
             lat=(ev.decimal_latitude if ev else None),
             lon=(ev.decimal_longitude if ev else None),
+            uncertainty_m=(ev.coordinate_uncertainty_in_meters if ev else None),
             data_key=(loc or f"co-{co.id}"),
         ))
     return rows
