@@ -78,19 +78,19 @@ CLASSES = {
 TABS = {
     "Specimen Digitization": "Enter new specimens with their identification, collecting event "
         "and biological associations.",
-    "Standard": "For specimen with no digital record, no identifier, but otherwise all labels."
-        "Nothing is added to  the print queue. Use pre-printed identifier labels",
-    "Mounting Session": "For specimen without labels and no digital record."
+    "Standard": "For specimens with no digital record, no identifier, but otherwise all labels. "
+        "Nothing is added to the print queue. Use pre-printed identifier labels",
+    "Mounting Session": "For specimens without labels and no digital record. "
         "Everything is added to the print queue.",
-    "Digitize other Collection": "For specimen without a digital record and either no identifier"
-      "or a numbering system destinct from yours. Use for material in other collections.",
+    "Digitize other Collection": "For specimens without a digital record and either no identifier "
+        "or a numbering system distinct from yours. Use for material in other collections.",
     "Records": "Look up, correct or reprint one specimen or collecting event that is already "
         "saved.",
     "Explore": "Search and filter the whole database: as a checklist, as events, on a map or "
         "as statistics.",
     "Import": "Import from CSV file, two modes available.",
-    "Import & Assign": "For specimen with digital record outside of this system, but no"
-        "identifer. Import records from a CSV file while assigning physical identifer labels.",
+    "Import & Assign": "For specimens with digital record outside of this system, but no "
+        "identifier. Import records from a CSV file while assigning physical identifier labels.",
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
         "listed; nothing is saved until you start the import. Specimens need a catalog number.",
     "Batch tools": "Change many specimens at once: set their disposition or move them to another "
