@@ -259,6 +259,7 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     page.get_by_label("eventDate", exact=True).fill("2021-05-06")
     page.get_by_label("eventDate", exact=True).blur()
     expect(note).to_contain_text("5 recommended fields are empty")
+    page.wait_for_timeout(500)
     assert [_outline(page, f) for f in ("latitude", "longitude", "eventDate")] == [
         None, "orange", None]
     page.get_by_label("latitude").fill("")
@@ -743,6 +744,23 @@ def test_person_and_date_of_an_identification_are_recommended(open_page):
     page.get_by_role("button", name="Add identification").click()
     expect(page.locator(".added:visible")).to_have_count(1)
     expect(checks).to_be_visible()                               # still true of the added one
+
+
+def test_save_asks_about_an_older_identification_without_a_date_too(open_page):
+    page = open_page("normal")
+    page.get_by_label("identifier *").click()
+    page.locator(".q-menu .q-item").first.click()
+    _pick_taxon(page, "Enter genus")
+    page.get_by_label("dateIdentified", exact=True).filter(visible=True).fill("2020-05-01")
+    page.get_by_label("identifiedBy", exact=True).filter(visible=True).fill("Ann Holder")
+    page.keyboard.press("Tab")
+    page.get_by_role("button", name="Add identification").click()
+    expect(page.locator(".added:visible")).to_have_count(1)
+    _pick_taxon(page, "Enter genus")                             # a second one, without either
+    page.get_by_role("button", name="Save specimen").click()
+    expect(page.get_by_role("dialog").filter(visible=True)).to_contain_text(
+        "Identification is missing Identified by, Date identified")
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
 
 
 def _permits(server, *inputs):

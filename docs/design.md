@@ -611,8 +611,8 @@ dialogs would otherwise be the first to say.
      normal reuse path (read-only fields, detach-and-copy banner). The query is cached on the
      `(lat, lon, date)` triple and dropped by the cross-tab refresher `digitize_checks`.
 - **In a narrow window** what the button already says (`at_button`) is left out of the bar.
-- **Nothing entered is dropped.** Save adds complete entries first (`_add_entered`) and
-  refuses half-filled ones; the Mounting Save does the same for an association
+- **Nothing entered is dropped**, in Records too. Save adds complete entries first
+  (`_add_entered`) and refuses half-filled ones; the Mounting Save does the same for an association
   (`confirm_pending`).
 
 ### Collecting event form (`collecting_event_form.py`) and starting from an existing record

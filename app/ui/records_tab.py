@@ -795,19 +795,23 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             assoc_rel, bio_state = entry["relationship"], entry["taxon"]
             assoc_qual = entry["qualifier"]
 
-            def _add_assoc():
+            def _assoc_entered() -> bool:
+                return bool(assoc_rel["get_value"]() or bio_state["taxon_id"]
+                            or assoc_qual["get_value"]())
+
+            def _add_assoc() -> bool:
                 rel_name = assoc_rel["get_value"]()
                 rel_id   = entry["rel_id"]()
                 taxon_id = bio_state["taxon_id"]
                 if not rel_id:
                     ui.notify("Select a relationship first.", type="warning")
-                    return
+                    return False
                 if not taxon_id:
                     ui.notify("Select a taxon first.", type="warning")
-                    return
+                    return False
                 if taxon_id == -1:
                     ui.notify("Taxon is still importing — wait a moment.", type="warning")
-                    return
+                    return False
                 try:
                     # Staged: created by _assoc_commit inside "Save changes".
                     _assoc_rows.append({
@@ -823,6 +827,19 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     _refresh_assoc_list()
                 except Exception as exc:
                     ui.notify(f"Failed: {exc}", type="negative")
+                    return False
+                return True
+
+        def _add_entered() -> bool:
+            """As in Digitize: a complete entry still in its form is added, a half-filled one
+            refuses the save. Never dropped without a word."""
+            if id_state["half_entered"]():
+                ui.notify("Choose a taxon for the identification you started, or clear it.",
+                          type="negative")
+                return False
+            if id_state["has_pending"]() and not id_state["add_pending"]():
+                return False
+            return not _assoc_entered() or _add_assoc()
 
         # ── Save bar ─────────────────────────────────────────────────────────
         def _collect_co_fields(session) -> dict:
@@ -853,6 +870,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         def _save():
             if not (repo_field["get_value"]() or "").strip():
                 ui.notify("A specimen must belong to a collection.", type="warning")
+                return
+            if not _add_entered():
                 return
             _media_orphans: list[str] = []
             try:
@@ -937,6 +956,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         _dirty["fn"] = lambda: (_current_values() != _baseline
                                 or id_state["has_changes"]()
                                 or _assoc_has_changes()
+                                or _assoc_entered()
+                                or id_state["half_entered"]() or id_state["has_pending"]()
                                 or _sub["ls"]["has_changes"]()
                                 or _sub["ext"]["has_changes"]()
                                 or _sub["ann"]["has_changes"]()

@@ -264,8 +264,7 @@ def build_identification_list(
         """Return the index of the det that should be current.
 
         Most recent dateIdentified wins. Ties and no-date cases resolved by
-        list position: index 0 (live mode, newest-first) or index -1
-        (in-memory mode, most-recently-appended).
+        list position: the one added last here, else index 0 (loaded newest first).
         """
         dated = [
             (i, d["date_identified"])
@@ -274,7 +273,9 @@ def build_identification_list(
         ]
         if dated:
             return max(dated, key=lambda x: x[1])[0]
-        return 0 if co_id is not None else len(_dets) - 1
+        if co_id is None or (_dets and _dets[-1]["id"] is None):
+            return len(_dets) - 1        # staged ones are added at the end
+        return 0
 
 
     def _auto_assign_and_mark() -> None:
@@ -487,7 +488,9 @@ def build_identification_list(
                     idby=e_idby_state, sx=e_sex, ts=e_type, dt=e_dtid, ql=e_qual, rm=e_rem,
                     tx=e_taxon, vb=e_verbatim,
                 ):
-                    new_tid = tx["taxon_id"] or det["taxon_id"]
+                    # Kept now: staged, det IS the row, which the new taxon goes into below.
+                    old_tid = det["taxon_id"]
+                    new_tid = tx["taxon_id"] or old_tid
                     if new_tid == -1:
                         ui.notify("Taxon is still importing — wait a moment.", type="warning")
                         return
@@ -536,7 +539,7 @@ def build_identification_list(
                         # Verbatim / original-combination override (same rule as live mode).
                         with session_factory() as s:
                             verbatim = _resolve_edit_verbatim(
-                                s, _dets[ix]["taxon_id"], det["taxon_id"], vb.value)
+                                s, _dets[ix]["taxon_id"], old_tid, vb.value)
                         _dets[ix]["verbatim_identification"] = verbatim
                         _dets[ix]["taxon_label"] = verbatim or ""
                         nb, au = split_scientific_name_authorship(verbatim or "")

@@ -967,6 +967,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 if blockers[0]["field"]:
                     focus_field(blockers[0]["field"])
                 return
+            lacks = det_state["missing"]()[0]       # of the one still in the form, if any
             if not _add_entered():
                 return
             try:
@@ -994,7 +995,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             try:
                 proceed = await confirm_incomplete_event(
                     ce["collect_fields"](), recorded_by=bool(ce["recby_get"]()),
-                    identification=det_state["missing"]()[0])
+                    identification=lacks or det_state["missing"]()[0])
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")
                 return
