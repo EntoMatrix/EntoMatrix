@@ -63,6 +63,26 @@ static Darwin Core Archive, which is also the access route the paper above cites
 
 ---
 
+### The Catalogue of Life instead (#183, decided 2026-12-25)
+
+Settings → Name sources chooses where plant names come from: **WCVP** (offline, the default) or
+the **Catalogue of Life** (`app/services/col.py`, online). It takes WCVP's place in the order
+above, so the database and TaxonWorks still come first; it is not a further step.
+
+- **Why:** it is the source TaxonWorks creates names from (dataset `3LR` of ChecklistBank, the
+  latest release; `lib/autoselect/taxon_name/col_creator.rb` @ `897f385`), so both databases get
+  the same spelling, authorship and accepted name. It also has fungi and algae.
+- **Requests** (checked 2026-12-25): `/nameusage/suggest` while typing; for a pick
+  `/nameusage/{id}` and `/taxon/{id}/classification`, and one search when a synonym's own genus
+  is not in that lineage. Only the typed name is sent. Offline, the list says so.
+- **What is created** is what the WCVP import creates (`taxa.get_or_create_from_wcvp_data`):
+  family, own genus, species, the name, and its accepted name. TaxonWorks also creates the ranks
+  above the family and in between, and drops the synonymy; we keep it.
+- **Refused, with the reason in the list:** *ambiguous synonym* (several accepted names),
+  *misapplied*, *provisionally accepted*, ranks we do not have, and **hybrids**: names are stored
+  in parts and the × would be lost. (The WCVP import does lose it: open.)
+- The Catalogue's own id is not stored: nothing uses it, and it can change between releases.
+
 ## 2. The WCVP folder
 
 `data/wcvp/` holds three files, and explains itself:
@@ -96,7 +116,7 @@ why installing one is a button, not a shell command.
 
 ### Getting it
 
-**Settings → Plant names (WCVP) → “Download and install”.** It fetches Kew's archive with a
+**Settings → Name sources → “Download and install”.** It fetches Kew's archive with a
 progress readout naming the URL and the size the server reports and builds the index into the active collection's `data/` folder — no shell,
 no file to move. The same button reads “Re-download and rebuild” once an index is present.
 
@@ -121,7 +141,7 @@ corrupt archive leaves an existing index untouched.
 - **No network call at startup.** This is a local-first app; it must launch offline, and
   `db_safety` runs its checkpoint/integrity/snapshot before the UI serves. A hanging HTTP
   request there would block the app on a bad connection.
-- A **Settings card** ("Plant names (WCVP)") shows the installed release, read from the
+- A **Settings card** (Settings → Name sources) shows the installed release, read from the
   index's own `meta` table with no network:
   *"WCVP v16.0 (2026-06-04) · 1,448,984 names · CC BY 3.0"*, or offers to install one.
 - Its **Check for a new release** button costs **~32 KB, not 85 MB**: `eml.xml` is the first

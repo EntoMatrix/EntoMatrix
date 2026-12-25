@@ -185,4 +185,5 @@ def test_arrow_keys_and_refusal(world):
     assert "bio_assoc_default_codes" not in json.loads(config.read_text())
     _tab(page, "Name sources")
     expect(page.get_by_text("Not installed")).to_be_visible()
+    page.get_by_role("button", name="Catalogue of Life").click()
     expect(page.get_by_text("No datasets added")).to_be_visible()

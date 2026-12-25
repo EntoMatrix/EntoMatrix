@@ -27,7 +27,7 @@ def _build_wcvp() -> None:
     # The installed release is read from the index's own meta table — no network.
     # The update check is on demand only: this app must launch offline (db_safety
     # runs before the UI serves), so nothing here may touch the network at startup.
-    _, body = form_section("Plant names (WCVP)", "local_florist")
+    _, body = form_section("World Checklist of Vascular Plants (WCVP)", "download_for_offline")
     with body:
         hint("Offline checklist used to import plant names for biological associations. "
              "Names are not part of your database; they are imported on demand.")

@@ -38,7 +38,7 @@ def build_association_entry(session_factory, *, codes: list[str], on_add: Callab
             taxon = build_taxon_search(
                 session_factory,
                 nomenclatural_codes=codes,
-                sources=("local", "taxonworks", "wcvp", "datasets"),
+                sources=("local", "taxonworks", "plants", "datasets"),
                 placeholder="Type plant or fungus name…",
             )
         qualifier = build_choice_field(IDENTIFICATION_QUALIFIER_OPTIONS, "Qualifier")

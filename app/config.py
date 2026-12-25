@@ -142,6 +142,10 @@ class AppConfig:
     # tile onto whichever sheet the user's printer holds. See labels.PAPER_SIZES.
     paper_format: str = "A4"
 
+    # Where plant names come from when neither the database nor TaxonWorks knows them (#183):
+    # "wcvp" → the offline index below; "col" → the Catalogue of Life, online.
+    plant_source: str = "wcvp"
+
     # Folder holding the offline plant-name backbone: Kew's downloaded Darwin Core Archive,
     # the SQLite index built from it, and a README recording where both came from. Relative
     # paths resolve against data/; "" → data/wcvp. Neither file is the specimen DB — the index

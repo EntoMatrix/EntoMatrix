@@ -197,9 +197,18 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                  "consented_only": "Export only data where the collector has consented"}) \
                 .props('outlined dense aria-label="Persons without consent"')
 
+    def names() -> None:
+        _, body = form_section("Source of plant names", "local_florist")
+        with body:
+            hint("Where plants your database does not know yet are looked up. The World Checklist "
+                 "works offline once it is installed (below). The Catalogue of Life needs the "
+                 "internet and also has fungi and algae.")
+            toggle("plant_source", {"wcvp": "World Checklist (WCVP)", "col": "Catalogue of Life"})
+        build_name_sources(session_factory, refreshers=refreshers)
+
     collection_sel = None
     panels = {"general": general, "digitize": digitize, "labels": labels,
-              "names": lambda: build_name_sources(session_factory, refreshers=refreshers),
+              "names": names,
               "taxonworks": taxonworks}
     with ui.tab_panels(categories, value="general").classes("w-full bg-transparent") \
             .props("keep-alive"):

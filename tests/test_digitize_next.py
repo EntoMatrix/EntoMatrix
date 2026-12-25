@@ -68,6 +68,40 @@ def search_page():
     ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
     ui.button('Clear it', on_click=state['clear'])
 
+# The Catalogue of Life without a network.
+from app.services import col
+def _col_answer(request):
+    import httpx
+    path = request.url.path.split('/dataset/3LR')[1]
+    robur = {'id': 'R', 'status': 'accepted', 'label': 'Quercus robur L.', 'name': {
+        'scientificName': 'Quercus robur', 'authorship': 'L.', 'rank': 'species',
+        'genus': 'Quercus', 'code': 'botanical'}}
+    if path == '/nameusage/suggest':
+        if 'offline' in str(request.url):
+            raise httpx.ConnectError('no network')
+        return httpx.Response(200, json=[
+            {'match': 'Quercus pedunculata Hoffm.', 'usageId': 'P', 'rank': 'species', 'context': 'Fagaceae',
+             'status': 'synonym', 'acceptedName': 'Quercus robur', 'nomCode': 'botanical'},
+            {'match': 'Quercus dubia X.', 'usageId': 'D', 'rank': 'species', 'context': 'Fagaceae',
+             'status': 'ambiguous synonym', 'acceptedName': 'Quercus robur', 'nomCode': 'botanical'}])
+    if path == '/nameusage/P':
+        return httpx.Response(200, json={'id': 'P', 'status': 'synonym', 'label': 'Quercus pedunculata Hoffm.',
+            'accepted': robur, 'name': {'scientificName': 'Quercus pedunculata', 'authorship': 'Hoffm.',
+            'rank': 'species', 'genus': 'Quercus', 'code': 'botanical'}})
+    return httpx.Response(200, json=[{'name': 'Fagaceae', 'rank': 'family'},
+                                     {'name': 'Quercus', 'authorship': 'L.', 'rank': 'genus'}])
+def _col_client():
+    import httpx
+    return httpx.AsyncClient(transport=httpx.MockTransport(_col_answer))
+col._client = _col_client
+
+@ui.page('/plant-search')
+def plants_page():
+    taxon_search.get_config = lambda: dataclasses.replace(real(), plant_source='col')
+    state = taxon_search.build_taxon_search(factory, sources=('local', 'plants'))
+    chosen = ui.label().props('data-testid=chosen')
+    ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
+
 @ui.page('/{layout}')
 def page(layout: str):
     digitize_tab.get_config = lambda: dataclasses.replace(real(), digitize_layout=layout)
@@ -733,3 +767,27 @@ def test_permits_in_a_mounting_session(open_page, server):
         expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)
     finally:
         _drop_permits(server)
+
+
+def test_a_plant_from_the_catalogue_of_life(open_page, server):
+    page = open_page("plant-search")
+    field = page.locator(".tw-search-wrap input")
+    field.fill("offline")
+    expect(page.get_by_text("cannot be reached")).to_be_visible()
+    field.fill("Quercus pedun")
+    blocked = page.locator(".tw-dropdown-item--blocked")
+    expect(blocked).to_contain_text("a synonym of more than one name")
+    page.locator(".tw-dropdown-item--wcvp").filter(has_text="Quercus pedunculata").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Catalogue of Life")
+    dialog.get_by_role("button", name="Import").click()
+    expect(page.get_by_test_id("chosen")).to_contain_text(re.compile(r"chosen \d+"))
+    try:
+        assert _rows(server, """SELECT t."dwc:scientificName", a."dwc:scientificName", p."dwc:scientificName"
+            FROM taxon t JOIN taxon a ON a.id = t."dwc:acceptedNameUsageID"
+            JOIN taxon p ON p.id = t."dwc:parentNameUsageID" """) \
+            == [("Quercus pedunculata", "Quercus robur", "Quercus")]
+    finally:
+        with server[1].begin() as c:                # the other tests know no species of Quercus
+            for name in ("Quercus pedunculata", "Quercus robur"):
+                c.execute(text('DELETE FROM taxon WHERE "dwc:scientificName" = :n'), {"n": name})

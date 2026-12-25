@@ -4,7 +4,8 @@ States: Empty → Searching → Selected (see docs/design.md §4).
 
 Sources are queried in order; each always runs if listed.
 Default order: local DB → TaxonWorks.
-Bio-association order: local DB → TaxonWorks → WCVP (plants; see docs/plant_names.md).
+Bio-association order: local DB → TaxonWorks → plants: WCVP or, chosen in Settings, the
+Catalogue of Life (see docs/plant_names.md).
 
 State dict: {'taxon_id': int|None, 'label': str, 'clear': callable}
   taxon_id = None   — nothing selected
@@ -23,6 +24,8 @@ from types import SimpleNamespace
 from app.ui import dialog_keys
 from nicegui import context as _nicegui_context, ui
 
+from app.config import get_config
+import app.services.col as col_svc
 import app.services.wcvp as wcvp_svc
 import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
@@ -172,6 +175,7 @@ _WCVP_BADGE = (
     ' title="This taxon is imported from the World Checklist of Vascular Plants (WCVP)">'
     '✚ add</span>'
 )
+_COL_BADGE = _WCVP_BADGE.replace("World Checklist of Vascular Plants (WCVP)", "Catalogue of Life")
 # A refused row carries no ✚ add badge: in this widget the badge *means* "clicking imports
 # this", so its absence is the primary signal, as it already is for local rows.
 _WCVP_BLOCKED_TITLE = (
@@ -455,9 +459,9 @@ def build_taxon_search(
 
     sources controls which sources run and in what order. Each listed source
     always runs — no conditional fallback. Valid values: 'local', 'taxonworks',
-    'wcvp', 'datasets'. Default: ('local', 'taxonworks'). Bio-association use case passes
-    ('local', 'taxonworks', 'wcvp') — TaxonWorks stays primary, for consistency with
-    the published mirror; WCVP supplies plant names neither source knows.
+    'plants', 'datasets'. Default: ('local', 'taxonworks'). Bio-association use case passes
+    ('local', 'taxonworks', 'plants') — TaxonWorks stays primary, for consistency with
+    the published mirror; WCVP or the Catalogue of Life supplies plant names neither source knows.
 
     'datasets' runs every user-added name dataset (experimental) and is always LAST: such a
     checklist is the fallback when no other source knows the name, not a competitor to them.
@@ -783,7 +787,7 @@ def build_taxon_search(
             with sec:
                 ui.label("World Checklist of Vascular Plants").classes("wcvp-section-label")
                 ui.label(
-                    "No plant index installed — see Settings → Plant names (WCVP)"
+                    "No plant index installed — see Settings → Name sources"
                 ).classes("wcvp-hint")
             _show_dropdown()
             return
@@ -848,7 +852,59 @@ def build_taxon_search(
             return
         finally:
             db.close()
+        await _import_plant(pick, fields, source)
 
+    def _append_col_section(term: str):
+        """Put the section in its place and return the coroutine that fills it, so that an
+        unreachable server does not hold up the sections after it."""
+        with dropdown:
+            sec = ui.element("div")
+        with sec:
+            ui.label("Catalogue of Life").classes("wcvp-section-label")
+            waiting = ui.label("Searching…").classes("wcvp-hint")
+        _show_dropdown()
+        return _fill_col_section(term, sec, waiting)
+
+    async def _fill_col_section(term: str, sec, waiting) -> None:
+        try:
+            results = await col_svc.search(term)
+        except col_svc.ColError as exc:
+            waiting.set_text(str(exc))
+            return
+        if not results:
+            sec.delete()
+            return
+        waiting.delete()
+        with sec:
+            for row in results:
+                accepted = SimpleNamespace(name=row.accepted, authorship=None) if row.accepted else None
+                body = _wcvp_item_html(row, accepted, row.refusal)
+                if row.is_refused:
+                    with ui.element("div").classes(
+                            "tw-result tw-dropdown-item tw-dropdown-item--blocked") as item:
+                        ui.html(body)
+                    item.props(f'title="{_WCVP_BLOCKED_TITLE}"')
+                    continue
+                item_html = _COL_BADGE + body
+                with ui.element("div").classes(
+                        "tw-result tw-dropdown-item tw-dropdown-item--wcvp") as item:
+                    ui.html(item_html)
+                item.on("click", lambda _, r=row, h=item_html: asyncio.ensure_future(
+                    _on_col_pick(r, h)))
+
+    async def _on_col_pick(row, item_html: str) -> None:
+        pick = _start_import(item_html, row.label)
+        try:
+            fields = await col_svc.fields_for(row.id)
+        except col_svc.ColError as exc:
+            if pick == state["_pick"]:
+                with client:
+                    ui.notify(f"Cannot import: {exc}", type="negative", timeout=8000)
+                _clear()
+            return
+        await _import_plant(pick, fields, col_svc.SOURCE)
+
+    async def _import_plant(pick: int, fields: dict, source: str) -> None:
         mismatch_msgs: list[str] = []
 
         def _run_preview(session):
@@ -1039,15 +1095,21 @@ def build_taxon_search(
                 if "taxonworks" in sources and tw_svc.is_configured():
                     await _append_tw_section(term)
 
-                if "wcvp" in sources:
-                    # Local index: no await, no network, no failure to swallow.
-                    _append_wcvp_section(term)
+                fill_col = None
+                if "plants" in sources:
+                    if get_config().plant_source == "col":
+                        fill_col = _append_col_section(term)
+                    else:       # local index: no await, no network, no failure to swallow
+                        _append_wcvp_section(term)
 
                 if "datasets" in sources:
                     # LAST in the chain, deliberately: a user-added checklist is the fallback
                     # when local / TaxonWorks / WCVP do not know the name, never a competitor
                     # to them. Local index, so no await and nothing to swallow.
                     _append_dataset_sections(term)
+
+                if fill_col:
+                    await fill_col
 
             except asyncio.CancelledError:
                 pass
