@@ -21,6 +21,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/field_occurrence.md` | Field occurrence (HumanObservation) design, PR #115 |
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
 | `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
+| `docs/loans.md` | Loans (#186): outgoing and incoming, returns, digitizing the contents of a loan |
 | `docs/plant_names.md` | Plant-name lifecycle (local → TaxonWorks → WCVP), the offline WCVP index |
 | `docs/archive/` | Superseded documents; not maintained |
 
@@ -94,7 +95,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0079). Rules that apply everywhere:
+Schema is in production use (migrations through 0080). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -141,6 +142,8 @@ Schema is in production use (migrations through 0079). Rules that apply everywhe
 - **Permits & projects:** `permit.kind` says which; NULL only in old entries, asked, never guessed.
   What the conditions find is computed, never stored; `permits.judge` is the only
   judge, and what it cannot decide is "to check" with a reason, never dropped or counted.
+- **Loans:** status is computed, never stored; a specimen is out on one loan at a time, and an
+  incoming loan needs a collection and holds only its specimens (triggers).
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
 - **Privacy:** `confidential` on person / specimen / event means **drop the record, never

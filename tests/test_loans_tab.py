@@ -115,6 +115,17 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.get_by_role("button", name="open 5").click()
     expect(page.get_by_text("Lent to Bea Borrower")).to_contain_text("still out · due back 2999-01-01")
 
+    page.goto(page.url.replace("records", "batch"))
+    page.get_by_text("Paste catalog numbers", exact=True).click()
+    page.get_by_label("Catalog numbers").fill("TST-4 TST-5")
+    page.get_by_role("button", name="Match").click()
+    page.get_by_text("Add to loan").click()
+    page.get_by_label("Loan, still out").click()
+    page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("Added 1 specimen(s) to Bea Borrower")).to_be_visible()
+    expect(page.get_by_text("TST-5 is already in this loan")).to_be_visible()
+
 
 @pytest.fixture
 def loan(server):  # noqa: F811
@@ -162,6 +173,15 @@ def test_digitizing_the_contents_of_a_loan(open_page, server, loan):  # noqa: F8
         loans.return_all(s, loan, TODAY)
     expect(page.get_by_text("is no longer open")).to_be_visible()
     expect(field).to_have_count(0)
+
+
+def test_starting_from_the_page_of_a_loan(open_page, loan):  # noqa: F811
+    page = open_page("normal")
+    assert loan == 1                                             # the one the button starts
+    page.get_by_role("button", name="Start loan").click()
+    expect(_button(page, "Unlock loan")).to_be_visible()
+    expect(_button(page, "Unlock collection")).to_be_visible()
+    expect(page.get_by_role("button", name="Locked: Loan Example Museum, L-7")).to_be_visible()
 
 
 def test_no_loan_no_field(open_page):  # noqa: F811

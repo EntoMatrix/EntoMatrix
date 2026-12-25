@@ -378,6 +378,26 @@ erDiagram
         INTEGER collection_object_id FK
         TEXT decision
     }
+    loan {
+        INTEGER id PK
+        TEXT direction
+        INTEGER repository_id FK
+        INTEGER person_id FK
+        TEXT date_due
+        TEXT date_returned
+        INTEGER specimen_count
+    }
+    loan_specimen {
+        INTEGER id PK
+        INTEGER loan_id FK
+        INTEGER collection_object_id FK
+        TEXT date_returned
+    }
+    loan_document {
+        INTEGER id PK
+        INTEGER loan_id FK
+        INTEGER media_id FK
+    }
     permit_document {
         INTEGER permit_id FK
         INTEGER media_id FK
@@ -413,6 +433,12 @@ erDiagram
     permit ||--o{ permit_taxon : "taxa, limits"
     permit ||--o{ permit_specimen : "decisions"
     permit ||--o{ permit_document : "scans"
+    loan ||--o{ loan_specimen : "contains"
+    loan ||--o{ loan_document : "scans"
+    repository |o--o{ loan : "other side"
+    person |o--o{ loan : "other side"
+    collection_object ||--o{ loan_specimen : "is in"
+    media ||--o{ loan_document : "is"
     person ||--o{ permit_person : "named on"
     taxon ||--o{ permit_taxon : "named on"
     collection_object ||--o{ permit_specimen : "added or excluded"
@@ -911,6 +937,57 @@ erDiagram
 </div>
 
 <div class="table-card">
+  <h2>loan</h2>
+  <div class="desc">Specimens that are away for a while: lent to others (out) or to you (in). Open, overdue and returned are computed (docs/loans.md). STRICT. Migration 0080.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">direction</td><td><span class="tag tag-NN">NN</span> <code>out</code> or <code>in</code>; never changes (trigger)</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">repository_id</td><td><span class="tag tag-FK">FK</span> → repository. Required for <code>in</code></td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">person_id</td><td><span class="tag tag-FK">FK</span> → person. One of person and collection is required</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">reference_number</td><td></td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">purpose</td><td></td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">date_start / date_due</td><td>full dates</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">date_returned</td><td><code>in</code> only: the day all of it went back</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">specimen_count</td><td><code>in</code> only: how many arrived</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">description</td><td><code>in</code> only</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">remarks</td><td></td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
+  <h2>loan_specimen</h2>
+  <div class="desc">A specimen in a loan, and the day it came back. STRICT. Migration 0080.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">loan_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → loan, deleted with it</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">collection_object_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → collection_object, deleted with it</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">date_returned</td><td>NULL: still away</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
+  <h2>loan_document</h2>
+  <div class="desc">Scans of a loan, in the media store. STRICT. Migration 0080.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">loan_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → loan, deleted with it</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">media_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → media</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
   <h2>repository</h2>
   <div class="desc">Collections / institutions controlled vocabulary (#56). Identified by
     <strong>collection_full_name</strong> (UNIQUE, migration 0072) — a private collection
@@ -1053,6 +1130,10 @@ erDiagram
       <tr><td class="col-local">ck_permit_title_not_blank / ck_permit_mode</td><td class="col-local">permit</td><td><code>title</code> not blank; <code>mode</code> IN (auto, manual)</td></tr>
       <tr><td class="col-local">ck_permit_kind / ck_permit_project_has_no_office</td><td class="col-local">permit</td><td><code>kind</code> IN (permit, project); a project has no <code>type</code>, <code>reference_number</code>, <code>issued_by</code></td></tr>
       <tr><td class="col-local">trg_permit_kind_ins / _upd</td><td class="col-local">permit</td><td>triggers: <code>kind</code> cannot be left out or emptied (migration 0079)</td></tr>
+      <tr><td class="col-local">ck_loan_*</td><td class="col-local">loan</td><td><code>direction</code> IN (out, in); full dates, in order; person or collection; <code>in</code> needs a collection; <code>date_returned</code>, <code>specimen_count</code> (&gt; 0) and <code>description</code> only for <code>in</code></td></tr>
+      <tr><td class="col-local">trg_loan_direction</td><td class="col-local">loan</td><td>trigger: the direction never changes</td></tr>
+      <tr><td class="col-local">trg_loan_specimen_one_open_ins / _upd</td><td class="col-local">loan_specimen</td><td>triggers: a specimen is still out on one outgoing loan at most</td></tr>
+      <tr><td class="col-local">trg_loan_specimen_collection_ins / _upd</td><td class="col-local">loan_specimen</td><td>triggers: an incoming loan takes only specimens of its own collection</td></tr>
       <tr><td class="col-local">ck_permit_date_from / _date_to / _dates_in_order</td><td class="col-local">permit</td><td>full ISO days; <code>date_from</code> ≤ <code>date_to</code></td></tr>
       <tr><td class="col-local">ck_permit_area_has_name</td><td class="col-local">permit</td><td><code>area_wkt</code> and <code>area_name</code> both set or both NULL</td></tr>
       <tr><td class="col-local">ck_permit_taxon_kind / _maximum / _not_empty / _except</td><td class="col-local">permit_taxon</td><td><code>kind</code> IN (include, except); <code>maximum</code> &gt; 0; a taxon or a maximum; an exception has a taxon and no maximum</td></tr>
@@ -1092,6 +1173,7 @@ erDiagram
       <tr><td><span class="tag tag-UQ">UQ</span></td><td class="col-local">collecting_event_collector</td><td>UNIQUE (<code>collecting_event_id</code>, <code>person_id</code>) and (<code>collecting_event_id</code>, <code>position</code>)</td></tr>
       <tr><td><span class="tag tag-FK">FK</span></td><td class="col-local">collecting_event_collector</td><td><code>collecting_event_id</code> → collecting_event ON DELETE CASCADE; <code>person_id</code> → person ON DELETE RESTRICT</td></tr>
       <tr><td><span class="tag tag-UQ">UQ</span></td><td class="col-local">permit_person / permit_specimen / permit_document</td><td>UNIQUE (<code>permit_id</code>, <code>person_id</code> / <code>collection_object_id</code> / <code>media_id</code>)</td></tr>
+      <tr><td><span class="tag tag-UQ">UQ</span></td><td class="col-local">loan_specimen / loan_document</td><td>UNIQUE (<code>loan_id</code>, <code>collection_object_id</code> / <code>media_id</code>)</td></tr>
       <tr><td><span class="tag tag-FK">FK</span></td><td class="col-local">permit_*</td><td><code>permit_id</code> → permit ON DELETE CASCADE; <code>collection_object_id</code> ON DELETE CASCADE; person, taxon and media ON DELETE RESTRICT</td></tr>
     </tbody>
   </table>

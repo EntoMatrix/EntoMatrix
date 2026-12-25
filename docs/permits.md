@@ -32,7 +32,7 @@ documents and the two modes below, and one calculation (`permits.judge`).
 - **Entries from before 0079 have no kind.** The app does not guess it from the old free text:
   they stand first in the list under "Permit or project?", and their page asks. Two triggers
   make sure every new entry has a kind and none loses it.
-- Loans are planned as a third section with tables of their own (#186).
+- Loans are a third section of the tab, with tables of their own: `docs/loans.md` (#186).
 
 ## Two modes
 

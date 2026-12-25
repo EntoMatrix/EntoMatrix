@@ -109,7 +109,7 @@ def page(layout: str):
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
     for css in (form_section.CSS, ready_button.CSS, step_keys.HEAD_HTML):
         ui.add_head_html(css)
-    digitize_tab.build_digitize_tab(
+    handle = digitize_tab.build_digitize_tab(
         factory, refreshers={}, mark_form_clean=lambda *_: None, bio_codes=[],
         mode_state=(mode := {'value': 'standard', 'handler': None, 'has_content': None}),
         on_open_event=lambda _: None)
@@ -118,6 +118,7 @@ def page(layout: str):
         mode['handler'](value)
     for value in ('standard', 'visiting', 'mounting'):
         ui.button('To ' + value, on_click=lambda v=value: switch(v))
+    ui.button('Start loan', on_click=lambda: (switch('visiting'), handle['start_loan'](1)))
 
 async def _place(lat, lon):
     return {'country': 'Germany', 'country_code': 'DE', 'state': 'Bavaria', 'state_code': 'DE-BY',
