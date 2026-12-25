@@ -169,13 +169,12 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             no-op and the active filter survives.
             """
             new_rows = _specimen_rows()
-            if [(r["value"], r["label"]) for r in new_rows] == \
-               [(r["value"], r["label"]) for r in _rows_cache]:
+            same = [(r["value"], r["label"]) for r in new_rows] == \
+                [(r["value"], r["label"]) for r in _rows_cache]
+            _rows_cache[:] = new_rows       # marks such as "confidential" are only in the html
+            if same:
                 return                      # unchanged → don't clobber the user's filter typing
-            _rows_cache[:] = new_rows
             spec_select.set_options({r["value"]: r["label"] for r in _rows_cache})
-            if _recent_box[0] is not None:       # None while the tab is being built
-                _redraw_recent_list()
 
         def _attach_option_html() -> None:
             for opt, row in zip(spec_select._props.get("options", []), _rows_cache):
@@ -234,8 +233,6 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 return                      # unchanged → keep the user's typed event filter
             _ev_opts_cache.clear(); _ev_opts_cache.update(opts)
             ev_select.set_options(opts)
-            if _recent_box[0] is not None:
-                _redraw_recent_list()
 
         _apply_event_opts()
         ui.timer(2.0, _apply_event_opts)
@@ -252,10 +249,27 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     _mode = {"kind": "specimen"}
     _RECENT_LIMIT = 10
 
-    def _redraw_recent_list() -> None:
-        """A record was added or changed elsewhere: the start list must show it."""
+    _recent_shown: list = [None]             # (mode, rows) as drawn
+
+    def _recent_rows() -> tuple[str, list[tuple[int, str]]]:
+        """Mode and (id, html) of the 10 records updated last, as the start list shows them.
+
+        Specimens reuse `_rows_cache` (the search dropdown's own cache, no extra query).
+        Events are read fresh: `_ev_opts_cache` holds only the summary, without the
+        confidentiality flag and the specimen count."""
+        if _mode["kind"] == "specimen":
+            return "specimen", [(r["value"], r["html"]) for r in _rows_cache[:_RECENT_LIMIT]]
+        events = _with_session(lambda s: ev_svc.recent_events(s, limit=_RECENT_LIMIT))
+        return "event", [(e.id, rs.event_html(summary=e.summary, n_specimens=e.n_specimens,
+                                              confidential=e.confidential)) for e in events]
+
+    def _refresh_recent_list() -> None:
+        """A record was added or changed elsewhere: the start list must show it. Compares
+        what is displayed, so a changed mark counts as well."""
         box = _recent_box[0]
-        if not box.is_deleted:                   # deleted: a record is open instead
+        if box is None or box.is_deleted:        # deleted: a record is open instead
+            return
+        if _recent_rows() != _recent_shown[0]:
             box.clear()
             with box:
                 _render_recent_list()
@@ -263,44 +277,23 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     def _render_recent_list() -> None:
         """Shown when nothing is selected (#145/#176): a clickable list of the 10
         most-recently-updated records in the active mode, so the user can jump back to
-        something they just touched without searching.
-
-        Specimens reuse `_rows_cache` (the search dropdown's own option cache — no
-        extra query). Events fetch fresh via `ev_svc.recent_events` instead of reading
-        `_ev_opts_cache`: that cache only holds `{id: summary}`, missing the
-        confidentiality flag and specimen count `rs.event_html` needs, and its
-        change-detection is a plain dict `==` — order-insensitive, so a reorder with
-        an unchanged summary (e.g. only `county` or elevation edited, neither of
-        which `format_locality_label` shows) would leave it silently stale."""
-        if _mode["kind"] == "specimen":
-            rows = _rows_cache[:_RECENT_LIMIT]
-            title = "Recently updated specimens"
-        else:
-            rows = _with_session(lambda s: ev_svc.recent_events(s, limit=_RECENT_LIMIT))
-            title = "Recently updated events"
+        something they just touched without searching."""
+        kind, rows = _recent_shown[0] = _recent_rows()
+        open_record = _open_specimen if kind == "specimen" else _open_event
         with ui.card().classes("w-full shadow-sm"):
-            ui.label(title).classes("section-label")
+            ui.label(f"Recently updated {kind}s").classes("section-label")
             if not rows:
                 ui.label("Nothing yet.").classes("text-caption text-grey")
                 return
             with ui.column().classes("w-full gap-0"):
-                if _mode["kind"] == "specimen":
-                    for r in rows:
-                        with ui.row().classes(
-                            "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                            "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
-                        ).on("click", lambda co_id=r["value"]: _open_specimen(co_id)):
-                            ui.html(r["html"]).classes("flex-1")
-                else:
-                    for r in rows:
-                        with ui.row().classes(
-                            "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                            "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
-                        ).on("click", lambda ev_id=r.id: _open_event(ev_id)):
-                            ui.html(rs.event_html(
-                                summary=r.summary, n_specimens=r.n_specimens,
-                                confidential=r.confidential,
-                            )).classes("flex-1")
+                for record_id, html in rows:
+                    with ui.row().classes(
+                        "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
+                        "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
+                    ).on("click", lambda record_id=record_id: open_record(record_id)):
+                        ui.html(html).classes("flex-1")
+
+    ui.timer(2.0, _refresh_recent_list)
 
     def _clear_detail():
         detail.clear()
