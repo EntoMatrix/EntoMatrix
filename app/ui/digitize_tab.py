@@ -695,7 +695,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 recorded_by_getter=lambda: ce["recby_get"](),
                 confirm_pending=lambda: _add_entered_for_mounting(),
                 confirm_event_annotations=lambda ev_id: confirm_staged_on_existing_event(
-                    _sf, event_ann, ev_id),
+                    _sf, event_ann, ev_id, media=event_media),
                 event_has_content=lambda: ce["has_content"](),
                 on_event_saved=lambda eid: _ms_on_event_saved(eid),
             )
@@ -983,11 +983,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             except ValueError as exc:
                 ui.notify(str(exc), type="negative")
                 return
-            # Staged event annotations + a reused event: ask (the event form is read-only
+            # Staged event annotations or media + a reused event: ask (the event form is read-only
             # now, so they can no longer be seen or removed there).
             try:
-                if not await confirm_staged_on_existing_event(_sf, event_ann,
-                                                              state["event_id"]):
+                if not await confirm_staged_on_existing_event(
+                        _sf, event_ann, state["event_id"], media=event_media):
                     return
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")

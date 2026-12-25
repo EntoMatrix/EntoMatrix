@@ -722,6 +722,48 @@ def test_a_decimal_comma_becomes_a_point(open_page):
     expect(lat).to_have_value("48,137,11")
 
 
+def test_pasted_coordinates(open_page):
+    page = open_page("normal")
+    page.wait_for_timeout(1000)                              # the paste hook installs itself
+    lat, lon, unc = (page.get_by_label(n).filter(visible=True)
+                     for n in ("latitude", "longitude", "uncertainty m"))
+
+    def paste(text):
+        page.evaluate("""text => { const t = document.createElement('textarea');
+            const f = document.activeElement; document.body.append(t); t.value = text;
+            t.select(); document.execCommand('copy'); t.remove(); f.focus(); }""", text)
+        page.keyboard.press("Control+V")
+    lat.press_sequentially("-")
+    paste("33,9")                                            # behind the minus, not over it
+    expect(lat).to_have_value("-33,9")
+    lat.press("Tab")
+    expect(lat).to_have_value("-33.9")
+    lat.click()
+    paste("48.137\t11.575\t250")                             # the app's own Copy buttons
+    expect(lat).to_have_value("48.137")
+    expect(lon).to_have_value("11.575")
+    expect(unc).to_have_value("250")
+
+
+@pytest.mark.parametrize("answer, attached", [("Save without them", 0), ("Add them to event", 1)])
+def test_media_for_a_reused_event_is_asked_about(open_page, server, answer, attached):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    name = f"reused{attached}.txt"
+    _stage_event_media(page, name)
+    page.get_by_role("button", name="Reuse existing event").click()
+    page.get_by_label("Search events to reuse").fill("Reused place")
+    page.locator(".q-menu .q-item").first.click()
+    expect(page.get_by_label("locality", exact=True)).to_have_value("Reused place")
+    page.get_by_role("button", name="Save Specimens and Print labels").click()
+    window = page.locator(".q-dialog", has_text="Add media to an existing event?")
+    window.get_by_role("button", name=answer).click()
+    expect(window).to_have_count(0)
+    page.locator(".q-dialog").get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Saved 1 specimen")).to_be_visible()
+    assert _rows(server, _EVENT_MEDIA, name=name) == [("Reused place",)] * attached
+
+
 def _incremental(server, on):
     with server[1].begin() as c:
         c.execute(text("UPDATE repository SET catalog_number_incremental = :on "

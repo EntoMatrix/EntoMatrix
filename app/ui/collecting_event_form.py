@@ -235,9 +235,9 @@ def build_collecting_event_form(
         on paste): rewriting it while somebody types would swallow the next digits."""
         read = read_latitude(lat_in.value) if _st["editable"] else None
         if read is not None:
-            lat_in.value = read[0]
-            if read[1] is not None:
-                lon_in.value = read[1]
+            for field, value in zip((lat_in, lon_in, uncert_in), read):
+                if value is not None:
+                    field.value = value
 
     def _read_lon() -> None:
         read = read_longitude(lon_in.value) if _st["editable"] else None
@@ -295,8 +295,10 @@ def build_collecting_event_form(
             if (!latEl) {{ setTimeout(install, 300); return; }}
             latEl.addEventListener('paste', function(ev) {{
                 var text = (ev.clipboardData || window.clipboardData).getData('text');
-                // Two numbers, or a decimal comma: read by services/coordinates.
-                if (!/\\d[^\\d.]+[-+]?\\d/.test(text)) return;
+                // One number is pasted at the cursor (there may be a minus before it) and
+                // read on blur. More than one replaces the field: services/coordinates.
+                if (/^\\s*[-+]?\\d+(?:[.,]\\d+)?\\s*$/.test(text)
+                    || !/\\d[^\\d.]+\\d/.test(text)) return;
                 ev.preventDefault();
                 window.socket.emit('event', {{
                     id: {_csink_id},

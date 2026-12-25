@@ -21,14 +21,20 @@ from app.services.coordinates import read_latitude, read_longitude
     ("33,9 S", ("-33.9", None)),
 ])
 def test_read(text, expected):
-    assert read_latitude(text) == expected
+    assert read_latitude(text) == (*expected, None)
+
+
+def test_what_the_copy_buttons_copy():
+    """map_picker and record_sheet: latitude, longitude and radius, separated by tabs."""
+    assert read_latitude("48.137\t11.575\t250") == ("48.137", "11.575", "250")
+    assert read_latitude("48.137\t-11.575\t") == ("48.137", "-11.575", None)
 
 
 @pytest.mark.parametrize("text", [
     "", None, "48x", "48,", "48,137,11",         # 48.137 / 11 or 48 / 137.11
     "48,137,11,575", "91.5, 11.5", "48.1, 181",
     "48°08'14\"N 11°34'31\"E",                   # was read as 48 / 8
-    "-33.9 S", "48.1 E", "48.1, 11.5, 12.5",
+    "-33.9 S", "48.1 E", "48.1, 11.5, 12.5", "48.1 11.5 250",
 ])
 def test_unclear_is_left_as_typed(text):
     assert read_latitude(text) is None

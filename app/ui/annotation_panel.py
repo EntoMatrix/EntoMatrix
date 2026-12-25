@@ -76,24 +76,30 @@ def pending_changed(pending_items, db_items: list[dict]) -> bool:
 
 
 async def confirm_staged_on_existing_event(session_factory, handle: dict,
-                                           event_id: Optional[int]) -> bool:
-    """Save stop (Digitize + Mounting): staged EVENT annotations about to be ADDED to an
-    existing event. Selecting that event made the form read-only and hid the button, so
-    the user can no longer see or remove them — ask instead of adding silently.
+                                           event_id: Optional[int],
+                                           media: Optional[dict] = None) -> bool:
+    """Save stop (Digitize + Mounting): staged EVENT annotations or media about to be ADDED
+    to an existing event. Selecting that event made the form read-only and its buttons
+    unusable, so the user can no longer see or remove them — ask instead of adding silently.
 
-    Returns True iff the save may go on; "drop" clears the staged annotations first. A new
-    event (``event_id`` None) or nothing staged asks nothing."""
+    ``handle`` / ``media``: what the annotation and the media button returned. True iff the
+    save may go on; "drop" clears what is staged first. A new event (``event_id`` None) or
+    nothing staged asks nothing."""
     from app.services.events import count_co_at_event
     from app.ui.confirm_dialog import choose
-    staged = handle.get("staged_items") or []
+    staged = [(h, name, unit, len(h["staged_items"]))
+              for h, name, unit in ((handle, "annotations", "annotation"),
+                                    (media, "media", "file"))
+              if h and h.get("staged_items")]
     if event_id is None or not staged:
         return True
     with session_factory() as s:
         n_spec = count_co_at_event(s, event_id)
-    n = len(staged)
+    what = " and ".join(f"{n} event {unit}{'s' if n != 1 else ''}" for _, _, unit, n in staged)
+    n = sum(entry[3] for entry in staged)
     choice = await choose(
-        title="Add annotations to an existing event?",
-        body=(f"{n} event annotation{'s are' if n != 1 else ' is'} staged, but this save "
+        title=f"Add {' and '.join(name for _, name, _, _ in staged)} to an existing event?",
+        body=(f"{what} {'are' if n != 1 else 'is'} staged, but this save "
               f"reuses event #{event_id}, used by {n_spec} specimen"
               f"{'s' if n_spec != 1 else ''}. Adding them changes that event for all "
               f"of its specimens."),
@@ -102,7 +108,8 @@ async def confirm_staged_on_existing_event(session_factory, handle: dict,
     if choice is None:
         return False
     if choice == "drop":
-        handle["clear"]()
+        for entry in staged:
+            entry[0]["clear"]()
     return True
 
 
