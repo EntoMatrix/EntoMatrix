@@ -22,6 +22,7 @@ CSS = """<style>
 .added--current, .dark .added--current { --added: var(--tp-secondary); }
 .added--earlier, .dark .added--earlier { --added: var(--tp-base-soft); background: none; }
 .added > .q-icon:first-child { color: var(--added); }
+.added-auto { color: var(--tp-base-soft); cursor: help; }
 .added > .q-btn { flex-shrink: 0; }
 .added-text { flex: 1; min-width: 0; margin-left: 3px; line-height: 1.3; overflow-wrap: anywhere;
               font-size: 1rem; font-weight: 500; }

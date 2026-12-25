@@ -19,7 +19,7 @@ and puts identification edits under the unsaved-changes banner (#54).
 Auto-current logic:
   After every Add, the det with the most recent dateIdentified is automatically
   made current. If no dates are present, the most-recently-added det wins.
-  The auto-selected row shows a pulsing check_circle icon. The pulse clears
+  The auto-selected row shows a small grey wand. It goes
   as soon as the user manually picks a different current.
 """
 from __future__ import annotations
@@ -48,7 +48,7 @@ from app.services.taxa import (
 )
 from app.ui.taxon_search import build_taxon_search, _local_item_html
 from app.ui.filled_mark import filled_field
-from app.ui.date_input import AUTO_CHANGED_CSS, attach_date_validation, append_today_pin
+from app.ui.date_input import attach_date_validation, append_today_pin
 from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
@@ -142,8 +142,6 @@ def build_identification_list(
                                  state["commit"](session) runs inside the card's Save.
     co_id=int, deferred=False  → live mode: each action persists immediately.
     """
-    ui.add_head_html(AUTO_CHANGED_CSS)
-
     # Only live mode writes on click. Deferred and in-memory modes both mutate `_dets`;
     # the difference is that deferred rows carry a DB id and are reconciled against it
     # in commit().
@@ -384,8 +382,8 @@ def build_identification_list(
                     ui.icon("check_circle", size="20px").tooltip("Current identification")
                     if is_auto:
                         (
-                            ui.icon("auto_fix_high", size="sm")
-                            .classes("auto-changed")
+                            ui.icon("auto_fix_high", size="14px")
+                            .classes("added-auto")
                             .tooltip(
                                 "Automatically selected — most recent dateIdentified. "
                                 "Click 'Set current' on another row to override."

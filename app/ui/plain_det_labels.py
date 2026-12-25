@@ -13,7 +13,7 @@ from nicegui import ui
 import app.services.person_defaults as pd_svc
 import app.services.print_queue as pq_svc
 from app.ui.choice_field import build_choice_field
-from app.ui.date_input import AUTO_CHANGED_CSS, attach_date_validation, append_today_pin
+from app.ui.date_input import attach_date_validation, append_today_pin
 from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
 from app.ui.taxon_search import build_taxon_search
@@ -23,7 +23,6 @@ from app.vocab import (SEX_OPTIONS as _SEX_OPTIONS,
 
 
 def build_plain_det_labels_card(session_factory, *, on_queued: callable | None = None) -> None:
-    ui.add_head_html(AUTO_CHANGED_CSS)
 
     def _default_idby() -> str | None:
         with session_factory() as s:

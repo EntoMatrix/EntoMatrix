@@ -225,11 +225,10 @@ sees a blank field and can re-enter correctly.
 
 #### Overridable auto-selection (system made a choice the user may want to change)
 
-A pulsing `auto_fix_high` icon appears next to the auto-selected item alongside the
-normal state icon. The animation uses the `.auto-changed` CSS class (defined in
-`app/ui/date_input.py` as `AUTO_CHANGED_CSS`; inject with `ui.add_head_html`).
+A small grey `auto_fix_high` icon (14 px, still, like the mark on filled-in fields) stands next
+to the item's normal state icon. A pulsing, glowing one was too loud and is gone.
 
-Tooltip on the pulsing icon:
+Its tooltip:
 ```
 "Automatically selected — <reason>. Click '<action>' to override."
 ```
@@ -237,8 +236,7 @@ Tooltip on the pulsing icon:
 Example: *"Automatically selected — most recent dateIdentified.
 Click 'Set current' on another row to override."*
 
-The pulse stops as soon as the user makes a manual choice (the `.auto-changed` class
-is removed on the next render after the manual action clears the auto-state flag).
+The icon goes as soon as the user makes a manual choice.
 
 #### Implementation pattern
 
@@ -250,10 +248,9 @@ attach_date_validation(inp, allow_interval=True)   # eventDate (range allowed)
 
 # Overridable auto-selection (identification list, future pickers)
 # 1. Track which item was auto-selected in a list[int | None] state variable.
-# 2. Inject AUTO_CHANGED_CSS once via ui.add_head_html(AUTO_CHANGED_CSS).
-# 3. In _render_row: if is_auto, add a pulsing auto_fix_high icon alongside the
+# 2. In _render_row: if is_auto, add the small grey auto_fix_high icon beside the
 #    normal state icon.
-# 4. Clear the auto state when the user makes a manual choice.
+# 3. Clear the auto state when the user makes a manual choice.
 ```
 
 ---
@@ -715,10 +712,6 @@ other state and does not touch layout.
 **Parameters:**
 - `allow_interval=True` — for `eventDate` only (accepts `YYYY-MM-DD/YYYY-MM-DD`)
 - `no_future=True` — for `dateIdentified` fields (rejects dates after today)
-
-**CSS:** `AUTO_CHANGED_CSS` (also in this module) defines the `.auto-changed` keyframe
-animation used by the overridable-auto-selection pattern. Import and inject it with
-`ui.add_head_html(AUTO_CHANGED_CSS)` in any widget that uses pulsing indicators.
 
 **Where it is used:**
 

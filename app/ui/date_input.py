@@ -37,19 +37,6 @@ def append_today_pin(inp, *, visible_when_empty: bool = True) -> None:
             .on("click", lambda _: inp.set_value("")) \
             .bind_visibility_from(inp, "value", bool)
 
-# Shared CSS for the .auto-changed animation.  Import and inject this in any
-# widget that uses the auto_fix_high pulsing indicator.
-AUTO_CHANGED_CSS = """
-<style>
-@keyframes auto-changed-pulse {
-  0%, 100% { opacity: 1;    filter: drop-shadow(0 0 2px currentColor); }
-  50%       { opacity: 0.5; filter: drop-shadow(0 0 7px currentColor); }
-}
-.auto-changed { animation: auto-changed-pulse 1.8s ease-in-out infinite; }
-</style>
-"""
-
-
 _FORMAT_HINT = {
     False: "Expected: YYYY, YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, European DD.MM.YYYY / MM.YYYY, or a Roman month (5.VI.1987).",
     True:  "Expected: YYYY-MM-DD, YYYY-MM-DD/YYYY-MM-DD, YYYY/MM/DD, European equivalents, or a Roman month (5.VI.1987).",
