@@ -154,46 +154,23 @@ def build_collecting_event_form(
         if not _st["populating"] and on_field_edit:
             on_field_edit()
 
-    # ── cascade-wipe: clearing a coarser admin level blanks the finer ones ──
-    def _wipe_from(level: str) -> None:
-        # region_in (admin. region) sits between state and county, so a country/state
-        # change blanks it too (resolved at runtime — region_in is defined below).
-        if level == "country":
-            state_in.value = region_in.value = county_in.value = muni_in.value = locality_in.value = ""
-            for _b in (_state_warn, _county_warn, _muni_warn):
-                _b.classes(add="hidden")
-        elif level == "state":
-            region_in.value = county_in.value = muni_in.value = locality_in.value = ""
-            for _b in (_county_warn, _muni_warn):
-                _b.classes(add="hidden")
-        elif level == "county":
-            muni_in.value = locality_in.value = ""
-            for _b in (_muni_warn,):
-                _b.classes(add="hidden")
-        elif level == "muni":
-            locality_in.value = ""
+    # ── cascade-wipe: replacing or clearing a coarser admin level blanks the finer ones ──
+    # Filling in an empty one does not: what was entered before belongs to the same place.
+    # The locality is typed by hand and never touched.
+    _coarser = {"country": "", "state": "", "county": ""}      # value before the change
 
-    def _on_country_change(_=None):
-        if not _st["populating"]:
-            _wipe_from("country")
-        _fire_edit()
-
-    def _on_state_change(_=None):
-        # The picked row's ISO code lives on the field itself: choosing "Bavaria (DE-BY)"
-        # from the dropdown carries DE-BY, while a free-typed name carries none. Nothing
-        # to clear here.
-        if not _st["populating"]:
-            _wipe_from("state")
-        _fire_edit()
-
-    def _on_county_change(_=None):
-        if not _st["populating"]:
-            _wipe_from("county")
-        _fire_edit()
-
-    def _on_muni_change(_=None):
-        if not _st["populating"]:
-            _wipe_from("muni")
+    def _level_changed(level: str, value: str) -> None:
+        before, _coarser[level] = _coarser[level], value
+        if before and before != value and not _st["populating"]:
+            finer = {"country": ((state_in, _state_warn), (region_in, None),
+                                 (county_in, _county_warn), (muni_in, _muni_warn)),
+                     "state": ((region_in, None), (county_in, _county_warn),
+                               (muni_in, _muni_warn)),
+                     "county": ((muni_in, _muni_warn),)}[level]
+            for field, warn in finer:
+                field.value = ""
+                if warn:
+                    warn.classes(add="hidden")
         _fire_edit()
 
     def _geocode_input(label, on_change=None, placeholder="", vocab=None):
@@ -519,9 +496,9 @@ def build_collecting_event_form(
     # export/label time — a second editable copy drifted (migration 0057).
     with place_body, ui.element("div").classes("ce-grid ce-g5"):
         country_in, _cntry_warn, _cntry_tip, _cntry_items, _cntry_ok, _cntry_sp = _geocode_input(
-            "country", on_change=_on_country_change, vocab=country_vocab)
+            "country", on_change=lambda _=None: _level_changed("country", country_in.value), vocab=country_vocab)
         state_in, _state_warn, _state_tip, _state_items, _state_ok, _state_sp = _geocode_input(
-            "stateProvince", on_change=_on_state_change, vocab=state_province_vocab)
+            "stateProvince", on_change=lambda _=None: _level_changed("state", state_in.value), vocab=state_province_vocab)
         # administrative region (Regierungsbezirk tier) — a controlled vocab too, but no DwC
         # term. Filled from the enclosing admin_level-5 boundary when Nominatim names one and that
         # L5 is not itself the ISO state. Resolved name→id in the events service.
@@ -531,9 +508,9 @@ def build_collecting_event_form(
                 on_change=_fire_edit, classes="flex-1 min-w-0"))
             _region_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
         county_in, _county_warn, _county_tip, _county_items, _county_ok, _county_sp = _geocode_input(
-            "county", on_change=_on_county_change, vocab=county_vocab)
+            "county", on_change=lambda _=None: _level_changed("county", county_in.value), vocab=county_vocab)
         muni_in, _muni_warn, _muni_tip, _muni_items, _muni_ok, _muni_sp = _geocode_input(
-            "municipality", on_change=_on_muni_change)
+            "municipality", on_change=_fire_edit)
     _geocode_ok_icons = [_cntry_ok, _state_ok, _county_ok, _muni_ok]
 
     with place_body, ui.element("div").classes("ce-grid ce-g221"):

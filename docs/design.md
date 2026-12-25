@@ -1394,6 +1394,18 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
   `build_association_entry` (Digitize, Records).
 
+### Keyboard order in a section with an "Add" button
+
+Enter in a dropdown moves to the next focusable element **in page order**. A section whose
+header holds the "Add" button is built with `form_section(…, actions_last=True)`: the header
+comes after the fields in the page and is only shown above them, so Enter/Tab lead to Add.
+
+### Clearing finer place levels
+
+Replacing or clearing a filled country, stateProvince or county empties the finer
+administrative levels. Filling in an empty one does not, and the locality is never touched:
+it is typed by hand (`_level_changed` in `collecting_event_form.py`).
+
 ### Help mode (`dwc_help.py`)
 
 Works like the help of TaxonWorks: the "?" in the header (or Alt+Shift+/, also inside a
@@ -1412,7 +1424,8 @@ visible labels, so **a new or renamed one needs a line in the matching dict**:
 
 The Darwin Core texts are the standard's own (CC BY 4.0), stored in
 `app/static/dwc_terms.json` and built by `scripts/build_dwc_terms.py`, so they work offline.
-What is not Darwin Core (admin. region, Collection) gets no bubble. Bubbles sit on a corner or
+Open choice lists are cut out of the shade too; the "?" button is not while a dialog covers
+it (the click would close the dialog). What is not Darwin Core (admin. region, Collection) gets no bubble. Bubbles sit on a corner or
 beside a row, never on the text.
 
 ### Specimen map

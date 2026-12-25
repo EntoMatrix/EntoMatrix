@@ -214,6 +214,28 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     expect(page.get_by_text("Not supplied: stateProvince.")).to_be_visible()
 
 
+def test_only_a_replaced_level_clears_the_finer_ones_and_never_the_locality(form_page):
+    page = form_page
+
+    def pick(label, name):
+        page.get_by_label(label, exact=True).click()
+        page.keyboard.type(name)
+        page.locator(".pf-item:visible", has_text=name).first.click()
+
+    def shows(text):
+        page.get_by_role("button", name="show").click()
+        expect(page.get_by_text(text, exact=True)).to_be_visible()
+
+    page.get_by_label("locality", exact=True).fill("my oak")
+    page.get_by_label("municipality", exact=True).fill("Opi")
+    pick("county", "Aquila")
+    pick("stateProvince", "Abruzzo")
+    pick("country", "Italy")                 # coarsest last: nothing entered is lost
+    shows("Italy|Abruzzo|-|Aquila|Opi|-|my oak")
+    page.locator(".custom-dropdown-field", has_text="Italy").locator(".pf-clear-btn").click()
+    shows("-|-|-|-|-|-|my oak")
+
+
 def test_a_late_lookup_never_lands_in_a_place_filled_meanwhile(form_page):
     page = form_page
     page.get_by_label("latitude").fill("4.0")
