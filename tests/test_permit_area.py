@@ -139,3 +139,19 @@ def test_a_polygon_collected_with_a_label_point(tmp_path):
     both = GeometryCollection([SQUARE, Point(11.1, 47.05)])
     info = pa.from_file(_file(tmp_path, [both], 4326, "c.geojson").read_bytes(), "c.geojson")
     assert _same_place(info) and "1 other object" in info.summary
+
+
+def test_a_border_on_180_and_the_whole_world_are_fine(tmp_path):
+    import shapely
+    info = pa.from_wkt("SRID=3832;" + shapely.to_wkt(shapely.transform(
+        box(170, -20, 180, -10), lambda c: pa._xy(pa.Transformer.from_crs(4326, 3832, always_xy=True), c))))
+    assert shapely.from_wkt(info.wkt).bounds == pytest.approx((170, -20, 180, -10), abs=1e-5)
+    edge = 20037508.342789244
+    world = pa.from_file(_file(tmp_path, [box(-edge, -1e7, edge, 1e7)], 3857, "w.gpkg").read_bytes(), "w.gpkg")
+    west, _, east, _ = shapely.from_wkt(world.wkt).bounds
+    assert (west, east) == pytest.approx((-180, 180), abs=1e-5)
+
+
+def test_coordinates_that_do_not_fit_the_system():
+    with pytest.raises(pa.AreaError, match="do not fit|not longitude"):
+        pa.from_wkt("SRID=25832;POLYGON((1e30 1e30, 2e30 1e30, 2e30 2e30, 1e30 1e30))")

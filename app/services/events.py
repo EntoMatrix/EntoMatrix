@@ -341,6 +341,7 @@ def event_form_snapshot(session: Session, event_id: int) -> dict | None:
         "field_number":                     ev.field_number,
         "verbatim_label":                   ev.verbatim_label,
         "recorded_by": ev.recorded_by,
+        "collectors": [p.full_name for p in ev.collectors],
     }
 
 

@@ -147,3 +147,10 @@ def test_merging_leaves_no_gap_between_the_collectors(session):
     persons.merge_persons(session, ids["Keep"], ids["Absorb"])
     assert events.get_or_create_exact_event(
         session, locality="Gap", **persons.recorded_by_ids(session, "Keep | Zoe")) == (ev, False)
+
+
+def test_names_with_an_empty_part_are_known_too(session):
+    for name in ("Smith |", "A || B"):
+        old = persons.create_person(session, full_name=name, confidential=True)
+        assert persons.resolve_people(session, name) == [old]
+    assert persons.split_people(session, " | X | ") == ["X"]

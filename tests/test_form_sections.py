@@ -39,6 +39,7 @@ async def _nothing(term):
     return []
 taxon_search.tw_svc.search_taxon_names = _nothing        # no network
 factory = sessionmaker(create_engine(sys.argv[2]))
+from app.models import Person
 
 @ui.page('/')
 def page():
@@ -62,6 +63,18 @@ def page():
         ui.button('lock', on_click=lambda: people['set_readonly'](True))
         ui.button('people?', on_click=lambda: who.set_text(str(people['get_value']())))
         who = ui.label().props('id=who')
+        def save_people():
+            with factory() as s, s.begin():
+                ids = people['commit'](s)
+                saved.set_text(json.dumps([s.get(Person, i).full_name for i in ids]))
+        def load_stored():
+            with factory() as s, s.begin():
+                for name in ('Old | Entry', 'Old', 'Entry'):
+                    s.add(Person(full_name=name, created_at='x', updated_at='x'))
+            people['set_value'](None, ['Old', 'Entry'])
+        ui.button('save people', on_click=save_people)
+        ui.button('load stored', on_click=load_stored)
+        saved = ui.label().props('id=saved')
     out = ui.label().props('id=out')
     with ui.dialog() as dlg, ui.card():
         ui.label('A window')
@@ -350,3 +363,13 @@ def test_loaded_people_can_be_locked(page):
     expect(box.locator(".pf-clear-btn:visible")).to_have_count(0)
     expect(box.get_by_role("button", name="Add another person")).to_be_hidden()
     expect(box.get_by_text("add Bob Two")).to_be_visible()
+
+
+def test_two_people_in_one_field_and_stored_people_stay_two(page):
+    page.locator("#people").get_by_label("recordedBy", exact=True).fill("Eve Three | Kim Four")
+    page.locator(".pf-item--new:visible").click()
+    page.get_by_role("button", name="save people").click()
+    expect(page.locator("#saved")).to_have_text('["Eve Three", "Kim Four"]')
+    page.get_by_role("button", name="load stored").click()      # an old entry "Old | Entry" exists
+    page.get_by_role("button", name="save people").click()
+    expect(page.locator("#saved")).to_have_text('["Old", "Entry"]')

@@ -144,6 +144,11 @@ def confidential_count(session: Session, permit_id: int) -> int:
                if e.group != permits.EXCLUDED)
 
 
+def confidential_people(session: Session, permit_id: int) -> int:
+    permit = session.get(Permit, permit_id)
+    return sum(bool(p.person.confidential) for p in permit.people) if permit else 0
+
+
 def _load(session: Session, permit_id: int):
     permit = session.get(Permit, permit_id)
     if permit is None:

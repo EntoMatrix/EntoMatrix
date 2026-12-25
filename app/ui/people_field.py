@@ -84,20 +84,25 @@ def build_people_field(session_factory, label: str, *, used_in, further_label: s
     def get_value() -> str | None:
         return PEOPLE_SEPARATOR.join(_names()) or None
 
-    def set_value(value: str | None) -> None:
+    def set_value(value: str | None, names: list[str] | None = None) -> None:
+        """``names``: the people one by one, for a stored list; the text alone cannot tell the
+        persons "A" and "B" from one old entry "A | B"."""
         for entry in further:
             entry["row"].delete()
         further.clear()
-        with session_factory() as s:
-            names = persons_svc.split_people(s, value)
+        if names is None:
+            with session_factory() as s:
+                names = persons_svc.split_people(s, value)
         first["set_value"](names[0] if names else None)
         for name in names[1:]:
             _add(name)
         _refresh_button()
 
     def commit(session) -> list[int]:
-        # Field by field, never through the joined text: a name can have a "|" in it.
-        return [persons_svc.get_or_create_person(session, full_name=n).id for n in _names()]
+        # Field by field, never through the joined text: a known name can have a "|" in it.
+        # Two people typed into one field are still two people.
+        return list(dict.fromkeys(
+            p.id for n in _names() for p in persons_svc.resolve_people(session, n)))
 
     def refresh() -> None:
         for f in [first, *(x["field"] for x in further)]:

@@ -300,7 +300,8 @@ def reload_config() -> AppConfig:
     """
     global _instance
     loaded = _load()
-    if load_problem is None or _instance is None:   # unreadable: keep what was read before
+    # Unreadable or gone: keep what was read before, or the next Save would write defaults.
+    if _instance is None or (load_problem is None and _CONFIG_PATH.exists()):
         _instance = loaded
     return _instance
 

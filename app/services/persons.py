@@ -84,9 +84,17 @@ def split_people(session: Session, value: str | None) -> list[str]:
 
     A known person whose own name has a "|" in it stays whole, also beside others: splitting
     an entry the user already has would leave its confidential flag behind."""
-    parts = [p for p in (p.strip() for p in (value or "").split("|")) if p]
-    with_bar = {tuple(p.strip() for p in name.split("|")): name for name in session.scalars(
-        select(Person.full_name).where(Person.full_name.contains("|")))} if len(parts) > 1 else {}
+    def pieces(text: str) -> tuple[str, ...]:
+        return tuple(p for p in (p.strip() for p in text.split("|")) if p)
+
+    value = (value or "").strip()
+    if "|" not in value:
+        return [value] if value else []
+    if session.query(Person).filter_by(full_name=value).first():
+        return [value]
+    parts = pieces(value)
+    with_bar = {pieces(name): name for name in session.scalars(
+        select(Person.full_name).where(Person.full_name.contains("|")))}
     names, i = [], 0
     while i < len(parts):
         length = next((n for n in range(len(parts) - i, 1, -1)

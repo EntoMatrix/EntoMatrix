@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 import shapely
 from pyproj import CRS, Geod, Transformer
 from shapely.geometry import MultiPolygon, Point, Polygon
@@ -106,14 +107,26 @@ def _pieces(geom: BaseGeometry | None) -> list[BaseGeometry]:
     return [p for g in geom.geoms for p in _pieces(g)] if hasattr(geom, "geoms") else [geom]
 
 
-def _refuse_across_180(polygon: Polygon, name: str) -> None:
-    """Converting goes corner by corner, so an area across the 180° meridian turns into a band
-    around the rest of the world. Its longitudes jump from one corner to the next."""
+def _at_180(polygon: Polygon, name: str) -> Polygon:
+    """A converted polygon, checked at the 180° meridian. Converting goes corner by corner, so an
+    area across it turns into a band around the rest of the world: its longitudes jump from one
+    corner to the next. A border exactly on it is fine, but may come out as 180 or -180."""
+    lons = shapely.get_coordinates(polygon)[:, 0]
+    if not np.isfinite(lons).all():
+        raise AreaError(f"{name}: the coordinates do not fit the coordinate system given.")
+    edge = np.abs(lons) > 180 - 1e-6
+    inner = lons[~edge]
+    if edge.any() and len(inner) and ((inner > 0).all() or (inner < 0).all()):
+        side = math.copysign(180, inner[0])
+        return shapely.transform(polygon, lambda c: np.column_stack(
+            [np.where(np.abs(c[:, 0]) > 180 - 1e-6, side, c[:, 0]), c[:, 1]]))
     for ring in (polygon.exterior, *polygon.interiors):
-        lons = [c[0] for c in ring.coords]
-        if any(abs(b - a) > 180 for a, b in zip(lons, lons[1:])):
-            raise AreaError(f"{name}: the area crosses the 180° meridian. Cut it there into two "
-                            "polygons and export it in WGS 84.")
+        ring_lons = [c[0] for c in ring.coords]
+        if any(abs(b - a) > 180 and min(abs(a), abs(b)) < 180 - 1e-6     # not the whole world
+               for a, b in zip(ring_lons, ring_lons[1:])):
+            raise AreaError(f"{name}: the area crosses the 180° meridian (or has a side longer than "
+                            "half the world). Cut it there into two polygons and export it in WGS 84.")
+    return polygon
 
 
 def _finish(geoms: list[BaseGeometry], name: str, *, converted: bool) -> AreaInfo:
@@ -121,7 +134,7 @@ def _finish(geoms: list[BaseGeometry], name: str, *, converted: bool) -> AreaInf
     for piece in (p for g in geoms for p in _pieces(g)):
         if isinstance(piece, Polygon):
             if converted:
-                _refuse_across_180(piece, name)
+                piece = _at_180(piece, name)
             parts.append(piece if piece.is_valid else shapely.make_valid(piece))
         else:
             others += 1

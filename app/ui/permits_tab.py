@@ -421,6 +421,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
     def _report_dialog(v: svc.PermitView) -> None:
         with session_factory() as s:
             hidden = permit_report.confidential_count(s, v.conditions.id)
+            holders = permit_report.confidential_people(s, v.conditions.id)
         with ui.dialog() as dlg, ui.card().style("width:560px; max-width:95vw"):
             ui.label("Export report").classes("section-label")
             with ui.element("div").classes("ce-form"):
@@ -436,8 +437,12 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
                 _, body = form_section("Confidential", "visibility_off")
                 with body:
                     conf = ui.checkbox("Include confidential specimens", value=False).props("dense")
-                    conf.set_enabled(bool(hidden))
+                    conf.set_enabled(bool(hidden or holders))
                     ui.label().classes("text-sm").bind_text_from(conf, "value", lambda on: (
+                        (f"No confidential specimens, but {holders} confidential "
+                         f"{'person' if holders == 1 else 'people'} of the permit "
+                         + ("will be named." if on else "not named. The report says so."))
+                        if holders and not hidden else
                         "No confidential specimens here." if not hidden else
                         f"{_many(hidden, 'confidential record')} will be in the file, with place "
                         "and collector." if on else

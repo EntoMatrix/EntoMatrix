@@ -500,6 +500,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     "field_number":                     ev.field_number,
                     "verbatim_label":                   ev.verbatim_label,
                     "recorded_by": ev.recorded_by,
+                    "collectors": [p.full_name for p in ev.collectors],
                     "confidential": ev.confidential,
                 }
                 preview = format_event_preview_html(ev)

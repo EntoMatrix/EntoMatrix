@@ -41,6 +41,7 @@ from app.ui.filled_mark import filled_mark
 from app.ui.form_section import form_section, text_field
 from app.ui.map_picker import build_map_picker
 from app.services.persons import USED_AS_RECORDED_BY
+from app.models.collecting_event import PEOPLE_SEPARATOR
 from app.ui.people_field import build_people_field
 from app.ui.vocab_field import build_vocab_field
 from app.ui.date_input import attach_date_validation
@@ -678,7 +679,10 @@ def build_collecting_event_form(
         state_in.set_value(_s(snapshot.get("state_province")) or None,
                            snapshot.get("state_province_iso"))
         conf_chk.value = bool(snapshot.get("confidential"))
-        recby_state["set_value"](snapshot.get("recorded_by") or None)
+        text, names = snapshot.get("recorded_by") or None, snapshot.get("collectors")
+        # Only while it still says the same as the text, which some callers change.
+        recby_state["set_value"](
+            text, names if names and PEOPLE_SEPARATOR.join(names) == text else None)
         habitat_field["set_value"](snapshot.get("habitat") or None)
         protocol_field["set_value"](snapshot.get("sampling_protocol") or None)
         _st["populating"] = False

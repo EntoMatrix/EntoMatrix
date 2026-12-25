@@ -104,4 +104,5 @@ def test_confidential_people_are_not_named(session, permit):
     def people(**kw):
         return dict(r[:2] for r in _sheets(session, permit, **kw)[1]["Overview"])["people"]
     assert people() == "Ann Holder | (1 confidential, not named)"
+    assert permit_report.confidential_people(session, permit.id) == 1
     assert people(include_confidential=True) == "Ann Holder | Con Fidential"

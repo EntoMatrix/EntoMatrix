@@ -46,3 +46,18 @@ def test_saving_keeps_a_copy_of_an_unreadable_file(path):
     assert config.reload_config().theme == "auto" and config.load_problem is None
     config.save_config(config.get_config())
     assert len(list(path.parent.iterdir())) == 2
+"""config.json gone or broken while the app runs: the settings read before stay in use."""
+import app.config as config
+
+
+def test_a_missing_or_broken_file_does_not_reset_the_settings(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config, "_CONFIG_PATH", path)
+    monkeypatch.setattr(config, "_instance", None)
+    monkeypatch.setattr(config, "load_problem", None)
+    path.write_text('{"tw_token": "t"}')
+    assert config.reload_config().tw_token == "t"
+    path.write_text("{ broken")
+    assert config.reload_config().tw_token == "t" and config.load_problem
+    path.unlink()
+    assert config.reload_config().tw_token == "t"

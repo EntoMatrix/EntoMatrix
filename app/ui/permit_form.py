@@ -46,7 +46,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             "title", "type", "reference_number", "issued_by", "date_from", "date_to", "remarks")}
         mode = [p.mode if p else svc.AUTO]
         area: dict = {"wkt": p.area_wkt, "name": p.area_name} if p and p.area_wkt else {}
-        people_text = " | ".join(x.person.full_name for x in p.people) if p else ""
+        people_names = [x.person.full_name for x in p.people] if p else []
         taxa = [(t.kind, t.taxon_id, format_scientific_name(t.taxon) if t.taxon else "", t.maximum)
                 for t in p.taxa] if p else []
         documents = [{"id": d.id, "name": d.media.original_filename or d.media.relative_path}
@@ -194,7 +194,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             with body:
                 people = build_people_field(session_factory, "person", further_label="or this person",
                                             used_in=USED_AS_RECORDED_BY)
-                people["set_value"](people_text or None)
+                people["set_value"](None, people_names)
 
         with ui.element("div").classes("pm-pair"):
             _, area_box = form_section("Area", "map")
