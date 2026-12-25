@@ -1,9 +1,14 @@
+<img width="1280" height="220" alt="banner" src="https://github.com/user-attachments/assets/65a8afb1-a148-4ee0-8c01-e1504c92e6a8" />
+
 # Purpose
 Local database system to capture and edit specimen data for a personal entomological collection.  
 Main goal is close integration with the [weevil project on TaxonWorks](https://catalog.curculionoidea.org), with the aim to export specimen data to TaxonWorks and to track subsequent diversions in the datasets via regular API comparison. This will highlight e.g. cases when I reidentified a specimen in my database to remind me to update on TaxonWorks as well.
 
 Based on python, user interface in an internet browser.
 ## Key features
+
+https://github.com/user-attachments/assets/c37d0907-d8cf-4043-afd7-4f30c9f096d9
+
 Data structure designed around Darwin Core and the [Darwin Core Batch Importer on TaxonWorks](https://docs.taxonworks.org/guide/import.html)
 #### Taxonomy Import
 Search taxon names, import them with synonymy status, authorship and their parent taxa if not already present in the local database.
