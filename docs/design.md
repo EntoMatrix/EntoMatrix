@@ -61,27 +61,31 @@ at module level, so the engine and DB are always ready when config is first acce
 Config is persisted to `data/config.json` (flat JSON, one key per field).
 It survives DB resets, which is intentional.
 
-**Loading screen ("Entering Entomospace", `boot_screen.py`)** comes in two forms built
-from one source:
+**Loading screen ("Entering Entomospace", `boot_screen.py`)** comes in three forms
+built from one source:
 
 - **Splash** — `run.py` writes `data/splash.html` and opens it as a local file *first*,
   before NiceGUI or the service layer load (those imports stay light:
-  `app/services/__init__.py` re-exports lazily). It needs no server: it rains
-  while it loads the app's image `/static/beetle_white.png` every 100 ms. Once that
-  answers, it switches to the app with `#tp-boot=<start ms>-<usual ms>-<1 if the app had to
-  start>`; the rain goes on. After 60 s without an answer it says the app did not
-  start (and keeps checking). A file cannot read browser storage, so the theme comes from
-  `config.theme`, which the page copies from `localStorage` on every load and toggle.
+  `app/services/__init__.py` re-exports lazily). It needs no server: it rains while it loads
+  the image `/static/beetle_white.png` every 100 ms, and once that answers it changes to the
+  start page with `#tp-boot=<start ms>-<usual ms>-<1 if the app had to start>`. A file cannot
+  read browser storage, so the theme comes from `config.theme`, which the page copies from
+  `localStorage` on every load and toggle.
   Even when the server is already running the window opens on the splash, because a
   Chromium app window keeps the taskbar identity of the address it opened with, and the
   app-menu entry's `StartupWMClass` names the splash's (`launcher.app_window_id`, measured).
   If the splash cannot be written, or a local file might open in a text editor instead of a
   browser (`launcher.opens_local_files`), `run.py` waits for the port and opens the app directly.
-- **Overlay** — `index()` adds the same screen before NiceGUI's `#app`. Arriving from the
-  splash it carries on the same rain (and strips the marker from the address), waits until
-  `#app` has drawn its layout, then a curtain of weevils falls out of the rain and uncovers the
-  app softly (about 1 s; the app can be used meanwhile). Opened without the marker (a reload)
-  it starts its own rain.
+- **Start page** (`/start`, `start_document`) — small, and there almost at once: while the app
+  loads, `app/services/early_server.py` (standard library only) serves it on the app's port and
+  answers everything else with 503; `run.py` stops it just before `ui.run`. The page rains on,
+  asks for the app (`/?raining=1`: `index()` without the overlay) until it answers, and writes
+  that page into its own document (`document.open`) under the rain. Then, once `#app` has drawn
+  its layout, a curtain of weevils falls out of the rain and uncovers the app softly (about 1 s;
+  the app can be used meanwhile). After 60 s without the app it says so (and keeps asking).
+  If anything goes wrong it opens `/` the ordinary way.
+- **Overlay** — the same screen before NiceGUI's `#app` when `/` is opened without the start
+  page (a reload); it starts its own rain.
 - **Timing:** the rain lasts as long as the loading, with no minimum. The badge is the app icon
   as a drawing (`weevil_front.svg`, traced from `collection_icon.png`) in the rain's green, and
   its rim is a ring that closes meanwhile. The ring runs against the usual time: the median of
@@ -99,25 +103,28 @@ from one source:
   determinations of specimens, no host plants). The splash cannot read the database, so the
   page keeps them in `data/start_names.json` on every load. On the first start, and topping up
   a collection with fewer than 12 genera, the built-in weevil genera rain.
-- **Why the switch is not seen:** the rain (`app/static/boot_rain.js`) is worked out from the
-  clock and a seed (the start time), never from the frame before. The overlay draws the picture
-  the splash showed when the browser gave it up (the navigation's `responseStart`), pauses there
-  and picks up speed again. So both must rain the same names: `index()` uses the file the splash
-  read, then updates it. Nothing in the first frame may load later: letters are outlines
-  (`rain_letters.json`, `scripts/build_rain_letters.py`; a web font came a moment late), badge
-  and weevils inline SVG paths, the title a system font with pinned size and line height
-  (Quasar's page styles shifted the card ~2 px).
-- **Why it does not stutter:** setting up the ~1 MB page blocks the browser for long stretches.
-  In the overlay rain, ring and curtain are therefore drawn by a worker (`OffscreenCanvas`),
-  from the same source; without that support the page draws them itself. A worker's canvas
-  cannot appear for the first time while the page is blocked, so `_HOLD` stops the reading of
-  the page until it is there (~0.1 s, at most 0.3 s). Filmed frame by frame in Chromium with a
-  1500-row test page: before, 5 frames in ~0.7 s and no rain; now one pause of ~0.12 s and rain
-  throughout. Dead ends: a still picture at the switch (looks clunky); removing the first canvas
+- **Why it is smooth:** a change of page stops everything until the new page has drawn
+  something (60 to 90 ms even for the small one, far more for the app's ~1 MB). So there is
+  only one, right after the window opens, and none while it rains. The rain
+  (`app/static/boot_rain.js`) is worked out from the clock and a seed (the start time), never
+  from the frame before, so every page and worker draws the same picture at the same moment.
+  For that all must rain the same names: `index()` updates the file only after they were read.
+  Nothing in the first frame may load later: letters are outlines (`rain_letters.json`,
+  `scripts/build_rain_letters.py`; a web font came a moment late), badge and weevils inline SVG
+  paths, the title a system font with pinned size and line height.
+- **While the app is set up** the page is blocked for long stretches (0.6 s with 3500 rows).
+  Rain, ring and curtain are therefore drawn by a worker (`OffscreenCanvas`), from the same
+  source; without that support the page draws them itself. A worker's canvas cannot appear for
+  the first time while the page is blocked, so the overlay's `_HOLD` stops the reading of the
+  page until it is there (~0.1 s, at most 0.3 s).
+- **Measured** in Chromium, filmed frame by frame while logging what the page does: once the
+  rain runs, the longest time without a new picture is ~34 ms (one missed) up to the end of the
+  curtain. Dead ends: a still picture at the change of page (clunky); changing to the app's page
+  in mid-rain and carrying on from the clock (still a visible jolt); removing the first canvas
   before the worker's was on the screen (the app flashes through); holding with `blob:` scripts
   (no pause between them, so the page is blocked all the time).
 
-Both use the app's tokens (`theme_tokens.CSS`, shared with `main.py`) and weevil icons,
+All use the app's tokens (`theme_tokens.CSS`, shared with `main.py`) and weevil icons,
 and stand still under "reduce motion" (then the overlay fades instead of the curtain).
 
 ### Data directory

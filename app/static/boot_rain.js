@@ -12,7 +12,7 @@ function tpRing(t) {
 }
 
 // o: names, letters, weevil, rim (paths), colours [rain, bright], ground, ringColour, seed,
-//    clock (seconds of rain so far), start (ms), usual (ms), still, ring, plus the size
+//    start and usual (ms), still, ring, plus the size
 //    {W, H, dpr, zone}. Draws the first frame before it returns.
 function tpRain(o, canvas, ringCanvas, done) {
   const CELL = 26, BIT = 17;       // width of a column = size of a weevil; height of a digit
@@ -23,7 +23,11 @@ function tpRain(o, canvas, ringCanvas, done) {
   const ctx = canvas.getContext('2d'), rtx = ringCanvas && ringCanvas.getContext('2d');
   const weevil = new Path2D(o.weevil), rim = new Path2D(o.rim), RIM = 860.43;
   let W, H, dpr, zone, columns = [], store = new Map(), running = true;
-  let clock = o.clock, speed = o.still ? 0 : o.speed, closed = o.ring, opened = 0, last = 0;
+  let clock = 0, closed = o.ring, opened = 0, last = 0;
+  // Seconds of rain so far, by the computer's clock: the same on every page and in a worker.
+  function tick() {
+    clock = o.still ? 3 : (performance.timeOrigin + performance.now() - o.start) / 1000;
+  }
 
   function random(a, b) {          // a repeatable row of random numbers (mulberry32)
     let s = (o.seed ^ Math.imul(a + 1, 0x9E3779B1) ^ Math.imul(b + 1, 0x85EBCA6B)) >>> 0;
@@ -213,15 +217,13 @@ function tpRain(o, canvas, ringCanvas, done) {
   function frame(now) {
     if (!running) return;
     const dt = last ? Math.min(.1, (now - last) / 1000) : 0; last = now;
-    speed += (1 - speed) * (1 - Math.exp(-dt * 9));
-    if (!o.still) clock += dt * speed;
+    tick();
     const goal = opened ? 1.02 : tpRing((Date.now() - o.start) / o.usual);
     closed = Math.min(1, Math.max(closed, closed + (goal - closed) * (1 - Math.exp(-dt * (opened ? 14 : 8)))));
     if (!draw(now)) { running = false; done(); return; }
     requestAnimationFrame(frame);
   }
-  size(o);
-  if (ringCanvas) requestAnimationFrame(frame);        // without it: only the first frame
+  tick(); size(o); requestAnimationFrame(frame);
   return {
     size: size,
     open: function () { opened = performance.now(); },

@@ -50,10 +50,8 @@ import app.ui.boot_screen as _boot_screen
 _APP_URL = _boot_screen.APP_URL
 
 def _already_serving() -> bool:
-    import socket
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", 8080)) == 0
+    from app.services.early_server import app_is_serving
+    return app_is_serving(8080)
 
 # Open the window FIRST, before anything slow loads (NiceGUI alone takes ~0.5 s to
 # import, the service layer and start-up checks more): the "Entering Entomospace"
@@ -101,6 +99,14 @@ if not _cli.no_browser and not _launcher.wait_for_turn(
     if not _splash_opened:
         _launcher.open_ui(_APP_URL, _launch_cfg.launch_mode)
     raise SystemExit(0)
+
+# This process starts the app. Until it can serve, a tiny server shows the start screen on its
+# port, so the splash changes to it at once and the app can be put under the running rain.
+_early = None
+if _splash_opened:
+    import app.services.early_server as _early_server
+    _early = _early_server.start(8080, _boot_screen.START_PATH, _boot_screen.start_document(
+        _boot_screen.read_names(_early_config.start_names_path())))
 
 # Alias NiceGUI's `app`: a later `import app.ui.main` binds the name `app` to our
 # own top-level package, which would shadow this and break `app.on_startup` below.
@@ -187,6 +193,8 @@ if _cli.auto_shutdown:
 
     _auto_shutdown.register(ng_app)
 
+if _early is not None:
+    _early_server.stop(_early)      # the port is the app's from here on
 ui.run(
     host="127.0.0.1",   # localhost only — not exposed on the network
     title="Collection",

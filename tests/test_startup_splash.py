@@ -202,3 +202,15 @@ def test_the_page_is_held_with_a_file_the_server_has():
     assert "/static/boot_hold.js?" in boot_screen.overlay_html()
     assert "/static/boot_hold.js?" not in boot_screen.splash_document("dark")
     assert (REPO / "app" / "static" / "boot_hold.js").is_file()
+
+
+def test_the_splash_changes_to_the_small_start_page():
+    """The app is then put under the rain, without another change of page."""
+    splash = boot_screen.splash_document("dark")
+    assert '"startUrl": "http://127.0.0.1:8080/start"' in splash
+    start = boot_screen.start_document(["Carabus"])
+    assert '"mode": "start"' in start and f'"appPath": "{boot_screen.APP_PATH}"' in start
+    # Its styles travel with the screen: the app's page replaces everything else.
+    assert start.index('<div id="tp-boot"') < start.index(theme_tokens.CSS)
+    main_src = (REPO / "app" / "ui" / "main.py").read_text(encoding="utf-8")
+    assert "def index(raining: bool = False)" in main_src and "if not raining:" in main_src

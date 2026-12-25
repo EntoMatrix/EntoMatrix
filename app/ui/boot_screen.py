@@ -1,25 +1,27 @@
-"""Start-up screen ("Entering Entomospace"), in two forms built from one source.
+"""Start-up screen ("Entering Entomospace"), in three forms built from one source.
 
 1. **The splash** (`splash_document`): a stand-alone HTML file the launcher writes to
    `data/splash.html` and opens *before* the server is even importing NiceGUI, so a window
    shows at once instead of a blank tab or "connection refused". It is a local file, so it
    needs no server. Weevils rain down the window, each writing genus names, while it checks
    every 100 ms whether the app answers (by loading one of its images). Once it does, it
-   switches to the app; the rain goes on.
-2. **The overlay** (`overlay_html`): the same screen inside the app page, placed before NiceGUI's
-   `#app` mount point. Arriving from the splash it carries on the same rain, waits until
-   the app has drawn its layout, then lets a curtain of weevils fall that uncovers the app.
+   changes to the start page.
+2. **The start page** (`start_document`, at `/start`): small, so it draws at once, and there from
+   the beginning, because `app/services/early_server.py` serves it while the app still loads. It
+   carries on the rain, fetches the app's page and writes it into its own document under the
+   rain; once the app has drawn its layout, a curtain of weevils falls that uncovers it.
+3. **The overlay** (`overlay_html`): the same screen inside the app's page, for opening it
+   without the start page (a reload).
 
-Why the switch is not seen: the rain (`app/static/boot_rain.js`) is worked out from the clock
-and a seed, not from the frame before. The splash hands over its start time in the address
-(`#tp-boot=<start ms>-<usual ms>-<1 if the app had to start>`, stripped at once), and the
-overlay draws the same rain at the point where the browser gave up the splash. Everything in
-that first frame is written into the page (letters and weevils as outlines, no font or image),
-because whatever loads later blinks.
-
-Why it does not stutter: setting up the app's ~1 MB page keeps the browser busy for long
-stretches. The overlay's rain, ring and curtain are drawn by a worker, which that does not
-stop. A browser that cannot do this draws them on the page itself.
+Why it does not stutter: changing the page stops the rain until the new page has drawn
+something, so the only change is right after the window opens. The rain
+(`app/static/boot_rain.js`) is worked out from the clock and a seed, not from the frame before,
+so all pages draw the same rain. The splash hands over its start time in the address
+(`#tp-boot=<start ms>-<usual ms>-<1 if the app had to start>`, stripped at once). Everything in
+the first frame is written into the page (letters and weevils as outlines, no font or image),
+because whatever loads later blinks. And setting up the app's ~1 MB page keeps the browser busy
+for long stretches, so rain, ring and curtain are drawn by a worker, which that does not stop. A
+browser that cannot do this draws them on the page itself.
 
 The rain lasts as long as the loading, with no minimum. The badge's rim is a ring that closes
 meanwhile: it runs against the usual time (the median of the last five starts, `remember_time`;
@@ -51,6 +53,11 @@ from app.ui import theme_tokens
 # server listens, without building a page.
 APP_URL = "http://127.0.0.1:8080/"
 PROBE_URL = APP_URL + "static/beetle_white.png"
+
+# The small page the splash switches to (`start_document`), and where that gets the app from:
+# the app's page without the overlay, because the rain is there already.
+START_PATH = "/start"
+APP_PATH = "/?raining=1"
 
 # After this long without an answer the splash says so (and keeps checking). Matches
 # run.py's own deadline for the server to start listening.
@@ -142,19 +149,16 @@ _STYLE = """
 """
 
 # The first script runs before the badge exists: arriving from the splash, the ring must
-# stand where it stood there in the very first frame. `changed` is the moment the browser gave
-# up the splash (the app's answer began to arrive), so what the splash last showed.
+# stand where it stood there in the very first frame.
 _MARKUP = """
 <script>
 __RAIN__
 window.tpBoot = (function () {
   const m = /^#tp-boot=(\\d+)-(\\d+)-([01])$/.exec(location.hash);
   if (!m || Date.now() - Number(m[1]) > 10 * 60 * 1000) return null;
-  const nav = performance.getEntriesByType('navigation')[0];
-  const b = { start: Number(m[1]), usual: Number(m[2]), cold: m[3] === '1',
-              changed: performance.timeOrigin + (nav ? nav.responseStart : 0) };
+  const b = { start: Number(m[1]), usual: Number(m[2]), cold: m[3] === '1' };
   document.documentElement.style.setProperty('--tp-boot-p',
-    tpRing((b.changed - b.start) / b.usual));
+    tpRing((Date.now() - b.start) / b.usual));
   return b;
 })();
 </script>
@@ -178,7 +182,7 @@ _ENGINE = """
   const O = __OPTIONS__;
   const root = document.getElementById('tp-boot');
   if (!root) return;
-  const from = O.mode === 'overlay' ? window.tpBoot : null;      // arrived from the splash
+  const from = O.mode === 'splash' ? null : window.tpBoot;       // arrived from the splash
   if (location.hash.startsWith('#tp-boot='))
     history.replaceState(null, '', location.pathname + location.search);
 
@@ -194,7 +198,6 @@ _ENGINE = """
   const card = root.querySelector('.tp-boot-card'), badge = root.querySelector('.tp-boot-badge');
   const css = getComputedStyle(root);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const elapsed = from ? from.changed - from.start : 0;
   let first = root.querySelector('canvas'), engine = null, worker = null, over = false;
 
   function sizes() {
@@ -211,9 +214,7 @@ _ENGINE = """
               css.getPropertyValue('--tp-boot-bright').trim()],
     ground: css.backgroundColor,
     ringColour: getComputedStyle(root.querySelector('.tp-boot-ring')).stroke,
-    start: start, usual: usual, ring: from ? tpRing(elapsed / usual) : 0,
-    clock: still ? 3 : elapsed / 1000,       // the splash started its rain at `start`
-    speed: from ? 0 : 1 });                  // after the switch it picks up speed again
+    start: start, usual: usual, ring: from ? tpRing((Date.now() - start) / usual) : 0 });
 
   function ringCanvas() { const c = document.createElement('canvas'); badge.append(c); return c; }
   function finish() {
@@ -224,18 +225,20 @@ _ENGINE = """
     document.documentElement.style.removeProperty('--tp-boot-p');
   }
   function resized() {
-    if (worker) worker.postMessage({ size: sizes() }); else engine.size(sizes());
+    if (worker) worker.postMessage({ size: sizes() });
+    if (engine) engine.size(sizes());
   }
   addEventListener('resize', resized);
-  function onThisPage() { engine = tpRain(setup, first, ringCanvas(), finish); }
+  let ownRing;
+  function onThisPage() { ownRing = ringCanvas(); engine = tpRain(setup, first, ownRing, finish); }
 
   if (O.mode === 'splash') {
     onThisPage();
     // Switch to the app as soon as it answers. Loading an image is allowed from a page
     // opened as a file, where reading another address's data is not. The rain goes on until
-    // the browser has the app's page.
+    // the browser has the next page.
     let leaving = false;
-    const probe = setInterval(function () {
+    const look = function () {
       if (Date.now() - start > O.timeoutMs && !root.classList.contains('tp-boot-late')) {
         root.classList.add('tp-boot-late'); resized();   // the rain makes room for the note
       }
@@ -247,17 +250,19 @@ _ENGINE = """
           root.classList.remove('tp-boot-late'); resized();
         }
         // Answered at once: the app was already running, so this start says nothing.
-        location.replace(O.appUrl + '#tp-boot=' + start + '-' + usual + '-'
+        location.replace(O.startUrl + '#tp-boot=' + start + '-' + usual + '-'
           + (Date.now() - start > 500 ? 1 : 0));
       };
       p.src = O.probeUrl + '?' + Date.now();
-    }, 100);
+    };
+    const probe = setInterval(look, 100);
+    look();
     return;
   }
 
-  // Overlay: this page is about to be busy setting up the app, so the rain runs in a worker.
-  // The first frame is drawn here, at once; the worker's canvas covers it once it is on the
-  // screen. Until then `onScreen` keeps the browser from setting up the app (see _HOLD).
+  // This page is about to be busy setting up the app, so the rain moves to a worker. This page
+  // draws it at once and until the worker's canvas is on the screen; both draw the same, so
+  // the change is not seen. Until then `onScreen` keeps the browser from setting up the app (see _HOLD).
   let shown; const onScreen = new Promise(function (ok) { shown = ok; });
   window.tpBootOnScreen = onScreen;
   function inWorker() {
@@ -271,21 +276,56 @@ _ENGINE = """
     worker.onmessage = function (m) {
       if (m.data === 'done') { finish(); return; }
       requestAnimationFrame(function () { requestAnimationFrame(function () {
-        first.remove(); shown();
+        engine.stop(); engine = null; first.remove(); ownRing.remove(); shown();
       }); });
     };
     worker.onerror = function (e) {          // then this page draws it itself
       console.warn('start screen worker', e.message);
-      worker.terminate(); worker = null; c.remove(); ring.remove(); onThisPage();
-      shown();
+      worker.terminate(); worker = null; c.remove(); ring.remove(); shown();
     };
     const a = c.transferControlToOffscreen(), b = ring.transferControlToOffscreen();
     worker.postMessage({ setup: setup, canvas: a, ring: b }, [a, b]);
   }
   if (first.transferControlToOffscreen && window.Worker) {
-    tpRain(setup, first, null, null);
-    inWorker();
+    onThisPage(); inWorker();
   } else { onThisPage(); shown(); }
+
+  // The start page: fetch the app and put its page under the rain, in this same document. A
+  // change of page would stop the rain until the new page has drawn something.
+  function putAppUnderneath() {
+    // Not listening, or 503 from early_server.py: the app is still starting. Ask again.
+    const again = function () {
+      if (from) from.cold = true;
+      if (Date.now() - start > O.timeoutMs && !root.classList.contains('tp-boot-late')) {
+        root.classList.add('tp-boot-late'); resized();   // the rain makes room for the note
+      }
+      return new Promise(function (ok) { setTimeout(ok, 100); }).then(ask);
+    };
+    const ask = function () {
+      return fetch(O.appPath, { cache: 'no-store' }).then(function (a) {
+        if (a.status === 503) return again();
+        if (!a.ok) throw new Error('HTTP ' + a.status);
+        return a.text();
+      }, again);
+    };
+    const page = ask().then(function (text) {
+      if (root.classList.contains('tp-boot-late')) {
+        root.classList.remove('tp-boot-late'); resized();
+      }
+      return text;
+    });
+    Promise.all([page, onScreen]).then(function (got) {
+      history.replaceState(null, '', '/');
+      document.open();                       // empties the document; timers and worker stay
+      document.write(got[0]);
+      document.documentElement.append(root); // before the browser draws again
+      document.close();
+      addEventListener('resize', resized);   // document.open() took it away
+    }).catch(function (e) {                  // then the ordinary way, with a new page
+      console.warn('start screen', e); location.replace('/');
+    });
+  }
+  if (O.mode === 'start') putAppUnderneath();
 
   // Open once the app has drawn its layout (NiceGUI mounts it into #app). Not a moment
   // later: the rain lasts as long as the loading.
@@ -403,6 +443,26 @@ def remember_time(path: Path, took_ms: int) -> None:
         path.write_text(json.dumps([*read_times(path), int(took_ms)][-5:]), encoding="utf-8")
 
 
+def start_document(genera: Sequence[str] = ()) -> str:
+    """The page the splash switches to: small, so it draws at once. It carries on the rain,
+    fetches the app's page without the overlay (`APP_PATH`) and puts it under the rain."""
+    icon = '<link rel="icon" type="image/png" href="/static/collection_icon.png">'
+    return (
+        '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>Collection</title>\n{icon}\n"
+        # The same choice as main.py's flash prevention.
+        "<script>(function () { const s = localStorage.getItem('tp-theme');"
+        " if (s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)"
+        " document.documentElement.classList.add('dark'); })();</script>\n"
+        "<style>html, body { margin: 0; height: 100%; background: var(--tp-base-background); }"
+        "</style>\n</head>\n<body>\n"
+        + _MARKUP.replace('<canvas></canvas>', f"<style>{theme_tokens.CSS}</style>{_STYLE}<canvas></canvas>", 1)
+        + _script({"mode": "start", "usualMs": 0, "appPath": APP_PATH,
+                   "timeoutMs": SPLASH_TIMEOUT_MS}, genera)
+        + "</body>\n</html>\n")
+
+
 def overlay_html(genera: Sequence[str] = ()) -> str:
     """The overlay inside the app page: theme already set on <html> by main.py's flash-prevention script, tokens from the page's own stylesheet."""
     return _STYLE + _MARKUP + _script({"mode": "overlay", "usualMs": 0}, genera) + _HOLD
@@ -438,7 +498,7 @@ def splash_document(theme: str, genera: Sequence[str] = (),
         "</style>\n"
         + _STYLE
         + "</head>\n<body>\n" + _MARKUP
-        + _script({"mode": "splash", "appUrl": APP_URL,
+        + _script({"mode": "splash", "startUrl": APP_URL.rstrip("/") + START_PATH,
                    "probeUrl": PROBE_URL, "timeoutMs": SPLASH_TIMEOUT_MS,
                    "usualMs": usual_ms}, genera)
         + "</body>\n</html>\n"

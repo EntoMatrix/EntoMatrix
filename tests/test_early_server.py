@@ -1,0 +1,79 @@
+"""The small server that shows the start screen until the app takes over its port."""
+import http.client
+import socket
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from threading import Thread
+
+import pytest
+
+from app.services import early_server
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _get(port, path):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request("GET", path)
+    answer = c.getresponse()
+    return answer.status, answer.read()
+
+
+def test_shows_the_start_page_and_says_not_yet(port):
+    server = early_server.start(port, "/start", "Entering … ü")
+    try:
+        assert _get(port, "/start?x=1") == (200, "Entering … ü".encode())
+        assert _get(port, "/static/beetle_white.png")[0] == 200
+        for path in ("/", "/?raining=1", "/static/../../data/config.json", "/static/dwc_terms.json"):
+            assert _get(port, path)[0] == 503
+        assert not early_server.app_is_serving(port)           # it is not the app
+    finally:
+        early_server.stop(server)
+
+
+def test_the_port_is_free_for_the_app_at_once(port):
+    server = early_server.start(port, "/start", "x")
+    _get(port, "/start")
+    early_server.stop(server)
+    assert not early_server.app_is_serving(port)
+
+    class App(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+    app = HTTPServer(("127.0.0.1", port), App)
+    Thread(target=app.serve_forever, daemon=True).start()
+    try:
+        assert early_server.app_is_serving(port)
+        assert early_server.start(port, "/start", "x") is None  # taken: goes on without
+    finally:
+        app.shutdown()
+        app.server_close()
+    early_server.stop(None)
+
+
+def test_imports_nothing_heavy():
+    code = ("import sys, app.services.early_server;"
+            "print([m for m in ('nicegui', 'sqlalchemy', 'app.services.taxa') if m in sys.modules])")
+    out = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True,
+                         text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
+def test_run_py_hands_the_port_over_last():
+    src = (REPO / "run.py").read_text(encoding="utf-8")
+    assert (src.index("wait_for_turn(") < src.index("_early_server.start(")
+            < src.index("from nicegui import") < src.index("_early_server.stop(")
+            < src.index("\nui.run("))

@@ -15,6 +15,7 @@ import sys
 from app.ui import dwc_help, form_section, ready_button, specimen_map, step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
+from fastapi.responses import HTMLResponse
 
 from app.database import get_engine, get_session_factory
 from app import config as app_config
@@ -66,8 +67,16 @@ with _sf() as _s:
 # Page
 # ---------------------------------------------------------------------------
 
+@app.get(_boot_screen.START_PATH, include_in_schema=False)
+def start_page() -> HTMLResponse:
+    """What the start-up splash switches to; it fetches index() and puts it under its rain."""
+    return HTMLResponse(_boot_screen.start_document(_boot_screen.read_names(start_names_path())),
+                        headers={"Cache-Control": "no-store"})
+
+
 @ui.page("/", reconnect_timeout=RECONNECT_SECONDS)
-def index():
+def index(raining: bool = False):
+    """The app. *raining*: fetched by the start page, which shows the start screen itself."""
 
     # ── dark mode (Quasar integration) ──────────────────────────────────
     dark_mode = ui.dark_mode()
@@ -689,7 +698,8 @@ def index():
     # ── loading screen while the browser sets up the page ("Entering Entomospace") ──
     # It rains the genera the file held when the splash was written, so both show the same
     # rain; what is in the collection now is kept for the next start.
-    ui.add_body_html(_boot_screen.overlay_html(_boot_screen.read_names(start_names_path())))
+    if not raining:
+        ui.add_body_html(_boot_screen.overlay_html(_boot_screen.read_names(start_names_path())))
     with _sf() as session:
         genera = genera_in_collection(session)
     try:
