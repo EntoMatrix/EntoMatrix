@@ -687,10 +687,11 @@ def index():
     </script>""")
 
     # ── loading screen while the browser sets up the page ("Entering Entomospace") ──
-    # It rains the collection's genera; kept in a file for the splash of the next start.
+    # It rains the genera the file held when the splash was written, so both show the same
+    # rain; what is in the collection now is kept for the next start.
+    ui.add_body_html(_boot_screen.overlay_html(_boot_screen.read_names(start_names_path())))
     with _sf() as session:
         genera = genera_in_collection(session)
-    ui.add_body_html(_boot_screen.overlay_html(genera))
     try:
         _boot_screen.write_names(start_names_path(), genera)
     except OSError as exc:

@@ -54,12 +54,12 @@ def test_overlay_uses_the_server_and_reads_the_handover():
     html = boot_screen.overlay_html()
     assert "__OPTIONS__" not in html and "__BADGE__" not in html
     assert '"mode": "overlay"' in html
-    assert "#tp-boot=(\\d+)-(\\d+)-(\\d+)$" in html                   # what the splash hands over
+    assert "#tp-boot=(\\d+)-(\\d+)-([01])$" in html                   # what the splash hands over
     # The splash hands over in exactly that form.
     assert "'#tp-boot=' + start" in boot_screen.splash_document("auto")
 
 
-def test_switch_happens_on_a_still_picture():
+def test_first_frame_needs_no_loading():
     """Nothing in the first frame may need loading, or it blinks at the switch."""
     for doc in (boot_screen.overlay_html(), boot_screen.splash_document("dark")):
         assert '<div class="tp-boot-badge"><svg' in doc   # inline, not an image
@@ -105,16 +105,18 @@ def test_launcher_imports_are_light():
 
 
 def test_the_collections_own_genera_rain():
-    own = [f"Genus{i:02}" for i in range(boot_screen.MIN_GENERA)]
+    own = ["Genus" + chr(97 + i) for i in range(boot_screen.MIN_GENERA)]
     assert boot_screen.rain_names(own) == own
     few = boot_screen.rain_names(["Carabus", "Curculio"])
     assert few[:2] == ["Carabus", "Curculio"] and few.count("Curculio") == 1
     assert boot_screen.rain_names([]) == list(boot_screen.BUILT_IN_GENERA)   # first start
-    assert '"Genus00"' in boot_screen.splash_document("dark", own)
+    assert '"Genusa"' in boot_screen.splash_document("dark", own)
     assert "Entering Entomospace" in boot_screen.overlay_html(own)
 
 
-def test_a_name_cannot_end_the_script():
+def test_a_name_cannot_end_the_script(monkeypatch):
+    assert "</script><b>" not in boot_screen.rain_names(["</script><b>"])
+    monkeypatch.setattr(boot_screen, "rain_names", list)         # and if one got through
     doc = boot_screen.overlay_html(["</script><b>"])
     assert "</script><b>" not in doc and "\\u003c/script>" in doc
 
@@ -179,3 +181,24 @@ def test_the_ring_stands_still_at_the_switch():
     """The ring's place is set before the badge is in the page, or it would blink empty."""
     html = boot_screen.overlay_html()
     assert html.index("setProperty('--tp-boot-p'") < html.index('class="tp-boot-badge"')
+
+
+def test_the_rain_works_in_a_worker():
+    """Its source is sent to a worker, so it may use nothing of the page around it."""
+    js = (REPO / "app" / "static" / "boot_rain.js").read_text(encoding="utf-8")
+    rain = js[js.index("function tpRain("):]
+    assert "window" not in rain and "Math.random" not in rain
+    assert rain.count("document") == 2                    # only behind the typeof check
+    assert "typeof document === 'undefined'" in rain
+
+
+def test_every_built_in_genus_can_be_written():
+    # A name with a letter that has no outline (here a Cyrillic a) is left out.
+    assert boot_screen.rain_names(["K\u0430rabus"]) == list(boot_screen.BUILT_IN_GENERA)
+    assert {"0", "1"} <= boot_screen._LETTERS.keys()
+
+
+def test_the_page_is_held_with_a_file_the_server_has():
+    assert "/static/boot_hold.js?" in boot_screen.overlay_html()
+    assert "/static/boot_hold.js?" not in boot_screen.splash_document("dark")
+    assert (REPO / "app" / "static" / "boot_hold.js").is_file()
