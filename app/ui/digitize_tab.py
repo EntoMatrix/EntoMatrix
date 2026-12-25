@@ -38,7 +38,7 @@ from app.ui.annotation_panel import (build_annotation_button,
                                      confirm_staged_on_existing_event)
 from app.ui.event_completeness import confirm_incomplete_event
 from app.ui.check_panel import build_check_panel, check_strip
-from app.ui.ready_button import focus_field, ready_note, summary
+from app.ui.ready_button import field_outlines, focus_field, ready_note, summary
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
 import app.services.annotations as ann_svc
@@ -56,6 +56,15 @@ _REUSE_MODES = {
     "locality": ("Reuse locality", "place",
                  "Copy only the place (coordinates, administrative fields, island, locality)",
                  "Search localities…"),
+}
+# validation.missing_event_fields label → the fields it stands for: (key, label on the page)
+_RECOMMENDED_FIELDS = {
+    "Coordinates": (("decimal_latitude", "latitude"), ("decimal_longitude", "longitude")),
+    "Country": (("country", "country"),),
+    "State/province": (("state_province", "stateProvince"),),
+    "Municipality": (("municipality", "municipality"),),
+    "Date": (("event_date", "eventDate"),),
+    "Recorded by": ((None, "recordedBy"),),
 }
 _REUSE_CSS = """<style>
 /* empty, it would still take the card's gap */
@@ -1309,16 +1318,29 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                  else chip.classes(remove="active"))
             back_btn.set_enabled(_step_idx[0] > 0)
 
+        show_outlines = field_outlines(".tp-dig-root")
         _chip_marks: list = [None] * len(_step_chip_els)
 
         def _sync_ready() -> None:
-            """Colour and text of Next and Save, and the marks on the step chips."""
-            if _mode_state["value"] == "mounting":
+            """Colour and text of Next and Save, the outlines of the empty fields and the
+            marks on the step chips."""
+            is_mounting = _mode_state["value"] == "mounting"
+            assoc = _assoc_blocker()
+            blockers = ([assoc] if assoc else []) if is_mounting else _blockers()
+            recommended = _recommended()
+            values = ce["collect_fields"]()
+            show_outlines(
+                [b["field"] for b in blockers if b["field"]],
+                # A reused event is read-only here: nothing to fill in.
+                [] if state["event_id"] is not None else
+                [field for label in recommended for key, field in _RECOMMENDED_FIELDS[label]
+                 if key is None or values.get(key) in (None, "")])
+            if is_mounting:
                 return
-            blockers, recommended = _blockers(), _recommended()
             step = _step_idx[0]
             here = [b for b in blockers if b["step"] == step]
-            show_next_state(next_btn, *summary(here, recommended if step == 2 else []),
+            show_next_state(next_btn, *summary(here, recommended if step == 2 else [],
+                                                in_view=True),
                             any(b["clear"] for b in here))
             show_save_state(save_btn, *summary(blockers, recommended),
                             any(b["clear"] for b in blockers))

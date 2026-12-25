@@ -503,6 +503,10 @@ required rows and Save's refusal, in both layouts (not Mounting, which has its o
   half-filled entries only, never what was already added.
 - **Chips and arrow keys only move**, without adding or checking: they are the way past an
   unfinished step. What was entered stays in its form.
+- **The empty fields are outlined in the same colour**, in Mounting too: red = must be filled
+  in, orange = should be, none = optional or done (`field_outlines`; a new recommended field
+  needs its label in `_RECOMMENDED_FIELDS`). A reused, read-only event has none. Since they are
+  in view on the event step, Next only counts them; Save names them.
 - A step that has been left shows a green tick, an orange ring or a red ring on its chip.
 
 **Arrow keys:** wherever there is a Back/Next pair, ←/→ press those buttons (Controlled

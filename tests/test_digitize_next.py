@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.models import BiologicalRelationship, Repository, Taxon
 from app.services.identifiers import reserve_sequential_codes
+from app.services.validation import missing_event_fields
+from app.ui.digitize_tab import _RECOMMENDED_FIELDS
 from app.ui.ready_button import summary
 
 REPO = Path(__file__).resolve().parents[1]
@@ -121,6 +123,16 @@ def _button(page, name):
 REQUIRED, RECOMMENDED = re.compile("btn-required"), re.compile("btn-recommended")
 
 
+def _outline(page, label):
+    """red / orange / None: the colour of the field's border."""
+    return page.evaluate("""label => {
+        const f = [...document.querySelectorAll('.tp-dig-root input')].find(e =>
+          e.getClientRects().length && [e.ariaLabel, e.placeholder].some(t => t?.startsWith(label)));
+        return {'rgb(198, 40, 40)': 'red', 'rgb(180, 83, 9)': 'orange'}[
+          getComputedStyle(f.closest('.q-field').querySelector('.q-field__control'), ':before')
+            .borderTopColor] || null; }""", label)
+
+
 def test_next_blocks_adds_and_recommends(open_page, server):
     page = open_page("single_card")
     nxt, save = _button(page, "Next"), _button(page, "Save specimen")
@@ -128,6 +140,7 @@ def test_next_blocks_adds_and_recommends(open_page, server):
 
     expect(nxt).to_have_class(REQUIRED)
     expect(note).to_contain_text("Identifier code is missing")
+    assert _outline(page, "identifier") == "red" and _outline(page, "specimens") is None
     nxt.click()
     expect(page.get_by_label("identifier *")).to_be_focused()        # stays, cursor in the field
     page.locator(".tp-step-chip.active").click()
@@ -139,6 +152,7 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     expect(chip.nth(0)).to_have_class(re.compile("step-required"))
 
     expect(note).to_contain_text("Taxon name is missing")
+    assert _outline(page, "Enter genus") == "red" and _outline(page, "qualifier") is None
     nxt.click()
     expect(page.get_by_placeholder("Enter genus")).to_be_focused()
     _pick_taxon(page, "Enter genus")
@@ -148,7 +162,18 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     expect(chip.nth(1)).to_have_class(re.compile("step-ok"))
 
     expect(nxt).to_have_class(RECOMMENDED)
-    expect(note).to_contain_text("Recommended: Coordinates, country")
+    expect(note).to_contain_text("6 recommended fields are empty")
+    for field in ("latitude", "longitude", "country", "stateProvince", "municipality",
+                  "eventDate", "recordedBy"):
+        assert _outline(page, field) == "orange", field
+    assert _outline(page, "locality") is None
+    page.get_by_label("latitude").fill("47.5")
+    page.get_by_label("eventDate", exact=True).fill("2024-05-06")
+    page.get_by_label("eventDate", exact=True).blur()
+    expect(note).to_contain_text("5 recommended fields are empty")
+    assert [_outline(page, f) for f in ("latitude", "longitude", "eventDate")] == [
+        None, "orange", None]
+    page.get_by_label("latitude").fill("")
     nxt.click()                                                      # orange still works
     expect(chip.nth(2)).to_have_class(re.compile("step-recommended"))
 
@@ -206,4 +231,9 @@ def test_what_is_required_comes_first_and_alone():
     assert summary(b[:1], ["Date"]) == ("required", "Identifier code is missing")
     assert summary(b, []) == ("required", "Missing: Identifier code · Taxon name")
     assert summary([], ["Coordinates", "Date"]) == ("recommended", "Recommended: Coordinates, date")
+    assert summary([], ["Date"], in_view=True) == ("recommended", "1 recommended field is empty")
     assert summary([], []) == ("", "")
+
+
+def test_every_recommended_field_can_be_outlined():
+    assert set(_RECOMMENDED_FIELDS) == set(missing_event_fields({}, recorded_by=False))
