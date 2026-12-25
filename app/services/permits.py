@@ -19,8 +19,9 @@ from sqlalchemy.orm import Session
 
 from app.models import (CollectingEvent, CollectingEventCollector, CollectionObject,
                         Permit, PermitDocument, PermitPerson, PermitSpecimen,
-                        PermitTaxon, Taxon, TaxonDetermination)
+                        PermitTaxon, Person, Taxon, TaxonDetermination)
 from app.models.base import _utcnow
+from app.models.collecting_event import PEOPLE_SEPARATOR
 from app.services import batch_ops
 from app.services import media as media_svc
 from app.services import taxa as taxa_svc
@@ -35,6 +36,11 @@ COVERED, CHECK, ADDED, EXCLUDED = "covered", "check", "added", "excluded"
 # an uncertainty is taken as outside, or every such specimen of the world would be "to check".
 NO_UNCERTAINTY_REACH_M = 10_000
 
+
+# Reasons for "to check" that only say something is not there (yet).
+NO_DATE, NO_COLLECTOR = "No collecting date", "No collector"
+NO_COORDINATES, NO_IDENTIFICATION = "No coordinates", "No identification"
+_NOT_ENTERED = (NO_DATE, NO_COLLECTOR, NO_COORDINATES, NO_IDENTIFICATION)
 
 # ── the specimen's side ──────────────────────────────────────────────────────
 
@@ -185,7 +191,7 @@ def _judge_date(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
     if not (c.date_from or c.date_to):
         return IN, ""
     if not f.event_date:
-        return UNSURE, "No collecting date"
+        return UNSURE, NO_DATE
     span = day_span(f.event_date)
     if span is None:
         return UNSURE, f"The date {f.event_date} cannot be read"
@@ -202,7 +208,7 @@ def _judge_people(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
     if not c.people:
         return IN, ""
     if not f.people:
-        return UNSURE, "No collector"
+        return UNSURE, NO_COLLECTOR
     return (IN if f.people & c.people else OUT), ""
 
 
@@ -214,7 +220,7 @@ def _judge_area(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
     if not c.area_wkt:
         return IN, ""
     if f.lat is None or f.lon is None:
-        return UNSURE, "No coordinates"
+        return UNSURE, NO_COORDINATES
     unknown = f.uncertainty_m is None
     reach = NO_UNCERTAINTY_REACH_M if unknown else f.uncertainty_m
     inside, border = area_for(c.area_wkt).border_distance(f.lat, f.lon, reach)
@@ -241,7 +247,7 @@ def _judge_taxa(c: Conditions, f: Facts, tree: TaxonTree) -> tuple[str, str]:
     if not (c.taxa or c.excepted):
         return IN, ""
     if f.taxon_id is None:
-        return UNSURE, "No identification"
+        return UNSURE, NO_IDENTIFICATION
     result, why = IN, ""
     if c.taxa:
         places = [tree.place(f.taxon_id, root) for root in c.taxa]
@@ -397,13 +403,12 @@ def views(session: Session) -> list[PermitView]:
 
 @dataclass(frozen=True)
 class Match:
-    """One permit's answer for a specimen being entered (Digitize)."""
-    permit_id: int
+    """One permit's answer for the specimens being entered (Digitize, Mounting)."""
     title: str
     chosen: bool                        # by the user, in the form
-    state: str                          # IN | UNSURE (a chosen one is always IN)
-    reasons: tuple[str, ...]
-    full: tuple[str, ...]               # "Carabidae 21 of 20", with this specimen
+    covered: int                        # rows
+    reasons: tuple[str, ...]            # to check, or (chosen) what speaks against it
+    full: tuple[str, ...]               # "Carabidae 21 of 20", with these specimens
 
 
 class Checker:
@@ -411,31 +416,50 @@ class Checker:
     a form can ask on every change; make a new one after a save."""
 
     def __init__(self, session: Session):
-        self.permits = [(conditions(p), _decisions(session, p.id)) for p in list_permits(session)]
+        self.permits = [conditions(p) for p in list_permits(session)]
         self.tree = TaxonTree(session) if self.permits else None
         facts = load_facts(session) if self.permits else []
-        self._views = {c.id: view(c, d, facts, self.tree) for c, d in self.permits}
+        self._limits = {c.id: view(c, _decisions(session, c.id), facts, self.tree).limits
+                        for c in self.permits}
 
-    def check(self, f: Facts, chosen=()) -> list[Match]:
+    def knows(self, taxon_id: int | None) -> bool:
+        """False for a name that was added after this checker was made."""
+        return taxon_id is None or not self.permits or taxon_id in self.tree.name
+
+    def check(self, rows: list[Facts], chosen=()) -> list[Match]:
+        """What is merely not entered yet is left out: the form itself says it is missing."""
         out = []
-        for c, _ in self.permits:
+        for c in self.permits:
             by_user = c.id in chosen
-            if by_user:
-                state, reasons = IN, misfits(c, f, self.tree)
-            elif c.mode == AUTO and c.any_condition:
-                state, reasons = judge(c, f, self.tree)
-            else:
+            if not by_user and (c.mode == MANUAL or not c.any_condition):
                 continue
-            if state == OUT:
-                continue
-            entry = Entry(f, ADDED if by_user else COVERED if state == IN else CHECK)
-            # Only the limits this specimen adds to: an old excess is not its fault.
-            own = _limits(c, [entry], self.tree)
-            now = _limits(c, [*self._views[c.id].entries, entry], self.tree)
-            full = tuple(f"{after.label} {after.sure} of {after.maximum}"
-                         for one, after in zip(own, now) if one.sure and after.over)
-            out.append(Match(c.id, c.title, by_user, state, tuple(reasons), full))
+            counted, notes = [], []
+            for n, f in enumerate(rows, start=1):
+                if by_user:
+                    state, why = IN, misfits(c, f, self.tree)
+                    why = [w for w in why if w not in _NOT_ENTERED]
+                else:
+                    state, why = judge(c, f, self.tree)
+                    if any(w in _NOT_ENTERED for w in why):
+                        continue
+                notes += [f"Row {n}: {w}" if len(rows) > 1 else w for w in why]
+                if state == IN:
+                    counted.append(Entry(f, ADDED))
+            # Only the limits these specimens add to: an old excess is not their fault.
+            full = tuple(f"{new.label} {old.sure + new.sure} of {new.maximum}"
+                         for old, new in zip(self._limits[c.id], _limits(c, counted, self.tree))
+                         if new.sure and old.sure + new.sure >= new.maximum)
+            if counted or notes:
+                out.append(Match(c.title, by_user, len(counted), tuple(notes), full))
         return out
+
+
+def people_ids(session: Session, text: str | None) -> frozenset[int]:
+    """The persons of a recordedBy text; -1 for a name that is not in the database (yet)."""
+    names = [n for n in (p.strip() for p in (text or "").split(PEOPLE_SEPARATOR.strip())) if n]
+    known = dict(session.query(Person.full_name, Person.id).filter(
+        Person.full_name.in_([*names, text or ""])))
+    return frozenset({known[text]} if text in known else {known.get(n, -1) for n in names})
 
 
 def permits_of(session: Session, co_id: int) -> list[tuple[Conditions, Entry]]:
@@ -555,6 +579,21 @@ def decide(session: Session, permit_id: int, co_ids, decision: str | None) -> No
         else:
             row.decision, row.updated_at = decision, now
     session.flush()
+
+
+def added_to(session: Session, co_id: int) -> list[int]:
+    """The permits the user put this specimen to."""
+    return [i for (i,) in session.query(PermitSpecimen.permit_id).filter_by(
+        collection_object_id=co_id, decision=ADDED).order_by(PermitSpecimen.permit_id)]
+
+
+def set_added(session: Session, co_id: int, permit_ids) -> None:
+    """Make ``permit_ids`` exactly the permits this specimen is added to."""
+    before = set(added_to(session, co_id))
+    for permit_id in before - set(permit_ids):
+        decide(session, permit_id, [co_id], None)
+    for permit_id in set(permit_ids) - before:
+        decide(session, permit_id, [co_id], ADDED)
 
 
 def find_catalog_numbers(session: Session, text: str) -> tuple[list[int], list[str]]:

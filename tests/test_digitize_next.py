@@ -654,3 +654,81 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                          'ORDER BY id DESC LIMIT 1') == [(None,)]
     _incremental(server, 0)
+
+
+def _permits(server, *inputs):
+    from app.services import permits
+    with Session(server[1]) as s, s.begin():
+        return [permits.save_permit(s, None, i).id for i in inputs]
+
+
+def _drop_permits(server):
+    with server[1].begin() as c:
+        c.execute(text("PRAGMA foreign_keys = ON"))
+        c.execute(text("DELETE FROM permit"))
+
+
+def _choose_permit(page, title):
+    field = page.get_by_label("permits / projects").filter(visible=True)
+    field.click()
+    page.locator(".q-menu .q-item").filter(has_text=title).first.click()
+    page.keyboard.press("Escape")
+
+
+def test_permits_in_the_specimen_form(open_page, server):
+    from app.services.permits import PermitInput, TaxonRow
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    expect(page.get_by_label("Collection *")).to_be_visible()
+    expect(page.locator(".permit-select:visible")).to_have_count(0)      # none exists yet
+    beetle = _taxon_id(server, "Otiorhynchus")
+    try:
+        manual, _ = _permits(server, PermitInput(title="Loan 7", mode="manual"), PermitInput(
+            title="Weevils 2024", date_from="2024-01-01", date_to="2024-12-31",
+            include=[TaxonRow(beetle, 3)]))
+        expect(page.locator(".permit-select:visible")).to_have_count(1)
+        _choose_permit(page, "Loan 7")
+        page.get_by_role("button", name="Lock permits").click()
+        bar = page.get_by_role("button", name="Locked: Loan 7")
+        expect(bar).to_be_visible()
+        _choose_collection(page)
+        _replace_number(page, "PM-1")
+        checks = page.locator(".tp-check")
+        _pick_taxon(page, "Enter genus")
+        expect(checks).not_to_contain_text("Weevils 2024")               # no date entered yet
+        page.get_by_label("eventDate", exact=True).fill("2024-05-06")
+        expect(checks).to_contain_text("Covered by: Weevils 2024")
+        page.get_by_label("specimens").filter(visible=True).fill("4")
+        expect(checks).to_contain_text("Weevils 2024: limit reached, Otiorhynchus 4 of 3")
+        page.get_by_label("eventDate", exact=True).fill("2023-12-30/2024-01-02")
+        expect(checks).to_contain_text("Weevils 2024, to check: Date range")
+        _button(page, "Save specimen").click()
+        page.get_by_role("button", name="Save anyway").click()
+        expect(page.get_by_text("Last saved")).to_be_attached()
+        expect(bar).to_be_visible()                                      # stays for the next one
+        assert _rows(server, """SELECT p.permit_id, p.decision, c."dwc:catalogNumber"
+            FROM permit_specimen p JOIN collection_object c ON c.id = p.collection_object_id""") \
+            == [(manual, "added", "PM-1")]
+        page.get_by_role("button", name="To standard").click()           # another mode: let go
+        expect(bar).to_be_hidden()
+        expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)
+    finally:
+        _drop_permits(server)
+
+
+def test_permits_in_a_mounting_session(open_page, server):
+    from app.services.permits import PermitInput
+    try:
+        manual, = _permits(server, PermitInput(title="Trip", mode="manual"))
+        page = open_page("normal")
+        page.get_by_role("button", name="To mounting").click()
+        page.get_by_role("button", name="Add row").click()
+        _choose_permit(page, "Trip")
+        page.get_by_role("button", name="Save Specimens and Print labels").click()
+        page.get_by_role("button", name="Save anyway").click()
+        expect(page.get_by_text("labels queued for printing")).to_be_visible()
+        assert _rows(server, "SELECT count(*) FROM permit_specimen WHERE permit_id = :p",
+                     p=manual) == [(2,)]
+        expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)
+    finally:
+        _drop_permits(server)

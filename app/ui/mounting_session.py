@@ -32,6 +32,7 @@ from app.ui.card_heading import card_heading
 from app.ui.check_panel import check_strip
 from app.ui.form_section import boxed_button
 from app.ui.identification_list import build_identification_fields
+from app.ui.permit_field import build_permit_field
 from app.ui.ready_button import CSS as READY_CSS, field_outlines, focus_field
 from app.ui.annotation_panel import build_annotation_button
 from app.ui.event_completeness import confirm_incomplete_event
@@ -202,6 +203,8 @@ def build_mounting_session_section(
             boxed_button("Add row", "add", lambda: _add_row())
         ui.separator()
         rows_col = ui.column().classes("w-full gap-2")
+        with ui.element("div").classes("w-full mt-2"):
+            permit_field = build_permit_field(session_factory)      # for all rows together
 
     # ── row manipulation ────────────────────────────────────────────────────
 
@@ -470,6 +473,7 @@ def build_mounting_session_section(
                             print_group_id=group_id,
                             source=pq_svc.SOURCE_MOUNTING,
                             associations=bio_state["associations"],
+                            permit_ids=permit_field["get_ids"](),
                         )
                         if row.get("annotations"):
                             ann_svc.add_annotations(
@@ -573,10 +577,11 @@ def build_mounting_session_section(
         rows.clear()
         rows.append(_empty_row())
         _rebuild_table()
+        permit_field["reset"]()
 
     def has_content() -> bool:
         """True if the staging table holds more than a single pristine row."""
-        if len(rows) > 1:
+        if len(rows) > 1 or permit_field["has_content"]():
             return True
         r = rows[0]
         return (
@@ -592,6 +597,7 @@ def build_mounting_session_section(
         panel and the question at Save."""
         return [i + 1 for i, row in enumerate(rows) if row["det"] is None]
 
-    return {"wipe": wipe, "has_content": has_content,
+    return {"wipe": wipe, "has_content": has_content, "rows": rows,
+            "permit_ids": permit_field["get_ids"], "refresh_permits": permit_field["refresh"],
             "rows_without_identification": rows_without_identification,
             "check_strip": strip}

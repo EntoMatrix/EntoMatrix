@@ -63,6 +63,21 @@ def page(dark: bool = False):
     tab['on_shown']()
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
 
+@ui.page('/records')
+def records():
+    add_map_assets()
+    ui.add_head_html(specimen_map.HEAD_HTML)
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(form_section.CSS)
+    from app.ui.records_tab import build_records_tab
+    handle = build_records_tab(factory)
+    ui.button('open 5', on_click=lambda: handle['open_specimen'](5))
+
+@ui.page('/batch')
+def batch():
+    from app.ui.batch_tab import build_batch_tab
+    build_batch_tab(factory)
+
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
 
@@ -81,7 +96,11 @@ def _fill(s: Session) -> None:
         s.add(t)
         s.flush()
         ids[name] = t.id
-    repo = Repository(collection_full_name="Test", collection_code="TST", created_at=NOW, updated_at=NOW)
+    for r in s.query(Repository):
+        r.is_default = 0
+    s.flush()
+    repo = Repository(collection_full_name="Test", collection_code="TST", is_default=1,
+                      created_at=NOW, updated_at=NOW)
     s.add(repo)
     s.flush()
     for i, (name, count, day, lat, lon, unc) in enumerate((
@@ -293,3 +312,39 @@ def test_wkt_and_report(world):
     page.get_by_role("button", name="Export", exact=True).click()
     expect(page.get_by_text("Saved as Alps, beetles")).to_be_visible()
     assert len(list((tmp / "reports").glob("*.xlsx"))) == 1
+
+
+def test_records_shows_and_changes_permits(world):
+    page, engine, _ = world
+    page.goto(page.url + "records")
+    page.get_by_role("button", name="open 5").click()
+    expect(page.get_by_text("TST-5").first).to_be_visible()
+    expect(page.get_by_text("Permits & projects")).to_have_count(0)        # of 2019: in none
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_label("permits / projects").click()
+    page.locator(".q-menu .q-item").filter(has_text="Alps, beetles (ended)").click()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_text("Permits & projects")).to_be_visible()
+    expect(page.get_by_text("Does not meet the conditions")).to_be_visible()
+    assert _decisions(engine) == [(5, "added")]
+    page.get_by_role("button", name="Edit").click()
+    page.locator(".permit-select .q-chip__icon--remove").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_role("button", name="Reprint")).to_be_visible()
+    expect(page.get_by_text("Permits & projects")).to_have_count(0)
+    assert _decisions(engine) == []
+
+
+def test_batch_tools_add_to_a_permit(world):
+    page, engine, _ = world
+    page.goto(page.url + "batch")
+    page.get_by_text("Paste catalog numbers", exact=True).click()
+    page.get_by_label("Catalog numbers").fill("TST-1 TST-2")
+    page.get_by_role("button", name="Match").click()
+    page.get_by_text("Add to permit / project").click()
+    page.get_by_label("Permit or project").click()
+    page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("Added 2 specimen(s) to Weevil project")).to_be_visible()
+    assert _decisions(engine) == [(1, "added"), (2, "added")]

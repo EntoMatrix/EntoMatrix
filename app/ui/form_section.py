@@ -53,6 +53,11 @@ CSS = """<style>
 .lock-in, .count-in { position: relative; }
 .lock-in .pf-selected-display { padding-right: 40px; }
 .lock-in .pf-selected-label { right: 64px; }
+.permit-select.q-field--dense .q-field__control { min-height: 40px; }
+.lock-in .permit-select .q-field__control { padding-right: 40px; }
+.field-locked .permit-select .q-field__control {
+    background: color-mix(in srgb, var(--tp-secondary) 20%, var(--tp-base-foreground)) !important;
+    box-shadow: 0 0 0 2px var(--tp-secondary); }
 .lock-in > .q-btn { position: absolute; right: 4px; top: 4px; }
 /* "+1" in catalogNumber: it changes a value at every save, so it is loud when on. */
 .count-in > .count-btn { position: absolute; right: 4px; top: 4px; height: 32px; min-width: 36px;

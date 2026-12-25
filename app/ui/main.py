@@ -1303,6 +1303,7 @@ def index():
         elif e.value == "permits":
             _permits_handle["on_shown"]()
         elif e.value == "digitize":
+            _refreshers["digitize_checks"]()        # names, events, permits changed elsewhere
             refresh_persons = _refreshers.get("person_opts")
             if refresh_persons:
                 refresh_persons()

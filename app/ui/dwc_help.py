@@ -93,8 +93,8 @@ TABS = {
         "identifier. Import records from a CSV file while assigning physical identifier labels.",
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
         "listed; nothing is saved until you start the import. Specimens need a catalog number.",
-    "Batch tools": "Change many specimens at once: set their disposition or move them to another "
-        "collection.",
+    "Batch tools": "Change many specimens at once: set their disposition, move them to another "
+        "collection, or add them to a permit or project.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
     "Permits & Projects": "Specimens collected or sent under a permit, or belonging to a project: "

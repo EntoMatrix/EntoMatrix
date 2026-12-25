@@ -39,6 +39,7 @@ from app.ui.annotation_panel import (build_annotation_button,
                                      confirm_staged_on_existing_event)
 from app.ui.event_completeness import confirm_incomplete_event
 from app.ui.check_panel import build_check_panel, check_strip
+from app.ui.permit_findings import PermitFindings
 from app.ui.ready_button import field_outlines, focus_field, ready_note, summary
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
@@ -706,7 +707,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1") as std_save_row:
             locked_btn = ui.button(icon="lock", on_click=lambda: _show_locked()) \
                 .props("flat no-caps dense").classes("boxed-btn") \
-                .tooltip("This collection stays for the next specimens. Click to go to its lock.")
+                .tooltip("This stays for the next specimens. Click to go to the lock.")
             locked_btn.set_visibility(False)
             # The number is on the first step, Save on the last: show what will be saved.
             count_chip = ui.button(on_click=lambda: _show_locked()).props("flat no-caps dense") \
@@ -1069,6 +1070,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                             code=None if is_visiting else code,
                             queue_labels=False,
                             associations=bio_state["associations"],
+                            permit_ids=active["permit_field"]["get_ids"](),
                         )
                         # Attach any media staged during digitize, in the same
                         # transaction → atomic with the save: specimen media to
@@ -1130,8 +1132,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _visited.clear()
             _refresh_card_visibility()
             _mark_form_clean("Specimen Digitization")
-            if active["locked_collection"]():
-                active["shake_lock"]()
+            active["shake_lock"]()
             if active["counting"]() is not None:
                 active["bump_count"]()
             for fn in _refreshers.values():
@@ -1202,12 +1203,42 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         "tooltip": "Examine this event in Records",
                         "fix": ("Use", lambda eid=m["id"]: _use_event(eid)),
                     })
-            return out
+            return out + permit_findings.findings(*_permit_facts())
+
+        permit_findings = PermitFindings(_sf)
+
+        def _permit_facts() -> tuple[list, list]:
+            """The specimens being entered, as the conditions of a permit see them, and the
+            permits chosen for them."""
+            ev = ce["collect_fields"]()
+            event = {"lat": ev["decimal_latitude"], "lon": ev["decimal_longitude"],
+                     "uncertainty_m": ev["coordinate_uncertainty_in_meters"],
+                     "event_date": ev["event_date"], "people": ce["recby_get"]()}
+            if _mode_state["value"] == "mounting":
+                return [{**event, "count": row["n"], **(
+                    {"taxon_id": row["det"]["taxon_id"], "qualifier": row["det"]["qualifier"]}
+                    if row["det"] else {})} for row in ms_state["rows"]], ms_state["permit_ids"]()
+            det = next((d for d in det_state["get_dets"]() if d["is_current"]), None) \
+                or det_state["entry"]()
+            active = _active_spec[0]
+            return [{**event, "count": active["count_in"].value or 1,
+                     "taxon_id": det["taxon_id"],
+                     "qualifier": det["identification_qualifier"]}], \
+                active["permit_field"]["get_ids"]()
+
+        def _refresh_permits():
+            for form in (spec, spec_visiting):
+                form["permit_field"]["refresh"]()
+            ms_state["refresh_permits"]()
+            _refresh_checks()
+
+        _refreshers["permit_opts"] = _refresh_permits
 
         def _refresh_checks():
             # Events may have been created, edited or merged elsewhere: drop the
             # cached match so the next evaluation re-queries.
             _ev_match["key"] = None
+            permit_findings.forget()
             _check["refresh"]()
 
         _refreshers["digitize_checks"] = _refresh_checks
@@ -1246,6 +1277,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _visited.clear()
             _apply_digitize_layout()
             # Full wipe on every toggle to avoid unsaved state leaking
+            spec["unlock"]()
             spec_visiting["unlock"]()
             spec["reset"]()
             spec_visiting["reset"]()
@@ -1358,7 +1390,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                  if key is None or values.get(key) in (None, "")])
             if is_mounting:
                 return
-            locked = _active_spec[0]["locked_collection"]()
+            locked = " · ".join(_active_spec[0]["locked"]())
             locked_btn.set_text(f"Locked: {locked}")
             locked_btn.set_visibility(bool(locked))
             number = _active_spec[0]["counting"]()

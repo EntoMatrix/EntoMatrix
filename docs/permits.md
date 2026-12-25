@@ -9,6 +9,7 @@ and controls nothing. A permit is local: nothing of it goes to TaxonWorks.
 | Rules: who belongs, limits, saving | `app/services/permits.py` |
 | Area: reading files and WKT, distance to the border | `app/services/permit_area.py` |
 | Excel report | `app/services/permit_report.py` |
+| Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
 | Tables (`permit*`, migration 0078) | `docs/schema.html` |
 
@@ -46,6 +47,19 @@ unclear the others are.
   proof is a different name at the same rank, or another nomenclatural code
   (`TaxonTree.place`). `sp.`, `agg.` and the like are no doubt about the taxon.
 - `cf.` outside the permit's taxa is to check only within the same genus.
+
+## Where specimens are put to a permit
+
+Besides the permit's own page: the field **permits / projects** in Digitize, in a Mounting
+session (for all its rows) and in Records, and "Add to permit / project" in Batch tools. The
+field is hidden until there is a permit. In Digitize it can be locked for the next specimens
+like the collection field; a change of mode opens the lock. All of them write a decision
+*added* through `permits.decide` / `set_added`; the create paths do so in
+`specimens.finalize_specimen`.
+
+The check panel says while typing "Covered by: …", what is to check, and which limits these
+specimens fill (`permits.Checker`). What is only not entered yet is not reported there: the
+form already says it is missing. The specimen's page in Records lists its permits.
 
 ## Limits
 

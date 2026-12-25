@@ -4,6 +4,7 @@ from __future__ import annotations
 from nicegui import ui
 
 from app.config import get_config
+import app.services.permits as permits_svc
 import app.services.person_defaults as pd_svc
 from app.models import CollectionObject, CollectingEvent, TaxonDetermination, Taxon
 import app.services.specimens as sp_svc
@@ -367,6 +368,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "occurrence_remarks":co.occurrence_remarks,
                 "other_catalog_numbers": co.other_catalog_numbers,
                 "confidential":      co.confidential,
+                "permit_ids":        permits_svc.added_to(s, co_id),
             }
 
             # Snapshot all determinations as plain dicts while session is open (avoids DetachedInstanceError).
@@ -860,6 +862,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         # new determiner name) are applied in the SAME transaction, so the
                         # card saves atomically or not at all.
                         id_state["commit"](s)
+                        permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"]())
                         _assoc_commit(s)
                         _sub["ls"]["commit"](s, co_id)
                         _sub["ext"]["commit"](s, co_id)
@@ -920,6 +923,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "occurrence_remarks": rem_in.value,
                 "other_catalog_numbers": othercat_in.value,
                 "confidential":       1 if conf_chk.value else 0,
+                "permits":            sorted(spec["permit_field"]["get_ids"]()),
             }
             ev = dict(_collect_ev_fields())
             if ev_ce:

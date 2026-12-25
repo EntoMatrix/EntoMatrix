@@ -253,14 +253,24 @@ def test_checker_judges_what_is_being_typed(session, names, world):
         title="Manual", mode="manual", include=[TaxonRow(names["Curculionidaea"], 1)]))
     checker = permits.Checker(session)
     ground = names["Carabusa auronitens"]
-    one, = checker.check(Facts(taxon_id=ground))
-    assert (one.permit_id, one.state, one.chosen, one.full) == (auto.id, IN, False, ())
-    two, = checker.check(Facts(taxon_id=ground, count=2))
-    assert two.full == ("Carabidaea 21 of 20",)
-    both = {m.permit_id: m for m in checker.check(Facts(taxon_id=ground), chosen=[manual.id])}
-    assert both[manual.id].reasons == ("Not one of the taxa",) and both[manual.id].full == ()
-    assert checker.check(Facts(taxon_id=names["Otiora"])) == []
-    assert [m.state for m in checker.check(Facts())] == [UNSURE]
+    one, = checker.check([Facts(taxon_id=ground)])
+    assert (one.title, one.covered, one.chosen, one.full) == ("Auto", 1, False, ("Carabidaea 20 of 20",))
+    two, = checker.check([Facts(taxon_id=ground)] * 2)
+    assert two.covered == 2 and two.full == ("Carabidaea 21 of 20",)
+    both = {m.title: m for m in checker.check([Facts(taxon_id=ground)], chosen=[manual.id])}
+    assert both["Manual"].reasons == ("Not one of the taxa",) and both["Manual"].full == ()
+    assert checker.check([Facts(taxon_id=names["Otiora"])]) == []
+    assert checker.check([Facts()], chosen=[auto.id])[0].reasons == ()     # not entered yet
+    doubtful, = checker.check([Facts(taxon_id=ground), Facts(taxon_id=ground, qualifier="cf.")])
+    assert doubtful.covered == 1
+    assert doubtful.reasons == ("Row 2: The identification is uncertain (cf.)",)
+    assert checker.knows(ground) and not checker.knows(99999)
+
+
+def test_people_of_a_typed_text(session):
+    ann = _holder(session)
+    assert permits.people_ids(session, "Ann Holder | New Person") == {ann, -1}
+    assert permits.people_ids(session, None) == frozenset()
 
 
 def test_permits_of_a_specimen(session, names, world):
@@ -271,6 +281,16 @@ def test_permits_of_a_specimen(session, names, world):
     assert (c.id, e.group) == (permit.id, COVERED)
     permits.decide(session, permit.id, [a], EXCLUDED)
     assert permits.permits_of(session, a) == []
+
+
+def test_set_added_leaves_exclusions_alone(session, world):
+    a = world("PTC-1")
+    one, two, three = (permits.save_permit(session, None, PermitInput(title=t)).id for t in "ABC")
+    permits.decide(session, one, [a], ADDED)
+    permits.decide(session, three, [a], EXCLUDED)
+    permits.set_added(session, a, [two])
+    assert permits.added_to(session, a) == [two]
+    assert permits._decisions(session, three) == {a: EXCLUDED}
 
 
 # ── saving ───────────────────────────────────────────────────────────────────

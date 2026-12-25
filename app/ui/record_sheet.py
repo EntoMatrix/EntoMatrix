@@ -22,6 +22,7 @@ from app.ui.specimen_map import build_specimen_map
 from app.config import get_config
 
 from app.models import CollectionObject, CollectingEvent
+import app.services.permits as permits_svc
 import app.services.identifiers as id_svc
 import app.services.specimens as sp_svc
 import app.services.biological as bio_svc
@@ -202,6 +203,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
         }
 
     with session_factory() as s:
+        permits = [(c.title, e.group, e.reasons) for c, e in permits_svc.permits_of(s, co_id)]
         already_queued = pq_svc.specimen_in_queue(s, co_id)
 
     def _reprint() -> bool:
@@ -228,7 +230,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
     _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, media,
                      place, ev_data, on_edit=on_edit, on_open_event=on_open_event,
                      on_reprint=_reprint, already_queued=already_queued,
-                     annotations=annotations)
+                     annotations=annotations, permits=permits)
 
 
 def sp_svc_count(session, ev_id: int) -> int:
@@ -400,7 +402,8 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
 
 def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, media,
                      place, ev, *, on_edit, on_open_event, on_reprint=None,
-                     already_queued=False, annotations: dict | None = None) -> None:
+                     already_queued=False, annotations: dict | None = None,
+                     permits=()) -> None:
     # ── identity banner ──
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-start gap-3 w-full no-wrap"):
@@ -478,6 +481,14 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                 with ui.card().classes("w-full shadow-sm"):
                     ui.html('<div class="rsheet-hd">In the collection</div>')
                     _grid(curatorial)
+            if permits:
+                with ui.card().classes("w-full shadow-sm"):
+                    ui.html('<div class="rsheet-hd">Permits &amp; projects</div>')
+                    for title, group, reasons in permits:
+                        how = {"covered": "covered", "added": "added by you"}.get(group, "to check")
+                        ui.html(f'<div>{_html.escape(title)} <span class="rsheet-muted">· {how}</span>'
+                                + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'
+                                          for r in reasons) + "</div>")
             shown = {k: v for k, v in (annotations or {}).items() if v}
             if shown:
                 with ui.card().classes("w-full shadow-sm"):
