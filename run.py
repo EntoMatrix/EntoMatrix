@@ -75,7 +75,9 @@ if not _cli.no_browser:
         if _launcher.opens_local_files(_launch_cfg.launch_mode):
             _splash = _boot_screen.write_splash(
                 _early_config.splash_path(), _launch_cfg.theme,
-                _boot_screen.read_names(_early_config.start_names_path()))
+                _boot_screen.read_names(_early_config.start_names_path()),
+                _boot_screen.usual_start_ms(
+                    _boot_screen.read_times(_early_config.start_times_path())))
     except (OSError, ValueError) as _exc:
         logging.getLogger(__name__).warning(
             "Could not write the start-up splash (%s); opening the app once the "

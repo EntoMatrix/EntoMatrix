@@ -27,9 +27,8 @@ def test_splash_is_self_contained(theme):
     assert boot_screen.PROBE_URL in doc and boot_screen.APP_URL in doc
     assert '"mode": "splash"' in doc
     static = (REPO / "app" / "static").resolve().as_uri()
-    for name in ("beetle_white.png", "beetle_white.svg", "collection_icon.png"):
+    for name in ("beetle_white.png", "weevil_front.svg", "collection_icon.png"):
         assert (REPO / "app" / "static" / name).is_file()
-    assert '"staticBase": "' + static + '"' in doc
     assert static + "/collection_icon.png" in doc
 
 
@@ -54,8 +53,8 @@ def test_write_splash(tmp_path):
 def test_overlay_uses_the_server_and_reads_the_handover():
     html = boot_screen.overlay_html()
     assert "__OPTIONS__" not in html and "__BADGE__" not in html
-    assert '"staticBase": "/static"' in html and '"mode": "overlay"' in html
-    assert "#tp-boot=(\\d+)$" in html                   # what the splash hands over
+    assert '"mode": "overlay"' in html
+    assert "#tp-boot=(\\d+)-(\\d+)-(\\d+)$" in html                   # what the splash hands over
     # The splash hands over in exactly that form.
     assert "'#tp-boot=' + start" in boot_screen.splash_document("auto")
 
@@ -159,3 +158,24 @@ def test_genera_in_collection(session):
         TaxonDetermination(collection_object_id=co2.id, taxon_id=synonym.id, is_current=1)])
     session.flush()
     assert set(genera_in_collection(session)) - before == {"Rainus", "Pluvius"}
+
+
+def test_the_ring_runs_against_the_usual_time(tmp_path, caplog):
+    path = tmp_path / "start_times.json"
+    assert boot_screen.usual_start_ms(boot_screen.read_times(path)) == boot_screen.FIRST_START_MS
+    for ms in (9000, 3000, 3200, 3100, 2900, 3300):       # keeps the last five
+        boot_screen.remember_time(path, ms)
+    assert boot_screen.read_times(path) == [3000, 3200, 3100, 2900, 3300]
+    assert boot_screen.usual_start_ms(boot_screen.read_times(path)) == 3100
+    boot_screen.remember_time(path, boot_screen.SPLASH_TIMEOUT_MS)     # a download, not a start
+    boot_screen.remember_time(path, 0)
+    assert len(boot_screen.read_times(path)) == 5 and 3000 in boot_screen.read_times(path)
+    assert '"usualMs": 3100' in boot_screen.splash_document("dark", (), 3100)
+    path.write_text('["x"]')
+    assert boot_screen.read_times(path) == [] and caplog.records
+
+
+def test_the_ring_stands_still_at_the_switch():
+    """The ring's place is set before the badge is in the page, or it would blink empty."""
+    html = boot_screen.overlay_html()
+    assert html.index("setProperty('--tp-boot-p'") < html.index('class="tp-boot-badge"')

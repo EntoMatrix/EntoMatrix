@@ -18,9 +18,13 @@ breaks. A still picture looks the same frozen or not, so nothing breaks. For the
 reason the badge is inline SVG and the title uses system fonts (no Roboto web font): both
 draw in the very first frame, with nothing to load.
 
-The splash marks the switch in the address (`#tp-boot=<start ms>`); the overlay strips
-it at once. Opened without it (a reload), the overlay plays the whole sequence itself:
-rain for at least 1.5 s, curtain once the app is drawn.
+The splash marks the switch in the address (`#tp-boot=<start ms>-<ring, thousandths>-<usual
+ms>`); the overlay strips it at once. Opened without it (a reload), the overlay plays the whole sequence itself:
+rain, then the curtain once the app is drawn.
+
+The rain lasts as long as the loading, with no minimum. The badge's rim is a ring that closes
+meanwhile: it runs against the usual time (the median of the last five starts, `remember_time`;
+for a reload the last one, in browser storage), and only the app being ready closes it.
 
 The names are the genera in the collection. The splash opens before anything can read the
 database, so the app keeps them in a small file (`write_names`, on every page load) that the
@@ -38,6 +42,7 @@ import html
 import json
 import logging
 import re
+import statistics
 from pathlib import Path
 from typing import Sequence
 
@@ -52,6 +57,9 @@ PROBE_URL = APP_URL + "static/beetle_white.png"
 # After this long without an answer the splash says so (and keeps checking). Matches
 # run.py's own deadline for the server to start listening.
 SPLASH_TIMEOUT_MS = 60_000
+
+# What the ring assumes before any start was timed.
+FIRST_START_MS = 5_000
 
 _STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
@@ -72,28 +80,19 @@ _RAIN_FONT = "data:font/woff;base64," + base64.b64encode(
     (_STATIC_DIR / "fonts" / "WeevilRain-Italic.woff").read_bytes()).decode("ascii")
 
 
-def _single_path_svg(svg: str) -> str:
-    """The same drawing with its many <path>s merged into one.
-
-    The browser may paint part-way through reading the page, and every element is a
-    point where it can stop: with the weevil's 87 paths it painted the badge before the
-    title existed, so the card sat lower for a frame. One path keeps the whole
-    loading-screen markup a handful of elements. Same picture: this is traced artwork
-    (potrace), where each path holds a shape and its holes, and under SVG's default
-    nonzero fill rule the merged shapes fill exactly as the separate ones did.
-    """
-    ds = re.findall(r'<path\s+d="([^"]*)"\s*/>', svg)
-    if not ds or len(ds) != svg.count("<path"):
-        raise ValueError("unexpected SVG structure: expected only <path d=\"…\"/> elements")
-    first = svg.index("<path")
-    last = svg.rindex("/>", 0, svg.rindex("</g>")) + 2
-    merged = '<path d="' + " ".join(" ".join(d.split()) for d in ds) + '"/>'
-    return svg[:first] + merged + svg[last:]
-
-
-# The badge weevil, inline so it draws in the first frame (an image would load later).
-_BADGE_SVG = _single_path_svg(
-    (_STATIC_DIR / "beetle_white.svg").read_text(encoding="utf-8").strip())
+# The badge: the app icon as a drawing, its rim the ring that closes while the app loads.
+# Inline, so it draws in the first frame, and one path for the weevil: the browser may paint
+# part-way through reading the page, and with the many paths of an earlier drawing it painted
+# the badge before the title existed, so the card sat lower for a frame.
+_WEEVIL_PATH = re.search(
+    r' d="([^"]+)"', (_STATIC_DIR / "weevil_front.svg").read_text(encoding="utf-8")).group(1)
+_RIM = ("M128 8H190A58 58 0 0 1 248 66V190A58 58 0 0 1 190 248H66"
+        "A58 58 0 0 1 8 190V66A58 58 0 0 1 66 8Z")          # from the top centre, clockwise
+_BADGE_SVG = (
+    '<svg viewBox="0 0 256 256" aria-hidden="true">'
+    f'<path class="tp-boot-rim" d="{_RIM}"/>'
+    f'<path class="tp-boot-ring" pathLength="100" d="{_RIM}"/>'
+    f'<path class="tp-boot-weevil" d="{_WEEVIL_PATH}"/></svg>')
 
 _STYLE = """
 <style>
@@ -121,12 +120,15 @@ _STYLE = """
     color: var(--tp-base-content); text-align: center; pointer-events: none;
   }
   #tp-boot .tp-boot-badge {
-    width: 84px; height: 84px; border-radius: 22px; background: var(--tp-primary);
-    display: grid; place-items: center;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--tp-boot-rain) 40%, transparent),
-                0 10px 40px color-mix(in srgb, var(--tp-boot-rain) 35%, transparent);
+    width: 104px; height: 104px; border-radius: 27px;
+    box-shadow: 0 10px 40px color-mix(in srgb, var(--tp-boot-rain) 35%, transparent);
   }
-  #tp-boot .tp-boot-badge svg { width: 58px; height: 58px; display: block; }
+  #tp-boot .tp-boot-badge svg { width: 104px; height: 104px; display: block; }
+  #tp-boot .tp-boot-rim { fill: #000; stroke: #14532d; stroke-width: 14; }
+  /* --tp-boot-p: how much of the ring is closed, 0 to 1. */
+  #tp-boot .tp-boot-ring { fill: none; stroke: #22c55e; stroke-width: 14;
+    stroke-dasharray: 100px; stroke-dashoffset: calc((1 - var(--tp-boot-p, 0)) * 100px); }
+  #tp-boot .tp-boot-weevil { fill: #fff; }
   #tp-boot .tp-boot-title { font-size: 25.6px; font-weight: 600; letter-spacing: .02em; }
   #tp-boot .tp-boot-note {
     display: none; max-width: 480px; margin-top: 6px; font-size: 15px; line-height: 1.45;
@@ -142,7 +144,15 @@ _STYLE = """
 </style>
 """
 
+# The first script runs before the badge exists: arriving from the splash, the ring must
+# stand where it stood there in the very first frame.
 _MARKUP = """
+<script>
+(function () {
+  const m = /^#tp-boot=\\d+-(\\d+)-\\d+$/.exec(location.hash);
+  if (m) document.documentElement.style.setProperty('--tp-boot-p', Number(m[1]) / 1000);
+})();
+</script>
 <div id="tp-boot" role="status" aria-label="Entering Entomospace">
   <canvas></canvas>
   <div class="tp-boot-card">
@@ -165,13 +175,23 @@ _ENGINE = """
   if (!root) return;
 
   // Arrived from the splash? Then start on its still picture (no rain).
-  let start = Date.now(), handed = false;
+  // The address then says when the start began, how far the ring was (in thousandths) and
+  // how long a start usually takes (0: the app was already running, so this is not one).
+  let start = Date.now(), handed = false, usual = O.usualMs || 0, closed = 0;
   if (O.mode === 'overlay') {
-    const m = /^#tp-boot=(\\d+)$/.exec(location.hash);
+    const m = /^#tp-boot=(\\d+)-(\\d+)-(\\d+)$/.exec(location.hash);
     if (m) {
       handed = Date.now() - Number(m[1]) < 10 * 60 * 1000;
+      if (handed) { start = Number(m[1]); closed = Number(m[2]) / 1000; usual = Number(m[3]); }
       history.replaceState(null, '', location.pathname + location.search);
     }
+  }
+  const coldStart = handed && usual > 0;
+  // Pages opened without a start (a reload) take their own time; the browser remembers it.
+  const OPENING = 'tp-boot-opening-ms';
+  if (!usual) {
+    try { usual = Number(localStorage.getItem(OPENING)); } catch (e) { /* storage is off */ }
+    if (!(usual > 0)) usual = 1500;
   }
 
   const cv = root.querySelector('canvas'), ctx = cv.getContext('2d');
@@ -185,7 +205,7 @@ _ENGINE = """
   const BIT = 17;                  // height of a 0 or 1
   const FRESH = 62;                // this far behind the weevil, letters are still 0 and 1
   const HOLD = 1.6, FADE = 0.9;    // seconds a finished name stays, then fades
-  const OUT = 380;                 // ms for the whole rain to fade
+  const OUT = 250;                 // ms for the whole rain to fade
   const FONT = 'italic 400 23px "Weevil Rain", "Noto Sans", sans-serif';
   const BIT_FONT = '600 15px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace';
   let W = 0, H = 0, columns = [], ready = false, running = true;
@@ -193,7 +213,7 @@ _ENGINE = """
   let phase = handed ? 'still' : 'rain', since = 0;
 
   // Every weevil, digit and name is drawn once and then copied, so a frame stays cheap.
-  const weevil = new Image();
+  const weevil = new Path2D(root.querySelector('.tp-boot-weevil').getAttribute('d'));
   const store = new Map();
   function picture(key, w, h, paint) {
     let c = store.get(key);
@@ -209,9 +229,8 @@ _ENGINE = """
   function weevilPicture(bright) {           // head down, in one colour
     return picture('weevil' + bright, CELL, CELL, function (x) {
       x.translate(CELL / 2, CELL / 2); x.rotate(Math.PI);
-      x.drawImage(weevil, -CELL * .47, -CELL * .47, CELL * .94, CELL * .94);
-      x.globalCompositeOperation = 'source-in'; x.fillStyle = COLOURS[bright];
-      x.fillRect(-CELL, -CELL, 2 * CELL, 2 * CELL);
+      x.scale(CELL / 200, CELL / 200); x.translate(-128, -128);
+      x.fillStyle = COLOURS[bright]; x.fill(weevil);
     });
   }
   function bitPicture(bit, bright) {
@@ -283,7 +302,7 @@ _ENGINE = """
       const bright = Math.random() < .4 ? 1 : 0;
       const c = { x: columns.length * CELL, v: 150 + Math.random() * 130, bright: bright,
                   strength: bright ? 1 : .38 + .3 * Math.random(),
-                  delay: Math.random() * .45, drops: [] };
+                  delay: Math.random() * .3, drops: [] };
       send(c, Math.random() * H * 1.25, true);   // start in the middle of the rain
       columns.push(c);
     }
@@ -342,7 +361,7 @@ _ENGINE = """
     ctx.clearRect(0, 0, W, H);
     for (const c of columns) {
       const t = Math.max(0, (now - since) / 1000 - c.delay);
-      const row = Math.floor((t * t * 2600 + t * 500) / CELL) - 2;
+      const row = Math.floor((t * t * 4500 + t * 700) / CELL) - 2;
       const top = Math.max(0, row * CELL);
       if ((row - TAIL) * CELL < H) falling = true;
       ctx.globalAlpha = 1; ctx.fillStyle = ground;
@@ -360,6 +379,7 @@ _ENGINE = """
   function finish() {
     if (!running) return;
     running = false; removeEventListener('resize', size); root.remove();
+    document.documentElement.style.removeProperty('--tp-boot-p');
   }
 
   let last = performance.now();
@@ -371,6 +391,9 @@ _ENGINE = """
     else if (phase !== 'still' && ready) rain(now, dt);
     if (running) requestAnimationFrame(frame);
   }
+  function closeRing(then) {                 // the ring closes while the rain fades
+    if (phase === 'still') setTimeout(then, OUT); else fadeRain(then);
+  }
   function fadeRain(then) {
     if (phase === 'still') { then(); return; }
     phase = 'out'; since = performance.now();
@@ -379,15 +402,28 @@ _ENGINE = """
     }, reduce ? 0 : OUT);
   }
 
-  // Font and weevil first, so nothing changes its look in mid-fall. Both take a moment only;
-  // a font that cannot be read leaves the names in the next font of the list.
+  // The ring follows the clock against the usual time. Later than usual it slows down and
+  // never closes by itself: only the app being ready closes it.
+  let ringMoves = true, closing = 0;
+  function ring(now) {
+    if (!running) return;
+    if (closing) closed = Math.min(1, closed + (1 - closed) * Math.min(1, (now - closing) / OUT));
+    else if (ringMoves) {
+      const t = (Date.now() - start) / usual;
+      const goal = t < .8 ? t : .8 + .17 * (1 - Math.exp(-(t - .8) / .6));
+      closed = Math.max(closed, closed + (goal - closed) * .12);
+    }
+    document.documentElement.style.setProperty('--tp-boot-p', closed.toFixed(4));
+    requestAnimationFrame(ring);
+  }
+  requestAnimationFrame(ring);
+
+  // Font first, so nothing changes its look in mid-fall. It takes a moment only; a font that
+  // cannot be read leaves the names in the next font of the list.
   const letters = new FontFace('Weevil Rain', 'url(' + O.font + ')', { style: 'italic' });
   document.fonts.add(letters);
-  weevil.onload = function () {
-    letters.load().catch(function (e) { console.warn('start screen font', e); })
-      .then(function () { columns = []; ready = true; size(); });
-  };
-  weevil.src = O.staticBase + '/beetle_white.svg';
+  letters.load().catch(function (e) { console.warn('start screen font', e); })
+    .then(function () { columns = []; ready = true; size(); });
   size(); addEventListener('resize', size);
   if (!reduce) requestAnimationFrame(frame);
 
@@ -402,10 +438,14 @@ _ENGINE = """
       const p = new Image();
       p.onload = function () {
         if (leaving) return;
-        leaving = true; clearInterval(probe);
+        leaving = true; clearInterval(probe); ringMoves = false;
+        const cold = Date.now() - start > 500;     // else the app was already running
         root.classList.remove('tp-boot-late');
         // Fade the rain out first, so the switch happens on a still picture.
-        fadeRain(function () { location.replace(O.appUrl + '#tp-boot=' + start); });
+        fadeRain(function () { 
+          location.replace(O.appUrl + '#tp-boot=' + start + '-' + Math.round(closed * 1000)
+            + '-' + (cold ? O.usualMs : 0));
+        });
       };
       p.src = O.probeUrl + '?' + Date.now();
     }, 100);
@@ -413,18 +453,23 @@ _ENGINE = """
   }
 
   // Overlay: open once the app has drawn its layout (NiceGUI mounts it into #app) and
-  // the browser is free again, so the curtain falls smoothly; without the splash, also not
-  // before 1.5 s of rain.
+  // the browser is free again, so the curtain falls smoothly. Not a moment later: the rain
+  // lasts as long as the loading.
   function idle(fn) {
     if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: 400 });
     else setTimeout(fn, 50);
   }
   const poll = setInterval(function () {
-    if (!handed && Date.now() - start < 1500) return;
     if (!document.querySelector('#app .q-layout, #app .nicegui-content')) return;
     clearInterval(poll);
     idle(function () {
-      fadeRain(function () {
+      const took = Date.now() - start;
+      closing = performance.now();
+      if (coldStart) emitEvent('tp_boot_took', took);          // kept for the next start
+      else if (!handed) {
+        try { localStorage.setItem(OPENING, took); } catch (e) { /* storage is off */ }
+      }
+      closeRing(function () {
         if (reduce) {                        // no curtain, only a fade
           root.classList.add('tp-boot-done'); setTimeout(finish, 500); return;
         }
@@ -433,7 +478,7 @@ _ENGINE = """
         setTimeout(finish, 4000);            // a window in the background draws no frames
       });
     });
-  }, 100);
+  }, 50);
 })();
 </script>
 """
@@ -475,14 +520,39 @@ def read_names(path: Path) -> list[str]:
     return names
 
 
+def usual_start_ms(times: Sequence[int]) -> int:
+    """How long a start usually takes: the middle one of the last few."""
+    return int(statistics.median(times)) if times else FIRST_START_MS
+
+
+def read_times(path: Path) -> list[int]:
+    """How long the last starts took. None yet, or a damaged file (logged): an empty list."""
+    try:
+        times = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(times, list) or not all(type(t) is int and t > 0 for t in times):
+            raise ValueError("expected a list of milliseconds")
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        logging.getLogger(__name__).warning("Start times not read (%s): %s", path, exc)
+        return []
+    return times
+
+
+def remember_time(path: Path, took_ms: int) -> None:
+    """Keep how long this start took, for the ring of the next ones. Not a start with a
+    download or a problem in it (the one that showed the note): it says nothing about the next."""
+    if 0 < took_ms < SPLASH_TIMEOUT_MS:
+        path.write_text(json.dumps([*read_times(path), int(took_ms)][-5:]), encoding="utf-8")
+
+
 def overlay_html(genera: Sequence[str] = ()) -> str:
-    """The overlay inside the app page: images from the server, theme already set on <html>
-    by main.py's flash-prevention script, tokens from the page's own stylesheet."""
-    return _STYLE + _MARKUP + _script({"mode": "overlay", "staticBase": "/static"}, genera)
+    """The overlay inside the app page: theme already set on <html> by main.py's flash-prevention script, tokens from the page's own stylesheet."""
+    return _STYLE + _MARKUP + _script({"mode": "overlay"}, genera)
 
 
 def splash_document(theme: str, genera: Sequence[str] = (),
-                    static_dir: Path = _STATIC_DIR) -> str:
+                    usual_ms: int = FIRST_START_MS, static_dir: Path = _STATIC_DIR) -> str:
     """The stand-alone splash page, for opening as a local file.
 
     *theme* is ``"dark"``, ``"light"`` or ``"auto"`` (follow the system setting, which is
@@ -511,14 +581,16 @@ def splash_document(theme: str, genera: Sequence[str] = (),
         "</style>\n"
         + _STYLE
         + "</head>\n<body>\n" + _MARKUP
-        + _script({"mode": "splash", "staticBase": static, "appUrl": APP_URL,
-                   "probeUrl": PROBE_URL, "timeoutMs": SPLASH_TIMEOUT_MS}, genera)
+        + _script({"mode": "splash", "appUrl": APP_URL,
+                   "probeUrl": PROBE_URL, "timeoutMs": SPLASH_TIMEOUT_MS,
+                   "usualMs": usual_ms}, genera)
         + "</body>\n</html>\n"
     )
 
 
-def write_splash(path: Path, theme: str, genera: Sequence[str] = ()) -> Path:
+def write_splash(path: Path, theme: str, genera: Sequence[str] = (),
+                 usual_ms: int = FIRST_START_MS) -> Path:
     """Write the splash page to *path* (replacing it) and return the path."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(splash_document(theme, genera), encoding="utf-8")
+    path.write_text(splash_document(theme, genera, usual_ms), encoding="utf-8")
     return path

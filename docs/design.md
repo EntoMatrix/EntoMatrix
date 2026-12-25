@@ -68,8 +68,8 @@ from one source:
   before NiceGUI or the service layer load (those imports stay light:
   `app/services/__init__.py` re-exports lazily). It needs no server: it rains
   while it loads the app's image `/static/beetle_white.png` every 100 ms. Once that
-  answers, the rain fades out (0.38 s), leaving badge and title, and it switches to the
-  app with `#tp-boot=<start ms>`. After 60 s without an answer it says the app did not
+  answers, the rain fades out (0.25 s), leaving badge and title, and it switches to the
+  app with `#tp-boot=<start ms>-<ring, thousandths>-<usual ms>`. After 60 s without an answer it says the app did not
   start (and keeps checking). A file cannot read browser storage, so the theme comes from
   `config.theme`, which the page copies from `localStorage` on every load and toggle.
   Even when the server is already running the window opens on the splash, because a
@@ -80,8 +80,15 @@ from one source:
 - **Overlay** — `index()` adds the same screen before NiceGUI's `#app`. Arriving from the
   splash it starts on that same still picture (and strips the marker from the address),
   waits until `#app` has drawn its layout and the browser is idle, then a curtain
-  of weevils falls and uncovers the app column by column (about 1.5 s; the app can be used
-  meanwhile). Opened without the marker (a reload) it rains for at least 1.5 s first.
+  of weevils falls and uncovers the app column by column (about 1 s; the app can be used
+  meanwhile). Opened without the marker (a reload) it rains until the app is drawn.
+- **Timing:** the rain lasts as long as the loading, with no minimum. The badge is the app icon
+  as a drawing (`weevil_front.svg`, traced from `collection_icon.png`) in the rain's green, and
+  its rim is a ring that closes meanwhile. The ring runs against the usual time: the median of
+  the last five starts (`data/start_times.json`, sent by the page as `tp_boot_took`), for a
+  reload the last one (browser storage). Later than usual it slows down; only the app being
+  ready closes it. At the switch it stands still like the rest. Starts over 60 s (the
+  first-launch download) and windows opened while the app was already running are not counted.
 - **The rain** (chosen by the user from a live mockup, 2026-12-25; it replaced the jump to
   hyperspace): each weevil writes whole genus names down its column, turned sideways, in the
   label font and Matrix green (`--tp-boot-rain`, `--tp-boot-bright`). Rejected on the way:
@@ -119,6 +126,7 @@ committed to git.
 | `data/config.json` | Application settings (TW token, default names, etc.) |
 | `data/splash.html` | Start-up splash page, rewritten on every launch (`boot_screen.py`) |
 | `data/start_names.json` | The collection's genera for the next start's splash |
+| `data/start_times.json` | How long the last five starts took, for the ring |
 
 Both paths are computed as absolute paths derived from `__file__` in their respective
 modules (`app/database.py`, `app/config.py`), so the app works correctly regardless of

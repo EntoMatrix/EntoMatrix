@@ -204,6 +204,11 @@ def start_names_path() -> Path:
     return _DATA_DIR / "start_names.json"
 
 
+def start_times_path() -> Path:
+    """How long the last starts took, for the ring on the start screen."""
+    return _DATA_DIR / "start_times.json"
+
+
 def taxonworks_export_dir() -> Path:
     """Fixed folder for TaxonWorks export files (created if missing; not configurable)."""
     path = _DATA_DIR / "taxonworks_exports"

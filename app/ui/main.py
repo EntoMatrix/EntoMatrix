@@ -18,7 +18,7 @@ from nicegui import ui, app, run
 
 from app.database import get_engine, get_session_factory
 from app import config as app_config
-from app.config import get_config, save_theme, start_names_path, media_dir
+from app.config import get_config, save_theme, start_names_path, start_times_path, media_dir
 from app.services.taxa import genera_in_collection
 from app.services.session_resume import RECONNECT_SECONDS
 
@@ -695,6 +695,13 @@ def index():
         _boot_screen.write_names(start_names_path(), genera)
     except OSError as exc:
         logging.getLogger(__name__).warning("Start screen names not saved: %s", exc)
+
+    def _remember_start(e) -> None:
+        try:
+            _boot_screen.remember_time(start_times_path(), int(e.args))
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Start time not saved: %s", exc)
+    ui.on("tp_boot_took", _remember_start)
 
     # ── Leaflet + geocoder assets ────────────────────────────────────────
     add_map_assets()
