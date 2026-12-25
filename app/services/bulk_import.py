@@ -330,9 +330,7 @@ def _import_occurrence_record(session: Session, row: dict[str, str],
     di_iso = date_over.pop("date_identified", "")
 
     event_fields = dwc_svc.row_to_event_fields(row)
-    _rec = (event_fields.pop("recorded_by", None) or "").strip()
-    event_fields["recorded_by_id"] = (
-        persons_svc.get_or_create_person(session, full_name=_rec).id if _rec else None)
+    event_fields.update(persons_svc.recorded_by_ids(session, event_fields.pop("recorded_by", None)))
     _hab = (event_fields.pop("habitat", None) or "").strip()
     event_fields["habitat_id"] = (
         habitat_vocab.get_or_create(session, _hab).id if _hab else None)

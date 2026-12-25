@@ -936,10 +936,8 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         # recordedBy is a person FK like everywhere else — resolve the
                         # parsed name → recorded_by_id inside the save transaction, or the
                         # collector is silently dropped by create_collecting_event (#61).
-                        _rec = (event_fields.pop("recorded_by", None) or "").strip()
-                        event_fields["recorded_by_id"] = (
-                            persons_svc.get_or_create_person(session, full_name=_rec).id
-                            if _rec else None)
+                        event_fields.update(persons_svc.recorded_by_ids(
+                            session, event_fields.pop("recorded_by", None)))
                         # Dates as the fields hold them — the ⚡-parsed eventDate and the
                         # identification year (_ui_dates; _validate already refused a bad
                         # one), reused from before the confirm dialog rather than

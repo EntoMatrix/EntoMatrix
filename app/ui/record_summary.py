@@ -33,6 +33,7 @@ from __future__ import annotations
 import html as _html
 
 from app.services.identifiers import NO_CATALOG_NUMBER, catalog_label
+from app.services.label_text import people_text
 import app.services.taxa as taxa_svc
 
 # Amber, not red: a confidential record is restricted, not wrong. Red reads as an error, and the
@@ -242,7 +243,7 @@ def specimen_html(
     if event_date:
         meta.append(_html.escape(event_date))
     if recorded_by:
-        meta.append(_html.escape(f"leg. {recorded_by}"))
+        meta.append(_html.escape(f"leg. {people_text(recorded_by)}"))
     sub = "  ·  ".join(meta)
     return (
         '<div class="rs-row">'
@@ -284,7 +285,7 @@ def specimen_plain(
         sex or "",
         host,
         locality, event_date or "",
-        f"leg. {recorded_by}" if recorded_by else "",
+        f"leg. {people_text(recorded_by)}" if recorded_by else "",
         f"det. {identified_by}" if identified_by else "",
     ]
     return "  ".join(p for p in parts if p)

@@ -62,7 +62,7 @@ def _specimen_rows(session: Session) -> list[dict]:
             "taxon":           (format_scientific_name(taxon) if taxon else None),
             "event_date":      ev.event_date,
             "locality":        ev.locality,
-            "recorded_by":     (ev.recorded_by_person.full_name if ev.recorded_by_person else None),
+            "recorded_by":     ev.recorded_by,
             "uncertainty_m":   ev.coordinate_uncertainty_in_meters,
             "_lon":            ev.decimal_longitude,
             "_lat":            ev.decimal_latitude,

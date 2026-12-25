@@ -574,7 +574,8 @@ right). *Place* spans the width: coordinates, then country … municipality, the
 verbatimLocality | island; Map / Clear / Detect location sit in its header. Clear empties
 the whole section (every `PLACE_FIELDS` field and the marker), and nothing outside it. Below it, three
 equal columns: *Date*, *Ecology* (habitat, samplingProtocol), *Recorded by* (recordedBy,
-fieldNumber). `verbatimLabel`, Confidential and the caller's buttons share the last line.
+fieldNumber). recordedBy is a `people_field`: a person field, plus a button for the next person
+once it is filled. `verbatimLabel`, Confidential and the caller's buttons share the last line.
 Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
 columns. A new event field goes into the section it belongs to, never below the frame.
 

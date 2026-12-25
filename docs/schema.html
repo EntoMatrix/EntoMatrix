@@ -347,6 +347,13 @@ erDiagram
         TEXT eventDate
     }
 
+    collecting_event_collector {
+        INTEGER id PK
+        INTEGER collecting_event_id FK
+        INTEGER person_id FK
+        INTEGER position
+    }
+
     taxon ||--o{ taxon : "parent of"
     taxon |o--o{ taxon : "accepted name of"
     collecting_event ||--o{ collection_object : "collected at"
@@ -373,6 +380,8 @@ erDiagram
     collecting_event |o--o{ annotation : "annotates (arc)"
     biological_association |o--o{ annotation : "annotates (arc)"
     collection_object ||--o{ life_stage_record : "earlier life stages"
+    collecting_event ||--o{ collecting_event_collector : "further collectors"
+    person ||--o{ collecting_event_collector : "collected"
     preparation |o--o{ collection_object : "prepared as"
     disposition |o--o{ collection_object : "held as"
     repository ||--o{ collection_object : "belongs to"
@@ -771,6 +780,21 @@ erDiagram
 </div>
 
 <div class="table-card">
+  <h2>collecting_event_collector</h2>
+  <div class="desc">Second, third … collector of an event; the first is <code>collecting_event.recorded_by_id</code>. STRICT. Migration 0077.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">collecting_event_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → collecting_event</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">person_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → person</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">position</td><td><span class="tag tag-NN">NN</span>, 2 = second collector</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
   <h2>repository</h2>
   <div class="desc">Collections / institutions controlled vocabulary (#56). Identified by
     <strong>collection_full_name</strong> (UNIQUE, migration 0072) — a private collection
@@ -907,6 +931,9 @@ erDiagram
       <tr><td class="col-local">ck_repository_default_has_code</td><td class="col-local">repository</td><td>the default collection has a <code>collectionCode</code> — it is the catalog-number prefix (migration 0072)</td></tr>
       <tr><td class="col-local">ck_repository_is_default</td><td class="col-local">repository</td><td><code>is_default</code> is 0 or 1 (default-collection flag, migration 0050, #83)</td></tr>
       <tr><td class="col-local">ck_preparation_is_default</td><td class="col-local">preparation</td><td><code>is_default</code> is 0 or 1 (flaggable Tier-1 autofill default, migration 0052)</td></tr>
+      <tr><td class="col-local">ck_cec_position</td><td class="col-local">collecting_event_collector</td><td><code>position</code> ≥ 2 (migration 0077)</td></tr>
+      <tr><td class="col-local">trg_cec_first_collector_ins / _upd</td><td class="col-local">collecting_event_collector</td><td>triggers: a further collector needs a first one, and is somebody else</td></tr>
+      <tr><td class="col-local">trg_ce_first_collector</td><td class="col-local">collecting_event</td><td>trigger: <code>recorded_by_id</code> cannot be emptied, or set to one of the further collectors, while there are any</td></tr>
     </tbody>
   </table>
 </div>
@@ -939,6 +966,8 @@ erDiagram
       <tr><td><span class="tag tag-UQ">UQ</span></td><td class="col-local">annotation</td><td>partial UNIQUE indexes <code>uq_annotation_specimen_term</code> / <code>uq_annotation_event_term</code> / <code>uq_annotation_association_term</code> on (arc FK, <code>term_id</code>) WHERE the arc FK IS NOT NULL &mdash; one annotation per record and term (migration 0073)</td></tr>
       <tr><td><span class="tag tag-FK">FK</span></td><td class="col-local">annotation</td><td><code>(term_id, term_kind)</code> &rarr; annotation_term(id, kind) ON DELETE RESTRICT, no ON UPDATE action; arc FKs &rarr; collection_object / collecting_event / biological_association ON DELETE CASCADE (migration 0073)</td></tr>
       <tr><td><span class="tag tag-FK">FK</span></td><td class="col-local">life_stage_record</td><td><code>collection_object_id</code> → collection_object ON DELETE CASCADE</td></tr>
+      <tr><td><span class="tag tag-UQ">UQ</span></td><td class="col-local">collecting_event_collector</td><td>UNIQUE (<code>collecting_event_id</code>, <code>person_id</code>) and (<code>collecting_event_id</code>, <code>position</code>)</td></tr>
+      <tr><td><span class="tag tag-FK">FK</span></td><td class="col-local">collecting_event_collector</td><td><code>collecting_event_id</code> → collecting_event ON DELETE CASCADE; <code>person_id</code> → person ON DELETE RESTRICT</td></tr>
     </tbody>
   </table>
 </div>

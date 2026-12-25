@@ -23,6 +23,7 @@ def _check_consent_exclusive(confidential: bool, consent_approved: bool) -> None
 # Human-readable label for each FK column that references person(id).
 _FK_LABELS: dict[tuple[str, str], str] = {
     ("collecting_event",   "recorded_by_id"):          "recorded-by on collecting events",
+    ("collecting_event_collector", "person_id"):       "recorded-by on collecting events",
     ("taxon_determination","identified_by_id"):         "identified-by on determinations",
     ("print_queue",        "identified_by_id"):         "determiner on identification labels in the print queue",
     ("person_defaults",    "default_identified_by_id"): "set as default identified-by",
@@ -44,7 +45,8 @@ def person_options(session: Session) -> dict[str, str]:
 
 
 # Where a person's use counts, per field (see recent_person_names).
-USED_AS_RECORDED_BY = (("collecting_event", "recorded_by_id"),)
+USED_AS_RECORDED_BY = (("collecting_event", "recorded_by_id"),
+                       ("collecting_event_collector", "person_id"))
 USED_AS_IDENTIFIED_BY = (("taxon_determination", "identified_by_id"),
                          ("print_queue", "identified_by_id"))     # plain det. labels
 USED_AS_RIGHTS_HOLDER = (("media", "rights_holder_id"),)
@@ -74,6 +76,27 @@ def get_or_create_person(
     if existing:
         return existing
     return create_person(session, full_name=full_name)
+
+
+def resolve_people(session: Session, value: str | None) -> list[Person]:
+    """The persons named in a recordedBy text ("A | B"), created where unknown, each once.
+
+    A text that is exactly one known person's name is that person, even with a "|" in it:
+    splitting an entry the user already has would leave its confidential flag behind."""
+    value = (value or "").strip()
+    if not value:
+        return []
+    known = session.query(Person).filter_by(full_name=value).first()
+    if known:
+        return [known]
+    names = dict.fromkeys(n for n in (p.strip() for p in value.split("|")) if n)
+    return [get_or_create_person(session, full_name=n) for n in names]
+
+
+def recorded_by_ids(session: Session, value: str | None) -> dict:
+    """``resolve_people`` as the two event keys that store it (``events.py`` write paths)."""
+    ids = [p.id for p in resolve_people(session, value)]
+    return {"recorded_by_id": ids[0] if ids else None, "further_recorded_by_ids": ids[1:]}
 
 
 def create_person(
@@ -175,12 +198,28 @@ def merge_persons(session: Session, keep_id: int, absorb_id: int) -> None:
     if keep is None or absorb is None:
         raise ValueError("One or both persons not found")
 
+    # Both on one event: the absorbed one's place is dropped, or the event would name the
+    # same person twice (refused by the DB).
+    for first, further in ((keep_id, absorb_id), (absorb_id, keep_id)):
+        session.execute(
+            text("DELETE FROM collecting_event_collector WHERE person_id = :further AND "
+                 "collecting_event_id IN "
+                 "(SELECT id FROM collecting_event WHERE recorded_by_id = :first)"),
+            {"first": first, "further": further})
+    session.execute(
+        text("DELETE FROM collecting_event_collector WHERE person_id = :absorb AND "
+             "collecting_event_id IN (SELECT collecting_event_id FROM "
+             "collecting_event_collector WHERE person_id = :keep)"),
+        {"keep": keep_id, "absorb": absorb_id})
+
     for table, col in _fk_references_to_person(session):
         session.execute(
             text(f'UPDATE "{table}" SET "{col}" = :keep WHERE "{col}" = :absorb'),
             {"keep": keep_id, "absorb": absorb_id},
         )
 
+    session.flush()
+    session.expire_all()      # written past the ORM: a loaded event would keep the old names
     session.delete(absorb)
     session.flush()
 

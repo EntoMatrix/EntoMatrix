@@ -93,7 +93,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0076). Rules that apply everywhere:
+Schema is in production use (migrations through 0077). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -108,6 +108,8 @@ Schema is in production use (migrations through 0076). Rules that apply everywhe
   a flagged `repository` row (`repositories.get_default`), never a config string. Saves are
   refused when no default is set. Resolution is by pick (`repository_field.py`), never by a
   typed code — `resolve_id` is gone, do not bring it back.
+- **`recordedBy` may name several people:** read `event.collectors`, never `recorded_by_person`
+  alone (privacy, permits); text form `A | B`.
 - **Derived values are never stored:** `dwc:taxonomicStatus` (from `acceptedNameUsageID`) and
   `dwc:countryCode` (from `country.iso_code`) are derived at export. Do not re-add either.
 - **A configurable default that references a DB entity lives in the DB**, never in

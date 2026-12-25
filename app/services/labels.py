@@ -53,8 +53,8 @@ import qrcode
 # needs no system libraries — so the app must boot and print without WeasyPrint.
 
 from app.services import taxa as _taxa
-from app.services.label_text import (abbreviate_name, format_coords,
-                                     format_geo_prefix)
+from app.services.label_text import (abbreviate_name, abbreviate_people, format_coords,
+                                     format_geo_prefix, people_text)
 from app.vocab import SEX_SYMBOLS
 
 
@@ -457,12 +457,12 @@ def _data_line2(lbl: DataLabel) -> str:
         leg = f"leg. {_e(name)}" if name else ""
         return "  ".join(p for p in [leg, date] if p)
 
-    full = _build(lbl.recorded_by)
+    full = _build(people_text(lbl.recorded_by))
     # Full collector name when it fits one line; otherwise abbreviate it
     # ("John Doe" -> "J. Doe"). Same rule as the determiner (_det_line3).
     if not lbl.recorded_by or _fits_one_line(full):
         return full
-    return _build(abbreviate_name(lbl.recorded_by))
+    return _build(abbreviate_people(lbl.recorded_by))
 
 
 # ---------------------------------------------------------------------------

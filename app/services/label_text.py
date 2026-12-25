@@ -35,6 +35,18 @@ def abbreviate_name(full_name: str | None) -> str | None:
     return f"{first[0]}. {' '.join(parts[1:])}"
 
 
+def people_text(value: str | None) -> str:
+    """recordedBy for reading: "A, B & C" (stored and exported as "A | B | C")."""
+    names = [n for n in (p.strip() for p in (value or "").split("|")) if n]
+    return " & ".join(filter(None, [", ".join(names[:-1]), names[-1] if names else ""]))
+
+
+def abbreviate_people(value: str | None) -> str | None:
+    """``people_text`` with every name abbreviated ("J. Doe & A. Roe")."""
+    return people_text("|".join(abbreviate_name(n.strip()) or ""
+                                for n in (value or "").split("|"))) or None
+
+
 def format_coords(
     lat: float | None,
     lon: float | None,
@@ -214,7 +226,7 @@ def format_locality_label(
             else:
                 parts.append(sp)
 
-    name = abbreviate_name(ev.recorded_by_person.full_name if ev.recorded_by_person else None)
+    name = abbreviate_people(ev.recorded_by)
     date = ev.event_date or ""
     leg_tokens = [p for p in [_e(name), _e(date)] if p]
     if leg_tokens:
@@ -229,7 +241,7 @@ def format_locality_label(
 def format_event_preview_html(ev: "CollectingEvent | None") -> str:
     """HTML event summary for UI previews: the same text as the printed label
     (`format_locality_label`), with the eventDate in bold. Call
-    inside a session — it reads `ev.recorded_by_person`. Returns "" for None."""
+    inside a session — it reads the event's collectors. Returns "" for None."""
     if ev is None:
         return ""
     text = format_locality_label(ev, html=True)

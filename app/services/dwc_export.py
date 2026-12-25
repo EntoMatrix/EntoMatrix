@@ -79,8 +79,8 @@ class ExportDecision:
         return bool(self.privacy_reasons)
 
 
-def _recorded_by(event: CollectingEvent | None) -> Person | None:
-    return event.recorded_by_person if event is not None else None
+def _recorded_by(event: CollectingEvent | None) -> list[Person]:
+    return event.collectors if event is not None else []
 
 
 # Ranks at or below species. Derived by indexing into `taxa.TAXON_RANKS` — the one
@@ -215,20 +215,23 @@ def export_decision(
     if event is not None and event.confidential:
         reasons.append("collecting event is flagged confidential")
 
-    person = _recorded_by(event)
-    if person is not None:
-        if person.confidential:
-            # No setting here, by design — a confidential collector is never exported.
-            reasons.append(f"recordedBy {person.full_name} is confidential")
-            recorded_by_state = "confidential"
-        elif not person.consent_approved:
-            if cfg.tw_export_nonconsent == "consented_only":
-                reasons.append(f"recordedBy {person.full_name} has not consented")
-                recorded_by_state = "blocked"
-            else:                                    # "name_removed" — the default
-                blank_fields.append("recordedBy")
-                blank_notes.append(f"recordedBy: {person.full_name} has not consented")
-                recorded_by_state = "redacted"
+    # Several collectors: the strictest one decides for the record.
+    people = _recorded_by(event)
+    confidential = [p.full_name for p in people if p.confidential]
+    unasked = [p.full_name for p in people if not p.confidential and not p.consent_approved]
+    if confidential:
+        # No setting here, by design — a confidential collector is never exported.
+        reasons.extend(f"recordedBy {name} is confidential" for name in confidential)
+        recorded_by_state = "confidential"
+    elif unasked and cfg.tw_export_nonconsent == "consented_only":
+        reasons.extend(f"recordedBy {name} has not consented" for name in unasked)
+        recorded_by_state = "blocked"
+    elif unasked:                                # "name_removed" — the default
+        # The whole field, not just this name: "A" alone would state that A collected it
+        # without anybody else.
+        blank_fields.append("recordedBy")
+        blank_notes.extend(f"recordedBy: {name} has not consented" for name in unasked)
+        recorded_by_state = "redacted"
 
     # Everything above is privacy; everything below is curatorial. Captured before the
     # determination rules run so the two can be told apart in the report.
@@ -470,8 +473,9 @@ def occurrence_row(
 
     if "recordedBy" in decision.blank_fields:
         row["recordedBy"] = ""
-    elif ev is not None and ev.recorded_by_person is not None:
-        row["recordedBy"] = _s(ev.recorded_by_person.full_name)
+    elif ev is not None:
+        # "A | B": DwcAgent splits on "|" (occurrence.rb parse_people @ 897f385).
+        row["recordedBy"] = _s(ev.recorded_by)
 
     if ev is not None:
         row["eventDate"] = _s(ev.event_date)

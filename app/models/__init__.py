@@ -1,6 +1,6 @@
 from .base import Base, TimestampMixin
 from .taxon import Taxon
-from .collecting_event import CollectingEvent
+from .collecting_event import CollectingEvent, CollectingEventCollector
 from .collection_object import CollectionObject
 from .taxon_determination import TaxonDetermination
 from .biological import BiologicalRelationship, BiologicalAssociation
@@ -27,6 +27,7 @@ __all__ = [
     "TimestampMixin",
     "Taxon",
     "CollectingEvent",
+    "CollectingEventCollector",
     "CollectionObject",
     "TaxonDetermination",
     "BiologicalRelationship",
