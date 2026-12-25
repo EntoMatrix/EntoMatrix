@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.models import BiologicalRelationship, Repository, Taxon
+from app.models import BiologicalRelationship, CollectingEvent, Repository, Taxon
 from app.services.identifiers import reserve_sequential_codes
 from app.services.validation import missing_event_fields
 from app.ui.digitize_tab import _RECOMMENDED_FIELDS
@@ -23,19 +23,49 @@ from app.ui.ready_button import summary
 REPO = Path(__file__).resolve().parents[1]
 
 _SERVER = """
-import dataclasses, sys
+import asyncio, dataclasses, sys
 from nicegui import app as ng_app, ui
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from app.models import Taxon
 from app.ui import digitize_tab, form_section, ready_button, step_keys, taxon_search, theme_tokens
 from app.ui.map_picker import add_map_assets
 
-async def _nothing(term):
-    return []
-taxon_search.tw_svc.search_taxon_names = _nothing        # no network
+# TaxonWorks without a network: it knows "Quercus robur" (already here as Quercus once
+# imported) and "Quercus nova" (new here), and takes a while to send either.
+async def _names(term):
+    return [{'id': i, 'label': n, 'name': n.split()[1]} for i, n in
+            ((1, 'Quercus robur'), (2, 'Quercus nova')) if term in n]
+async def _name(tw_id):
+    return {'cached': {1: 'Quercus robur', 2: 'Quercus nova'}[tw_id], 'nomenclatural_code': 'icn'}
+async def _slow(tw_id):
+    await asyncio.sleep(1.5)
+    return {'id': tw_id}
+async def _no_otu(tw_id):
+    return None
+def _import(session, tw, **_):
+    if tw['id'] == 1:
+        return session.query(Taxon).filter_by(scientific_name='Quercus').one()
+    now = '2026-01-01T00:00:00'
+    taxon = Taxon(scientific_name='Quercus nova', taxon_rank='species',
+                  nomenclatural_code='ICN', created_at=now, updated_at=now)
+    session.add(taxon)
+    session.flush()
+    return taxon
+tw = taxon_search.tw_svc
+tw.search_taxon_names, tw.fetch_taxon_name = _names, _name
+tw.fetch_full_classification, tw.fetch_otu_id_for_taxon_name = _slow, _no_otu
+taxon_search.svc_taxa.get_or_create_from_tw_data = _import
 real = digitize_tab.get_config
 factory = sessionmaker(create_engine(sys.argv[2]))
 ng_app.add_static_files('/static', 'app/static')
+
+@ui.page('/taxon-search')
+def search_page():
+    state = taxon_search.build_taxon_search(factory)
+    chosen = ui.label().mark('chosen').props('data-testid=chosen')
+    ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
+    ui.button('Clear it', on_click=state['clear'])
 
 @ui.page('/{layout}')
 def page(layout: str):
@@ -65,6 +95,11 @@ def server(tmp_path_factory):
         now = "2026-01-01T00:00:00"
         s.add(Taxon(scientific_name="Otiorhynchus", taxon_rank="genus",
                     nomenclatural_code="ICZN", created_at=now, updated_at=now))
+        for name in ("Quercus", "Fagus"):
+            s.add(Taxon(scientific_name=name, taxon_rank="genus", nomenclatural_code="ICN",
+                        created_at=now, updated_at=now))
+        s.add(CollectingEvent(locality="Reused place",
+                              created_at=now, updated_at=now))
         if not s.query(BiologicalRelationship).count():
             s.add(BiologicalRelationship(name="collected from", created_at=now, updated_at=now))
         for r in s.query(Repository):
@@ -206,6 +241,55 @@ def test_next_blocks_adds_and_recommends(open_page, server):
         dets = c.execute(text("SELECT count(*) FROM taxon_determination "
                               "WHERE collection_object_id IS NOT NULL")).scalar()
     assert counts == [1, 1] and dets == 1
+
+
+def _taxon_id(server, name):
+    with server[1].connect() as c:
+        return c.execute(text('SELECT id FROM taxon WHERE "dwc:scientificName" = :n'),
+                         {"n": name}).scalar()
+
+
+def _pick(page, term, name):
+    page.locator("input:visible").first.fill(term)
+    page.locator(".tw-dropdown-item:visible").filter(has_text=name).first.click()
+
+
+def test_a_cleared_import_does_not_come_back(open_page, server):
+    page = open_page("taxon-search")
+    chosen = page.get_by_test_id("chosen")
+    _pick(page, "Quercus rob", "Quercus robur")
+    expect(chosen).to_have_text("chosen -1")                         # importing
+    page.get_by_role("button", name="Clear it").click()
+    page.wait_for_timeout(2200)                                      # it has arrived by now
+    expect(chosen).to_have_text("chosen None")
+
+    _pick(page, "Quercus rob", "Quercus robur")                      # left alone it is chosen
+    expect(chosen).to_have_text(f"chosen {_taxon_id(server, 'Quercus')}")
+
+
+def test_another_taxon_replaces_a_running_import(open_page, server):
+    page = open_page("taxon-search")
+    chosen, fagus = page.get_by_test_id("chosen"), _taxon_id(server, "Fagus")
+    _pick(page, "Quercus rob", "Quercus robur")
+    page.get_by_role("button", name="Clear it").click()
+    _pick(page, "Fagus", "Fagus")
+    expect(chosen).to_have_text(f"chosen {fagus}")
+    page.wait_for_timeout(2200)
+    expect(chosen).to_have_text(f"chosen {fagus}")
+    expect(page.locator(".tw-selected-content")).to_contain_text("Fagus")
+
+
+def test_an_import_cleared_while_its_window_is_open_is_not_applied(open_page, server):
+    page = open_page("taxon-search")
+    _pick(page, "Quercus nov", "Quercus nova")
+    apply = page.get_by_role("button", name="Apply import")
+    expect(apply).to_be_visible()
+    page.get_by_role("button", name="Clear it", include_hidden=True).dispatch_event("click")
+    expect(page.get_by_test_id("chosen")).to_have_text("chosen None")
+    apply.click()
+    expect(page.get_by_text("Not imported")).to_be_visible()
+    expect(page.get_by_test_id("chosen")).to_have_text("chosen None")
+    assert _taxon_id(server, "Quercus nova") is None
 
 
 def test_a_half_entered_second_identification_blocks(open_page):

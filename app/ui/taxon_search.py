@@ -474,7 +474,7 @@ def build_taxon_search(
         with session_factory() as s:
             return fn(s)
 
-    state: dict = {"taxon_id": None, "label": "", "_task": None}
+    state: dict = {"taxon_id": None, "label": "", "_task": None, "_pick": 0}
 
     # ── layout ───────────────────────────────────────────────────────────────
     with ui.element("div").classes("tw-search-wrap").style("position:relative; width:100%"):
@@ -502,7 +502,30 @@ def build_taxon_search(
         if not state.get("_dismissed"):
             dropdown.style("display:block")
 
+    # An import runs on while its name is fetched and its preview is open. The field may be
+    # cleared or filled with another taxon meanwhile; the late import must then not set
+    # taxon_id, or the form shows one taxon and saves another. Each pick and each clear
+    # raises "_pick"; an import goes on only while its own number is the current one.
+    def _start_import(item_html: str, label: str) -> int:
+        _enter_selected(item_html, label=label)
+        state["taxon_id"] = -1  # import in progress
+        return state["_pick"]
+
+    async def _confirm_import(pick: int, changes: list, source: str) -> bool:
+        """Ask for the import; False if it was refused or its pick is no longer current."""
+        confirmed = await _show_import_preview_dialog(changes, source, client)
+        if state["_pick"] != pick:
+            if confirmed:
+                with client:
+                    ui.notify("Not imported: the taxon was cleared or replaced meanwhile.",
+                              type="warning")
+            return False
+        if not confirmed:
+            _clear()
+        return confirmed
+
     def _enter_selected(html_content: str, label: str = "") -> None:
+        state["_pick"] += 1
         state["label"] = label
         selected_html.set_content(html_content)
         selected_display.style(add="display:flex;", remove="display:none;")
@@ -510,6 +533,7 @@ def build_taxon_search(
         _hide_dropdown()
 
     def _clear() -> None:
+        state["_pick"] += 1
         state["taxon_id"] = None
         state["label"]    = ""
         selected_html.set_content("")
@@ -671,8 +695,7 @@ def build_taxon_search(
 
     async def _on_tw_pick(r: dict, item_html: str) -> None:
         label = r.get("label") or r.get("name") or ""
-        _enter_selected(item_html, label=label)
-        state["taxon_id"] = -1  # import in progress
+        pick = _start_import(item_html, label)
 
         tw_id = r["id"]
         try:
@@ -681,9 +704,13 @@ def build_taxon_search(
                 tw_svc.fetch_otu_id_for_taxon_name(tw_id),
             )
         except Exception as exc:
+            if state["_pick"] != pick:
+                return
             with client:
                 ui.notify(f"TaxonWorks fetch failed: {exc}", type="negative")
             _clear()
+            return
+        if state["_pick"] != pick:
             return
         if tw_data is None:
             with client:
@@ -712,9 +739,7 @@ def build_taxon_search(
             _clear()
             return
 
-        confirmed = await _show_import_preview_dialog(changes, "TaxonWorks", client)
-        if not confirmed:
-            _clear()
+        if not await _confirm_import(pick, changes, "TaxonWorks"):
             return
 
         try:
@@ -806,8 +831,7 @@ def build_taxon_search(
         _show_dropdown()
 
     async def _on_wcvp_pick(row, label: str, item_html: str) -> None:
-        _enter_selected(item_html, label=label)
-        state["taxon_id"] = -1  # import in progress
+        pick = _start_import(item_html, label)
 
         # Read everything needed from the index, then close it: an open handle blocks a
         # rebuild on Windows (#104), and the import preview below awaits a user decision.
@@ -846,9 +870,7 @@ def build_taxon_search(
             _clear()
             return
 
-        confirmed = await _show_import_preview_dialog(changes, source, client)
-        if not confirmed:
-            _clear()
+        if not await _confirm_import(pick, changes, source):
             return
 
         try:
@@ -922,8 +944,7 @@ def build_taxon_search(
             _show_dropdown()
 
     async def _on_dataset_pick(row, ds, label: str, item_html: str) -> None:
-        _enter_selected(item_html, label=label)
-        state["taxon_id"] = -1  # import in progress
+        pick = _start_import(item_html, label)
 
         # Read everything needed from the index, then close it: an open handle blocks a rebuild
         # on Windows (#104), and the preview below awaits a user decision.
@@ -960,9 +981,7 @@ def build_taxon_search(
             _clear()
             return
 
-        confirmed = await _show_import_preview_dialog(changes, ds.label, client)
-        if not confirmed:
-            _clear()
+        if not await _confirm_import(pick, changes, ds.label):
             return
 
         try:

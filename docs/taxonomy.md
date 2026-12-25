@@ -255,6 +255,9 @@ parented under their **own** lineage (own genus), never the accepted name's (Epi
   `get_or_create_from_tw_data` handles valid-name backfill: imports accepted name first, then
   the synonym with `accepted_name_usage_id` set. The determination `taxon_id` is the clicked
   name, which may be a synonym.
+- **A running import never overrides a later choice.** Clearing the field or picking another
+  taxon ends it, for every source (`_start_import` / `_confirm_import`, the `_pick` number);
+  otherwise the form shows one taxon and saves another.
 - Synonyms shown with ✗ / `= Valid Name ✓` HTML in local section; TW results in tinted box
   with `✚ add` badge.
 
