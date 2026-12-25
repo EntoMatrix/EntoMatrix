@@ -172,15 +172,15 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
 
     # ── taxa ─────────────────────────────────────────────────────────────────
 
-    def _add_taxon(kind: str, taxon_id=None, label="", maximum=None) -> None:
-        row: dict = {"kind": kind}
-        with (include_box if kind == "include" else except_box):
+    def _add_taxon(row_kind: str, taxon_id=None, label="", maximum=None) -> None:
+        row: dict = {"kind": row_kind}
+        with (include_box if row_kind == "include" else except_box):
             with ui.element("div").classes("pm-taxon") as row["box"]:
                 row["taxon"] = build_taxon_search(
                     session_factory, initial_taxon_id=taxon_id, initial_label=label,
-                    placeholder="taxon, with everything in it" if kind == "include"
+                    placeholder="taxon, with everything in it" if row_kind == "include"
                     else "except this taxon, with everything in it")
-                if kind == "include":
+                if row_kind == "include":
                     row["maximum"] = ui.number("at most (specimens)", value=maximum, min=1,
                                                precision=0, format="%d").props("outlined dense")
                     row["maximum"].set_visibility(kind[0] != svc.PROJECT)
@@ -356,7 +356,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             empty = []
         look, text = ready_button.summary(blockers, empty, in_view=True)
         if nothing and not blockers:
-            text = "Without a condition nothing is found"
+            look, text = "recommended", "Without a condition nothing is found"
         note(save, look, text, False)
         outlines(["title"] if not (title.value or "").strip() else [], empty)
 

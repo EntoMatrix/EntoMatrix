@@ -43,6 +43,7 @@ from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
 import app.ui.record_summary as _record_summary
 import app.ui.boot_screen as _boot_screen
+import app.services.auto_shutdown as _auto_shutdown
 import app.ui.theme_tokens as _theme_tokens
 from app.ui.confirm_dialog import confirm as confirm_dialog
 
@@ -70,6 +71,7 @@ with _sf() as _s:
 @app.get(_boot_screen.START_PATH, include_in_schema=False)
 def start_page() -> HTMLResponse:
     """What the start-up splash switches to; it fetches index() and puts it under its rain."""
+    _auto_shutdown.page_requested()
     return HTMLResponse(_boot_screen.start_document(_boot_screen.read_names(start_names_path())),
                         headers={"Cache-Control": "no-store"})
 
@@ -77,6 +79,7 @@ def start_page() -> HTMLResponse:
 @ui.page("/", reconnect_timeout=RECONNECT_SECONDS)
 def index(raining: bool = False):
     """The app. *raining*: fetched by the start page, which shows the start screen itself."""
+    _auto_shutdown.page_requested()
 
     # ── dark mode (Quasar integration) ──────────────────────────────────
     dark_mode = ui.dark_mode()

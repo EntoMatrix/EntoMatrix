@@ -389,6 +389,12 @@ def test_permits_and_projects_are_told_apart(world):
         expect(page.get_by_label(gone)).to_be_hidden()
     expect(page.get_by_role("radio", name="Add manually")).to_be_checked()
     expect(page.locator(".ready-note")).to_be_hidden()                    # nothing recommended
+    page.get_by_text("Find automatically", exact=True).click()
+    expect(page.locator(".ready-note")).to_contain_text("Without a condition nothing is found")
+    page.get_by_role("button", name="Add taxon").click()                  # a new row has no limit
+    expect(page.get_by_placeholder("taxon, with everything in it")).to_have_count(2)
+    expect(page.locator('[aria-label="at most (specimens)"]:visible')).to_have_count(0)
+    page.get_by_text("Add manually", exact=True).click()
     page.get_by_role("button", name="Save").click()
     expect(page.locator(".text-xl")).to_have_text("Study")
     with Session(engine) as s:

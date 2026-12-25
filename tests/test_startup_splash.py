@@ -214,3 +214,19 @@ def test_the_splash_changes_to_the_small_start_page():
     assert start.index('<div id="tp-boot"') < start.index(theme_tokens.CSS)
     main_src = (REPO / "app" / "ui" / "main.py").read_text(encoding="utf-8")
     assert "def index(raining: bool = False)" in main_src and "if not raining:" in main_src
+
+
+def test_the_app_loads_in_a_background_window():
+    """No frames are drawn there, and the start page must not wait for one."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page()
+        page.add_init_script("Object.defineProperty(document, 'hidden', {get: () => true});"
+                             "window.requestAnimationFrame = () => 0;")
+        page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=(
+            boot_screen.start_document([]) if r.request.url.endswith("/start") else
+            "<!doctype html><body><div id=app><div class=nicegui-content>THE APP</div></div>")))
+        page.goto("http://start.test/start")
+        page.get_by_text("THE APP", exact=True).wait_for(state="attached", timeout=5000)
+        browser.close()

@@ -3,6 +3,7 @@ import http.client
 import socket
 import subprocess
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -77,3 +78,14 @@ def test_run_py_hands_the_port_over_last():
     assert (src.index("wait_for_turn(") < src.index("_early_server.start(")
             < src.index("from nicegui import") < src.index("_early_server.stop(")
             < src.index("\nui.run("))
+
+
+def test_a_splash_on_its_way_still_gets_the_start_page(port):
+    server = early_server.start(port, "/start", "x")
+    assert _get(port, "/static/beetle_white.png?123")[0] == 200     # the splash's probe
+    stopping = Thread(target=early_server.stop, args=(server,))
+    stopping.start()
+    time.sleep(0.3)
+    assert _get(port, "/start")[0] == 200
+    stopping.join(1)
+    assert not stopping.is_alive() and not early_server.app_is_serving(port)

@@ -265,6 +265,10 @@ _ENGINE = """
   // the change is not seen. Until then `onScreen` keeps the browser from setting up the app (see _HOLD).
   let shown; const onScreen = new Promise(function (ok) { shown = ok; });
   window.tpBootOnScreen = onScreen;
+  // A window in the background draws no frames; the app must load there all the same.
+  function shownIfHidden() { if (document.hidden) shown(); }
+  document.addEventListener('visibilitychange', shownIfHidden);
+  shownIfHidden();
   function inWorker() {
     const c = document.createElement('canvas'), ring = ringCanvas();
     first.after(c);

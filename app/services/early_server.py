@@ -14,6 +14,7 @@ import http.client
 import logging
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -27,6 +28,8 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows this option would let two servers share the port.
     allow_reuse_address = os.name != "nt"
+    # When the splash was told that somebody answers, until it has fetched the start page.
+    splash_coming: float | None = None
 
 
 def start(port: int, start_path: str, page: str) -> _Server | None:
@@ -45,7 +48,10 @@ def start(port: int, start_path: str, page: str) -> _Server | None:
             path = self.path.split("?")[0]
             if path == start_path:
                 self._answer(200, "text/html; charset=utf-8", body)
+                self.server.splash_coming = None
             elif path.startswith("/static/") and path[8:] in _IMAGES:
+                if "?" in self.path:             # the splash's probe (boot_screen.py)
+                    self.server.splash_coming = time.monotonic()
                 self._answer(200, "image/png", (_STATIC / path[8:]).read_bytes())
             else:
                 self._answer(503, "text/plain; charset=utf-8", b"The app is starting.")
@@ -74,8 +80,11 @@ def start(port: int, start_path: str, page: str) -> _Server | None:
 
 
 def stop(server: _Server | None) -> None:
-    """Free the port for the app."""
+    """Free the port for the app. A splash that has just been answered is on its way to the
+    start page and does not ask twice, so it gets that page first (2 s at most)."""
     if server is not None:
+        while (coming := server.splash_coming) is not None and time.monotonic() - coming < 2:
+            time.sleep(0.01)
         server.shutdown()
         server.server_close()
 

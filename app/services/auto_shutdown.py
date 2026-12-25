@@ -20,7 +20,8 @@ Two guards, both needed:
   (closed, immediately followed by a new page) does not quit.
 - **A startup guard**: if no window ever connects (the browser failed to open),
   quit rather than linger forever as the very invisible server this feature exists
-  to prevent.
+  to prevent. A page that was asked for (``page_requested``) is a window that did open and
+  is still loading, so the time counts from the last request.
 
 Opening a label PDF or a ``/media`` image is a plain file response, not a NiceGUI
 client, so it never counts as a window and never keeps the server alive.
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from nicegui import background_tasks
 
@@ -39,6 +41,15 @@ _log = logging.getLogger(__name__)
 
 _GRACE_SECONDS = 8.0        # survive a reload before deciding the window is gone
 _STARTUP_SECONDS = 60.0     # if no window connects by now, the browser never opened
+
+
+_last_request: float | None = None
+
+
+def page_requested() -> None:
+    """A window asked for the start page or the app; it is not connected yet."""
+    global _last_request
+    _last_request = time.monotonic()
 
 
 def register(app, *, grace: float = _GRACE_SECONDS,
@@ -81,6 +92,9 @@ def register(app, *, grace: float = _GRACE_SECONDS,
 
     async def _startup_guard() -> None:
         await asyncio.sleep(startup_grace)
+        while (not ever_connected and _last_request is not None
+               and (left := _last_request + startup_grace - time.monotonic()) > 0):
+            await asyncio.sleep(left)
         if not ever_connected and not clients:
             _log.warning("No window connected within %ss — shutting down.", startup_grace)
             _notify.notify("Collection Database",
