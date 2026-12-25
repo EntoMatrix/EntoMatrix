@@ -2,8 +2,9 @@
 
 Build a **collection-scoped** specimen set — by taxon (all specimens of a taxon and its
 descendants in the working collection) or by a pasted catalog-number list — then bulk-apply
-one operation: set disposition, or reassign the specimens to another collection (give them
-away). ``catalog_number`` is never changed.
+one operation: set disposition, mark as confidential (the specimens or their collecting
+events), or reassign the specimens to another collection (give them away).
+``catalog_number`` is never changed.
 
 Everything is scoped to one *working collection*, defaulting to the home collection
 (``is_default``); switching to another collection is behind an extra click (progressive
@@ -20,6 +21,7 @@ import app.services.loans as loans_svc
 import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
+from app.ui.confirm_dialog import confirm
 from app.ui.loan_field import DIRECTIONS
 from app.ui.permit_field import PermitSelect
 from app.ui.taxon_search import build_taxon_search
@@ -46,8 +48,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
 
     with ui.card().classes("w-full max-w-5xl mx-auto shadow-sm"):
         ui.label("Batch tools").classes("text-lg font-semibold")
-        ui.label("Build a set of specimens from your collection, then set a disposition "
-                 "or move them to another collection in one go.") \
+        ui.label("Build a set of specimens from your collection, then set a disposition, "
+                 "mark them as confidential or move them to another collection in one go.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
 
         # ── Working collection (progressive disclosure) ──────────────────────
@@ -206,10 +208,12 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                         {"name": "catalog", "label": "Catalog number", "field": "catalog", "align": "left", "sortable": True},
                         {"name": "taxon", "label": "Current taxon", "field": "taxon", "align": "left"},
                         {"name": "disp", "label": "Disposition", "field": "disp", "align": "left"},
+                        {"name": "conf", "label": "Confidential", "field": "conf", "align": "left"},
                     ],
                     rows=[{"id": m.co_id, "catalog": id_svc.catalog_label(m.catalog),
                            "taxon": m.taxon_label,
-                           "disp": m.disposition or "—"} for m in rows],
+                           "disp": m.disposition or "—",
+                           "conf": m.confidential or "—"} for m in rows],
                     row_key="id",   # not the catalog number — a specimen may have none
                     pagination=10,
                 ).classes("w-full").props("flat dense")
@@ -225,6 +229,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                     names = loans_svc.option_names(found)
                     open_loans = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found}
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
+                                "conf": "Confidential",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
                                 **({"loan": "Add to loan"} if open_loans else {})},
                                value="disp").props("no-caps").classes("mt-1")
@@ -245,6 +250,16 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                               on_click=lambda: _apply_move(target_sel)) \
                         .props("no-caps color=negative")
 
+                with ui.row().classes("w-full items-center gap-2 mt-1") as conf_row:
+                    conf_on = ui.toggle({"specimens": "Specimens", "events": "Collecting events"},
+                                        value="specimens").props("no-caps")
+                    ui.button("Mark as confidential", icon="lock",
+                              on_click=lambda: _apply_confidential(conf_on.value, True)) \
+                        .props("no-caps color=secondary")
+                    ui.button("Remove the mark", icon="lock_open",
+                              on_click=lambda: _apply_confidential(conf_on.value, False)) \
+                        .props("no-caps flat")
+
                 with ui.row().classes("w-full items-end gap-2 mt-1") as permit_row:
                     permit_sel = PermitSelect(session_factory, label="Permit or project") \
                         .classes("flex-1")
@@ -262,6 +277,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                     permit_row.set_visibility(op.value == "permit")
                     disp_row.set_visibility(op.value == "disp")
                     move_row.set_visibility(op.value == "move")
+                    conf_row.set_visibility(op.value == "conf")
                 op.on_value_change(lambda _: _sync_op())
                 _sync_op()
 
@@ -290,6 +306,54 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 _refetch(); _after_apply()
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
+
+        async def _apply_confidential(on: str, value: bool) -> None:
+            """Asks first: a removed mark lets a record be exported, and the mark of an event
+            also concerns specimens that are not in the set."""
+            scope = {"source_repository_id": st["repo_id"],
+                     "co_ids": [m.co_id for m in st["matched"]]}
+            what = f"{len(scope['co_ids'])} specimen(s)"
+            body = ("They are then left out of every export." if value else
+                    "They can then be exported, unless something else withholds them, such as "
+                    "a confidential collecting event or collector.")
+            if on == "events":
+                try:
+                    with session_factory() as s:
+                        reach = batch.event_reach(s, **scope)
+                except ValueError as exc:
+                    ui.notify(str(exc), type="negative")
+                    return
+                if not reach.events:
+                    ui.notify("None of these specimens has a collecting event.", type="warning")
+                    return
+                what = f"{reach.events} collecting event(s)"
+                body = ("All specimens of these events are then left out of every export."
+                        if value else
+                        "Their specimens can then be exported, unless something else withholds "
+                        "them, such as their own mark or a confidential collector.")
+                if reach.others_here or reach.others_elsewhere:
+                    body += (f" This also concerns {reach.others_here} more specimen(s) in this "
+                             f"collection and {reach.others_elsewhere} in other collections, "
+                             "which are not in your set.")
+                if reach.without_event:
+                    body += (f" {reach.without_event} specimen(s) of the set have no collecting "
+                             "event and are not changed.")
+            if not await confirm(
+                    title=(f"Mark {what} as confidential?" if value
+                           else f"Remove the confidential mark from {what}?"),
+                    body=body, action_label="Mark as confidential" if value else "Remove the mark",
+                    action_color="secondary" if value else "negative"):
+                return
+            apply = batch.apply_event_confidential if on == "events" else batch.apply_confidential
+            try:
+                with session_factory() as s, s.begin():
+                    apply(s, confidential=value, **scope)
+            except ValueError as exc:
+                ui.notify(str(exc), type="negative")
+                return
+            ui.notify(f"Marked {what} as confidential." if value
+                      else f"Removed the confidential mark from {what}.", type="positive")
+            _refetch(); _after_apply()
 
         def _apply_permit(permit_sel) -> None:
             if not permit_sel.value:

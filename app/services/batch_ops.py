@@ -1,13 +1,15 @@
 """Batch tools — build a collection-scoped specimen set and apply a bulk operation
-to it: reassign collection or set disposition (#78, parent #72).
+to it: reassign collection, set disposition (#78, parent #72) or confidentiality (#150).
 
 Two ways to build the set (both **collection-scoped**):
   * by taxon — every specimen of a taxon (and its descendants) *in the working
     collection*;
   * by a pasted catalog-number list — matched against the working collection.
 
-Then one optional bulk op over the matched set: set ``disposition_id`` or reassign
-``repository_id`` (give specimens away). ``catalog_number`` is never touched — only the FK.
+Then one optional bulk op over the matched set: set ``disposition_id``, reassign
+``repository_id`` (give specimens away), or set / remove the ``confidential`` flag of the
+specimens or of their collecting events. An event is shared, also between collections, so
+``event_reach`` says beforehand whom else its flag concerns. ``catalog_number`` is never touched — only the FK.
 
 SAFETY (hard requirement, #78 discussion): every fetch and every apply is scoped to a
 single *working collection* (a ``repository_id``). The taxon fetch and the paste matcher
@@ -39,6 +41,17 @@ class SpecimenMatch:
     catalog: str | None     # None — a foreign-collection specimen without a number
     taxon_label: str
     disposition: str        # current disposition name, or "" if none
+    confidential: str = ""  # which flag withholds it: "specimen", "event", both, or ""
+
+
+@dataclass(frozen=True)
+class EventReach:
+    """What a change to the collecting events of a set touches. An event is shared: its flag
+    withholds every specimen collected there, also the ones outside the set."""
+    events: int
+    without_event: int      # specimens of the set that have no collecting event
+    others_here: int        # further specimens of these events in the working collection
+    others_elsewhere: int   # … and in other collections
 
 
 @dataclass
@@ -98,6 +111,9 @@ def _to_match(co: CollectionObject, idx: dict[int, Taxon]) -> SpecimenMatch:
         catalog=co.catalog_number,
         taxon_label=_current_taxon_label(co, idx),
         disposition=(co.disposition.name if co.disposition else ""),
+        confidential=", ".join(
+            label for label, record in (("specimen", co), ("event", co.collecting_event))
+            if record is not None and record.confidential),
     )
 
 
@@ -243,6 +259,53 @@ def apply_disposition(
         co.updated_at = now
     session.flush()
     return len(cos)
+
+
+def apply_confidential(
+    session: Session, *, source_repository_id: int, co_ids: list[int], confidential: bool,
+) -> int:
+    """Set or remove the specimens' own ``confidential`` flag (#150). Returns the count."""
+    cos = _load_in_scope(session, source_repository_id, co_ids)
+    now = _utcnow()
+    for co in cos:
+        co.confidential = int(confidential)
+        co.updated_at = now
+    session.flush()
+    return len(cos)
+
+
+def event_reach(
+    session: Session, *, source_repository_id: int, co_ids: list[int]
+) -> EventReach:
+    """What `apply_event_confidential` would touch, to be shown before it is applied."""
+    cos = _load_in_scope(session, source_repository_id, co_ids)
+    event_ids = {co.collecting_event_id for co in cos if co.collecting_event_id is not None}
+    in_set = {co.id for co in cos}
+    others = [
+        repo for co_id, repo, event_id in session.query(
+            CollectionObject.id, CollectionObject.repository_id,
+            CollectionObject.collecting_event_id)
+        if event_id in event_ids and co_id not in in_set]
+    here = sum(1 for repo in others if repo == source_repository_id)
+    return EventReach(
+        events=len(event_ids),
+        without_event=sum(1 for co in cos if co.collecting_event_id is None),
+        others_here=here, others_elsewhere=len(others) - here)
+
+
+def apply_event_confidential(
+    session: Session, *, source_repository_id: int, co_ids: list[int], confidential: bool,
+) -> int:
+    """Set or remove the ``confidential`` flag of the specimens' collecting events (#150).
+    Returns the number of events. The specimens' own flags are not touched."""
+    cos = _load_in_scope(session, source_repository_id, co_ids)
+    events = {co.collecting_event for co in cos if co.collecting_event is not None}
+    now = _utcnow()
+    for ev in events:
+        ev.confidential = int(confidential)
+        ev.updated_at = now
+    session.flush()
+    return len(events)
 
 
 def apply_repository(

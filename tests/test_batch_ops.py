@@ -5,7 +5,7 @@ must never reach a specimen in another collection. These tests pin that down.
 """
 import pytest
 
-from app.models import CollectionObject, Taxon, TaxonDetermination
+from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
 from app.models.disposition import Disposition
 from app.models.base import _utcnow
 import app.services.batch_ops as batch
@@ -122,3 +122,55 @@ def test_apply_repository_refuses_same_target(session, world):
         batch.apply_repository(
             session, source_repository_id=world["home"],
             co_ids=[world["s1"].id], target_repository_id=world["home"])
+
+
+# ── confidentiality (#150) ───────────────────────────────────────────────────
+
+@pytest.fixture
+def events(session, world):
+    """s1 and s4 (HOME) and s3 (OTHER) share one event; s2 has none."""
+    ev = CollectingEvent(created_at=_utcnow(), updated_at=_utcnow())
+    session.add(ev); session.flush()
+    for key in ("s1", "s3", "s4"):
+        world[key].collecting_event_id = ev.id
+    session.flush()
+    return ev
+
+
+def test_confidential_specimens_leaves_their_event_alone(session, world, events):
+    ids = [world["s1"].id, world["s2"].id]
+    assert batch.apply_confidential(session, source_repository_id=world["home"],
+                                    co_ids=ids, confidential=True) == 2
+    assert [world[k].confidential for k in ("s1", "s2", "s3", "s4")] == [1, 1, 0, 0]
+    assert events.confidential == 0
+    batch.apply_confidential(session, source_repository_id=world["home"],
+                             co_ids=ids, confidential=False)
+    assert world["s1"].confidential == 0
+
+
+def test_confidential_events_says_whom_else_it_reaches(session, world, events):
+    ids = [world["s1"].id, world["s2"].id]
+    reach = batch.event_reach(session, source_repository_id=world["home"], co_ids=ids)
+    assert (reach.events, reach.without_event, reach.others_here, reach.others_elsewhere) \
+        == (1, 1, 1, 1)
+    assert batch.apply_event_confidential(session, source_repository_id=world["home"],
+                                          co_ids=ids, confidential=True) == 1
+    assert events.confidential == 1
+    assert world["s1"].confidential == 0                 # the specimen's own flag is separate
+
+
+def test_confidential_refuses_cross_collection_specimen(session, world, events):
+    for fn in (batch.apply_confidential, batch.apply_event_confidential):
+        with pytest.raises(ValueError, match="cross-collection"):
+            fn(session, source_repository_id=world["home"],
+               co_ids=[world["s1"].id, world["s3"].id], confidential=True)
+    assert events.confidential == 0
+
+
+def test_the_set_shows_which_flag_withholds_a_specimen(session, world, events):
+    world["s1"].confidential = 1
+    events.confidential = 1
+    session.flush()
+    got = {m.co_id: m.confidential for m in batch.fetch_by_ids(
+        session, repository_id=world["home"], co_ids=[world[k].id for k in ("s1", "s2", "s4")])}
+    assert got == {world["s1"].id: "specimen, event", world["s2"].id: "", world["s4"].id: "event"}

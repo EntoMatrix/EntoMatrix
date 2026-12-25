@@ -369,6 +369,36 @@ def test_batch_tools_add_to_a_permit(world):
     _expect_decisions(engine, [(1, "added"), (2, "added")])
 
 
+def test_batch_tools_confidential_events(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():                # TST-3 was collected with TST-1
+        s.get(CollectionObject, 3).collecting_event_id = s.get(CollectionObject, 1).collecting_event_id
+    page.goto(page.url + "batch")
+    page.get_by_text("Paste catalog numbers", exact=True).click()
+    page.get_by_label("Catalog numbers").fill("TST-1 TST-2")
+    page.get_by_role("button", name="Match").click()
+    page.get_by_role("button", name="Confidential", exact=True).click()
+    page.get_by_role("button", name="Collecting events").click()
+
+    def flags():
+        with Session(engine) as s:
+            return [(co.confidential, co.collecting_event.confidential)
+                    for co in s.query(CollectionObject).order_by(CollectionObject.id)][:4]
+
+    page.get_by_role("button", name="Mark as confidential").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Mark 2 collecting event(s) as confidential?")
+    expect(dialog).to_contain_text("1 more specimen(s) in this collection and 0 in other")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    assert flags() == [(0, 0)] * 4
+    page.get_by_role("button", name="Mark as confidential").click()
+    page.get_by_role("dialog").get_by_role("button", name="Mark as confidential").click()
+    expect(page.get_by_text("Marked 2 collecting event(s) as confidential.")).to_be_visible()
+    assert flags() == [(0, 1), (0, 1), (0, 1), (0, 0)]
+    expect(page.get_by_role("cell", name="event", exact=True)).to_have_count(2)
+
+
 def test_permits_and_projects_are_told_apart(world):
     page, engine, _ = world
     groups = page.locator(".pm-group")
