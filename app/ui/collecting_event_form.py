@@ -26,11 +26,10 @@ do not cross-wire. The map picker already uses a per-instance uid.
 """
 from __future__ import annotations
 
-import re
-
 from nicegui import ui
 
 from app.services import geocoding
+from app.services.coordinates import read_latitude, read_longitude
 from app.services.events import PLACE_FIELDS
 from app.config import get_config
 from app.services.vocabularies import (
@@ -231,19 +230,19 @@ def build_collecting_event_form(
         for sp in spinners:
             sp.classes(remove="hidden") if on else sp.classes(add="hidden")
 
-    def _on_lat_change(e):
-        # Fallback when the JS paste interceptor isn't installed yet.
-        val = str(e.value) if e.value is not None else ""
-        nums = re.findall(r"[-+]?\d+(?:\.\d+)?", val.strip())
-        if len(nums) >= 2:
-            try:
-                la, lo = float(nums[0]), float(nums[1])
-            except ValueError:
-                la = lo = None
-            if la is not None and -90 <= la <= 90 and -180 <= lo <= 180:
-                lat_in.value = nums[0]
-                lon_in.value = nums[1]
-        _fire_edit()
+    def _read_lat() -> None:
+        """Decimal comma → point, and a pair into both fields. Only on leaving the field (or
+        on paste): rewriting it while somebody types would swallow the next digits."""
+        read = read_latitude(lat_in.value) if _st["editable"] else None
+        if read is not None:
+            lat_in.value = read[0]
+            if read[1] is not None:
+                lon_in.value = read[1]
+
+    def _read_lon() -> None:
+        read = read_longitude(lon_in.value) if _st["editable"] else None
+        if read is not None:
+            lon_in.value = read
 
     # ── Sections ────────────────────────────────────────────────────────────
     # Place on top, then Date | Ecology | Recorded by side by side. "Reuse locality" fills
@@ -257,8 +256,8 @@ def build_collecting_event_form(
 
     # ── Place: coordinates first ────────────────────────────────────────────
     with place_body, ui.element("div").classes("ce-grid ce-g5"):
-        lat_in      = text_field("latitude",      on_change=_on_lat_change)
-        lon_in      = text_field("longitude",     on_change=_fire_edit)
+        lat_in      = text_field("latitude",      on_change=_fire_edit).on("blur", _read_lat)
+        lon_in      = text_field("longitude",     on_change=_fire_edit).on("blur", _read_lon)
         uncert_in   = text_field("uncertainty m", on_change=_fire_edit)
         elev_min_in = text_field("elev min m",    on_change=_fire_edit).classes("col-span-1")
         elev_max_in = text_field("elev max m",    on_change=_fire_edit).classes("col-span-1")
@@ -271,10 +270,11 @@ def build_collecting_event_form(
     uncert_in.classes("col-span-1")
 
     def _on_coord_paste_event(e):
+        if not _st["editable"]:
+            return
         try:
-            d = e.args  # {lat, lon}
-            lat_in.value = str(d["lat"])
-            lon_in.value = str(d["lon"])
+            lat_in.value = str(e.args["text"]).strip()
+            _read_lat()
             _fire_edit()
         except (KeyError, TypeError):
             pass
@@ -292,23 +292,17 @@ def build_collecting_event_form(
             await ui.run_javascript(f"""
         (function install() {{
             var latEl = document.querySelector('._coord-lat-{_uid} input');
-            var lonEl = document.querySelector('._coord-lon-{_uid} input');
             if (!latEl) {{ setTimeout(install, 300); return; }}
             latEl.addEventListener('paste', function(ev) {{
                 var text = (ev.clipboardData || window.clipboardData).getData('text');
-                var nums = text.match(/[-+]?\\d+(?:\\.\\d+)?/g);
-                if (!nums || nums.length < 2) return;
-                var lat = parseFloat(nums[0]), lon = parseFloat(nums[1]);
-                if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return;
+                // Two numbers, or a decimal comma: read by services/coordinates.
+                if (!/\\d[^\\d.]+[-+]?\\d/.test(text)) return;
                 ev.preventDefault();
-                var nset = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                nset.call(latEl, String(lat));
-                if (lonEl) nset.call(lonEl, String(lon));
                 window.socket.emit('event', {{
                     id: {_csink_id},
                     client_id: window.clientId,
                     listener_id: '{_clid}',
-                    args: [JSON.stringify({{lat: String(lat), lon: String(lon)}})]
+                    args: [JSON.stringify({{text: text}})]
                 }});
             }});
         }})();

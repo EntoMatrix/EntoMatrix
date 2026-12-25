@@ -701,6 +701,27 @@ def test_mounting_saves_the_events_media(open_page, server, button, saved):
     assert _rows(server, _EVENT_MEDIA, name=name) == [(name,)]
 
 
+def test_a_decimal_comma_becomes_a_point(open_page):
+    page = open_page("normal")
+    lat, lon = (page.get_by_label(n).filter(visible=True) for n in ("latitude", "longitude"))
+    lat.press_sequentially("48,137", delay=150)              # slowly: nothing changes meanwhile
+    expect(lat).to_have_value("48,137")
+    lat.press("Tab")
+    expect(lat).to_have_value("48.137")
+    expect(lon).to_have_value("")
+    lon.fill("11,575")
+    lon.press("Tab")
+    expect(lon).to_have_value("11.575")
+    lat.fill("47,1; 12,2")
+    lat.press("Tab")
+    expect(lat).to_have_value("47.1")
+    expect(lon).to_have_value("12.2")
+    lat.fill("48,137,11")                                    # could be read in two ways
+    lat.press("Tab")
+    expect(page.get_by_role("button", name="Detect location")).to_be_disabled()
+    expect(lat).to_have_value("48,137,11")
+
+
 def _incremental(server, on):
     with server[1].begin() as c:
         c.execute(text("UPDATE repository SET catalog_number_incremental = :on "
