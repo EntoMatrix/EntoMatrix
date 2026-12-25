@@ -52,7 +52,7 @@ class ColName:
     def refusal(self) -> str:
         if self.rank_unsupported:
             return f"this database does not model the rank “{self.rank}”"
-        if "×" in self.name.split():        # names are stored in parts, without the mark
+        if "×" in self.name.split() or _hybrid_rank(self.name):     # stored without the mark
             return "the hybrid mark × cannot be recorded in this database yet"
         if self.status in ("accepted", "synonym"):
             return ""
@@ -65,6 +65,11 @@ class ColName:
     @property
     def label(self) -> str:
         return " ".join(filter(None, (self.name, self.authorship)))
+
+
+def _hybrid_rank(name: str) -> bool:
+    """"nothosubsp.", "nothovar." … A plain epithet can begin like that too ("nothofagi")."""
+    return any(w.startswith("notho") and w.endswith(".") for w in name.split())
 
 
 def _client() -> httpx.AsyncClient:
@@ -96,7 +101,7 @@ def split_name(label: str, rank: str) -> tuple[str, str | None]:
         n += 1
     if rank not in ("genus", "species"):
         # "Quercus robur subsp. robur": up to the epithet behind the last rank marker
-        marks = [i for i, w in enumerate(words[:-1]) if w in INFRA_CONNECTORS]
+        marks = [i for i, w in enumerate(words[:-1]) if w.removeprefix("notho") in INFRA_CONNECTORS]
         n = marks[-1] + 1 if marks else n
     return " ".join(words[:n + 1]), " ".join(words[n + 1:]) or None
 
@@ -130,22 +135,27 @@ async def fields_for(name_id: str) -> dict:
         above = await _get(client, f"/taxon/{(accepted or usage)['id']}/classification")
         family = next((a["name"] for a in above if a["rank"] == "family"), None)
         authors = {a["name"]: a.get("authorship") for a in above if a["rank"] == "genus"}
-        genus = usage["name"].get("genus")
-        if genus and genus not in authors:          # a synonym in another genus
-            authors[genus] = await _genus_authorship(client, genus)
-    fields = _fields(usage, family, authors)
+        genus, own_family = usage["name"].get("genus"), family
+        if usage["name"]["rank"].lower() == "genus":
+            genus = usage["name"]["scientificName"]
+        if accepted and genus and genus not in authors:     # a synonym in another genus, which
+            authors[genus], own_family = await _genus_record(client, genus)  # may be elsewhere
+    fields = _fields(usage, own_family, authors)
     if accepted:
         fields |= {"is_synonym": True, "accepted": _fields(accepted, family, authors)}
     return fields
 
 
-async def _genus_authorship(client: httpx.AsyncClient, genus: str) -> str | None:
-    """None when several genera of that name exist: left empty rather than guessed."""
+async def _genus_record(client: httpx.AsyncClient, genus: str) -> tuple[str | None, str | None]:
+    """(authorship, family) of a genus. Both None when several genera of that name exist:
+    left empty rather than guessed."""
     found = await _get(client, "/nameusage/search", q=genus, type="EXACT", rank="genus",
                        content="SCIENTIFIC_NAME", nomCode="botanical", limit=5)
-    names = [r["usage"]["name"] for r in found.get("result") or []]
-    names = [n for n in names if n["scientificName"] == genus]
-    return names[0].get("authorship") if len(names) == 1 else None
+    rows = [r for r in found.get("result") or [] if r["usage"]["name"]["scientificName"] == genus]
+    if len(rows) != 1:
+        return None, None
+    return (rows[0]["usage"]["name"].get("authorship"),
+            next((a["name"] for a in rows[0].get("classification") or [] if a["rank"] == "family"), None))
 
 
 def _fields(usage: dict, family: str | None, genus_authors: dict) -> dict:
@@ -160,6 +170,9 @@ def _fields(usage: dict, family: str | None, genus_authors: dict) -> dict:
     genus = None if rank == "genus" else name.get("genus")
     if rank != "genus" and not genus:
         raise ColError(f"{as_shown.label}: the {SOURCE} does not say its genus.")
+    species = species_name_of(as_shown.name) if rank not in ("genus", "species") else None
+    if name.get("notho") or (rank not in ("genus", "species") and not species):
+        raise ColError(f"{as_shown.label}: this name cannot be recorded in this database.")
     return {
         "scientific_name": as_shown.name,
         "taxon_rank": rank,
@@ -170,7 +183,7 @@ def _fields(usage: dict, family: str | None, genus_authors: dict) -> dict:
         "genus": genus,
         "genus_authorship": genus_authors.get(genus),
         "genus_ipni_id": None,
-        "species_name": species_name_of(as_shown.name) if rank not in ("genus", "species") else None,
+        "species_name": species,
         "is_synonym": False,
         "accepted": None,
     }

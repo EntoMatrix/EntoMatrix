@@ -120,3 +120,30 @@ def test_failures_say_what_is_wrong(api, failure, says):
     api["/nameusage/suggest"] = failure
     with pytest.raises(ColError, match=says):
         asyncio.run(col.search("Quercus"))
+
+
+def test_a_synonyms_genus_gets_its_own_family(api):
+    api["/nameusage/A"] = _usage("A", "Agaricus campanella", "Batsch", "species", "synonym", "Agaricus",
+                                 accepted=_usage("X", "Xeromphalina campanella", "(Batsch) Kühner & Maire",
+                                                 "species", genus="Xeromphalina"))
+    api["/taxon/X/classification"] = [{"name": "Mycenaceae", "rank": "family"},
+                                      {"name": "Xeromphalina", "rank": "genus"}]
+    agaricus = {"usage": _usage("G", "Agaricus", "L.", "genus", genus=None),
+                "classification": [{"name": "Agaricaceae", "rank": "family"}]}
+    api["/nameusage/search"] = {"result": [agaricus]}
+    fields = asyncio.run(col.fields_for("A"))
+    assert (fields["family"], fields["accepted"]["family"]) == ("Agaricaceae", "Mycenaceae")
+    api["/nameusage/search"] = {"result": [agaricus, agaricus]}
+    assert asyncio.run(col.fields_for("A"))["family"] is None
+
+
+def test_a_hybrid_subspecies_is_refused(api):
+    label = "Dactylorhiza incarnata nothosubsp. versicolor (Verm.) P.D.Sell"
+    name, author = col.split_name(label, "subspecies")
+    assert name == "Dactylorhiza incarnata nothosubsp. versicolor"
+    assert "hybrid" in ColName("8", name, author, "subspecies", "accepted").refusal
+    assert not ColName("9", "Cyttaria nothofagi", None, "species", "accepted").is_refused
+    api["/nameusage/8"] = _usage("8", name, author, "subspecies", genus="Dactylorhiza")
+    api["/taxon/8/classification"] = ABOVE
+    with pytest.raises(ColError, match="hybrid"):
+        asyncio.run(col.fields_for("8"))

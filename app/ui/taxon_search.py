@@ -902,6 +902,8 @@ def build_taxon_search(
                     ui.notify(f"Cannot import: {exc}", type="negative", timeout=8000)
                 _clear()
             return
+        if pick != state["_pick"]:          # cleared, or another name chosen meanwhile
+            return
         await _import_plant(pick, fields, col_svc.SOURCE)
 
     async def _import_plant(pick: int, fields: dict, source: str) -> None:
