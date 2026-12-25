@@ -154,3 +154,10 @@ def test_names_with_an_empty_part_are_known_too(session):
         old = persons.create_person(session, full_name=name, confidential=True)
         assert persons.resolve_people(session, name) == [old]
     assert persons.split_people(session, " | X | ") == ["X"]
+
+
+@pytest.mark.parametrize("order", [("A | B", "A || B"), ("A || B", "A | B")])
+def test_the_exact_name_wins_over_one_with_an_empty_part(session, order):
+    for name in order:
+        persons.create_person(session, full_name=name)
+    assert persons.split_people(session, "C | A | B") == ["C", "A | B"]

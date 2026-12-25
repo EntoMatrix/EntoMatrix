@@ -141,15 +141,16 @@ def test_a_polygon_collected_with_a_label_point(tmp_path):
     assert _same_place(info) and "1 other object" in info.summary
 
 
-def test_a_border_on_180_and_the_whole_world_are_fine(tmp_path):
+def test_the_whole_world_is_fine_and_unclear_sides_are_refused(tmp_path):
     import shapely
-    info = pa.from_wkt("SRID=3832;" + shapely.to_wkt(shapely.transform(
-        box(170, -20, 180, -10), lambda c: pa._xy(pa.Transformer.from_crs(4326, 3832, always_xy=True), c))))
-    assert shapely.from_wkt(info.wkt).bounds == pytest.approx((170, -20, 180, -10), abs=1e-5)
     edge = 20037508.342789244
     world = pa.from_file(_file(tmp_path, [box(-edge, -1e7, edge, 1e7)], 3857, "w.gpkg").read_bytes(), "w.gpkg")
     west, _, east, _ = shapely.from_wkt(world.wkt).bounds
     assert (west, east) == pytest.approx((-180, 180), abs=1e-5)
+    for wide in (box(-90, 0, 180, 10), box(-180, 0, 90, 10)):
+        with pytest.raises(pa.AreaError, match="180° meridian"):
+            pa.from_wkt(f"SRID=4326;{wide.wkt}")
+    assert pa.from_wkt(f"SRID=4326;{box(100, 0, 180, 10).wkt}").n_polygons == 1
 
 
 def test_coordinates_that_do_not_fit_the_system():

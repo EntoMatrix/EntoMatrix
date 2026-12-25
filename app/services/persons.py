@@ -93,8 +93,12 @@ def split_people(session: Session, value: str | None) -> list[str]:
     if session.query(Person).filter_by(full_name=value).first():
         return [value]
     parts = pieces(value)
-    with_bar = {pieces(name): name for name in session.scalars(
-        select(Person.full_name).where(Person.full_name.contains("|")))}
+    with_bar: dict[tuple[str, ...], str] = {}
+    for name in session.scalars(select(Person.full_name).where(Person.full_name.contains("|"))
+                                .order_by(Person.id)):
+        key = pieces(name)                      # "A | B" goes before an "A || B"
+        if key not in with_bar or [p.strip() for p in name.split("|")] == list(key):
+            with_bar[key] = name
     names, i = [], 0
     while i < len(parts):
         length = next((n for n in range(len(parts) - i, 1, -1)
