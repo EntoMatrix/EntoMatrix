@@ -19,6 +19,7 @@ from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.people_field import build_people_field
+from app.ui.permit_field import KINDS
 from app.ui.taxon_search import build_taxon_search
 
 _MODES = (
@@ -30,6 +31,38 @@ _MODES = (
 # What time frame and people mean, by mode.
 _ROLE = {svc.AUTO: ("collected within", "collected by any of them"),
          svc.MANUAL: ("for your information, not checked",) * 2}
+
+
+_KIND_TEXT = {svc.PERMIT: "What you are allowed to do: reference number, who issued it, limits.",
+              svc.PROJECT: "Why specimens belong together: a study, a site, a book."}
+# Suggested for a new entry when its kind is chosen.
+_KIND_MODE = {svc.PERMIT: svc.AUTO, svc.PROJECT: svc.MANUAL}
+
+
+def kind_choice(on_pick):
+    """Two large buttons, Permit and Project, nothing preselected. Returns show(kind)."""
+    buttons = {}
+    with ui.element("div").classes("pm-choice"):
+        for kind, text in _KIND_TEXT.items():
+            name, _, icon = KINDS[kind]
+            buttons[kind] = ui.html(
+                f'<span class="material-icons" aria-hidden="true">{icon}</span><span><b>{name}</b>'
+                f'<small>{text}</small></span><span class="material-icons pm-chosen" '
+                'aria-hidden="true">check_circle</span>', tag="button") \
+                .props(f'type=button aria-pressed=false aria-label="{name}"') \
+                .on("click", lambda _, k=kind: on_pick(k))
+
+    def show(kind: str | None) -> None:
+        for key, button in buttons.items():
+            button.classes(**{"add" if key == kind else "remove": "pm-choice--on"})
+            button.props(f'aria-pressed={"true" if key == kind else "false"}')
+    return show
+
+
+async def confirm_project(lost: list[str]) -> bool:
+    return await confirm(title="Make it a project?", action_label="Remove and make it a project",
+                         body="A project has no reference number, issuing office or limits. "
+                              f"This will be removed: {', '.join(lost)}.")
 
 
 def _row_button(icon: str, label: str, on_click):
@@ -44,6 +77,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         p = s.get(Permit, permit_id) if permit_id is not None else None
         was = {name: getattr(p, name, None) or "" for name in (
             "title", "type", "reference_number", "issued_by", "date_from", "date_to", "remarks")}
+        kind: list[str | None] = [p.kind if p else None]
         mode = [p.mode if p else svc.AUTO]
         area: dict = {"wkt": p.area_wkt, "name": p.area_name} if p and p.area_wkt else {}
         people_names = [x.person.full_name for x in p.people] if p else []
@@ -149,6 +183,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                 if kind == "include":
                     row["maximum"] = ui.number("at most (specimens)", value=maximum, min=1,
                                                precision=0, format="%d").props("outlined dense")
+                    row["maximum"].set_visibility(kind[0] != svc.PROJECT)
                 _row_button("close", "Remove row", lambda: (rows.remove(row), row["box"].delete()))
         rows.append(row)
 
@@ -158,11 +193,14 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
 
     # ── the form ─────────────────────────────────────────────────────────────
 
+    heading = ui.label().classes("section-label")
+    show_kind = kind_choice(lambda k: _pick_kind(k))
     with ui.element("div").classes("ce-form pm-form") as form:
-        _, body = form_section("Permit or project", "gavel")
+        header, body = form_section("Permit", "gavel")
+        kind_icon, kind_name = header.parent_slot.parent.default_slot.children[:2]
         with body, field_grid("pm-g4"):
             title = text_field("title *", value=was["title"])
-            type_ = text_field("type, free text", value=was["type"], autocomplete=types)
+            type_ = text_field("kind, e.g. collecting permit", value=was["type"], autocomplete=types)
             number = text_field("reference no.", value=was["reference_number"])
             issued_by = text_field("issued by", value=was["issued_by"])
 
@@ -200,15 +238,15 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             _, area_box = form_section("Area", "map")
             _, document_box = form_section("Documents", "picture_as_pdf")
 
-        _, body = form_section("Taxa and limits", "account_tree")
+        header, body = form_section("Taxa and limits", "account_tree")
+        taxa_name = header.parent_slot.parent.default_slot.children[1]
         with body:
             include_box = ui.element("div").classes("ce-grid ce-g1")
             except_box = ui.element("div").classes("ce-grid ce-g1")
             with ui.row().classes("items-center gap-2"):
                 boxed_button("Add taxon", "add", lambda: _add_taxon("include"))
                 boxed_button("Except a taxon", "remove", lambda: _add_taxon("except"))
-                ui.label("No taxon: all taxa. No number: no limit. A number without a taxon "
-                         "limits all specimens together.").classes("text-sm") \
+                taxa_hint = ui.label().classes("text-sm") \
                     .style("color:var(--tp-base-soft)")
         remarks = ui.textarea("remarks", value=was["remarks"]) \
             .props("outlined dense autogrow rows=1").classes("w-full")
@@ -218,11 +256,58 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             ui.button("Delete", icon="delete", on_click=lambda: _delete()) \
                 .props("flat no-caps color=negative")
         ui.space()
-        note = ready_button.ready_note(lambda: None)
+        with ui.element("div") as note_box:
+            note = ready_button.ready_note(lambda: None)
         ui.button("Cancel", on_click=on_cancel).props("flat no-caps")
         save = ui.button("Save", icon="save", on_click=lambda: _save()).props("no-caps") \
             .classes("btn-save")
     outlines = ready_button.field_outlines(".pm-form")
+
+    async def _pick_kind(value: str) -> None:
+        if value == kind[0]:
+            return
+        if value == svc.PROJECT:
+            lost = svc.permit_only(type_.value, number.value, issued_by.value, map(_maximum, rows))
+            if lost and not await confirm_project(lost):
+                return
+            for field in (type_, number, issued_by):
+                field.set_value("")
+            for row in rows:
+                if "maximum" in row:
+                    row["maximum"].set_value(None)
+        first_choice = permit_id is None and kind[0] is None
+        # A new entry follows the suggestion until the user has chosen a mode.
+        if permit_id is None and (first_choice or mode[0] == _KIND_MODE[kind[0]]):
+            _set_mode(_KIND_MODE[value])
+        kind[0] = value
+        _show_kind()
+        _check()
+        if first_choice:
+            start[0] = _snapshot()
+        if not (title.value or "").strip():
+            ready_button.focus_field("title")
+
+    def _show_kind() -> None:
+        """Only what a permit, or a project, has; nothing before the choice."""
+        k = kind[0]
+        show_kind(k)
+        heading.set_text(("Edit " if permit_id is not None else "New ") + k if k
+                         else "New: permit or project?" if permit_id is None
+                         else "Is this a permit or a project?")
+        for part in (form, save, note_box):
+            part.set_visibility(k is not None)
+        if k is None:
+            return
+        form.classes(**{"add" if k == svc.PROJECT else "remove": "pm-form--project"})
+        kind_name.set_text(KINDS[k][0])
+        kind_icon.props(f"name={KINDS[k][2]}")
+        permit = k == svc.PERMIT
+        for field in (type_, number, issued_by, *(r["maximum"] for r in rows if "maximum" in r)):
+            field.set_visibility(permit)
+        taxa_name.set_text("Taxa and limits" if permit else "Taxa")
+        taxa_hint.set_text("No taxon: all taxa." + (
+            " No number: no limit. A number without a taxon limits all specimens together."
+            if permit else ""))
 
     def _set_mode(value: str) -> None:
         mode[0] = value
@@ -238,7 +323,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     # ── state ────────────────────────────────────────────────────────────────
 
     def _snapshot() -> tuple:
-        return (mode[0], *((f.value or "").strip() for f in (
+        return (kind[0], mode[0], *((f.value or "").strip() for f in (
                     title, type_, number, issued_by, first, last, remarks)),
                 people["get_value"](), area.get("wkt"),
                 tuple(d.get("id") or d["name"] for d in documents),
@@ -267,10 +352,12 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                                             ("person", people["get_value"]())) if not value]
         nothing = mode[0] == svc.AUTO and len(empty) == 3 and not area and not any(
             r["taxon"]["taxon_id"] for r in rows)
-        kind, text = ready_button.summary(blockers, empty, in_view=True)
+        if kind[0] == svc.PROJECT:      # nothing depends on them there
+            empty = []
+        look, text = ready_button.summary(blockers, empty, in_view=True)
         if nothing and not blockers:
             text = "Without a condition nothing is found"
-        note(save, kind, text, False)
+        note(save, look, text, False)
         outlines(["title"] if not (title.value or "").strip() else [], empty)
 
     def _save() -> None:
@@ -285,7 +372,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         try:
             with session_factory() as s, s.begin():
                 saved = svc.save_permit(s, permit_id, svc.PermitInput(
-                    title=title.value, mode=mode[0], type=type_.value,
+                    title=title.value, kind=kind[0], mode=mode[0], type=type_.value,
                     reference_number=number.value, issued_by=issued_by.value,
                     date_from=first.value, date_to=last.value, remarks=remarks.value,
                     area_wkt=area.get("wkt"), area_name=area.get("name"),
@@ -324,13 +411,12 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     _set_mode(mode[0])
     _show_area()
     _show_documents()
-    for kind, taxon_id, label, maximum in taxa:
-        _add_taxon(kind, taxon_id, label, maximum)
+    for row_kind, taxon_id, label, maximum in taxa:
+        _add_taxon(row_kind, taxon_id, label, maximum)
     if not taxa:
         _add_taxon("include")
+    _show_kind()
     _check()
     ui.timer(0.5, _check)
     start = [_snapshot()]
-    if permit_id is None:
-        ready_button.focus_field("title")
     return {"has_changes": lambda: _snapshot() != start[0]}

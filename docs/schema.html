@@ -357,6 +357,7 @@ erDiagram
     permit {
         INTEGER id PK
         TEXT title
+        TEXT kind
         TEXT mode
         TEXT date_from
         TEXT date_to
@@ -832,14 +833,15 @@ erDiagram
 
 <div class="table-card">
   <h2>permit</h2>
-  <div class="desc">A permit or project (Permits &amp; Projects): conditions that find its specimens, or a list made by hand. STRICT. Migration 0078.</div>
+  <div class="desc">A permit or project (Permits &amp; Projects): conditions that find its specimens, or a list made by hand. STRICT. Migrations 0078, 0079.</div>
   <table>
     <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
     <tbody>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">title</td><td><span class="tag tag-NN">NN</span>, not blank</td></tr>
-      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">type</td><td>free text, controls nothing</td></tr>
-      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">reference_number / issued_by / remarks</td><td></td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">type</td><td>kind of permit, free text; NULL for a project</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">kind</td><td><code>permit</code> or <code>project</code>; NULL only in entries from before 0079, until the user has said (triggers)</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">reference_number / issued_by / remarks</td><td>the first two are NULL for a project</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">mode</td><td><span class="tag tag-NN">NN</span>, <code>auto</code> (the conditions find the specimens) or <code>manual</code></td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">date_from / date_to</td><td>full ISO days, in order</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">area_wkt</td><td>polygon, WGS 84, longitude latitude</td></tr>
@@ -1049,6 +1051,8 @@ erDiagram
       <tr><td class="col-local">trg_cec_first_collector_ins / _upd</td><td class="col-local">collecting_event_collector</td><td>triggers: a further collector needs a first one, and is somebody else</td></tr>
       <tr><td class="col-local">trg_ce_first_collector</td><td class="col-local">collecting_event</td><td>trigger: <code>recorded_by_id</code> cannot be emptied, or set to one of the further collectors, while there are any</td></tr>
       <tr><td class="col-local">ck_permit_title_not_blank / ck_permit_mode</td><td class="col-local">permit</td><td><code>title</code> not blank; <code>mode</code> IN (auto, manual)</td></tr>
+      <tr><td class="col-local">ck_permit_kind / ck_permit_project_has_no_office</td><td class="col-local">permit</td><td><code>kind</code> IN (permit, project); a project has no <code>type</code>, <code>reference_number</code>, <code>issued_by</code></td></tr>
+      <tr><td class="col-local">trg_permit_kind_ins / _upd</td><td class="col-local">permit</td><td>triggers: <code>kind</code> cannot be left out or emptied (migration 0079)</td></tr>
       <tr><td class="col-local">ck_permit_date_from / _date_to / _dates_in_order</td><td class="col-local">permit</td><td>full ISO days; <code>date_from</code> ≤ <code>date_to</code></td></tr>
       <tr><td class="col-local">ck_permit_area_has_name</td><td class="col-local">permit</td><td><code>area_wkt</code> and <code>area_name</code> both set or both NULL</td></tr>
       <tr><td class="col-local">ck_permit_taxon_kind / _maximum / _not_empty / _except</td><td class="col-local">permit_taxon</td><td><code>kind</code> IN (include, except); <code>maximum</code> &gt; 0; a taxon or a maximum; an exception has a taxon and no maximum</td></tr>

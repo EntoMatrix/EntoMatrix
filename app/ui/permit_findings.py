@@ -5,7 +5,8 @@ from __future__ import annotations
 from sqlalchemy import func
 
 from app.models import Permit
-from app.services.permits import Checker, Facts, people_ids
+from app.services.permits import PROJECT, Checker, Facts, people_ids
+from app.ui.permit_field import KINDS
 
 GROUP = "Permits & Projects"
 
@@ -62,16 +63,21 @@ class PermitFindings:
 def _rows(matches, n_rows: int) -> list[dict]:
     out = []
 
-    def add(key: str, text: str, **more) -> None:
-        out.append({"group": GROUP, "key": f"permit-{key}", "text": text, **more})
+    def add(m, key: str, text: str, **more) -> None:
+        out.append({"group": KINDS[m.kind][1] if m.kind else GROUP,
+                    "key": f"permit-{key}-{m.title}-{text}", "text": text, **more})
 
     for m in matches:
-        if m.covered and not m.chosen:
+        # Chosen by hand and something speaks against it: only that is said, not "covered".
+        if m.covered and not (m.chosen and m.reasons):
             some = f" ({m.covered} of {n_rows} rows)" if m.covered < n_rows else ""
-            add(f"in-{m.title}", f"Covered by: {m.title}{some}", good=True)
+            says = "Part of" if m.kind == PROJECT else "Covered by"
+            add(m, "in", f"{says}: {m.title}{some}", good=True)
+        for text in m.room:
+            add(m, "room", f"{m.title}: {text}", good=True, icon="speed")
         for text in m.full:
-            add(f"full-{m.title}-{text}", f"{m.title}: limit reached, {text}")
+            add(m, "full", f"{m.title}: limit reached, {text}")
         for text in m.reasons:
-            add(f"check-{m.title}-{text}", f"{m.title}: {text}" if m.chosen
-                else f"{m.title}, to check: {text}")
+            add(m, "check", f"{m.title}: {text}" if m.chosen else f"{m.title}, to check: {text}")
+    # Matches come permits first, so each group stays together.
     return out

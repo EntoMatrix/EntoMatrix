@@ -29,6 +29,9 @@ from app.services.dates import day_span
 from app.services.permit_area import area_for
 
 AUTO, MANUAL = "auto", "manual"
+# What an entry is. None: made before the two were told apart; the user is asked.
+PERMIT, PROJECT = "permit", "project"
+ACTIVE, NOT_YET, EXPIRED = "active", "not yet valid", "expired"
 COVERED, CHECK, ADDED, EXCLUDED = "covered", "check", "added", "excluded"
 
 # A point outside the area without an uncertainty: how far out is it still worth a look? Not
@@ -155,8 +158,10 @@ class Conditions:
     """A permit as ``judge`` needs it."""
     id: int
     title: str
-    type: str | None
+    kind: str | None
     mode: str
+    type: str | None = None
+    reference_number: str | None = None
     date_from: str | None = None
     date_to: str | None = None
     people: frozenset[int] = frozenset()
@@ -177,10 +182,20 @@ class Conditions:
     def has_ended(self) -> bool:
         return bool(self.date_to and self.date_to < date.today().isoformat())
 
+    @property
+    def status(self) -> str | None:
+        """Whether a permit is valid today; None for a project, or without a time frame."""
+        if self.kind == PROJECT or not (self.date_from or self.date_to):
+            return None
+        if self.has_ended:
+            return EXPIRED
+        return NOT_YET if (self.date_from or "") > date.today().isoformat() else ACTIVE
+
 
 def conditions(permit: Permit) -> Conditions:
     return Conditions(
-        id=permit.id, title=permit.title, type=permit.type, mode=permit.mode,
+        id=permit.id, title=permit.title, kind=permit.kind, mode=permit.mode,
+        type=permit.type, reference_number=permit.reference_number,
         date_from=permit.date_from, date_to=permit.date_to, area_wkt=permit.area_wkt,
         people=frozenset(p.person_id for p in permit.people),
         include=tuple(TaxonRow(t.taxon_id, t.maximum) for t in permit.taxa if t.kind == "include"),
@@ -392,23 +407,24 @@ def _decisions(session: Session, permit_id: int) -> dict[int, str]:
 
 
 def views(session: Session) -> list[PermitView]:
-    """Every permit with its specimens, for the list: valid ones first, newest first."""
+    """Every permit with its specimens, for the list."""
     permits = list_permits(session)
     if not permits:
         return []
     facts, tree = load_facts(session), TaxonTree(session)
-    out = [view(conditions(p), _decisions(session, p.id), facts, tree) for p in permits]
-    return sorted(out, key=lambda v: v.conditions.has_ended)
+    return [view(conditions(p), _decisions(session, p.id), facts, tree) for p in permits]
 
 
 @dataclass(frozen=True)
 class Match:
     """One permit's answer for the specimens being entered (Digitize, Mounting)."""
     title: str
+    kind: str | None
     chosen: bool                        # by the user, in the form
     covered: int                        # rows
     reasons: tuple[str, ...]            # to check, or (chosen) what speaks against it
     full: tuple[str, ...]               # "Carabidae 21 of 20", with these specimens
+    room: tuple[str, ...] = ()          # the same for limits not reached yet
 
 
 class Checker:
@@ -452,11 +468,15 @@ class Checker:
                 if state == IN:
                     counted.append(Entry(f, ADDED))
             # Only the limits these specimens add to: an old excess is not their fault.
-            full = tuple(f"{new.label} {old.sure + new.sure} of {new.maximum}"
-                         for old, new in zip(self._limits[c.id], _limits(c, counted, self.tree))
-                         if new.sure and old.sure + new.sure >= new.maximum)
+            full, room = [], []
+            for old, new in zip(self._limits[c.id], _limits(c, counted, self.tree)):
+                if new.sure:
+                    total = old.sure + new.sure
+                    (full if total >= new.maximum else room).append(
+                        f"{new.label} {total} of {new.maximum}")
             if counted or notes:
-                out.append(Match(c.title, by_user, len(counted), tuple(notes), full))
+                out.append(Match(c.title, c.kind, by_user, len(counted), tuple(notes),
+                                 tuple(full), tuple(room)))
         return out
 
 
@@ -486,6 +506,7 @@ def permits_of(session: Session, co_id: int) -> list[tuple[Conditions, Entry]]:
 class PermitInput:
     """What the form holds."""
     title: str
+    kind: str                           # PERMIT | PROJECT
     mode: str = AUTO
     type: str | None = None
     reference_number: str | None = None
@@ -500,13 +521,54 @@ class PermitInput:
     excepted: list[int] = field(default_factory=list)
 
 
+_KIND_ORDER = {None: 0, PERMIT: 1, PROJECT: 2}
+_STATUS_ORDER = {ACTIVE: 0, None: 0, NOT_YET: 1, EXPIRED: 2}
+
+
 def list_permits(session: Session) -> list[Permit]:
-    return session.query(Permit).order_by(Permit.date_to.is_(None).desc(), Permit.date_to.desc(),
+    """Those without a kind first (the user is asked), then permits, then projects; within
+    these the valid ones first, newest first."""
+    rows = session.query(Permit).order_by(Permit.date_to.is_(None).desc(), Permit.date_to.desc(),
                                           Permit.id.desc()).all()
+    return sorted(rows, key=lambda p: (_KIND_ORDER[p.kind], _STATUS_ORDER[conditions(p).status]))
+
+
+def permit_only(type_: str | None, reference_number: str | None, issued_by: str | None,
+                maxima) -> list[str]:
+    """What of this a project cannot have, in words. A type that says "project" is no loss."""
+    type_ = "" if (type_ or "").strip().casefold() == PROJECT else type_
+    out = [f"{name} “{value.strip()}”" for name, value in (
+        ("kind", type_), ("reference no.", reference_number), ("issued by", issued_by))
+        if (value or "").strip()]
+    limits = [m for m in maxima if m is not None]
+    return out + ([f"{len(limits)} limit{'s' * (len(limits) != 1)}"] if limits else [])
+
+
+def set_kind(session: Session, permit_id: int, kind: str, *, drop_permit_only: bool = False) -> None:
+    """Say what an entry is. Making it a project is refused while it holds what only a permit
+    has, unless the caller has the user's word that this may go."""
+    permit = session.get(Permit, permit_id)
+    if permit is None:
+        raise ValueError("This entry no longer exists.")
+    if kind not in (PERMIT, PROJECT):
+        raise ValueError(f"unknown kind {kind!r}")
+    if kind == PROJECT:
+        lost = permit_only(permit.type, permit.reference_number, permit.issued_by,
+                           [t.maximum for t in permit.taxa])
+        if lost and not drop_permit_only:
+            raise ValueError("A project cannot have: " + ", ".join(lost))
+        permit.type = permit.reference_number = permit.issued_by = None
+        for row in list(permit.taxa):
+            if row.taxon_id is None:
+                permit.taxa.remove(row)
+            else:
+                row.maximum = None
+    permit.kind, permit.updated_at = kind, _utcnow()
+    session.flush()
 
 
 def known_types(session: Session) -> list[str]:
-    """Types used before, as suggestions."""
+    """Kinds of permit used before, as suggestions."""
     return sorted({t for (t,) in session.query(Permit.type) if t}, key=str.casefold)
 
 
@@ -529,6 +591,11 @@ def save_permit(session: Session, permit_id: int | None, data: PermitInput) -> P
     title = (data.title or "").strip()
     if not title:
         raise ValueError("Title is missing.")
+    if data.kind not in (PERMIT, PROJECT):
+        raise ValueError("Permit or project? Choose one.")
+    if data.kind == PROJECT and (lost := permit_only(
+            data.type, data.reference_number, data.issued_by, [r.maximum for r in data.include])):
+        raise ValueError("A project cannot have: " + ", ".join(lost))
     if data.mode not in (AUTO, MANUAL):
         raise ValueError(f"unknown mode {data.mode!r}")
     first, last = _day(data.date_from, "from"), _day(data.date_to, "to")
@@ -547,8 +614,9 @@ def save_permit(session: Session, permit_id: int | None, data: PermitInput) -> P
     def _text(value: str | None) -> str | None:
         return (value or "").strip() or None
 
-    permit.title, permit.mode = title, data.mode
-    permit.type, permit.reference_number = _text(data.type), _text(data.reference_number)
+    permit.title, permit.kind, permit.mode = title, data.kind, data.mode
+    permit.type = _text(data.type) if data.kind == PERMIT else None
+    permit.reference_number = _text(data.reference_number)
     permit.issued_by, permit.remarks = _text(data.issued_by), _text(data.remarks)
     permit.date_from, permit.date_to = first, last
     permit.area_wkt, permit.area_name = data.area_wkt or None, data.area_name or None

@@ -3,6 +3,7 @@ import dataclasses
 
 import pytest
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.models import (CollectionObject, Permit, PermitPerson, PermitSpecimen, Repository, Taxon,
@@ -47,7 +48,7 @@ def names(session):
 
 
 def _c(**kw):
-    return Conditions(id=1, title="P", type=None, mode="auto", **kw)
+    return Conditions(id=1, title="P", kind="permit", mode="auto", **kw)
 
 
 class _NoTree:
@@ -193,7 +194,7 @@ def test_groups_decisions_and_limits(session, names, world):
     c = world("PTC-3", "Coleopteraa", 2)
     d = world("PTC-4", "Carabusa auronitens", 5, people="Somebody Else")
     permit = permits.save_permit(session, None, PermitInput(
-        title=" Alps ", date_from="2024-04-01", date_to="2024-10-31", people=[_holder(session)],
+        title=" Alps ", kind="permit", date_from="2024-04-01", date_to="2024-10-31", people=[_holder(session)],
         area_wkt=AREA, area_name="alps.gpkg",
         include=[TaxonRow(names["Coleopteraa"]), TaxonRow(names["Carabidaea"], 5),
                  TaxonRow(names["Curculionidaea"], 3), TaxonRow(None, 100)]))
@@ -220,7 +221,7 @@ def test_to_check_is_counted_apart(session, names, world):
     world("PTC-1", "Carabusa auronitens", 4)
     x = world("PTC-2", "Carabusa auronitens", 2, coordinate_uncertainty_in_meters=50000)
     permit = permits.save_permit(session, None, PermitInput(
-        title="P", area_wkt=AREA, area_name="x", include=[TaxonRow(names["Carabidaea"], 5)]))
+        title="P", kind="permit", area_wkt=AREA, area_name="x", include=[TaxonRow(names["Carabidaea"], 5)]))
     v = _view(session, permit)
     assert _groups(v)[CHECK] == [x] and v.individuals(COVERED) == 4
     assert (v.limits[0].sure, v.limits[0].unsure, v.limits[0].may_be_over) == (4, 2, True)
@@ -231,7 +232,7 @@ def test_manual_permit_holds_only_what_was_added_and_warns(session, names, world
     b = world("PTC-2", "Otiora armadillo", decimal_latitude=10)
     world("PTC-3", "Carabusa auronitens")
     permit = permits.save_permit(session, None, PermitInput(
-        title="Export", mode="manual", date_from="2025-01-01", area_wkt=AREA, area_name="x",
+        title="Export", kind="permit", mode="manual", date_from="2025-01-01", area_wkt=AREA, area_name="x",
         include=[TaxonRow(names["Carabidaea"], 1)]))
     permits.decide(session, permit.id, [a, b, b], ADDED)
     v = _view(session, permit)
@@ -242,16 +243,16 @@ def test_manual_permit_holds_only_what_was_added_and_warns(session, names, world
 def test_auto_without_a_condition_finds_nothing(session, world):
     world("PTC-1")
     permit = permits.save_permit(session, None, PermitInput(
-        title="Empty", include=[TaxonRow(None, 5)]))
+        title="Empty", kind="permit", include=[TaxonRow(None, 5)]))
     assert _view(session, permit).entries == []
 
 
 def test_checker_judges_what_is_being_typed(session, names, world):
     world("PTC-1", "Carabusa auronitens", 19)
     auto = permits.save_permit(session, None, PermitInput(
-        title="Auto", include=[TaxonRow(names["Carabidaea"], 20)]))
+        title="Auto", kind="permit", include=[TaxonRow(names["Carabidaea"], 20)]))
     manual = permits.save_permit(session, None, PermitInput(
-        title="Manual", mode="manual", include=[TaxonRow(names["Curculionidaea"], 1)]))
+        title="Manual", kind="permit", mode="manual", include=[TaxonRow(names["Curculionidaea"], 1)]))
     checker = permits.Checker(session)
     ground = names["Carabusa auronitens"]
     one, = checker.check([Facts(taxon_id=ground)])
@@ -264,7 +265,7 @@ def test_checker_judges_what_is_being_typed(session, names, world):
     assert checker.check([Facts()], chosen=[auto.id])[0].reasons == ()     # not entered yet
     doubtful, = checker.check([Facts(taxon_id=ground), Facts(taxon_id=ground, qualifier="cf.")])
     year = permits.save_permit(session, None, PermitInput(
-        title="Year", date_from="2024-01-01", date_to="2024-12-31", people=[_holder(session)]))
+        title="Year", kind="permit", date_from="2024-01-01", date_to="2024-12-31", people=[_holder(session)]))
     late, = [m for m in permits.Checker(session).check(
         [Facts(event_date="2025-06-01", people=frozenset({-1}))], chosen=[year.id]) if m.chosen]
     assert late.reasons == ("Outside the time frame", "Not one of the collectors")
@@ -282,7 +283,7 @@ def test_people_of_a_typed_text(session):
 def test_permits_of_a_specimen(session, names, world):
     a = world("PTC-1", "Carabusa auronitens")
     permit = permits.save_permit(session, None, PermitInput(
-        title="P", include=[TaxonRow(names["Carabidaea"])]))
+        title="P", kind="permit", include=[TaxonRow(names["Carabidaea"])]))
     (c, e), = permits.permits_of(session, a)
     assert (c.id, e.group) == (permit.id, COVERED)
     permits.decide(session, permit.id, [a], EXCLUDED)
@@ -291,7 +292,7 @@ def test_permits_of_a_specimen(session, names, world):
 
 def test_set_added_leaves_exclusions_alone(session, world):
     a = world("PTC-1")
-    one, two, three = (permits.save_permit(session, None, PermitInput(title=t)).id for t in "ABC")
+    one, two, three = (permits.save_permit(session, None, PermitInput(title=t, kind="permit")).id for t in "ABC")
     permits.decide(session, one, [a], ADDED)
     permits.decide(session, three, [a], EXCLUDED)
     permits.set_added(session, a, [two], loaded=[one])
@@ -308,16 +309,16 @@ def test_set_added_leaves_exclusions_alone(session, world):
     ({"include": [TaxonRow(None, None)]}, "neither"), ({"include": [TaxonRow(None, 0)]}, "at least 1")])
 def test_bad_input_is_refused(session, change, match):
     with pytest.raises(ValueError, match=match):
-        permits.save_permit(session, None, dataclasses.replace(PermitInput(title="P"), **change))
+        permits.save_permit(session, None, dataclasses.replace(PermitInput(title="P", kind="permit"), **change))
 
 
 def test_saving_again_replaces_conditions_and_keeps_decisions(session, names, world):
     a = world("PTC-1")
     p = _holder(session)
     permit = permits.save_permit(session, None, PermitInput(
-        title="P", people=[p, p], include=[TaxonRow(names["Otiora"], 3)], excepted=[names["Carabusa"]]))
+        title="P", kind="permit", people=[p, p], include=[TaxonRow(names["Otiora"], 3)], excepted=[names["Carabusa"]]))
     permits.decide(session, permit.id, [a], ADDED)
-    permits.save_permit(session, permit.id, PermitInput(title="Q", mode="manual", type=" export "))
+    permits.save_permit(session, permit.id, PermitInput(title="Q", kind="permit", mode="manual", type=" export "))
     session.expire_all()
     assert (permit.title, permit.type, permit.people, permit.taxa) == ("Q", "export", [], [])
     assert _groups(_view(session, permit))[ADDED] == [a]
@@ -327,7 +328,7 @@ def test_saving_again_replaces_conditions_and_keeps_decisions(session, names, wo
 def test_merging_and_deleting_what_a_permit_names(session, names):
     ann, bob = (persons.get_or_create_person(session, full_name=n) for n in ("Ann Holder", "Bob Two"))
     permit = permits.save_permit(session, None, PermitInput(
-        title="My permit", people=[ann.id, bob.id], include=[TaxonRow(names["Carabusa menetriesi"], 2)]))
+        title="My permit", kind="permit", people=[ann.id, bob.id], include=[TaxonRow(names["Carabusa menetriesi"], 2)]))
     with pytest.raises(ValueError, match="My permit"):
         taxa.delete_taxon(session, names["Carabusa menetriesi"])
     with pytest.raises(ValueError, match="permits and projects"):
@@ -340,7 +341,7 @@ def test_merging_and_deleting_what_a_permit_names(session, names):
 
 def test_documents_and_deleting_a_permit(media_env, tmp_path):
     session, store = media_env
-    one, two = (permits.save_permit(session, None, PermitInput(title=t)) for t in "AB")
+    one, two = (permits.save_permit(session, None, PermitInput(title=t, kind="permit")) for t in "AB")
     doc = permits.add_document(session, one.id, b"%PDF scan", "permit.pdf")
     assert permits.add_document(session, one.id, b"%PDF scan", "copy.pdf").id == doc.id
     permits.add_document(session, two.id, b"%PDF scan", "permit.pdf")
@@ -361,7 +362,7 @@ def test_documents_and_deleting_a_permit(media_env, tmp_path):
 
 def test_deleting_a_permit_leaves_the_specimens(session, world):
     a = world("PTC-1")
-    permit = permits.save_permit(session, None, PermitInput(title="P", people=[_holder(session)]))
+    permit = permits.save_permit(session, None, PermitInput(title="P", kind="permit", people=[_holder(session)]))
     permits.decide(session, permit.id, [a], ADDED)
     permits.delete_permit(session, permit.id)
     assert session.get(CollectionObject, a) is not None
@@ -380,7 +381,56 @@ def test_db_refuses_bad_rows(session, bad):
 
 def test_a_form_leaves_decisions_made_elsewhere_alone(session, world):
     a = world("PTC-1")
-    one, two = (permits.save_permit(session, None, PermitInput(title=t)).id for t in "AB")
+    one, two = (permits.save_permit(session, None, PermitInput(title=t, kind="permit")).id for t in "AB")
     permits.decide(session, two, [a], ADDED)          # while the form was open
     permits.set_added(session, a, [one], loaded=[])
     assert set(permits.added_to(session, a)) == {one, two}
+
+
+def test_a_project_has_no_office_and_no_limits(session):
+    with pytest.raises(ValueError, match="Choose one"):
+        permits.save_permit(session, None, PermitInput(title="P", kind=None))
+    for extra in ({"reference_number": "X"}, {"issued_by": "Y"}, {"include": [TaxonRow(None, 3)]}):
+        with pytest.raises(ValueError, match="cannot have"):
+            permits.save_permit(session, None, PermitInput(title="P", kind="project", **extra))
+    permit = permits.save_permit(session, None, PermitInput(
+        title="P", kind="permit", issued_by="Y", include=[TaxonRow(None, 3)]))
+    with pytest.raises(ValueError, match="issued by “Y”, 1 limit"):
+        permits.set_kind(session, permit.id, "project")
+    permits.set_kind(session, permit.id, "project", drop_permit_only=True)
+    assert (permit.kind, permit.issued_by, permit.taxa) == ("project", None, [])
+    for bad in ("issued_by = 'Y'", "kind = NULL", "kind = 'loan'"):        # the database too
+        with pytest.raises(IntegrityError), session.begin_nested():
+            session.execute(text(f"UPDATE permit SET {bad}"))
+
+
+def test_status():
+    def status(kind="permit", **dates):
+        return Conditions(id=1, title="P", kind=kind, mode="auto", **dates).status
+    assert status() is None
+    assert status(date_from="2020-01-01") == status(date_to="2999-01-01") == "active"
+    assert status(date_to="2020-01-01") == "expired"
+    assert status(date_from="2999-01-01") == "not yet valid"
+    assert status("project", date_to="2020-01-01") is None
+
+
+def test_entries_from_before_0079_keep_everything_and_get_no_guess(tmp_path):
+    import sqlite3
+    from alembic.command import upgrade
+    from alembic.config import Config
+    path = tmp_path / "old.db"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{path}")
+    upgrade(cfg, "0078")
+    insert = "INSERT INTO permit (title, type, issued_by, mode, created_at, updated_at) " \
+             "VALUES ('Old', 'project', 'Office', 'auto', 'x', 'x')"
+    with sqlite3.connect(path) as db:
+        db.execute(insert)
+    upgrade(cfg, "head")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT title, type, issued_by, kind FROM permit").fetchall() \
+            == [("Old", "project", "Office", None)]
+        db.execute("UPDATE permit SET title = 'Still editable'")
+        with pytest.raises(sqlite3.IntegrityError, match="must be permit or project"):
+            db.execute(insert)
+        assert db.execute("SELECT strict FROM pragma_table_list('permit')").fetchone() == (1,)

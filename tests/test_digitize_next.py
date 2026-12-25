@@ -718,8 +718,8 @@ def test_permits_in_the_specimen_form(open_page, server):
     expect(page.locator(".permit-select:visible")).to_have_count(0)      # none exists yet
     beetle = _taxon_id(server, "Otiorhynchus")
     try:
-        manual, _ = _permits(server, PermitInput(title="Loan 7", mode="manual"), PermitInput(
-            title="Weevils 2024", date_from="2024-01-01", date_to="2024-12-31",
+        manual, _ = _permits(server, PermitInput(title="Loan 7", kind="permit", mode="manual"), PermitInput(
+            title="Weevils 2024", kind="permit", date_from="2024-01-01", date_to="2024-12-31",
             include=[TaxonRow(beetle, 3)]))
         expect(page.locator(".permit-select:visible")).to_have_count(1)
         _choose_permit(page, "Loan 7")
@@ -733,6 +733,7 @@ def test_permits_in_the_specimen_form(open_page, server):
         expect(checks).not_to_contain_text("Weevils 2024")               # no date entered yet
         page.get_by_label("eventDate", exact=True).fill("2024-05-06")
         expect(checks).to_contain_text("Covered by: Weevils 2024")
+        expect(checks).to_contain_text("Weevils 2024: Otiorhynchus 1 of 3")
         page.get_by_label("specimens").filter(visible=True).fill("4")
         expect(checks).to_contain_text("Weevils 2024: limit reached, Otiorhynchus 4 of 3")
         page.get_by_label("eventDate", exact=True).fill("2023-12-30/2024-01-02")
@@ -754,7 +755,7 @@ def test_permits_in_the_specimen_form(open_page, server):
 def test_permits_in_a_mounting_session(open_page, server):
     from app.services.permits import PermitInput
     try:
-        manual, = _permits(server, PermitInput(title="Trip", mode="manual"))
+        manual, = _permits(server, PermitInput(title="Trip", kind="project", mode="manual"))
         page = open_page("normal")
         page.get_by_role("button", name="To mounting").click()
         page.get_by_role("button", name="Add row").click()

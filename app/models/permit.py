@@ -1,7 +1,7 @@
 """Permits & projects (#180): a named set of specimens with conditions, limits, documents.
 
 Only the conditions and the user's own decisions are stored; see ``app/services/permits.py``
-for what a permit covers. DDL (STRICT, CHECKs): migration 0078.
+for what a permit covers. DDL (STRICT, CHECKs, triggers): migrations 0078, 0079.
 """
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ class Permit(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
-    type: Mapped[Optional[str]] = mapped_column(String)              # free text, controls nothing
+    # permit | project. NULL only in entries from before 0079, until the user has said.
+    kind: Mapped[Optional[str]] = mapped_column(String)
+    type: Mapped[Optional[str]] = mapped_column(String)              # of a permit; free text
     reference_number: Mapped[Optional[str]] = mapped_column(String)
     issued_by: Mapped[Optional[str]] = mapped_column(String)
     mode: Mapped[str] = mapped_column(String, nullable=False)        # auto | manual
@@ -46,6 +48,9 @@ class Permit(Base, TimestampMixin):
     __table_args__ = (
         CheckConstraint("length(trim(title)) > 0", name="ck_permit_title_not_blank"),
         CheckConstraint("mode IN ('auto', 'manual')", name="ck_permit_mode"),
+        CheckConstraint("kind IN ('permit', 'project')", name="ck_permit_kind"),
+        CheckConstraint("kind <> 'project' OR (type IS NULL AND reference_number IS NULL "
+                        "AND issued_by IS NULL)", name="ck_permit_project_has_no_office"),
         CheckConstraint(f"date_from IS NULL OR date_from GLOB {_DAY}", name="ck_permit_date_from"),
         CheckConstraint(f"date_to IS NULL OR date_to GLOB {_DAY}", name="ck_permit_date_to"),
         CheckConstraint("date_from IS NULL OR date_to IS NULL OR date_from <= date_to",

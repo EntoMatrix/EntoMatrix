@@ -20,7 +20,8 @@ A finding is a dict::
      "tooltip": str | None,                # for the link
      "missing": str | None,                # what is missing: a strip lists these in one line
      "strip_text": str | None,             # the text in a strip, where no heading explains it
-     "good": bool,                         # not a warning but good to know: a blue tick
+     "good": bool,                         # not a warning but good to know: a blue tick,
+     "icon": str,                          # or this icon
      "at_button": bool}                    # said beside the bar's button: not in the strips
 """
 from __future__ import annotations
@@ -131,7 +132,7 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]], strips: tuple = 
     def _render_row(f: dict) -> None:
         with ui.element("div").classes("tp-check-row"):
             if f.get("good"):
-                ui.icon("check_circle", size="xs").classes("tp-check-good")
+                ui.icon(f.get("icon", "check_circle"), size="xs").classes("tp-check-good")
             else:
                 ui.icon("warning", size="xs")
             text = ui.label(f["text"]).classes("tp-check-text")

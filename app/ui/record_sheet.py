@@ -18,6 +18,7 @@ from nicegui import ui
 import app.ui.record_summary as rs
 from app.ui.dwc_help import mark
 from app.ui.map_picker import build_map_picker, add_map_assets
+from app.ui.permit_field import KINDS
 from app.ui.specimen_map import build_specimen_map
 from app.config import get_config
 
@@ -203,7 +204,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
         }
 
     with session_factory() as s:
-        permits = [(c.title, e.group, e.reasons) for c, e in permits_svc.permits_of(s, co_id)]
+        permits = [(c, e) for c, e in permits_svc.permits_of(s, co_id)]
         already_queued = pq_svc.specimen_in_queue(s, co_id)
 
     def _reprint() -> bool:
@@ -481,14 +482,17 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                 with ui.card().classes("w-full shadow-sm"):
                     ui.html('<div class="rsheet-hd">In the collection</div>')
                     _grid(curatorial)
-            if permits:
+            for kind in dict.fromkeys(c.kind for c, _ in permits):
                 with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Permits &amp; projects</div>')
-                    for title, group, reasons in permits:
-                        how = {"covered": "covered", "added": "added by you"}.get(group, "to check")
-                        ui.html(f'<div>{_html.escape(title)} <span class="rsheet-muted">· {how}</span>'
+                    ui.html(f'<div class="rsheet-hd">{KINDS[kind][1]}</div>')
+                    for c, e in permits:
+                        if c.kind != kind:
+                            continue
+                        how = {"covered": "fits its conditions" if kind == permits_svc.PROJECT
+                               else "covered", "added": "added by you"}.get(e.group, "to check")
+                        ui.html(f'<div>{_html.escape(c.title)} <span class="rsheet-muted">· {how}</span>'
                                 + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'
-                                          for r in reasons) + "</div>")
+                                          for r in e.reasons) + "</div>")
             shown = {k: v for k, v in (annotations or {}).items() if v}
             if shown:
                 with ui.card().classes("w-full shadow-sm"):

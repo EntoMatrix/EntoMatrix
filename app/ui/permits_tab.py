@@ -19,7 +19,9 @@ from app.ui import dialog_keys
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.form_section import boxed_button, form_section, text_field
-from app.ui.permit_form import build_permit_form
+from app.ui.permit_field import CSS as KIND_CSS
+from app.ui.permit_field import kind_html, status_html
+from app.ui.permit_form import build_permit_form, confirm_project, kind_choice
 from app.ui.specimen_map import build_specimen_map
 
 SCOPE = "Permits & Projects"           # its name in the unsaved-changes banner
@@ -42,6 +44,25 @@ CSS = """<style>
 .pm-item:hover { background: color-mix(in srgb, var(--tp-secondary) 9%, transparent); }
 .pm-item--on { border-color: var(--tp-base-border); border-left-color: var(--tp-secondary);
                background: var(--tp-base-background); }
+.pm-group { margin: 16px 0 2px; } .pm-group > :last-child { margin-left: auto; font-weight: 500;
+           letter-spacing: 0; color: var(--tp-base-soft); }
+.pm-head { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.pm-head b { min-width: 0; overflow-wrap: anywhere; }
+.pm-mini { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; gap: 8px;
+           align-items: center; margin-top: 4px; } .pm-mini .pm-bar { height: 6px; }
+.pm-mini > :first-child { overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+.pm-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.pm-choice button { display: flex; gap: 14px; align-items: flex-start; text-align: left;
+           padding: 14px 16px; border: 1.5px solid var(--tp-base-border); border-radius: 10px;
+           background: var(--tp-base-background); color: inherit; cursor: pointer; }
+.pm-choice button:hover, .pm-choice button:focus-visible { border-color: var(--tp-secondary); }
+.pm-choice .material-icons { font-size: 30px; color: var(--tp-secondary); }
+.pm-choice b { display: block; font-size: 1rem; font-weight: 600; }
+.pm-choice small { font-size: .86rem; line-height: 1.4; color: var(--tp-base-soft); }
+.pm-choice .pm-chosen { display: none; margin-left: auto; font-size: 22px; }
+.pm-choice .pm-choice--on { border-color: var(--tp-secondary);
+           background: color-mix(in srgb, var(--tp-secondary) 9%, var(--tp-base-foreground)); }
+.pm-choice--on .pm-chosen { display: block; }
 .pm-soft { color: var(--tp-base-soft); } .pm-warn { color: var(--tp-warning); }
 .pm-bad { color: var(--tp-danger); }
 .pm-kv { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 5px 10px; font-size: .9rem; }
@@ -72,6 +93,8 @@ CSS = """<style>
 .pm-mode:hover { background: color-mix(in srgb, var(--tp-secondary) 9%, transparent); }
 .pm-mode--on .pm-radio { color: var(--tp-secondary); }
 .pm-taxon { display: grid; grid-template-columns: minmax(0, 1fr) 190px 32px; gap: 8px; align-items: center; }
+.pm-form--project .pm-g4 { grid-template-columns: minmax(0, 1fr); }
+.pm-taxon > .tw-search-wrap:has(+ .hidden),
 .pm-taxon > .tw-search-wrap:has(+ .q-btn) { grid-column: 1 / 3; }
 /* A quiet drop zone: the upload widget lies over it, invisible, and takes drop and click. */
 .pm-drop { position: relative; border: 1.5px dashed var(--tp-base-border); border-radius: 6px;
@@ -112,30 +135,46 @@ def limit_text(lim: svc.LimitState) -> tuple[str, str]:
 
 def _limit_html(lim: svc.LimitState) -> str:
     text, warning = limit_text(lim)
-    sure = min(100, 100 * lim.sure / lim.maximum)
-    maybe = min(100 - sure, 100 * lim.unsure / lim.maximum)
     colour = _BAD if lim.over else _WARN if warning else ""
     return (f'<div class="pm-lim"><span>{html.escape(lim.label)}</span>'
-            f'<div class="pm-bar{" pm-bar--over" if lim.over else ""}"><i style="width:{sure:.1f}%"></i>'
-            f'<i class="m" style="width:{maybe:.1f}%"></i></div><span class="{colour}">{text}</span>'
+            f'{_bar(lim)}<span class="{colour}">{text}</span>'
             + (f'<small class="{colour}">{warning}</small>' if warning else "") + "</div>")
 
 
 def _item_html(v: svc.PermitView) -> str:
     c = v.conditions
-    line = " · ".join(filter(None, [c.type, dates_text(c), "ended" if c.has_ended else ""]))
+    line = " · ".join(filter(None, [c.reference_number, dates_text(c)]))
     parts = [f'<span class="{_SOFT}">{_many(v.individuals(svc.COVERED, svc.ADDED))}</span>']
     if n := v.individuals(svc.CHECK):
         parts.append(f'<span class="{_WARN}">{n} to check</span>')
     if any(lim.over for lim in v.limits):
         parts.append(f'<span class="{_BAD}">over the limit</span>')
-    return (f'<b>{html.escape(c.title)}</b><span class="{_SOFT}">{html.escape(line)}</span>'
-            f'{"<br>" if line else ""}{" · ".join(parts)}')
+    # The fullest limit; how full an expired permit was is on its page.
+    lim = None if c.has_ended else max(
+        v.limits, key=lambda x: (x.sure + x.unsure) / x.maximum, default=None)
+    return (f'<span class="pm-head"><b>{html.escape(c.title)}</b>{status_html(c)}</span>'
+            f'<span class="{_SOFT}">{html.escape(line)}</span>'
+            f'{"<br>" if line else ""}{" · ".join(parts)}' + (_mini_limit(lim) if lim else ""))
+
+
+def _mini_limit(lim: svc.LimitState) -> str:
+    text, warning = limit_text(lim)
+    colour = _BAD if lim.over else _WARN if warning else _SOFT
+    return (f'<span class="pm-mini"><span class="{_SOFT}">{html.escape(lim.label)}</span>'
+            f'{_bar(lim)}<span class="{colour}">{text}</span></span>')
+
+
+def _bar(lim: svc.LimitState) -> str:
+    sure = min(100, 100 * lim.sure / lim.maximum)
+    maybe = min(100 - sure, 100 * lim.unsure / lim.maximum)
+    return (f'<span class="pm-bar{" pm-bar--over" if lim.over else ""}"><i style="width:{sure:.1f}%">'
+            f'</i><i class="m" style="width:{maybe:.1f}%"></i></span>')
 
 
 def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) -> dict:
     """Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
+    ui.add_head_html(KIND_CSS)
     st: dict = {"id": None, "group": None, "shown": _PAGE, "form": None, "views": []}
 
     with ui.element("div").classes("pm-wrap w-full"):
@@ -166,9 +205,15 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
         with list_box:
             if not st["views"]:
                 ui.label("None yet.").classes("text-sm pm-soft mt-2")
+            kind = ""                   # none yet; None is an entry without a kind
             for v in st["views"]:
                 pid = v.conditions.id
                 on = pid == st["id"]
+                if v.conditions.kind != kind:
+                    kind = v.conditions.kind
+                    n = sum(x.conditions.kind == kind for x in st["views"])
+                    ui.html(f"{kind_html(kind, plural=True)}<span>{n}</span>") \
+                        .classes("pm-kind pm-group").props("role=heading aria-level=2")
                 ui.html(_item_html(v), tag="button").props(
                     f'type=button aria-current={"true" if on else "false"}') \
                     .classes("pm-item" + (" pm-item--on" if on else "")) \
@@ -207,8 +252,6 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
             _others_changed()
 
         with main:
-            ui.label("Edit" if permit_id is not None else "New permit or project") \
-                .classes("section-label")
             st["form"] = build_permit_form(session_factory, permit_id, on_saved=_saved,
                                            on_cancel=_cancel,
                                            on_deleted=lambda: (_close_form(), _others_changed()))
@@ -242,13 +285,23 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
                 names = {t.taxon_id: format_scientific_name(t.taxon) for t in p.taxa if t.taxon}
                 docs = [(d.media.original_filename or "document", d.media.relative_path)
                         for d in p.documents]
-                line = " · ".join(filter(None, [p.type, p.reference_number, p.issued_by,
-                                                "ended" if c.has_ended else ""]))
+                line = " · ".join(filter(None, [p.type, p.reference_number, p.issued_by]))
+                permit_only = svc.permit_only(p.type, p.reference_number, p.issued_by,
+                                              [t.maximum for t in p.taxa])
                 area_name, remarks = p.area_name, p.remarks
+            if c.kind is None:
+                ui.label("Is this a permit or a project?").classes("section-label")
+                kind_choice(lambda kind: _tell_kind(c.id, kind, permit_only))
+                ui.separator().classes("my-2")
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 with ui.column().classes("gap-0 min-w-0"):
-                    ui.label(c.title).classes("text-xl font-semibold")
-                    ui.label(line).classes("text-sm pm-soft")
+                    if c.kind is not None:
+                        ui.html(kind_html(c.kind)).classes("pm-kind")
+                    with ui.row().classes("items-center gap-2"):
+                        ui.label(c.title).classes("text-xl font-semibold")
+                        ui.html(status_html(c), tag="span")
+                    if line:
+                        ui.label(line).classes("text-sm pm-soft")
                 ui.space()
                 for name, path in docs:
                     with ui.link(target=f"/media/{path}", new_tab=True) \
@@ -300,6 +353,17 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
                         .on("click", lambda _, k=g: (st.update(group=k, shown=_PAGE), _draw_page()))
             with ui.element("div").classes("w-full"):
                 _draw_rows(v)
+
+    async def _tell_kind(permit_id: int, kind: str, permit_only: list[str]) -> None:
+        if kind == svc.PROJECT and permit_only and not await confirm_project(permit_only):
+            return
+        try:
+            with session_factory() as s, s.begin():
+                svc.set_kind(s, permit_id, kind, drop_permit_only=True)
+        except ValueError as exc:
+            ui.notify(str(exc), type="negative")
+        refresh()
+        _others_changed()
 
     def _draw_empty() -> None:
         with ui.column().classes("w-full items-center gap-2 py-10"):
@@ -359,7 +423,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen) ->
         if not entries:
             empty = {svc.COVERED: "No specimen meets the conditions."
                      if v.conditions.any_condition else
-                     "This permit has no condition yet, so it finds nothing.",
+                     "There is no condition yet, so nothing is found.",
                      svc.CHECK: "Nothing to check."}.get(group, "None.")
             ui.label(empty).classes("text-sm pm-soft py-3")
         for e in page:

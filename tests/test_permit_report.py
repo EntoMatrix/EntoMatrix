@@ -22,7 +22,7 @@ def permit(session, names, world):  # noqa: F811
     c = world("PTC-6", "Carabusa auronitens", 11)
     persons.get_or_create_person(session, full_name="Con Fidential").confidential = 1
     p = permits.save_permit(session, None, PermitInput(
-        title="Alps: 2024/a", area_wkt=AREA, area_name="alps.gpkg", type="collecting permit",
+        title="Alps: 2024/a", kind="permit", area_wkt=AREA, area_name="alps.gpkg", type="collecting permit",
         include=[TaxonRow(names["Carabidaea"], 4), TaxonRow(names["Curculionidaea"])]))
     permits.decide(session, p.id, [a], ADDED)
     permits.decide(session, p.id, [b], ADDED)
@@ -97,7 +97,7 @@ def test_the_file_name_is_safe_and_never_reused(tmp_path):
 
 
 def test_confidential_people_are_not_named(session, permit):
-    permits.save_permit(session, permit.id, PermitInput(title="P", people=[
+    permits.save_permit(session, permit.id, PermitInput(title="P", kind="permit", people=[
         persons.get_or_create_person(session, full_name=n).id for n in ("Ann Holder", "Con Fidential")]))
     session.expire_all()
 

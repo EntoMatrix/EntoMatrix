@@ -249,7 +249,8 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
     else:
         private = f"left out of every sheet and total: {n(hidden)}"
     rows = [
-        ("title", permit.title), ("type", permit.type), ("reference no.", permit.reference_number),
+        ("title", permit.title), ("permit or project", permit.kind), ("kind of permit", permit.type),
+        ("reference no.", permit.reference_number),
         ("issued by", permit.issued_by), ("from", permit.date_from), ("to", permit.date_to),
         ("people", " | ".join(people) or None), ("area", permit.area_name),
         ("taxa", names(c.taxa)), ("except", names(c.excepted)), ("remarks", permit.remarks),

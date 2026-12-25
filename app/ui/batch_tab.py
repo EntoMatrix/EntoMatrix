@@ -19,7 +19,7 @@ import app.services.identifiers as id_svc
 import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
-from app.ui.permit_field import permit_options
+from app.ui.permit_field import PermitSelect
 from app.ui.taxon_search import build_taxon_search
 from app.ui.vocab_field import build_vocab_field
 
@@ -214,9 +214,10 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 # ── Apply ──
                 ui.separator().classes("my-3")
                 ui.label("2 · Apply to these specimens").classes("text-sm font-semibold")
-                permits = permit_options(session_factory)
+                with session_factory() as s:
+                    any_permit = bool(permits_svc.list_permits(s))
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
-                                **({"permit": "Add to permit / project"} if permits else {})},
+                                **({"permit": "Add to permit / project"} if any_permit else {})},
                                value="disp").props("no-caps").classes("mt-1")
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as disp_row:
@@ -236,8 +237,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                         .props("no-caps color=negative")
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as permit_row:
-                    permit_sel = ui.select(options=permits, label="Permit or project",
-                                           with_input=True).classes("flex-1")
+                    permit_sel = PermitSelect(session_factory, label="Permit or project") \
+                        .classes("flex-1")
                     ui.button("Add", icon="add", on_click=lambda: _apply_permit(permit_sel)) \
                         .props("no-caps color=secondary")
 

@@ -1,8 +1,8 @@
 # Permits & projects (#180)
 
 A permit or project is a named set of specimens: "what did I collect under this permit, how
-full are its limits, and what do I report". Only the title is required; the type is free text
-and controls nothing. A permit is local: nothing of it goes to TaxonWorks.
+full are its limits, and what do I report". Only the title is required. All of it is local:
+nothing goes to TaxonWorks.
 
 | Part | Where |
 |---|---|
@@ -11,7 +11,28 @@ and controls nothing. A permit is local: nothing of it goes to TaxonWorks.
 | Excel report | `app/services/permit_report.py` |
 | Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
-| Tables (`permit*`, migration 0078) | `docs/schema.html` |
+| Tables (`permit*`, migrations 0078, 0079) | `docs/schema.html` |
+
+## Permit or project
+
+`permit.kind` says which (0079). Both have a title, time frame, people, area, taxa, remarks,
+documents and the two modes below, and one calculation (`permits.judge`).
+
+| | Permit | Project |
+|---|---|---|
+| Only here | reference number, issued by, kind of permit (free text), limits | none |
+| Suggested mode | find automatically | add manually |
+| Says if it is valid | active, not yet valid, expired; nothing without a time frame | no |
+| Check panel | "Covered by: …", "… 13 of 20" | "Part of: …" |
+
+- **New** asks first and preselects nothing; then the form shows only what fits. The list, the
+  field in the forms and Batch tools keep the two in separate groups, valid permits first.
+- **A project cannot hold what only a permit has** (service, and for the texts a CHECK). Turning
+  a permit into a project names what would be removed and asks.
+- **Entries from before 0079 have no kind.** The app does not guess it from the old free text:
+  they stand first in the list under "Permit or project?", and their page asks. Two triggers
+  make sure every new entry has a kind and none loses it.
+- Loans are planned as a third section with tables of their own (#186).
 
 ## Two modes
 
@@ -57,8 +78,8 @@ like the collection field; a change of mode opens the lock. All of them write a 
 *added* through `permits.decide` / `set_added`; the create paths do so in
 `specimens.finalize_specimen`.
 
-The check panel says while typing "Covered by: …", what is to check, and which limits these
-specimens fill (`permits.Checker`). What is only not entered yet is not reported there: the
+The check panel says while typing what the specimens belong to, what is to check, and how full
+their limits are with them (`permits.Checker`). What is only not entered yet is not reported there: the
 form already says it is missing. The specimen's page in Records lists its permits.
 
 ## Limits

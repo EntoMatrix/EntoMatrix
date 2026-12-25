@@ -121,12 +121,12 @@ def _fill(s: Session) -> None:
             s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=ids[name], is_current=1,
                                      created_at=NOW, updated_at=NOW))
     permits.save_permit(s, None, PermitInput(
-        title="Alps, beetles", type="collecting permit", reference_number="EX-1", issued_by="Office",
+        title="Alps, beetles", kind="permit", type="collecting permit", reference_number="EX-1", issued_by="Office",
         date_from="2024-04-01", date_to="2024-10-31", area_wkt=AREA, area_name="alps.gpkg",
         people=[persons.get_or_create_person(s, full_name="Ann Holder").id],
         include=[TaxonRow(ids["Coleopteraa"]), TaxonRow(ids["Carabidaea"], 1),
                  TaxonRow(ids["Curculionidaea"], 4)]))
-    permits.save_permit(s, None, PermitInput(title="Weevil project", type="project", mode="manual"))
+    permits.save_permit(s, None, PermitInput(title="Weevil project", kind="project", mode="manual"))
 
 
 @pytest.fixture
@@ -234,6 +234,10 @@ def test_new_permit_with_everything(world):
     page, engine, tmp = world
     page.get_by_role("button", name="New", exact=False).first.click()
     save = page.get_by_role("button", name="Save")
+    expect(page.get_by_label("title *")).to_be_hidden()          # first: permit or project
+    expect(save).to_be_hidden()
+    page.get_by_role("button", name="Permit", exact=True).click()
+    save = page.get_by_role("button", name="Save")
     expect(page.get_by_label("title *")).to_be_focused()
     expect(page.get_by_text("Title is missing")).to_be_visible()
     save.click()
@@ -328,20 +332,20 @@ def test_records_shows_and_changes_permits(world):
     page.goto(page.url + "records")
     page.get_by_role("button", name="open 5").click()
     expect(page.get_by_text("TST-5").first).to_be_visible()
-    expect(page.get_by_text("Permits & projects")).to_have_count(0)        # of 2019: in none
+    expect(page.locator(".rsheet-hd", has_text="Permits")).to_have_count(0)        # of 2019: in none
     page.get_by_role("button", name="Edit").click()
     page.get_by_label("permits / projects").click()
-    page.locator(".q-menu .q-item").filter(has_text="Alps, beetles (ended)").click()
+    page.locator(".q-menu .q-item").filter(has_text="Alps, beetles").click()
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_text("Permits & projects")).to_be_visible()
+    expect(page.locator(".rsheet-hd", has_text="Permits")).to_be_visible()
     expect(page.get_by_text("Does not meet the conditions")).to_be_visible()
     _expect_decisions(engine, [(5, "added")])
     page.get_by_role("button", name="Edit").click()
     page.locator(".permit-select .q-chip__icon--remove").click()
     page.get_by_role("button", name="Save changes").click()
     expect(page.get_by_role("button", name="Reprint")).to_be_visible()
-    expect(page.get_by_text("Permits & projects")).to_have_count(0)
+    expect(page.locator(".rsheet-hd", has_text="Permits")).to_have_count(0)
     _expect_decisions(engine, [])
 
 
@@ -357,3 +361,60 @@ def test_batch_tools_add_to_a_permit(world):
     page.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("Added 2 specimen(s) to Weevil project")).to_be_visible()
     _expect_decisions(engine, [(1, "added"), (2, "added")])
+
+
+def test_permits_and_projects_are_told_apart(world):
+    page, engine, _ = world
+    groups = page.locator(".pm-group")
+    expect(groups).to_contain_text(["Permits", "Projects"])
+    expect(page.locator(".pm-item", has_text="Alps, beetles")).to_contain_text("expired")
+    expect(page.locator(".pm-item", has_text="Weevil project").locator(".pm-status")).to_have_count(0)
+    page.get_by_role("button", name="New", exact=True).click()
+    page.get_by_role("button", name="Permit", exact=True).click()
+    expect(page.get_by_text("New permit", exact=True)).to_be_visible()
+    expect(page.get_by_label("title *")).to_be_focused()
+    expect(page.get_by_role("radio", name="Find automatically")).to_be_checked()
+    page.get_by_label("title *").fill("Study")
+    page.get_by_label("reference no.").fill("X-7")
+    page.get_by_label("at most (specimens)").fill("5")
+    page.get_by_role("button", name="Project", exact=True).click()        # would lose two entries
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("reference no. “X-7”, 1 limit")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_label("reference no.")).to_have_value("X-7")
+    page.get_by_role("button", name="Project", exact=True).click()
+    dialog.get_by_role("button", name="Remove and make it a project").click()
+    expect(page.get_by_text("New project", exact=True)).to_be_visible()
+    for gone in ("reference no.", "issued by", "at most (specimens)"):
+        expect(page.get_by_label(gone)).to_be_hidden()
+    expect(page.get_by_role("radio", name="Add manually")).to_be_checked()
+    expect(page.locator(".ready-note")).to_be_hidden()                    # nothing recommended
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".text-xl")).to_have_text("Study")
+    with Session(engine) as s:
+        p = s.query(Permit).filter_by(title="Study").one()
+        assert (p.kind, p.mode, p.reference_number, p.taxa) == ("project", "manual", None, [])
+
+
+def test_an_entry_from_before_is_asked_about(world):
+    page, engine, _ = world
+    with engine.begin() as c:                # as migration 0079 leaves it
+        c.exec_driver_sql("DROP TRIGGER trg_permit_kind_upd")
+        c.exec_driver_sql("UPDATE permit SET kind = NULL")
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    expect(page.locator(".pm-group")).to_contain_text(["Permit or project?"])
+    page.locator(".pm-item", has_text="Alps, beetles").click()
+    page.get_by_role("button", name="Project", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("“EX-1”, issued by “Office”, 2 limits")
+    dialog.get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="Permit", exact=True).click()
+    expect(page.locator(".pm-group")).to_contain_text(["Permit or project?", "Permits"])
+    expect(page.locator(".pm-lim")).to_have_count(2)                      # nothing lost
+    page.locator(".pm-item", has_text="Weevil project").click()
+    page.get_by_role("button", name="Project", exact=True).click()
+    expect(page.locator(".pm-group")).to_contain_text(["Permits", "Projects"])
+    with Session(engine) as s:
+        assert {p.title: p.kind for p in s.query(Permit)} == {
+            "Alps, beetles": "permit", "Weevil project": "project"}
