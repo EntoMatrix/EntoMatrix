@@ -169,7 +169,10 @@ def _build_section(session_factory, *, terms: bool) -> None:
                 <q-tooltip>Link to a TaxonWorks term</q-tooltip></q-btn>
               <q-btn v-else flat dense round icon="link_off" size="xs"
                      @click="$parent.$emit('unlink', props.row)">
-                <q-tooltip>Unlink — becomes local only (asks first)</q-tooltip></q-btn>""" if tw_on else "") + """
+                <q-tooltip>Unlink — becomes local only (asks first)</q-tooltip></q-btn>""" if tw_on else """
+              <q-btn v-if="props.row.linked" flat dense round icon="link_off" size="xs"
+                     aria-label="Unlink" @click="$parent.$emit('unlink', props.row)">
+                <q-tooltip>Remove the stored link (asks first)</q-tooltip></q-btn>""") + """
               <q-btn flat dense round icon="edit" size="xs"
                      @click="$parent.$emit('edit', props.row)">
                 <q-tooltip>Edit</q-tooltip></q-btn>
@@ -221,7 +224,16 @@ def _build_section(session_factory, *, terms: bool) -> None:
         async def _unlink(row: dict) -> None:
             tail = ("is no longer exported" if terms
                     else "is no longer matched to a TaxonWorks relationship")
-            if not await confirm(
+            # Unlinking is local, so it works with TaxonWorks off too: merging a linked entry
+            # asks for it.
+            if not tw_on:
+                if not await confirm(
+                        title="Remove the link?",
+                        body=(f"'{row['name']}' was linked to an entry outside this database. "
+                              f"It stays here, on {_usage(int(row['id']))}; only the link goes."),
+                        action_label="Unlink", action_color="warning"):
+                    return
+            elif not await confirm(
                     title="Unlink from TaxonWorks?",
                     body=(f"'{row['name']}' is linked to TaxonWorks '{row['tw_name']}' and "
                           f"used on {_usage(int(row['id']))}. Unlinked, it stays here but "

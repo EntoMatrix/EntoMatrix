@@ -1302,17 +1302,27 @@ def index():
             with ui.column().classes("w-full max-w-4xl mx-auto px-4 pt-6 pb-16"):
                 _tw_shown = get_config().taxonworks_enabled
 
+                def _reload_now() -> None:
+                    _mark_form_clean(SETTINGS_SCOPE)    # just saved; the timer would be too late
+                    ui.navigate.reload()
+
+                with ui.dialog() as _reload_dlg, ui.card().classes("w-[440px]"):
+                    ui.label(("Hide" if _tw_shown else "Show") + " TaxonWorks everywhere?") \
+                        .classes("section-label")
+                    ui.label("The setting is saved. The page has to be reloaded for it. Entries "
+                             "you have not saved and a table loaded in Import & Assign or Batch "
+                             "tools are lost then; a running download shows no progress any more.") \
+                        .classes("text-sm")
+                    with ui.row().classes("w-full justify-end gap-2"):
+                        ui.button("Later", on_click=_reload_dlg.close).props("flat no-caps")
+                        ui.button("Reload now", icon="refresh", on_click=_reload_now) \
+                            .props("no-caps color=secondary")
+
                 def _on_settings_saved(changed: set) -> None:
-                    # Every tab was built with or without TaxonWorks (#182).
+                    # Every tab was built with or without TaxonWorks (#182). Never reload
+                    # unasked: a loaded table counts as no unsaved entry, but would be gone.
                     if get_config().taxonworks_enabled != _tw_shown:
-                        if not (_mode_state["has_content"]() or _records_handle["has_content"]()
-                                or _import_handle["has_content"]()
-                                or _permits_handle["has_content"]()):
-                            ui.navigate.reload()
-                            return
-                        ui.notify("Reload the page to " + ("hide" if _tw_shown else "show")
-                                  + " TaxonWorks everywhere. Save your open entries first.",
-                                  type="warning", timeout=0, close_button="OK")
+                        _reload_dlg.open()
                     bio_codes[:] = get_config().bio_assoc_default_codes
                     if "digitize_layout" in changed:
                         # Live, no page reload: an unsaved entry survives it.

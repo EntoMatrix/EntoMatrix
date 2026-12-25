@@ -140,9 +140,9 @@ the switch in Settings (`tw_on`) plus a URL and a token. While it is False no re
 TaxonWorks: no tab, search section, column or export mark. Wording that is true either way
 ("never exported") needs no condition; form parts that only make sense with it go through
 `app/ui/tw_only.py`, which hides them, so stored links and OTU ids pass through a save
-unchanged. The one mention left: merging a term that is still linked is refused with the reason.
-`tests/test_without_taxonworks.py` opens every tab with it off. Switching reloads the page, or
-asks for it when an entry is open.
+unchanged. A stored link can still be removed, since merging a linked term asks for that.
+`tests/test_without_taxonworks.py` opens every tab with it off. After
+switching, a window offers to reload the page; it never reloads unasked.
 
 The **TaxonWorks** tab (`app/ui/tw_sync_tab.py`) is built only when a connection is configured
 (`AppConfig.taxonworks_enabled` — a base URL *and* a token; with no token every action would

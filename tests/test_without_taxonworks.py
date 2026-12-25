@@ -227,3 +227,21 @@ def test_no_mention_and_no_request(world, tab):
     expect(page.locator("#mentions")).to_have_text("found []")
     page.close()
     assert "REQUEST" not in log.read_text() and "Traceback" not in log.read_text()
+
+
+def test_a_stored_link_can_still_be_removed(world):
+    """Merging a linked entry asks for it, so it must be possible with TaxonWorks off."""
+    from playwright.sync_api import expect
+    browser, url, log = world
+    page = browser.new_page(viewport={"width": 1400, "height": 1000})
+    page.set_default_timeout(8000)
+    page.goto(f"{url}/vocab")
+    page.get_by_role("tab", name="Tags & data attributes").click()
+    row = page.locator("tbody tr").filter(has_text="Adventive", visible=True)
+    row.get_by_role("button", name="Unlink").click()
+    expect(page.get_by_text("Remove the link?")).to_be_visible()
+    page.get_by_role("dialog").get_by_role("button", name="Unlink").click()
+    expect(row.get_by_role("button", name="Unlink")).to_have_count(0)
+    expect(row).to_have_count(1)
+    page.close()
+    assert "Traceback" not in log.read_text()
