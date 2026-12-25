@@ -46,10 +46,28 @@ CSS = """<style>
     .ce-g241 { grid-template-columns: minmax(0, 1fr); }
 }
 /* A value that stays for the next record (Digitize: the locked collection). */
-.field-locked .q-field__control, .field-locked .pf-selected-display {
+.field-locked .pf-selected-display, .count-on .q-field.q-field--outlined .q-field__control {
     background: color-mix(in srgb, var(--tp-secondary) 20%, var(--tp-base-foreground)) !important;
     box-shadow: 0 0 0 2px var(--tp-secondary);
 }
+.lock-in, .count-in { position: relative; }
+.lock-in .pf-selected-display { padding-right: 40px; }
+.lock-in .pf-selected-label { right: 64px; }
+.lock-in > .q-btn { position: absolute; right: 4px; top: 4px; }
+/* "+1" in catalogNumber: it changes a value at every save, so it is loud when on. */
+.count-in > .count-btn { position: absolute; right: 4px; top: 4px; height: 32px; min-width: 36px;
+    color: var(--tp-secondary) !important; font-weight: 700; }
+.count-in:has(> .count-btn:not(.hidden)) .q-field__native { padding-right: 36px; }
+.count-on > .count-btn { background: var(--tp-secondary) !important; color: #fff !important;
+    right: 0; top: 0; height: 40px; min-width: 48px; font-size: 1rem; border-radius: 0 4px 4px 0; }
+.count-tab { display: none; position: absolute; right: -2px; top: -15px; z-index: 1;
+    background: var(--tp-secondary); color: #fff; font-size: 11px; line-height: 15px;
+    font-weight: 700; padding: 0 8px; border-radius: 6px 6px 0 0; }
+.count-on .count-tab { display: block; }
+.count-taken .q-field.q-field--outlined .q-field__control { box-shadow: 0 0 0 2px var(--tp-danger) !important; }
+.count-taken-note { color: var(--tp-danger); font-size: .8rem; font-weight: 500; padding-top: 4px; }
+.count-chip { background: var(--tp-secondary) !important; color: #fff !important;
+    font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
 .boxed-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
 .boxed-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
 </style>"""

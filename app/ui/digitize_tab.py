@@ -731,6 +731,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 .props("flat no-caps dense").classes("boxed-btn") \
                 .tooltip("This collection stays for the next specimens. Click to go to its lock.")
             locked_btn.set_visibility(False)
+            # The number is on the first step, Save on the last: show what will be saved.
+            count_chip = ui.button(on_click=lambda: _show_locked()).props("flat no-caps dense") \
+                .classes("count-chip") \
+                .tooltip("The catalog number that will be saved; it goes up by one after every "
+                         "save. Compare it with the label. Click to go to it.")
+            count_chip.set_visibility(False)
             save_strip = check_strip(own_line=True)
             ui.space()
             status_lbl = ui.label("").classes("text-sm italic").style("color:var(--tp-base-soft)")
@@ -848,6 +854,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 if not (active["repo_field"]["get_value"]() or "").strip():
                     add(0, "spec-collection", "Collection", "Collection is missing",
                         "Choose the collection this specimen belongs to.", "Collection")
+                taken = active["taken_number"]()
+                if taken:
+                    add(0, "spec-number-taken", "another catalog number",
+                        f"{taken} already exists in this collection",
+                        f"{taken} already exists in this collection. Enter another number.",
+                        "catalogNumber")
             # standard: membership derives from the default collection's code
             # (#83); institutionCode is optional metadata on the repo.
             elif not ident["collection_code"]:
@@ -1187,6 +1199,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _mark_form_clean("Specimen Digitization")
             if active["locked_collection"]():
                 active["shake_lock"]()
+            if active["counting"]() is not None:
+                active["bump_count"]()
             for fn in _refreshers.values():
                 fn()
 
@@ -1415,6 +1429,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             locked = _active_spec[0]["locked_collection"]()
             locked_btn.set_text(f"Locked: {locked}")
             locked_btn.set_visibility(bool(locked))
+            number = _active_spec[0]["counting"]()
+            count_chip.set_text(f"{number or 'no number'}  +1")
+            count_chip.set_visibility(number is not None)
             step = _step_idx[0]
             here = [b for b in blockers if b["step"] == step]
             show_next_state(next_btn, *summary(here, recommended if step == 2 else [],

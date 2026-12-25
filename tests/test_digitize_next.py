@@ -372,6 +372,17 @@ def _choose_collection(page):
     page.locator(".pf-item:visible").filter(has_text="Example Museum").first.click()
 
 
+def _replace_number(page, text_):
+    """As a person does it. ``fill`` selects and types in the instant of the focus, while
+    the field puts the cursor behind the prefix."""
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    number.click()
+    page.wait_for_timeout(100)
+    page.keyboard.press("Control+a")
+    page.keyboard.type(text_)
+    expect(number).to_have_value(text_)
+
+
 def _locked(page):
     return page.locator(".field-locked:visible")
 
@@ -424,8 +435,7 @@ def test_a_locked_collection_stays_until_unlocked(open_page, server):
     page.get_by_role("button", name="To visiting").click()
     lock, bar = page.get_by_role("button", name="Lock collection"), page.get_by_role(
         "button", name="Locked: Example Museum")
-    lock.click()
-    expect(page.get_by_text("Choose the collection first")).to_be_visible()
+    expect(lock).to_be_hidden()                                      # nothing to lock yet
     expect(_locked(page)).to_have_count(0)
     _choose_collection(page)
     lock.click()
@@ -437,7 +447,7 @@ def test_a_locked_collection_stays_until_unlocked(open_page, server):
             if (this.textContent === 'lock') window.shakes++; return a.apply(this, x); }; }""")
     _locked(page).click()                                            # an attempt to change it
     page.wait_for_function("window.shakes === 1")
-    page.get_by_label("catalogNumber").filter(visible=True).fill("L-1")
+    _replace_number(page, "L-1")
     _pick_taxon(page, "Enter genus")
     _button(page, "Save specimen").click()
     page.get_by_role("button", name="Save anyway").click()
@@ -506,12 +516,69 @@ def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, serve
     _button(page, "Save specimen").click()
     page.get_by_role("button", name="Save anyway").click()
     expect(page.locator(".reuse-last:visible")).to_have_count(2)
-    number.click()
-    page.keyboard.press("Control+a")
-    page.keyboard.type("alt 5")                                      # a legacy number is kept
+    _replace_number(page, "alt 5")                                      # a legacy number is kept
     page.get_by_role("button", name="Unlock collection").click()
     page.locator(".pf-clear-btn:visible").first.click()
     expect(number).to_have_value("alt 5")
     saved = [r[0] for r in _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                                          'ORDER BY id DESC LIMIT 2')]
     assert saved == [None, "EXM-77"]
+
+
+def _save_with_name(page):
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+
+
+def test_plus_one_counts_on_from_the_last_number(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    plus, stop = (page.get_by_role("button", name=n, exact=True)
+                  for n in ("Add previous number +1", "Stop adding +1"))
+    chip = page.locator(".count-chip:visible")
+    expect(plus).to_be_hidden()                                      # no collection yet
+    _choose_collection(page)
+    expect(number).to_have_value("EXM-")                             # nothing by itself
+    expect(plus).to_be_hidden()                                      # not set for this collection
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET catalog_number_incremental = 1 "
+                       "WHERE collection_full_name = 'Example Museum'"))
+    expect(plus).to_be_visible()
+    _replace_number(page, "EXM-C-098")
+    plus.click()                                                     # a typed number stays
+    expect(number).to_have_value("EXM-C-098")
+    expect(_locked(page)).to_have_count(1)                           # same collection
+    expect(chip).to_contain_text("EXM-C-098")
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-099")
+    _replace_number(page, "EXM-C-998")                                         # corrected: on from there
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-999")
+
+    stop.click()
+    expect(number).to_have_value("EXM-")
+    expect(chip).to_have_count(0)
+    plus.click()                                                     # from the database
+    expect(number).to_have_value("EXM-C-999")
+    _replace_number(page, "EXM-")                                              # one without a number
+    expect(chip).to_contain_text("no number")
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-999")
+
+    _replace_number(page, "EXM-C-097")                                         # runs into a taken one
+    _save_with_name(page)
+    expect(number).to_have_value("EXM-C-098")
+    expect(page.locator(".count-taken:visible")).to_have_count(1)
+    expect(page.locator(".count-taken-note:visible")).to_have_text(
+        "EXM-C-098 already exists in this collection")
+    before = _rows(server, "SELECT count(*) FROM collection_object")
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.wait_for_timeout(800)
+    assert _rows(server, "SELECT count(*) FROM collection_object") == before
+
+    page.get_by_role("button", name="Unlock collection").click()     # lets go of both
+    expect(plus).to_be_visible()
+    expect(number).to_have_value("EXM-")

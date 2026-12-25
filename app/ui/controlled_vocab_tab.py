@@ -477,6 +477,12 @@ def _build_repository_card(session_factory) -> None:
             .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
                      "only the number behind it. Existing records are not changed.")
 
+    def _incremental_box():
+        return ui.checkbox("Incremental catalog numbers") \
+            .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
+                     "add previous number +1. Leave it off for identifiers that are not "
+                     "consecutive or not numerical.")
+
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-center gap-2 mb-1"):
             ui.label("Collections / Institutions").classes("section-label")
@@ -495,6 +501,7 @@ def _build_repository_card(session_factory) -> None:
                         "ccode":     r.collection_code or "",
                         "cname":     r.collection_full_name,
                         "prefix":    r.catalog_number_prefix or "",
+                        "incr":      "yes" if r.catalog_number_incremental else "",
                         "own":       bool(r.is_default),
                         "icode":     r.institution_code or "",
                         "iname":     r.institution_full_name or "",
@@ -510,6 +517,7 @@ def _build_repository_card(session_factory) -> None:
                 {"name": "cname", "label": "Collection name", "field": "cname", "align": "left", "sortable": True},
                 {"name": "ccode", "label": "dwc:collectionCode", "field": "ccode", "align": "left", "sortable": True},
                 {"name": "prefix", "label": "Number prefix", "field": "prefix", "align": "left"},
+                {"name": "incr", "label": "Incremental", "field": "incr", "align": "left"},
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},
                 {"name": "icode", "label": "dwc:institutionCode", "field": "icode", "align": "left"},
                 {"name": "iname", "label": "Institution full name", "field": "iname", "align": "left"},
@@ -541,6 +549,7 @@ def _build_repository_card(session_factory) -> None:
             e_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection").classes("w-full")
             e_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional").classes("w-full mt-2")
             e_prefix = _prefix_input().classes("w-full mt-2")
+            e_incr = _incremental_box()
             e_own = ui.label("Your own collection takes its numbers from the reserved "
                              "identifiers, so it needs no prefix here.") \
                 .classes("text-xs mt-1").style("color:var(--tp-base-soft)")
@@ -572,6 +581,7 @@ def _build_repository_card(session_factory) -> None:
                                 taxonworks_collection_id=_int_or_none(e_twc.value),
                                 person_id=e_person["commit"](s),
                                 catalog_number_prefix=e_prefix.value,
+                                catalog_number_incremental=e_incr.value,
                             )
                     edit_dialog.close()
                     _refresh()
@@ -586,8 +596,9 @@ def _build_repository_card(session_factory) -> None:
         def _open_edit(row: dict):
             edit_state["id"] = int(row["id"])
             e_ccode.value = row["ccode"]; e_cname.value = row["cname"]
-            e_prefix.value = row["prefix"]
-            e_prefix.set_visibility(not row["own"]); e_own.set_visibility(row["own"])
+            e_prefix.value = row["prefix"]; e_incr.value = bool(row["incr"])
+            e_prefix.set_visibility(not row["own"]); e_incr.set_visibility(not row["own"])
+            e_own.set_visibility(row["own"])
             e_icode.value = row["icode"]; e_iname.value = row["iname"]
             e_twi.value = row["tw_inst"]; e_twc.value = row["tw_coll"]
             e_person["set_value"](row.get("person") or None)
@@ -613,6 +624,7 @@ def _build_repository_card(session_factory) -> None:
             a_cname = ui.input("Collection name *", placeholder="John Doe Personal Collection")
             a_ccode = ui.input("dwc:collectionCode", placeholder="JJPC — optional")
             a_prefix = _prefix_input()
+            a_incr = _incremental_box()
             a_person = build_person_field(
                 session_factory, "Contact / owner (person)", used_in=USED_AS_CONTACT, classes="w-full")
             a_icode = ui.input("dwc:institutionCode")
@@ -639,7 +651,9 @@ def _build_repository_card(session_factory) -> None:
                             taxonworks_collection_id=_int_or_none(a_twc.value),
                             person_id=a_person["commit"](s),
                             catalog_number_prefix=a_prefix.value,
+                            catalog_number_incremental=a_incr.value,
                         )
+                a_incr.value = False
                 for w in (a_ccode, a_prefix, a_cname, a_icode, a_iname, a_twi, a_twc):
                     w.value = ""
                 a_person["set_value"](None)

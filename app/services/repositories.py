@@ -66,10 +66,11 @@ def _clean_prefix(prefix: str | None) -> str | None:
     return (prefix or "").lstrip() or None
 
 
-def catalog_number_prefix(session: Session, name: str | None) -> str:
-    """The catalog number prefix of the collection with this name, "" if it has none."""
-    return session.query(Repository.catalog_number_prefix).filter(
-        Repository.collection_full_name == name).scalar() or ""
+def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bool]:
+    """(prefix, "" if none; whether the numbers are counted up) of the collection ``name``."""
+    row = session.query(Repository.catalog_number_prefix, Repository.catalog_number_incremental) \
+        .filter(Repository.collection_full_name == name).first()
+    return (row[0] or "", bool(row[1])) if row else ("", False)
 
 
 def create_repository(
@@ -83,6 +84,7 @@ def create_repository(
     taxonworks_collection_id: int | None = None,
     person_id: int | None = None,
     catalog_number_prefix: str | None = None,
+    catalog_number_incremental: bool = False,
 ) -> Repository:
     code, name = _clean_identity(session, collection_code, collection_full_name)
     r = Repository(
@@ -94,6 +96,7 @@ def create_repository(
         taxonworks_collection_id=taxonworks_collection_id,
         person_id=person_id,
         catalog_number_prefix=_clean_prefix(catalog_number_prefix),
+        catalog_number_incremental=int(catalog_number_incremental),
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )
@@ -114,6 +117,7 @@ def update_repository(
     taxonworks_collection_id: int | None = None,
     person_id: int | None = None,
     catalog_number_prefix: str | None = None,
+    catalog_number_incremental: bool = False,
 ) -> Repository:
     r = session.get(Repository, repo_id)
     if r is None:
@@ -132,6 +136,7 @@ def update_repository(
     r.taxonworks_collection_id = taxonworks_collection_id
     r.person_id = person_id
     r.catalog_number_prefix = _clean_prefix(catalog_number_prefix)
+    r.catalog_number_incremental = int(catalog_number_incremental)
     r.updated_at = _utcnow()
     session.flush()
     return r

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 
 from sqlalchemy import and_
@@ -76,6 +78,31 @@ def _require_catalog_number_in_own_collection(
         raise ValueError(
             "A specimen in your own collection must have a catalog number. Only a "
             "specimen held in another collection may be saved without one.")
+
+
+def catalog_number_taken(session: Session, repository_id: int, catalog_number: str) -> bool:
+    return session.query(CollectionObject.id).filter(
+        CollectionObject.repository_id == repository_id,
+        CollectionObject.catalog_number == catalog_number).first() is not None
+
+
+def next_catalog_number(session: Session, repository_id: int, stem: str) -> str | None:
+    """One higher than the number of the specimen entered last in this collection, among the
+    numbers that start with ``stem`` ("MHC-0045" → "MHC-0046"); None if there is none.
+
+    The last one, not the highest: a mistyped 99999 must not lead every later number astray.
+    The result can therefore be taken already; the caller has to say so, never skip ahead."""
+    numbers = session.query(CollectionObject.catalog_number).filter(
+        CollectionObject.repository_id == repository_id,
+        CollectionObject.catalog_number.isnot(None)).order_by(CollectionObject.id.desc())
+    for (number,) in numbers:
+        if not number.startswith(stem):
+            continue
+        # Only what follows the stem counts: a prefix may itself end in a digit.
+        m = re.fullmatch(r"(.*?)([0-9]+)", number[len(stem):])
+        if m:
+            return stem + m[1] + str(int(m[2]) + 1).zfill(len(m[2]))
+    return None
 
 
 def _refuse_duplicate_catalog_number(

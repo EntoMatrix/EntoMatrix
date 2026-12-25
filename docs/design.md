@@ -596,7 +596,8 @@ fills the add row with name, qualifier, who and when, never sex, type status or 
 belong to one specimen. Today's date stays today's; an older date is copied.
 
 **The one lock: the collection** ("Digitize other Collection", `specimen_form` `_lock`). Locked =
-read-only, tinted, blue frame (`.field-locked`), and "Locked: *name*" beside Save. The lock
+read-only, tinted, blue frame (`.field-locked`), and "Locked: *name*" beside Save. The lock sits
+inside the field, so it is clear what it belongs to, and shows only once a collection is chosen. The lock
 vibrates when it is closed, after every save, and when the locked field is clicked. It opens on a
 mode change and with a new page, follows a renamed collection and lets go of a deleted one.
 
@@ -605,6 +606,18 @@ Collections). Choosing a collection in "Digitize other Collection" puts its pref
 catalogNumber, with the cursor behind it; it can be edited there (legacy numbers). **The prefix
 alone is no number** and saves as NULL. Another collection replaces the prefix only while
 nothing was typed. Changing it in the vocabulary never touches a record.
+
+**"+1": previous number + 1** (`specimen_form` `_number`, `specimens.next_catalog_number`). Offered
+only for a collection set to *incremental* (`repository.catalog_number_incremental`, off by
+default: many identifiers are not consecutive, some not numerical).
+- The field starts with the prefix alone. A click fills in the number after the one **entered
+  last** in this collection with the same beginning. Not the highest: one mistyped 99999 would lead
+  all later numbers astray. A number typed before the click stays and is the first.
+- On until clicked again, and it closes the collection lock; opening the lock switches it off.
+- The prefix alone still saves no number; the next one continues from the last real number.
+- **A taken number is never skipped**: red field, and Save names it (also without "+1").
+- It changes a value at every save, so it is loud when on: solid end of the field, a tab "add
+  previous number +1", and the number itself beside Save, to compare with the label.
 
 "Reuse locality" rules:
 - It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
