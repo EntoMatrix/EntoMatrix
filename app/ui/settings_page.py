@@ -156,6 +156,16 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                         toggle(attribute, _BORDERS)
 
     def taxonworks() -> None:
+        _, body = form_section("TaxonWorks", "power_settings_new")
+        with body:
+            hint("Off: the app asks TaxonWorks nothing and does not mention it. The connection "
+                 "and stored links are kept.")
+            config_fields["tw_on"] = ui.switch("Use TaxonWorks")
+        with ui.element("div").classes("ce-form").bind_visibility_from(
+                config_fields["tw_on"], "value"):
+            connection()
+
+    def connection() -> None:
         header, body = form_section("Connection", "cloud_sync")
         with body:
             text("tw_base", "API base URL", "https://sfg.taxonworks.org/api/v1")

@@ -273,7 +273,7 @@ def build_mounting_session_section(
                                      lambda _, idx=i: _open_det_dialog(idx)) \
                             .props("align=left").classes("flex-1 boxed-recommended") \
                             .tooltip("Recommended: without it there is no identification label, "
-                                     "and no export to TaxonWorks")
+                                     "and the specimen cannot be exported")
                         # copy-from-previous shortcut
                         if i > 0 and rows[i - 1]["det"] is not None:
                             (

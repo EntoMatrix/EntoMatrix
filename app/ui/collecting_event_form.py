@@ -68,7 +68,7 @@ def _set_tooltip(el, text: str) -> None:
 
 
 _CONF_TOOLTIP = ("Withhold this event's specimens from public export — a confidential event "
-                 "drops all its specimens from the DwC export (TaxonWorks). Local-only flag.")
+                 "leaves out all its specimens. Local-only flag.")
 
 
 _LOOKUP_TOOLTIP = ("Fill country, stateProvince, admin. region, county, municipality and "
@@ -578,9 +578,7 @@ def build_collecting_event_form(
         conf_chk = (
             ui.checkbox("Confidential")
             .props("dense")
-            .tooltip("Withhold this event's specimens from public export — a "
-                     "confidential event drops all its specimens from the DwC "
-                     "export (TaxonWorks). Local-only flag.")
+            .tooltip(_CONF_TOOLTIP)
         )
         conf_chk.on_value_change(lambda e: _fire_edit())
         # The footer holds the event's media button (and whatever else a caller adds). Keep the

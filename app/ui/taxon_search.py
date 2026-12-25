@@ -1036,7 +1036,7 @@ def build_taxon_search(
                         _build_local_section(local)
                     _show_dropdown()
 
-                if "taxonworks" in sources:
+                if "taxonworks" in sources and tw_svc.is_configured():
                     await _append_tw_section(term)
 
                 if "wcvp" in sources:

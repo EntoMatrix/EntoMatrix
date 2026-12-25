@@ -46,6 +46,7 @@ _TIMEOUT = httpx.Timeout(25.0)
 
 def _client() -> httpx.AsyncClient:
     """Factory, so tests can substitute an ``httpx.MockTransport``."""
+    tw.require_configured()
     return httpx.AsyncClient(timeout=_TIMEOUT)
 
 

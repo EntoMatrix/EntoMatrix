@@ -35,6 +35,7 @@ import html as _html
 from app.services.identifiers import NO_CATALOG_NUMBER, catalog_label
 from app.services.label_text import people_text
 import app.services.taxa as taxa_svc
+import app.services.taxonworks as tw_svc
 
 # Amber, not red: a confidential record is restricted, not wrong. Red reads as an error, and the
 # flag is a normal curatorial state. Amber is also how closed-access padlocks are rendered.
@@ -106,7 +107,7 @@ def _catalog_html(catalog: str | None) -> str:
         return f'<span class="rs-cat">{_html.escape(label)}</span>'
     return (
         '<span class="rs-cat" style="font-style:italic;opacity:.65" '
-        'title="No catalog number — recorded, but not exported to TaxonWorks: it could '
+        'title="No catalog number — recorded, but never exported: it could '
         f'not be recognised there again.">{_html.escape(label)}</span>')
 
 
@@ -126,7 +127,7 @@ def consent_badge_html(state: str = "") -> str:
     current caller, so this is a last-resort guard against a future caller passing
     something else — a missing badge is a survivable display gap; an unhandled
     exception killing unrelated specimens' rows is not."""
-    if state not in _CONSENT_TOOLTIP:
+    if state not in _CONSENT_TOOLTIP or not tw_svc.is_configured():     # its export only
         return ""
     tip = _html.escape(_CONSENT_TOOLTIP[state])
     return (f'<span class="material-icons rs-lock" style="color:{_CONSENT_COLOR[state]}" '
@@ -140,7 +141,7 @@ def identification_doubt_badge_html(reasons: tuple[str, ...] = ()) -> str:
     certain enough", so — like the padlock's own two sub-reasons — they collapse into ONE
     badge whose tooltip lists whichever apply, rather than a separate icon per sub-reason."""
     reasons = tuple(r for r in reasons if r)
-    if not reasons:
+    if not reasons or not tw_svc.is_configured():
         return ""
     tip = _html.escape("Not eligible for TaxonWorks export: " + "; ".join(reasons))
     return (f'<span class="material-icons rs-lock" style="color:{_LOCK_AMBER}" '

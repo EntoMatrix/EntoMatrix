@@ -183,6 +183,15 @@ def _decisions(engine) -> list:
         return [(d.collection_object_id, d.decision) for d in s.query(PermitSpecimen)]
 
 
+def _expect_decisions(engine, wanted: list) -> None:
+    """The page can look finished a moment before the database is."""
+    for _ in range(30):
+        if _decisions(engine) == wanted:
+            return
+        time.sleep(0.1)
+    assert _decisions(engine) == wanted
+
+
 def test_page_groups_and_decisions(world):
     page, engine, _ = world
     _open(page, "Alps, beetles")
@@ -200,7 +209,7 @@ def test_page_groups_and_decisions(world):
     page.get_by_role("button", name="To check 1").click()
     page.locator(".pm-row").get_by_role("button", name="Exclude").click()
     expect(page.get_by_role("button", name="Added by you 1")).to_be_visible()
-    assert _decisions(engine) == [(3, "added"), (4, "excluded")]
+    _expect_decisions(engine, [(3, "added"), (4, "excluded")])
     page.get_by_role("button", name="Excluded by you 1").click()
     page.get_by_role("button", name="Undo").click()
     expect(page.get_by_role("button", name="To check 1")).to_be_visible()
@@ -218,7 +227,7 @@ def test_manual_by_number(world):
     expect(page.locator(".pm-row")).to_have_count(2)
     page.locator(".pm-row").first.get_by_role("button", name="Remove").click()
     expect(page.locator(".pm-row")).to_have_count(1)
-    assert _decisions(engine) == [(5, "added")]
+    _expect_decisions(engine, [(5, "added")])
 
 
 def test_new_permit_with_everything(world):
@@ -327,13 +336,13 @@ def test_records_shows_and_changes_permits(world):
     page.get_by_role("button", name="Save changes").click()
     expect(page.get_by_text("Permits & projects")).to_be_visible()
     expect(page.get_by_text("Does not meet the conditions")).to_be_visible()
-    assert _decisions(engine) == [(5, "added")]
+    _expect_decisions(engine, [(5, "added")])
     page.get_by_role("button", name="Edit").click()
     page.locator(".permit-select .q-chip__icon--remove").click()
     page.get_by_role("button", name="Save changes").click()
     expect(page.get_by_role("button", name="Reprint")).to_be_visible()
     expect(page.get_by_text("Permits & projects")).to_have_count(0)
-    assert _decisions(engine) == []
+    _expect_decisions(engine, [])
 
 
 def test_batch_tools_add_to_a_permit(world):
@@ -347,4 +356,4 @@ def test_batch_tools_add_to_a_permit(world):
     page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
     page.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("Added 2 specimen(s) to Weevil project")).to_be_visible()
-    assert _decisions(engine) == [(1, "added"), (2, "added")]
+    _expect_decisions(engine, [(1, "added"), (2, "added")])

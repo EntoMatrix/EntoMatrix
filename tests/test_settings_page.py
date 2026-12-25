@@ -87,6 +87,7 @@ def world(tmp_path):
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chromium")
             page = browser.new_page(viewport={"width": 1000, "height": 900})
+            page.set_default_timeout(8000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(f"http://127.0.0.1:{port}")
@@ -159,6 +160,17 @@ def test_unsaved_changes_stay_and_can_be_discarded(world):
     config.write_text(json.dumps({"tw_token": "edited by hand"}))   # opening reads the file
     page.get_by_role("button", name="gear").click()
     expect(page.get_by_label("Project token")).to_have_value("edited by hand")
+
+
+def test_the_taxonworks_switch(world):
+    page, _, config = world
+    _tab(page, "TaxonWorks")
+    page.get_by_text("Use TaxonWorks").click()
+    expect(page.get_by_label("Project token")).to_be_hidden()
+    _save(page)
+    expect(page.locator("#log")).to_have_text("saved tw_on")
+    data = json.loads(config.read_text())
+    assert data["tw_on"] is False and data["tw_token"] == "secret"
 
 
 def test_arrow_keys_and_refusal(world):

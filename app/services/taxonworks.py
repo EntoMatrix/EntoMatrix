@@ -41,11 +41,12 @@ def _host() -> str:
 
 
 def is_configured() -> bool:
-    """True when a base URL *and* a project token are set (AppConfig.taxonworks_enabled)."""
+    """TaxonWorks is switched on and connected (AppConfig.taxonworks_enabled). The UI asks
+    this before it shows anything of TaxonWorks (#182)."""
     return get_config().taxonworks_enabled
 
 
-def _require_configured() -> None:
+def require_configured() -> None:
     """Refuse loudly when TW is unconfigured, instead of building a malformed request.
 
     Both connection fields are clearable (an unset field means "not configured"), so an
@@ -54,6 +55,8 @@ def _require_configured() -> None:
     and surfaced as a raw traceback instead of a sentence naming the cause (§2).
     """
     cfg = get_config()
+    if not cfg.tw_on:
+        raise TaxonWorksUnreachable("TaxonWorks is switched off — Settings → TaxonWorks.")
     if not cfg.tw_base.strip():
         raise TaxonWorksUnreachable(
             "No TaxonWorks API base URL set — Settings → TaxonWorks connection."
@@ -202,7 +205,7 @@ async def fetch_all_pages(client: httpx.AsyncClient, path: str, params: dict, *,
     ``controlled_vocabulary_terms_controller.rb:133`` @ 897f385), so the same row can come
     back on two pages while another is skipped. Counting received rows would call that
     complete; the distinct ids are counted against ``pagination-total`` instead."""
-    _require_configured()
+    require_configured()
     base, token = _base(), _token()        # read ONCE: one pull, one server, one token
     tracker = PaginationTracker()
     seen: dict[int, dict] = {}
@@ -285,7 +288,7 @@ async def search_taxon_names(term: str, limit: int = 20) -> list[dict]:
     """Autocomplete — returns list of {id, name, label, label_html, valid_taxon_name_id}."""
     if len(term.strip()) < 2:
         return []
-    _require_configured()
+    require_configured()
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             r = await client.get(
@@ -300,7 +303,7 @@ async def search_taxon_names(term: str, limit: int = 20) -> list[dict]:
 
 async def fetch_taxon_name(tw_id: int) -> dict | None:
     """Full taxon_name record: name, rank, cached, cached_author_year, parent_id, …"""
-    _require_configured()
+    require_configured()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         r = await client.get(
             f"{_base()}/taxon_names/{tw_id}",
@@ -429,7 +432,7 @@ async def fetch_taxon_names_exact(name: str, per: int = 50) -> list[dict]:
     unfiltered dump (verified: `name=Otiorhynchus` returned 2257 unrelated rows) — never
     substitute it for the array form (#149).
     """
-    _require_configured()
+    require_configured()
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             r = await client.get(
@@ -458,7 +461,7 @@ async def fetch_taxon_names_by_otu(otu_id: int, per: int = 50) -> list[dict]:
     `tw_sync`). Measured: every id captured on sfg.taxonworks.org returns zero rows against
     sandbox.taxonworks.org.
     """
-    _require_configured()
+    require_configured()
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             r = await client.get(
@@ -474,7 +477,7 @@ async def fetch_taxon_names_by_otu(otu_id: int, per: int = 50) -> list[dict]:
 async def fetch_otu_id_for_taxon_name(taxon_name_id: int) -> int | None:
     """Return the OTU id associated with a taxon_name_id, or None if not found.
     Used to build TaxonPages deep-link URLs."""
-    _require_configured()
+    require_configured()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         r = await client.get(
             f"{_base()}/otus",

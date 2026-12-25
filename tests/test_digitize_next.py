@@ -53,6 +53,7 @@ def _import(session, tw, **_):
     session.flush()
     return taxon
 tw = taxon_search.tw_svc
+tw.is_configured = lambda: True
 tw.search_taxon_names, tw.fetch_taxon_name = _names, _name
 tw.fetch_full_classification, tw.fetch_otu_id_for_taxon_name = _slow, _no_otu
 taxon_search.svc_taxa.get_or_create_from_tw_data = _import

@@ -30,8 +30,7 @@ def _build_wcvp() -> None:
     _, body = form_section("Plant names (WCVP)", "local_florist")
     with body:
         hint("Offline checklist used to import plant names for biological associations. "
-             "Names are not part of your database; like the names from TaxonWorks, they are "
-             "imported on demand.")
+             "Names are not part of your database; they are imported on demand.")
 
 
         # The same row shape as a Name-datasets row: an installed icon, the facts
@@ -360,8 +359,8 @@ def _build_datasets(session_factory, refreshers: dict) -> None:
                             f"{report.replaced:,} synonyms"
                         ).classes("text-xs").style("color:var(--tp-base-soft)")
                         ui.label(
-                            "These names now appear in the taxon search, after the local "
-                            "database, TaxonWorks and WCVP. Picking one imports it (and its "
+                            "These names now appear in the taxon search, after all other "
+                            "sources. Picking one imports it (and its "
                             "parent ranks) — you do not need to import anything up front."
                         ).classes("text-xs").style("color:var(--tp-base-soft)")
                     done.set_visibility(True)

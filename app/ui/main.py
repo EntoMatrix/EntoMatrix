@@ -1300,7 +1300,19 @@ def index():
         # ================================================================
         with ui.tab_panel("settings"):
             with ui.column().classes("w-full max-w-4xl mx-auto px-4 pt-6 pb-16"):
+                _tw_shown = get_config().taxonworks_enabled
+
                 def _on_settings_saved(changed: set) -> None:
+                    # Every tab was built with or without TaxonWorks (#182).
+                    if get_config().taxonworks_enabled != _tw_shown:
+                        if not (_mode_state["has_content"]() or _records_handle["has_content"]()
+                                or _import_handle["has_content"]()
+                                or _permits_handle["has_content"]()):
+                            ui.navigate.reload()
+                            return
+                        ui.notify("Reload the page to " + ("hide" if _tw_shown else "show")
+                                  + " TaxonWorks everywhere. Save your open entries first.",
+                                  type="warning", timeout=0, close_button="OK")
                     bio_codes[:] = get_config().bio_assoc_default_codes
                     if "digitize_layout" in changed:
                         # Live, no page reload: an unsaved entry survives it.

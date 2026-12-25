@@ -8,11 +8,13 @@ from nicegui import ui
 import app.services.labels as lbl_svc
 import app.services.persons as persons_svc
 import app.services.repositories as repo_svc
+import app.services.taxonworks as tw_svc
 from app.services.vocabularies import VOCAB_REGISTRY
 from app.ui.confirm_dialog import confirm
 from app.ui.merge_target_list import build_merge_target_list
 from app.services.persons import USED_AS_CONTACT
 from app.ui.person_field import build_person_field
+from app.ui.tw_only import tw_only
 from app.ui.tw_vocab_section import build_annotation_terms_section, build_relationships_section
 
 
@@ -521,8 +523,9 @@ def _build_repository_card(session_factory) -> None:
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},
                 {"name": "icode", "label": "dwc:institutionCode", "field": "icode", "align": "left"},
                 {"name": "iname", "label": "Institution full name", "field": "iname", "align": "left"},
-                {"name": "tw_inst", "label": "TW institution id", "field": "tw_inst", "align": "right"},
-                {"name": "tw_coll", "label": "TW collection id", "field": "tw_coll", "align": "right"},
+                *([{"name": "tw_inst", "label": "TW institution id", "field": "tw_inst", "align": "right"},
+                   {"name": "tw_coll", "label": "TW collection id", "field": "tw_coll", "align": "right"}]
+                  if tw_svc.is_configured() else []),
                 {"name": "actions", "label": "", "field": "actions", "align": "right"},
             ],
             rows=_rows(),
@@ -561,6 +564,7 @@ def _build_repository_card(session_factory) -> None:
             with ui.row().classes("w-full gap-2 mt-2"):
                 e_twi = ui.input("TW institution id").classes("flex-1")
                 e_twc = ui.input("TW collection id").classes("flex-1")
+                tw_only(e_twi, e_twc)
 
             async def _save_edit():
                 if not (e_cname.value or "").strip():
@@ -631,6 +635,7 @@ def _build_repository_card(session_factory) -> None:
             a_iname = ui.input("Institution full name")
             a_twi = ui.input("TW institution id")
             a_twc = ui.input("TW collection id")
+            tw_only(a_twi, a_twc)
 
         async def _add():
             if not (a_cname.value or "").strip():

@@ -73,6 +73,7 @@ from collections.abc import Iterable
 from app.config import get_config
 from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
 from app.services import dwc_export, taxa
+import app.services.taxonworks as tw_svc
 from app.services.taxonworks import (
     PaginationTracker, TaxonWorksUnreachable, explain_tw_error, web_base,
 )
@@ -207,10 +208,7 @@ async def fetch_tw_rows_for_catalog_numbers(
     old full-crawl approach against the same project.
     """
     cfg = get_config()
-    if not cfg.tw_base.strip() or not cfg.tw_token.strip():
-        raise TaxonWorksUnreachable(
-            "TaxonWorks is not configured — Settings → TaxonWorks connection."
-        )
+    tw_svc.require_configured()
     result: dict[str, list[dict]] = {}
     done = 0
     total = len(catalog_numbers)
@@ -354,10 +352,7 @@ async def fetch_catalog_index(on_progress=None) -> CatalogIndex:
     (it reads as "not on TaxonWorks" and re-uploads), so it raises instead.
     """
     cfg = get_config()
-    if not cfg.tw_base.strip() or not cfg.tw_token.strip():
-        raise TaxonWorksUnreachable(
-            "TaxonWorks is not configured — Settings → TaxonWorks connection."
-        )
+    tw_svc.require_configured()
     rows: list[dict] = []
     # #167 — shared bookkeeping with tw_media_compare's fetch functions; only the
     # arithmetic moved, GET/retry stays exactly as before (this endpoint's own retry is

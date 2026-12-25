@@ -199,7 +199,7 @@ def build_specimen_form(
                             ui.tooltip(
                                 "The number this specimen carries in that collection. "
                                 "Optional — a specimen without one is recorded without "
-                                "one, but cannot be exported to TaxonWorks. If the collection "
+                                "one, but can never be exported. If the collection "
                                 "has a prefix, it is filled in; the prefix alone counts as "
                                 "no number.")
                     # The number goes behind the prefix. Tab selects the field's text, so the first
@@ -301,8 +301,7 @@ def build_specimen_form(
                 )
                 .props("dense")
                 .tooltip("Withhold from public export — a confidential specimen is "
-                         "dropped entirely from the DwC export (TaxonWorks). "
-                         "Local-only flag.")
+                         "left out entirely. Local-only flag.")
             )
             if footer_slot is not None:
                 with ui.row().classes("items-center gap-1"):

@@ -188,7 +188,7 @@ def _reject_interval(date_identified: str | None) -> None:
     if date_identified and "/" in date_identified:
         raise ValueError(
             f"dateIdentified cannot be a date range ({date_identified!r}) — an "
-            f"identification is made on one date, and TaxonWorks rejects a range. "
+            f"identification is made on one date, and a range cannot be exported. "
             f"Enter the single date it was determined."
         )
 

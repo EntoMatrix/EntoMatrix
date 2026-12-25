@@ -114,6 +114,7 @@ async def fetch_depictions_by_object(collection_object_ids: list[int]) -> dict[i
     # reimplemented here), since an incomplete read understates what TaxonWorks has and
     # reads as "not on TaxonWorks yet", the dangerous direction that check exists to
     # catch.
+    tw_svc.require_configured()
     tracker = tw_svc.PaginationTracker()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         page = 1
@@ -154,6 +155,7 @@ async def fetch_image_fingerprints(image_ids: list[int]) -> dict[int, str]:
         return {}
     cfg = get_config()
     out: dict[int, str] = {}
+    tw_svc.require_configured()
     tracker = tw_svc.PaginationTracker()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         page = 1

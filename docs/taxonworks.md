@@ -134,6 +134,16 @@ records the gap; the evidence stays there, not here.
 
 ## 5c. Syncing with TaxonWorks — the export contract (#149, in progress)
 
+**The app works without TaxonWorks (#182).** `AppConfig.taxonworks_enabled` is the one gate:
+the switch in Settings (`tw_on`) plus a URL and a token. While it is False no request goes out
+(`taxonworks.require_configured`, called by every client) and nothing in the app mentions
+TaxonWorks: no tab, search section, column or export mark. Wording that is true either way
+("never exported") needs no condition; form parts that only make sense with it go through
+`app/ui/tw_only.py`, which hides them, so stored links and OTU ids pass through a save
+unchanged. The one mention left: merging a term that is still linked is refused with the reason.
+`tests/test_without_taxonworks.py` opens every tab with it off. Switching reloads the page, or
+asks for it when an entry is open.
+
 The **TaxonWorks** tab (`app/ui/tw_sync_tab.py`) is built only when a connection is configured
 (`AppConfig.taxonworks_enabled` — a base URL *and* a token; with no token every action would
 fail at the first request, so the honest place to say "not set up" is the tab's absence).

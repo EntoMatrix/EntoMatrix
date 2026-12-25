@@ -25,7 +25,7 @@ async def confirm_incomplete_event(fields: dict, *, recorded_by: bool,
             title=(f"Row {unidentified[0]} has" if one else
                    f"Rows {', '.join(map(str, unidentified))} have") + " no identification",
             body=("It gets" if one else "They get") + " no identification label and cannot be "
-                 "exported to TaxonWorks until identified in Records."
+                 "exported until identified in Records."
                  + (f" The event is also missing {', '.join(missing)}." if missing else "")
                  + " Save anyway?",
             action_label="Save anyway",
@@ -36,8 +36,8 @@ async def confirm_incomplete_event(fields: dict, *, recorded_by: bool,
 
     return await confirm(
         title="Event is missing " + ", ".join(missing),
-        body="These fields help geocoding, printed labels, and the TaxonWorks "
-             "export. Save anyway?",
+        body="These fields help geocoding, printed labels, and the export. "
+             "Save anyway?",
         action_label="Save anyway",
         action_color="warning",
     )
