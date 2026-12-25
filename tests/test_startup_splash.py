@@ -1,4 +1,4 @@
-"""Start-up splash ("Entering Weevilspace"): one source for the splash file and the overlay.
+"""Start-up splash ("Entering Entomospace"): one source for the splash file and the overlay.
 
 The launcher opens the splash as a local file before the server has loaded, so it must
 be self-contained (theme written in, images by file path) and must switch to the app by
@@ -27,10 +27,8 @@ def test_splash_is_self_contained(theme):
     assert boot_screen.PROBE_URL in doc and boot_screen.APP_URL in doc
     assert '"mode": "splash"' in doc
     static = (REPO / "app" / "static").resolve().as_uri()
-    for name in ("beetle_white.png", "beetle_blue.svg", "beetle_blue_dark.svg",
-                 "collection_icon.png"):
+    for name in ("beetle_white.png", "beetle_white.svg", "collection_icon.png"):
         assert (REPO / "app" / "static" / name).is_file()
-    assert static + "/beetle_blue.svg" not in doc       # chosen by theme at run time
     assert '"staticBase": "' + static + '"' in doc
     assert static + "/collection_icon.png" in doc
 
@@ -54,7 +52,7 @@ def test_write_splash(tmp_path):
 
 
 def test_overlay_uses_the_server_and_reads_the_handover():
-    html = boot_screen.HTML
+    html = boot_screen.overlay_html()
     assert "__OPTIONS__" not in html and "__BADGE__" not in html
     assert '"staticBase": "/static"' in html and '"mode": "overlay"' in html
     assert "#tp-boot=(\\d+)$" in html                   # what the splash hands over
@@ -64,7 +62,7 @@ def test_overlay_uses_the_server_and_reads_the_handover():
 
 def test_switch_happens_on_a_still_picture():
     """Nothing in the first frame may need loading, or it blinks at the switch."""
-    for doc in (boot_screen.HTML, boot_screen.splash_document("dark")):
+    for doc in (boot_screen.overlay_html(), boot_screen.splash_document("dark")):
         assert '<div class="tp-boot-badge"><svg' in doc   # inline, not an image
         assert "Roboto" not in doc                        # no web font
         assert "url(" not in doc.split("<script>")[0].split("<style>", 1)[-1]
@@ -105,3 +103,59 @@ def test_launcher_imports_are_light():
     out = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True,
                          text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_the_collections_own_genera_rain():
+    own = [f"Genus{i:02}" for i in range(boot_screen.MIN_GENERA)]
+    assert boot_screen.rain_names(own) == own
+    few = boot_screen.rain_names(["Carabus", "Curculio"])
+    assert few[:2] == ["Carabus", "Curculio"] and few.count("Curculio") == 1
+    assert boot_screen.rain_names([]) == list(boot_screen.BUILT_IN_GENERA)   # first start
+    assert '"Genus00"' in boot_screen.splash_document("dark", own)
+    assert "Entering Entomospace" in boot_screen.overlay_html(own)
+
+
+def test_a_name_cannot_end_the_script():
+    doc = boot_screen.overlay_html(["</script><b>"])
+    assert "</script><b>" not in doc and "\\u003c/script>" in doc
+
+
+def test_names_are_kept_for_the_next_start(tmp_path, caplog):
+    path = tmp_path / "start_names.json"
+    assert boot_screen.read_names(path) == [] and not caplog.records      # first start
+    boot_screen.write_names(path, ["Carabus", "Oedemera"])
+    assert boot_screen.read_names(path) == ["Carabus", "Oedemera"]
+    for damaged in (b"{", b'{"a": 1}', b"[1]", b"\xff"):
+        path.write_bytes(damaged)
+        caplog.clear()
+        assert boot_screen.read_names(path) == [] and caplog.records      # said, not hidden
+
+
+def test_genera_in_collection(session):
+    from app.models import CollectionObject, Taxon, TaxonDetermination
+    from app.services.taxa import genera_in_collection
+    from tests.helpers import ensure_repo
+
+    def taxon(name, rank, parent=None, accepted=None):
+        t = Taxon(name_element=name.split()[-1], scientific_name=name, taxon_rank=rank,
+                  parent_name_usage_id=parent and parent.id, nomenclatural_code="ICZN",
+                  accepted_name_usage_id=accepted and accepted.id)
+        session.add(t); session.flush()
+        return t
+    before = set(genera_in_collection(session))
+    family = taxon("Rainidae", "family")
+    used = taxon("Rainus", "genus", family)
+    species = taxon("Rainus primus", "species", used)
+    old_genus = taxon("Pluvius", "genus", family)
+    synonym = taxon("Pluvius secundus", "species", old_genus, species)
+    past = taxon("Olimus", "genus", family)
+    taxon("Vacuus", "genus", family)                       # no specimen
+    co = CollectionObject(catalog_number="RAIN-1", repository_id=ensure_repo(session, "RAIN"))
+    co2 = CollectionObject(catalog_number="RAIN-2", repository_id=ensure_repo(session, "RAIN"))
+    session.add_all([co, co2]); session.flush()
+    session.add_all([
+        TaxonDetermination(collection_object_id=co.id, taxon_id=past.id, is_current=0),
+        TaxonDetermination(collection_object_id=co.id, taxon_id=species.id, is_current=1),
+        TaxonDetermination(collection_object_id=co2.id, taxon_id=synonym.id, is_current=1)])
+    session.flush()
+    assert set(genera_in_collection(session)) - before == {"Rainus", "Pluvius"}

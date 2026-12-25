@@ -18,7 +18,8 @@ from nicegui import ui, app, run
 
 from app.database import get_engine, get_session_factory
 from app import config as app_config
-from app.config import get_config, save_theme, media_dir
+from app.config import get_config, save_theme, start_names_path, media_dir
+from app.services.taxa import genera_in_collection
 from app.services.session_resume import RECONNECT_SECONDS
 
 # Serve the managed media store so attached images/files render in the browser
@@ -685,8 +686,15 @@ def index():
     })();
     </script>""")
 
-    # ── loading screen while the browser sets up the page ("Entering Weevilspace") ──
-    ui.add_body_html(_boot_screen.HTML)
+    # ── loading screen while the browser sets up the page ("Entering Entomospace") ──
+    # It rains the collection's genera; kept in a file for the splash of the next start.
+    with _sf() as session:
+        genera = genera_in_collection(session)
+    ui.add_body_html(_boot_screen.overlay_html(genera))
+    try:
+        _boot_screen.write_names(start_names_path(), genera)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("Start screen names not saved: %s", exc)
 
     # ── Leaflet + geocoder assets ────────────────────────────────────────
     add_map_assets()

@@ -199,6 +199,11 @@ def splash_path() -> Path:
     return _DATA_DIR / "splash.html"
 
 
+def start_names_path() -> Path:
+    """The genera that rain on the start screen, kept by the app for the next start."""
+    return _DATA_DIR / "start_names.json"
+
+
 def taxonworks_export_dir() -> Path:
     """Fixed folder for TaxonWorks export files (created if missing; not configurable)."""
     path = _DATA_DIR / "taxonworks_exports"

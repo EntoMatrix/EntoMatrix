@@ -56,7 +56,7 @@ def _already_serving() -> bool:
         return s.connect_ex(("127.0.0.1", 8080)) == 0
 
 # Open the window FIRST, before anything slow loads (NiceGUI alone takes ~0.5 s to
-# import, the service layer and start-up checks more): the "Entering Weevilspace"
+# import, the service layer and start-up checks more): the "Entering Entomospace"
 # splash is a local file, so it shows at once and switches to the app by itself once
 # the server answers (app/ui/boot_screen.py). Only light modules are imported here.
 # Every launcher-opened window starts on the splash, even when the server is already
@@ -73,7 +73,9 @@ if not _cli.no_browser:
     try:
         _splash = None
         if _launcher.opens_local_files(_launch_cfg.launch_mode):
-            _splash = _boot_screen.write_splash(_early_config.splash_path(), _launch_cfg.theme)
+            _splash = _boot_screen.write_splash(
+                _early_config.splash_path(), _launch_cfg.theme,
+                _boot_screen.read_names(_early_config.start_names_path()))
     except (OSError, ValueError) as _exc:
         logging.getLogger(__name__).warning(
             "Could not write the start-up splash (%s); opening the app once the "

@@ -20,6 +20,10 @@ the labels use bold-italic for scientific names, italic via `<em>`, bold via
 - `FiraSansCompressed-Italic.ttf`
 - `FiraSansCompressed-BoldItalic.ttf`
 
+- `WeevilRain-Italic.woff`: a small part of `FiraSansCompressed-Italic.ttf` for the start
+  screen, made by `scripts/build_rain_font.py`. Not used for labels. It has its own name
+  because "Fira" is reserved for the unchanged fonts.
+
 ## License
 
 Fira Sans is licensed under the **SIL Open Font License, Version 1.1** — see

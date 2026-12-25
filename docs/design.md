@@ -61,14 +61,14 @@ at module level, so the engine and DB are always ready when config is first acce
 Config is persisted to `data/config.json` (flat JSON, one key per field).
 It survives DB resets, which is intentional.
 
-**Loading screen ("Entering Weevilspace", `boot_screen.py`)** comes in two forms built
+**Loading screen ("Entering Entomospace", `boot_screen.py`)** comes in two forms built
 from one source:
 
 - **Splash** — `run.py` writes `data/splash.html` and opens it as a local file *first*,
   before NiceGUI or the service layer load (those imports stay light:
-  `app/services/__init__.py` re-exports lazily). It needs no server: the weevils drift
+  `app/services/__init__.py` re-exports lazily). It needs no server: it rains
   while it loads the app's image `/static/beetle_white.png` every 100 ms. Once that
-  answers, the weevils fade out (0.38 s), leaving badge and title, and it switches to the
+  answers, the rain fades out (0.38 s), leaving badge and title, and it switches to the
   app with `#tp-boot=<start ms>`. After 60 s without an answer it says the app did not
   start (and keeps checking). A file cannot read browser storage, so the theme comes from
   `config.theme`, which the page copies from `localStorage` on every load and toggle.
@@ -79,9 +79,22 @@ from one source:
   browser (`launcher.opens_local_files`), `run.py` waits for the port and opens the app directly.
 - **Overlay** — `index()` adds the same screen before NiceGUI's `#app`. Arriving from the
   splash it starts on that same still picture (and strips the marker from the address),
-  waits until `#app` has drawn its layout and the browser is idle, then plays the jump
-  (weevils burst back in, cubic acceleration) and fades out 0.8 s into it. Opened without
-  the marker (a reload) it drifts for at least 1.5 s first.
+  waits until `#app` has drawn its layout and the browser is idle, then a curtain
+  of weevils falls and uncovers the app column by column (about 1.5 s; the app can be used
+  meanwhile). Opened without the marker (a reload) it rains for at least 1.5 s first.
+- **The rain** (chosen by the user from a live mockup, 2026-12-25; it replaced the jump to
+  hyperspace): each weevil writes whole genus names down its column, turned sideways, in the
+  label font and Matrix green (`--tp-boot-rain`, `--tp-boot-bright`). Rejected on the way:
+  only weevils (looks like a pattern), letters below each other and names that start in the
+  middle or fade letter by letter (unreadable), a serif. The newest letters flicker as 0 and
+  1, and 0 and 1 stand between the names. No name crosses badge and title.
+- **The names** are the genera in the collection (`taxa.genera_in_collection`: current
+  determinations of specimens, no host plants). The splash cannot read the database, so the
+  page keeps them in `data/start_names.json` on every load. On the first start, and topping up
+  a collection with fewer than 12 genera, the built-in weevil genera rain.
+- **The font** `WeevilRain-Italic.woff` is the label font cut down to its letters
+  (`scripts/build_rain_font.py`, 6 KB) and written into the page, because Firefox does not
+  load a font from another folder into a page opened as a file.
 - **Why the switch is a still picture:** while the browser swaps the splash for the ~1 MB
   app page it shows a frozen frame (Firefox) or a blank one (Chromium), then is busy
   setting the page up (measured: a 338 ms block). Motion at that moment breaks visibly; a
@@ -93,7 +106,7 @@ from one source:
   switch.
 
 Both use the app's tokens (`theme_tokens.CSS`, shared with `main.py`) and weevil icons,
-and stand still under "reduce motion".
+and stand still under "reduce motion" (then the overlay fades instead of the curtain).
 
 ### Data directory
 
@@ -105,6 +118,7 @@ committed to git.
 | `data/collection.db` | SQLite database (WAL mode) |
 | `data/config.json` | Application settings (TW token, default names, etc.) |
 | `data/splash.html` | Start-up splash page, rewritten on every launch (`boot_screen.py`) |
+| `data/start_names.json` | The collection's genera for the next start's splash |
 
 Both paths are computed as absolute paths derived from `__file__` in their respective
 modules (`app/database.py`, `app/config.py`), so the app works correctly regardless of

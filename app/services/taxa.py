@@ -1417,6 +1417,24 @@ def synonym_group_ids(
     return {accepted_id} | set(syn_map.get(accepted_id, ()))
 
 
+def genera_in_collection(session: Session) -> list[str]:
+    """The genera the specimens are currently determined to, as determined, sorted by name.
+    Host plants and other observed taxa are not in the collection and not listed."""
+    from sqlalchemy import text
+
+    rows = session.execute(text("""
+        WITH RECURSIVE up(id) AS (
+            SELECT taxon_id FROM taxon_determination
+             WHERE is_current = 1 AND collection_object_id IS NOT NULL
+            UNION
+            SELECT t."dwc:parentNameUsageID" FROM taxon t JOIN up ON up.id = t.id
+             WHERE t."dwc:parentNameUsageID" IS NOT NULL
+        )
+        SELECT DISTINCT t."dwc:scientificName" FROM taxon t JOIN up ON up.id = t.id
+         WHERE lower(t."dwc:taxonRank") = 'genus' ORDER BY 1"""))
+    return list(rows.scalars())
+
+
 def expand_taxon_scope(
     taxon_id: int,
     children: dict[int, list[int]],
