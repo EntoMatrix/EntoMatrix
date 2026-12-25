@@ -1,0 +1,96 @@
+"""The Excel report of a permit: what is in it, and that nothing is left out silently."""
+from datetime import datetime
+from io import BytesIO
+
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import inspect
+
+from app.models import CollectingEvent, CollectionObject
+from app.services import permit_report, permits, persons
+from app.services.permits import ADDED, EXCLUDED, PermitInput, TaxonRow
+from tests.test_permits import AREA, names, world  # noqa: F401
+
+
+@pytest.fixture
+def permit(session, names, world):  # noqa: F811
+    a = world("PTC-1", "Carabusa auronitens", 3, people="Ann Holder | Bob Two", locality="=1+1")
+    world("PTC-2", "Curculioa oldname", 2)
+    world("PTC-3", "Otiora armadillo", 1)
+    world("PTC-4", "Carabusa auronitens", 7, coordinate_uncertainty_in_meters=None)
+    b = world("PTC-5", "Carabusa auronitens", 5, people="Con Fidential")
+    c = world("PTC-6", "Carabusa auronitens", 11)
+    persons.get_or_create_person(session, full_name="Con Fidential").confidential = 1
+    p = permits.save_permit(session, None, PermitInput(
+        title="Alps: 2024/a", area_wkt=AREA, area_name="alps.gpkg", type="collecting permit",
+        include=[TaxonRow(names["Carabidaea"], 4), TaxonRow(names["Curculionidaea"])]))
+    permits.decide(session, p.id, [a], ADDED)
+    permits.decide(session, p.id, [b], ADDED)
+    permits.decide(session, p.id, [c], EXCLUDED)
+    return p
+
+
+def _sheets(session, permit, **kw):
+    wb = load_workbook(BytesIO(permit_report.build(session, permit.id, **kw)))
+    return wb, {ws.title: [list(r) for r in ws.iter_rows(values_only=True)] for ws in wb}
+
+
+def _by_number(rows):
+    head = rows[0]
+    return {dict(zip(head, r))["dwc:catalogNumber"]: dict(zip(head, r)) for r in rows[1:]}
+
+
+def test_sheets(session, permit):
+    wb, s = _sheets(session, permit)
+    assert list(s) == ["Overview", "Specimens", "Totals", "Limits", "To check"]
+    rows = _by_number(s["Specimens"])
+    assert list(rows) == ["PTC-1", "PTC-2", "PTC-3"]                  # not 4 (check), 5, 6
+    one, syn = rows["PTC-1"], rows["PTC-2"]
+    assert one["dwc:recordedBy"] == "Ann Holder | Bob Two" and one["dwc:individualCount"] == 3
+    assert one["dwc:locality"] == "=1+1" and one["dwc:order"] == "Coleopteraa"
+    assert one["belongs because"] == "added by hand"
+    assert (syn["dwc:scientificName"], syn["dwc:acceptedNameUsage"], syn["dwc:family"]) == \
+        ("Curculioa oldname", "Otiora armadillo", "Curculionidaea")
+    cell = next(c for r in wb["Specimens"].iter_rows() for c in r if c.value == "=1+1")
+    assert cell.data_type == "s"                                      # text, not a formula
+
+    assert [r[1:2] + r[4:] for r in s["Totals"][1:]] == [
+        ["Carabusa auronitens", 1, 3], ["Otiora armadillo", 2, 3], [None, 3, 6]]
+    assert s["Limits"][1] == ["Carabidaea", 4, 3, 7, None]
+    check = _by_number(s["To check"])
+    assert list(check) == ["PTC-4"] and "No uncertainty" in check["PTC-4"]["to check because"]
+
+
+def test_confidential_is_left_out_and_said_so(session, permit):
+    assert permit_report.confidential_count(session, permit.id) == 1
+    over = dict(r[:2] for r in _sheets(session, permit)[1]["Overview"])
+    assert over["confidential"] == \
+        "left out of every sheet and total: 5 in 1 row"
+    s = _sheets(session, permit, include_confidential=True)[1]
+    assert "PTC-5" in _by_number(s["Specimens"]) and s["Limits"][1][2:] == [8, 7, 4]
+    assert dict(r[:2] for r in s["Overview"])["confidential"].startswith("INCLUDED")
+
+
+def test_unlisted_specimens_to_check_are_mentioned(session, permit):
+    s = _sheets(session, permit, specimens=False, totals=False, to_check=False)[1]
+    assert list(s) == ["Overview"]
+    assert dict(r[:2] for r in s["Overview"])["to check, not counted"] == \
+        "7 in 1 row, not listed in this file"
+
+
+def test_every_column_of_specimen_and_event_is_in_the_report():
+    """A field added to the database later must not be missing here unnoticed."""
+    not_reported = {"habitatEnriched"}
+    for model in (CollectionObject, CollectingEvent):
+        for column in inspect(model).columns:
+            if column.name.startswith("dwc:"):
+                term = column.name.removeprefix("dwc:")
+                assert term in permit_report.COLUMNS or term in not_reported, term
+
+
+def test_the_file_name_is_safe_and_never_reused(tmp_path):
+    now = datetime(2026, 12, 25)
+    one = permit_report.write(b"x", "Alps: 2024/a", folder=tmp_path / "new", now=now)
+    two = permit_report.write(b"y", "Alps: 2024/a", folder=tmp_path / "new", now=now)
+    assert (one.name, two.name) == ("Alps 2024 a 2026-12-25.xlsx", "Alps 2024 a 2026-12-25 (2).xlsx")
+    assert one.read_bytes() == b"x"

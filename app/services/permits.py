@@ -21,6 +21,7 @@ from app.models import (CollectingEvent, CollectingEventCollector, CollectionObj
                         Permit, PermitDocument, PermitPerson, PermitSpecimen,
                         PermitTaxon, Taxon, TaxonDetermination)
 from app.models.base import _utcnow
+from app.services import batch_ops
 from app.services import media as media_svc
 from app.services import taxa as taxa_svc
 from app.services.dates import day_span
@@ -180,7 +181,7 @@ def conditions(permit: Permit) -> Conditions:
         excepted=tuple(t.taxon_id for t in permit.taxa if t.kind == "except"))
 
 
-def _judge_date(c: Conditions, f: Facts) -> tuple[str, str]:
+def _judge_date(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
     if not (c.date_from or c.date_to):
         return IN, ""
     if not f.event_date:
@@ -197,7 +198,7 @@ def _judge_date(c: Conditions, f: Facts) -> tuple[str, str]:
     return UNSURE, f"{what} {f.event_date} is only partly within the time frame"
 
 
-def _judge_people(c: Conditions, f: Facts) -> tuple[str, str]:
+def _judge_people(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
     if not c.people:
         return IN, ""
     if not f.people:
@@ -209,7 +210,7 @@ def _metres(m: float) -> str:
     return f"{m / 1000:.3g} km" if m >= 1000 else f"{m:.0f} m"
 
 
-def _judge_area(c: Conditions, f: Facts) -> tuple[str, str]:
+def _judge_area(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
     if not c.area_wkt:
         return IN, ""
     if f.lat is None or f.lon is None:
@@ -272,10 +273,13 @@ def judge(c: Conditions, f: Facts, tree: TaxonTree) -> tuple[str, list[str]]:
     """(IN | OUT | UNSURE, the reasons for UNSURE) by the conditions alone.
 
     One condition clearly not met means OUT, however unclear the others are."""
-    results = [_judge_date(c, f), _judge_people(c, f), _judge_area(c, f), _judge_taxa(c, f, tree)]
-    if any(state == OUT for state, _ in results):
-        return OUT, []
-    reasons = [why for state, why in results if state == UNSURE]
+    reasons = []
+    for one in (_judge_date, _judge_people, _judge_taxa, _judge_area):      # the area costs most
+        state, why = one(c, f, tree)
+        if state == OUT:
+            return OUT, []
+        if state == UNSURE:
+            reasons.append(why)
     return (UNSURE, reasons) if reasons else (IN, [])
 
 
@@ -551,6 +555,21 @@ def decide(session: Session, permit_id: int, co_ids, decision: str | None) -> No
         else:
             row.decision, row.updated_at = decision, now
     session.flush()
+
+
+def find_catalog_numbers(session: Session, text: str) -> tuple[list[int], list[str]]:
+    """Specimens for typed or pasted catalog numbers: (ids, what is wrong with the rest).
+    A number is unique only within its collection, so one found twice is not guessed."""
+    found, problems = [], []
+    for number in batch_ops.parse_catalog_numbers(text):
+        rows = session.query(CollectionObject).filter_by(catalog_number=number).all()
+        if len(rows) == 1:
+            found.append(rows[0].id)
+        elif rows:
+            problems.append(f"{number} exists in {len(rows)} collections; add it in Records")
+        else:
+            problems.append(f"{number} not found")
+    return found, problems
 
 
 def add_document(session: Session, permit_id: int, data: bytes, filename: str) -> PermitDocument:

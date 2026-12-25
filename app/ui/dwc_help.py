@@ -97,6 +97,8 @@ TABS = {
         "collection.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
+    "Permits & Projects": "Specimens collected or sent under a permit, or belonging to a project: "
+        "what is covered, how full the limits are, and a report.",
     "TaxonWorks": "Export to TaxonWorks and track divergence between both databases.",
     "Controlled Vocabularies": "The lists behind the choice fields: people, collections, "
         "places, preparations and more. Correct entries or merge duplicates.",

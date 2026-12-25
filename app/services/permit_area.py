@@ -168,3 +168,12 @@ def _xy(transformer, coords):
     import numpy as np
     x, y = transformer.transform(coords[:, 0], coords[:, 1])
     return np.column_stack([x, y])
+
+
+def outline(wkt: str) -> dict:
+    """The area as GeoJSON for the map. A very detailed border is thinned out by about 10 m,
+    for the drawing only: judging always uses the full one."""
+    geom = shapely.from_wkt(wkt)
+    if shapely.get_num_coordinates(geom) > 5000:
+        geom = shapely.simplify(geom, 0.0001)
+    return shapely.geometry.mapping(geom)

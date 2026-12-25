@@ -413,6 +413,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             # tuple of catalog numbers, never a single scalar like every other kind
             # here. Never offered by `search_facets`; only ever constructed in code.
             return CollectionObject.catalog_number.in_(key)
+        if kind == "co_ids":                       # the same, by id; code only (Permits)
+            return CollectionObject.id.in_(key)
         if kind == "disposition":
             col = CollectionObject.disposition_id
             # exclude also keeps specimens with NO disposition (they aren't "loaned" either).
@@ -495,6 +497,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             return CollectionObject.repository_id.is_distinct_from(int(key))
         if kind == "catalog_numbers":
             return CollectionObject.catalog_number.notin_(key)
+        if kind == "co_ids":
+            return CollectionObject.id.notin_(key)
         if kind == "disposition":
             return CollectionObject.disposition_id.is_distinct_from(int(key))
         if kind == "date":

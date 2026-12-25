@@ -36,6 +36,7 @@ from app.ui.live_select import set_options_if_changed
 from app.ui.import_assign import build_import_assign_tab
 from app.ui.controlled_vocab_tab import build_controlled_vocab_tab
 from app.ui.batch_tab import build_batch_tab
+from app.ui.permits_tab import SCOPE as PERMITS_SCOPE, build_permits_tab
 from app.ui.bulk_import_tab import build_bulk_import_tab
 from app.ui.tw_sync_tab import build_tw_sync_tab
 from app.ui.map_picker import add_map_assets
@@ -958,6 +959,7 @@ def index():
                     ui.tab("batch",    label="Batch tools",           icon="checklist")
                     ui.tab("taxonomy", label="Taxonomy",              icon="account_tree")
                     ui.tab("labels",   label="Labels",                icon="label")
+                    ui.tab("permits",  label="Permits & Projects",    icon="gavel")
                     # Only when a TaxonWorks connection is configured (#149): with no token
                     # every action in the tab would fail at the first request, so the tab
                     # itself is the honest place to say "not set up" — by not being there.
@@ -1276,10 +1278,30 @@ def index():
             build_labels_tab(_sf, refreshers=_refreshers,
                              records_handle=_records_handle, main_tabs=main_tabs)
 
+        # ================================================================
+        # TAB: PERMITS & PROJECTS  (#180)
+        # ================================================================
+        with ui.tab_panel("permits"):
+            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16"):
+                _permits_handle = build_permits_tab(
+                    _sf, _refreshers, on_open_specimen=_explore_open_spec)
+                _permits_dirty = [False]
+
+                def _sync_permits_dirty():
+                    cur = _permits_handle["has_content"]()
+                    if cur != _permits_dirty[0]:
+                        _permits_dirty[0] = cur
+                        ui.run_javascript("window.tpSetScope && window.tpSetScope("
+                                          f"{PERMITS_SCOPE!r}, {'true' if cur else 'false'})")
+
+                ui.timer(1.0, _sync_permits_dirty)
+
     # Rebuild + expand the taxonomy tree whenever the user switches to that tab.
     async def _on_tab_change(e):
         if e.value == "taxonomy":
             await _taxonomy_handle["on_shown"]()
+        elif e.value == "permits":
+            _permits_handle["on_shown"]()
         elif e.value == "digitize":
             refresh_persons = _refreshers.get("person_opts")
             if refresh_persons:
@@ -1315,7 +1337,8 @@ def index():
 
     # #172: clicking a scope name in the unsaved-changes banner jumps to that tab.
     # Import & Assign additionally needs the Import tab's own sub-tab switched.
-    _banner_scope_tabs = {"Specimen Digitization": "digitize", "Records": "records"}
+    _banner_scope_tabs = {"Specimen Digitization": "digitize", "Records": "records",
+                          PERMITS_SCOPE: "permits"}
 
     def _on_banner_nav(e):
         label = e.args

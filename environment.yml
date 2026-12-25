@@ -26,3 +26,5 @@ dependencies:
       # wheels, so no system GDAL is needed.
       - geopandas==1.*
       - pyogrio==0.*
+      # Report of a permit or project as an Excel file (app/services/permit_report.py).
+      - openpyxl==3.*

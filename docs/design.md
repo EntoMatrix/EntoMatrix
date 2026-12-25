@@ -1505,6 +1505,9 @@ on an event, at the end of the left column on a specimen.
   X or "Open record" closes.
 - Never set `position` on a marker's class: Leaflet needs its own, or the markers move.
 
+`area=` draws a permit's area below the dots, and a fifth value per point colours the dot
+(`check`, `added`, `excluded`).
+
 ### Enter and Esc in dialogs
 
 Owner: `app/ui/dialog_keys.py`. **Esc closes** every dialog and the map. **Enter presses the

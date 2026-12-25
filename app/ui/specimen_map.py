@@ -42,6 +42,11 @@ HEAD_HTML = """<style>
 .sp-map .leaflet-popup-content { margin: 12px 16px; font: inherit; }
 .sp-map .leaflet-popup-content .rs-top { flex-wrap: wrap; }
 .sp-map .leaflet-popup-content .rs-spacer { display: none; }
+/* Permits: dots by group (the class comes with the point), and the area. */
+.sp-dot--check { background: var(--tp-warning); }
+.sp-dot--added { background: #7c5cd6; }
+.sp-dot--excluded { background: #8a8a8a; }
+.sp-area { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .1; }
 .sp-radius { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .12; }
 .sp-open { margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer;
            color: var(--q-primary); font-weight: 500; font-size: .8rem; }
@@ -110,7 +115,11 @@ window.spMap = (function () {
                       'Satellite + labels': layers.satellite_labels},
                      {}, {position: 'topright'}).addTo(map);
 
-    var dot = L.divIcon({className: 'sp-dot', iconSize: [12, 12]});
+    function dot(kind) {
+      return L.divIcon({className: 'sp-dot' + (kind ? ' sp-dot--' + kind : ''), iconSize: [12, 12]});
+    }
+    var area = o.area && L.geoJSON(o.area, {interactive: false,
+                                            style: {className: 'sp-area', weight: 2}}).addTo(map);
     var group = L.markerClusterGroup({
       maxClusterRadius: 14, showCoverageOnHover: false,
       zoomToBoundsOnClick: false, spiderfyOnMaxZoom: false,        // see clusterclick
@@ -120,7 +129,7 @@ window.spMap = (function () {
                           html: '<i></i><i></i><b>' + n + '</b>'});
       }});
     group.addLayers(o.points.map(function (p) {
-      return L.marker([p[1], p[2]], {icon: dot, spId: p[0], spRadius: p[3]});
+      return L.marker([p[1], p[2]], {icon: dot(p[4]), spId: p[0], spRadius: p[3]});
     }));
     function withRadii(markers) {
       var b = L.latLngBounds([]);
@@ -169,9 +178,10 @@ window.spMap = (function () {
     });
 
     // Redrawn with the same points (a save elsewhere in the app): stay where the user was.
-    var sig = JSON.stringify(o.points), last = o.key && views[o.key];
+    var sig = JSON.stringify([o.points, o.area]), last = o.key && views[o.key];
     if (last && last.sig === sig) map.setView(last.center, last.zoom);
     else if (place) tpZoomTo(map, place, o.zoom, radius, document.getElementById(o.zooms));
+    else if (area) map.fitBounds(area.getBounds(), {padding: [20, 20]});
     else if (o.points.length) map.fitBounds(withRadii(group.getLayers()), {maxZoom: 8, padding: [30, 30]});
     else map.setView([48.5, 13.5], 4);
     map.addLayer(group);                                // after the view: both need one
@@ -200,7 +210,7 @@ def _zoom_buttons(zoom_to: Callable[[int], None]) -> None:
 
 
 def build_specimen_map(
-    points: list[tuple[int, float, float, float | None]],
+    points: list[tuple],
     popup_html: Callable[[int], str],
     *,
     height: str,
@@ -208,8 +218,11 @@ def build_specimen_map(
     zooms: ui.element | None = None,
     wheel_zoom: bool = True,
     key: str | None = None,
+    area: dict | None = None,
 ) -> None:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
+    A fifth value colours the dot (``check``, ``added``, ``excluded``). ``area``: a GeoJSON
+    geometry drawn below the dots; the view then opens on it.
 
     ``popup_html(id)`` must return escaped html (``record_summary``). ``on_open`` adds an
     "Open record" button to the popup. ``key`` keeps the view when the same points are
@@ -232,7 +245,7 @@ def build_specimen_map(
         box.on("spopen", lambda e: on_open(int(e.args["detail"])), args=["detail"])
     options = {"points": points, "layer": get_config().map_default_layer,
                "zooms": f"c{zooms.id}" if zooms is not None else None, "zoom": DEFAULT_ZOOM,
-               "wheel": wheel_zoom, "key": key}
+               "wheel": wheel_zoom, "key": key, "area": area}
     ui.run_javascript(f"spMap.draw('c{box.id}', {_js(options)})")
 
     if zooms is not None:

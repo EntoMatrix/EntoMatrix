@@ -1086,6 +1086,9 @@ def build_taxon_search(
     search_inp.on("focus", _on_focus)
 
     state["clear"] = _clear
+    # Typed but no name picked (yet): what a form must not drop silently.
+    state["unpicked"] = lambda: ((search_inp.value or "").strip()
+                                 if state["taxon_id"] in (None, -1) else "")
 
     if initial_taxon_id and initial_label:
         _enter_selected(_html_mod.escape(initial_label), label=initial_label)
