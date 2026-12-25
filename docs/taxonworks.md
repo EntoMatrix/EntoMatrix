@@ -300,7 +300,8 @@ Associations cannot be imported, so Compare lists their divergence for entry by 
 Anchored on specimens on TaxonWorks (catalog number); the relationship joins on its verified
 `tw_id`; the other side is compared **by taxon name** (TaxonWorks OTU → taxon name; OTU ids
 are never compared), with the name pre-flight's rules (subgenus-only = match with note;
-differing authorship = differs; transliteration = note). An anatomical-part host is compared
+differing authorship = differs; transliteration = note; the original author left out on one side,
+`(L.) Moench` against `Moench`, = note, because TaxonWorks holds many plants that way, #179). An anatomical-part host is compared
 by its OTU only (`/biological_associations/basic` gives `object_otu_id`; §5b). Groups: To add
 on TaxonWorks / Only on TaxonWorks / Host differs (only for a single leftover pair) / Can't
 compare. **A false "to add" is worse than no answer**: on a specimen with any Can't-compare

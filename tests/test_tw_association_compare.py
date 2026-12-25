@@ -46,6 +46,24 @@ def test_host_verdict_authorship_differs_is_a_difference():
     assert "authorship" in notes[0]
 
 
+@pytest.mark.parametrize("here, there", [("(L.) H.Karst.", "H.Karst."), ("Moench", "(L.) Moench")])
+def test_host_verdict_original_author_left_out_on_one_side(here, there):
+    """#179: TaxonWorks holds Picea abies as "H.Karst.", without the (L.)."""
+    verdict, notes = cmp.host_verdict("Picea abies", here, TwName(1, "Picea abies", there, "species"))
+    assert verdict == "match"
+    assert any("original author" in n for n in notes)
+
+
+@pytest.mark.parametrize("here, there", [
+    ("(L.) H.Karst.", "(Mill.) H.Karst."),       # both name an original author: they disagree
+    ("(L.) H.Karst.", "L."),                     # the author of the combination is what counts
+    ("(L.) H.Karst.", "Mill."),
+])
+def test_host_verdict_other_original_author_still_differs(here, there):
+    assert cmp.host_verdict("Picea abies", here,
+                            TwName(1, "Picea abies", there, "species"))[0] == "differs"
+
+
 def test_host_verdict_missing_authorship_matches_with_note():
     verdict, notes = cmp.host_verdict("Typha", None, TwName(1, "Typha", "L.", "genus"))
     assert verdict == "match"

@@ -26,6 +26,7 @@ OTU ids are never compared (§5c): the other side is compared by taxon name.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
@@ -233,12 +234,25 @@ def _ws(s: str | None) -> str:
     return " ".join((s or "").split())
 
 
+def _without_original_author(authorship: str) -> str:
+    """"(L.) H.Karst." -> "H.Karst."; "" when there is no original author in front of an author."""
+    m = re.match(r"\([^()]+\)\s*(?=[^\W\d])(.+)$", authorship)
+    return m.group(1) if m else ""
+
+
+def _original_author_left_out(a: str, b: str) -> bool:
+    """The same botanical authorship, but one side leaves out the original author: "(L.) Moench"
+    and "Moench". The author of the combination agrees, so it is the same name, and TaxonWorks
+    holds many plants this way (#179). Two different original authors are no match."""
+    return any(taxa.authorship_matches(_without_original_author(x), y) for x, y in ((a, b), (b, a)))
+
+
 def host_verdict(local_name: str, local_authorship: str | None,
                  tw_name: TwName) -> tuple[str, tuple[str, ...]]:
     """``("match" | "subgenus" | "differs", notes)`` for a local host name (bare, no
     authorship) against a TaxonWorks taxon name. A subgenus-only difference matches with a
     note (placement is unstable); two authorships that differ make the host differ (same
-    spelling may be a homonym); a missing authorship on either side is a note."""
+    spelling may be a homonym); a missing authorship, or a missing original author, is a note."""
     ln, tn = _ws(local_name), _ws(tw_name.cached)
     notes: list[str] = []
     if ln == tn:
@@ -255,6 +269,8 @@ def host_verdict(local_name: str, local_authorship: str | None,
         pass
     elif taxa.authorship_matches(la.translate(_FOLD), ta.translate(_FOLD)):
         notes.append(f"authorship spelled differently: here '{la}', TaxonWorks '{ta}'")
+    elif _original_author_left_out(la, ta):
+        notes.append(f"original author missing on one side: here '{la}', TaxonWorks '{ta}'")
     else:
         return "differs", (f"authorship: here '{la}', TaxonWorks '{ta}'",)
     return verdict, tuple(notes)
