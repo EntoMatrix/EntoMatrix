@@ -1,0 +1,37 @@
+# The test suite on the three systems the app has to run on (#106).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false          # a failure on one system must not hide the other two
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: environment.yml
+          activate-environment: collection
+      # Many tests open the real forms in the browser the app itself installs.
+      - run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install-deps chromium
+      - run: python -m pytest tests -q

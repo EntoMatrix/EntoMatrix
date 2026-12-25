@@ -6,6 +6,8 @@ taxonomicStatus rather than guessing where it belongs, and must parse the archiv
 *unquoted* CSV exactly as meta.xml declares it. Each of those is pinned here.
 """
 import sqlite3
+import threading
+import time
 from pathlib import Path
 import zipfile
 
@@ -604,3 +606,31 @@ def test_an_archive_left_beside_the_new_one(tmp_path, finished):
     assert (folder / "wcvp_dwca.zip").read_bytes() == (new if finished else first).read_bytes()
     assert sorted(f.name for f in folder.iterdir()) == [
         "README.md", "wcvp.sqlite", "wcvp_dwca.zip"]
+
+
+def test_install_waits_for_a_reader_that_is_about_to_close(tmp_path):
+    """Windows refuses to replace an open file (#104). Readers here are short, so the install
+    has to wait for one instead of failing. On Linux this passes either way."""
+    folder = tmp_path / "wcvp"
+    wcvp.install(folder, archive=_archive(tmp_path, [_row("1", "Quercus robur")]))
+    is_open = threading.Event()
+
+    def _read():
+        db = wcvp.open_index(folder / "wcvp.sqlite")
+        db.execute("SELECT name FROM name").fetchall()
+        is_open.set()
+        time.sleep(0.5)
+        db.close()
+
+    reader = threading.Thread(target=_read)
+    reader.start()
+    try:
+        assert is_open.wait(5)
+        wcvp.install(folder, archive=_archive(tmp_path, [_row("2", "Fagus sylvatica", genus="Fagus")]))
+    finally:
+        reader.join()
+    db = wcvp.open_index(folder / "wcvp.sqlite")
+    try:
+        assert [r[0] for r in db.execute("SELECT name FROM name")] == ["Fagus sylvatica"]
+    finally:
+        db.close()
