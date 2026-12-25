@@ -109,6 +109,17 @@ def test_user_and_today_are_filled_in(page):
     expect(page.get_by_text(f"det. A. Collector · {today}")).to_be_visible()
 
 
+def test_filled_in_fields_pulse_once(page):
+    pulses = page.evaluate("""() => [...document.querySelectorAll('.q-dialog .filled-pulse')].map(e => {
+        const a = e.getAnimations()[0]; return a && a.effect.getTiming().iterations; })""")
+    assert pulses == [1, 1]
+    _pick_taxon_and_apply(page)
+    page.get_by_role("button", name="Otiorhynchus").click()         # the user's by now
+    expect(page.locator(".q-dialog .filled-wrap")).to_have_count(2)
+    expect(page.locator(".q-dialog .filled-pulse")).to_have_count(0)
+    page.get_by_role("button", name="Cancel").click()
+
+
 def test_removed_values_stay_removed(page):
     dlg = page.locator(".q-dialog")
     field = dlg.get_by_label("dateIdentified")

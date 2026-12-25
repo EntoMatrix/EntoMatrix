@@ -268,7 +268,8 @@ inside it), for every Tier 2 field without exception.
 **What the app filled in is marked** where that is not obvious (`filled_mark.py`): a small grey
 wand on the field's edge, its tooltip says where the value came from, and it goes once the value
 is another one. Used for what "Detect location" wrote and for Mounting's default person and
-date. Not for constants such as `pinned`, nor for a value inserted with a pin.
+date, whose fields also pulse once when the window opens (tried and rejected: coloured fields).
+Not for constants such as `pinned`, nor for a value inserted with a pin.
 
 **Exception — Mounting:** a new identification starts with `identifiedBy` (the configured
 default) and `dateIdentified` (today) already filled in; the user removes them with the ✕.
