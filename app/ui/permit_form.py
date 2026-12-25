@@ -61,6 +61,29 @@ def big_choice(options, on_pick):
     return show
 
 
+def choice_heading(build_choice):
+    """The heading of a form and, below it, its large choice (``build_choice()`` renders it).
+    Once chosen, the choice makes room for the form: the heading says what it is, and "Change"
+    brings it back. Returns show(text, icon_html, chosen, changeable)."""
+    with ui.row().classes("w-full items-center gap-2 no-wrap"):
+        icon = ui.html("", tag="span").classes("pm-kind")
+        label = ui.label().classes("section-label")
+        change = ui.button("Change", icon="swap_horiz", on_click=lambda: (
+            box.set_visibility(True), change.set_visibility(False))) \
+            .props("flat dense no-caps size=sm")
+    box = ui.element("div").classes("w-full")
+    with box:
+        build_choice()
+
+    def show(text: str, icon_html: str, chosen: bool, changeable: bool = True) -> None:
+        label.set_text(text)
+        icon.set_content(icon_html)
+        icon.set_visibility(bool(icon_html))
+        box.set_visibility(not chosen)
+        change.set_visibility(chosen and changeable)
+    return show
+
+
 def kind_choice(on_pick, *, with_loan: bool = False):
     """Permit or project (or loan)?"""
     return big_choice([(k, KINDS[k][0], KINDS[k][2], text) for k, text in _KIND_TEXT.items()]
@@ -172,8 +195,11 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
 
     # ── the form ─────────────────────────────────────────────────────────────
 
-    heading = ui.label().classes("section-label")
-    show_kind = kind_choice(lambda k: _pick_kind(k), with_loan=permit_id is None)
+    marked: dict = {}
+
+    def _choice() -> None:
+        marked["show"] = kind_choice(lambda k: _pick_kind(k), with_loan=permit_id is None)
+    show_heading = choice_heading(_choice)
     with ui.element("div").classes("ce-form pm-form") as form:
         header, body = form_section("Permit", "gavel")
         kind_icon, kind_name = header.parent_slot.parent.default_slot.children[:2]
@@ -244,6 +270,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
 
     async def _pick_kind(value: str) -> None:
         if value == kind[0]:
+            _show_kind()                    # looked at the choice, and stays with it
             return
         if value == LOAN:
             await on_loan()
@@ -272,10 +299,12 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     def _show_kind() -> None:
         """Only what a permit, or a project, has; nothing before the choice."""
         k = kind[0]
-        show_kind(k)
-        heading.set_text(("Edit " if permit_id is not None else "New ") + k if k
-                         else "New: permit, project or loan?" if permit_id is None
-                         else "Is this a permit or a project?")
+        marked["show"](k)
+        show_heading(("Edit " if permit_id is not None else "New ") + k if k
+                     else "New: permit, project or loan?" if permit_id is None
+                     else "Is this a permit or a project?",
+                     f'<span class="material-icons" aria-hidden="true">{KINDS[k][2]}</span>' if k else "",
+                     k is not None)
         for part in (form, save, note_box):
             part.set_visibility(k is not None)
         if k is None:

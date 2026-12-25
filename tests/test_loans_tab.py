@@ -29,6 +29,8 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(form).to_be_hidden()                              # nothing preselected
     page.get_by_role("button", name="Outgoing", exact=True).click()
     expect(form).to_be_visible()
+    expect(page.locator(".pm-choice:visible")).to_have_count(0)     # chosen: room for the form
+    expect(page.get_by_text("New outgoing loan", exact=True)).to_be_visible()
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("Person or collection is missing").first).to_be_visible()
     page.get_by_label("person", exact=True).fill("Bea Borrower")
@@ -86,6 +88,7 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     page.get_by_label("Add by catalog number").fill("TST-1")
     page.get_by_role("button", name="Add", exact=True).click()
     expect(page.locator(".loan-form .q-chip")).to_have_count(1)     # not for an incoming one
+    page.get_by_role("button", name="Change", exact=True).click()
     page.get_by_role("button", name="Incoming", exact=True).click()
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("Collection is missing").first).to_be_visible()

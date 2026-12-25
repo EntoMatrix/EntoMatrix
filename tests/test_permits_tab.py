@@ -380,6 +380,7 @@ def test_permits_and_projects_are_told_apart(world):
     page.get_by_label("title *").fill("Study")
     page.get_by_label("reference no.").fill("X-7")
     page.get_by_label("at most (specimens)").fill("5")
+    page.get_by_role("button", name="Change", exact=True).click()
     page.get_by_role("button", name="Project", exact=True).click()        # would lose two entries
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("reference no. “X-7”, 1 limit")

@@ -15,8 +15,8 @@ from app.ui import document_box, ready_button
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import append_today_pin, attach_date_validation
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
-from app.ui.loan_field import DIRECTIONS
-from app.ui.permit_form import LOAN, big_choice, kind_choice
+from app.ui.loan_field import DIRECTIONS, io_html
+from app.ui.permit_form import LOAN, big_choice, choice_heading, kind_choice
 from app.ui.person_field import build_person_field
 from app.ui.repository_field import build_repository_field
 
@@ -64,14 +64,23 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
     staged: list[tuple[int, str]] = []       # specimens added to a new outgoing loan
     f: dict = {}                             # the fields of the direction shown
 
-    if loan_id is None:
-        ui.label("New loan").classes("section-label")
-        kind_choice(lambda k: on_other_kind(k) if k != LOAN else None, with_loan=True)(LOAN)
-        ui.element("div").style("height:2px")
-        show_direction = big_choice([(d, *DIRECTIONS[d]) for d in DIRECTIONS],
-                                    lambda d: _pick_direction(d))
-    else:
-        ui.label(f"Edit {DIRECTIONS[direction[0]][0].lower()} loan").classes("section-label")
+    marked: dict = {}
+
+    def _choice() -> None:
+        if loan_id is None:             # the direction of a loan never changes later
+            kind_choice(lambda k: on_other_kind(k) if k != LOAN else None, with_loan=True)(LOAN)
+            ui.element("div").style("height:10px")
+            marked["show"] = big_choice([(d, *DIRECTIONS[d]) for d in DIRECTIONS],
+                                        lambda d: _pick_direction(d))
+    show_heading = choice_heading(_choice)
+
+    def _show_direction() -> None:
+        d = direction[0]
+        if loan_id is None:
+            marked["show"](d)
+        name = f"{DIRECTIONS[d][0].lower()} loan" if d else "loan: outgoing or incoming?"
+        show_heading(("New " if loan_id is None else "Edit ") + name, io_html(d) if d else "",
+                     d is not None, changeable=loan_id is None)
     form = ui.element("div").classes("ce-form pm-form loan-form")
 
     with ui.row().classes("w-full items-center gap-3 mt-3 no-wrap"):
@@ -100,6 +109,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
     def _pick_direction(value: str) -> None:
         """Only while the loan is new. What both kinds have stays as entered."""
         if value == direction[0]:
+            _show_direction()               # looked at the choice, and stays with it
             return
         was_empty = direction[0] is None
         was.update(_values())
@@ -110,8 +120,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
 
     def _draw() -> None:
         incoming = direction[0] == svc.IN
-        if loan_id is None:
-            show_direction(direction[0])
+        _show_direction()
         for part in (form, save, note_box):
             part.set_visibility(direction[0] is not None)
         form.clear()
