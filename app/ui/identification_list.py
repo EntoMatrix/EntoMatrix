@@ -24,6 +24,8 @@ Auto-current logic:
 """
 from __future__ import annotations
 
+from datetime import date
+
 from nicegui import ui
 
 from app.ui.type_status_field import build_type_status_field
@@ -564,9 +566,20 @@ def build_identification_list(
     add_sex, add_type, add_qual = _add["sex"], _add["type_status"], _add["qualifier"]
     add_rem, add_verbatim = _add["remarks"], _add["verbatim"]
 
+    def _clear_entry() -> None:
+        """Empty the add row."""
+        add_taxon_state["clear"]()
+        add_idby_state["set_value"](None)
+        add_dtid.value = ""
+        add_sex.value  = None    # "" would float the label
+        add_type["set_value"](None)
+        add_qual["set_value"](None)
+        add_rem.value  = ""
+        add_verbatim.value = ""
+
     def _do_add(_=None) -> bool:
-        """Add the row being entered. True iff it was added — the stepper's "Add
-        identification & Next" and the Save stop-dialog advance only on True."""
+        """Add the row being entered. True iff it was added — the stepper's Next
+        and Save go on only on True."""
         new_tid = add_taxon_state["taxon_id"]
         if not new_tid:
             ui.notify("Select a taxon first.", type="warning")
@@ -664,14 +677,7 @@ def build_identification_list(
             if on_changed:
                 on_changed()
 
-        add_taxon_state["clear"]()
-        add_idby_state["set_value"](None)
-        add_dtid.value = ""
-        add_sex.value  = None    # "" would float the label
-        add_type["set_value"](None)
-        add_qual["set_value"](None)
-        add_rem.value  = ""
-        add_verbatim.value = ""
+        _clear_entry()
         _refresh()
         return True
 
@@ -690,14 +696,7 @@ def build_identification_list(
         nonlocal _dets
         _dets = []
         _auto_tid[0] = None
-        add_taxon_state["clear"]()
-        add_idby_state["set_value"](None)
-        add_dtid.value = ""
-        add_sex.value  = None    # "" would float the label
-        add_type["set_value"](None)
-        add_qual["set_value"](None)
-        add_rem.value  = ""
-        add_verbatim.value = ""
+        _clear_entry()
         _refresh()
 
     def _state_refresh_person_opts() -> None:
@@ -711,20 +710,26 @@ def build_identification_list(
         return bool(_dets) or bool(add_taxon_state["taxon_id"]) \
             or bool(add_idby_state["get_value"]()) or bool(add_dtid.value) \
             or bool(add_sex.value) or bool(add_type["get_value"]()) \
-            or bool(add_qual["get_value"]()) or bool(add_rem.value)
+            or bool(add_qual["get_value"]()) or bool(add_rem.value) or bool(add_verbatim.value)
+
+    def _state_half_entered() -> bool:
+        """The add row holds something but no taxon. The user and today, as the pins put
+        them in, do not count: they are defaults, not information about a specimen."""
+        if add_taxon_state["taxon_id"]:
+            return False
+        who, when = add_idby_state["get_value"](), add_dtid.value
+        return bool(add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
+                    or add_rem.value or add_verbatim.value
+                    or (when and when != date.today().isoformat())
+                    or (who and who != _default_idby()))
+
+    def _state_importing() -> bool:
+        return add_taxon_state["taxon_id"] == -1
 
     def _state_has_pending() -> bool:
         """True while a taxon is staged in the add row but not yet added — the row that
         a Save would otherwise drop without a word."""
         return bool(add_taxon_state["taxon_id"])
-
-    def _state_pending_label() -> str:
-        """Display name of the pending row — never empty: a taxon still being
-        imported (taxon_id -1) may have no label yet, and a blank name in a warning
-        reads as a bug."""
-        if add_taxon_state["taxon_id"] == -1:
-            return add_taxon_state["label"] or "A taxon that is still importing"
-        return add_taxon_state["label"] or "An identification"
 
     def _state_has_changes() -> bool:
         """Staged mode: has anything been added, edited, deleted or re-flagged?"""
@@ -797,7 +802,9 @@ def build_identification_list(
         "clear": _state_clear,
         "has_content": _state_has_content,
         "has_pending": _state_has_pending,
-        "pending_label": _state_pending_label,
+        "half_entered": _state_half_entered,
+        "importing": _state_importing,
+        "clear_entry": _clear_entry,
         "add_pending": _do_add,
         "has_changes": _state_has_changes,
         "commit": _state_commit,

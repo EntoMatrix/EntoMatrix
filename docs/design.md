@@ -484,21 +484,35 @@ overflow is lifted **only** for the panel containing `.tp-dig-root` (`:has`), so
 changes. Anything that sticks *below* the fixed header offsets by `--tp-header-h`, which a
 `ResizeObserver` in `main.py` keeps equal to the header's height.
 
-**"Add identification & Next":** on the Identifications step the Next button reads
-"Add identification & Next" whenever a taxon is staged in the add row
-(`det_state["has_pending"]`, polled by a `ui.timer` — picking a taxon fires no event the tab
-sees) and then runs the list's own `add_pending` before advancing; a failed add keeps the
-step. The separate "Add identification" button stays for further determinations. → is
-the same as Next. Chip clicks do **not** add — the check panel and the Save stop cover a row left behind that way.
+**Next and Save say whether they are ready (`ready_button.py`).** One list,
+`digitize_tab._blockers()`, decides the colour and text of both buttons, the check panel's
+required rows and Save's refusal, in both layouts (not Mounting, which has its own Save):
 
-**Arrow keys:** wherever there is a Back/Next pair, ←/→ press those buttons (Digitize steps,
-Controlled Vocabularies, TaxonWorks). Owner: `app/ui/step_keys.py`; a new pair calls
+| Colour | Meaning | Click |
+|---|---|---|
+| blue | ready | Next adds a complete identification and moves on; Save adds complete entries and saves |
+| orange outline | recommended event fields are missing (`missing_event_fields`) | works; Save asks as before |
+| red outline | required input missing, entry half filled in, malformed event value | stays (Save: goes to that step), cursor in the field |
+
+- Required: identifier code (visiting: the collection) and one identification. Nothing is
+  required for the event. An association may be empty or complete; only a relationship, only
+  a taxon or only a qualifier blocks.
+- An add row with other content but no taxon is half filled in; `identifiedBy` = the user and
+  `dateIdentified` = today do not count (`det_state["half_entered"]`).
+- The text beside the button names what is missing; "Clear entry" beside it empties
+  half-filled entries only, never what was already added.
+- **Chips and arrow keys only move**, without adding or checking: they are the way past an
+  unfinished step. What was entered stays in its form.
+- A step that has been left shows a green tick, an orange ring or a red ring on its chip.
+
+**Arrow keys:** wherever there is a Back/Next pair, ←/→ press those buttons (Controlled
+Vocabularies, TaxonWorks); in the Digitize steps → moves on without Next's check. Owner: `app/ui/step_keys.py`; a new pair calls
 `step_keys.mark(name, bar, prev_btn, next_btn)`. Not in a field or open list, not with a
 modifier key, and not behind an open dialog or map.
 
 ---
 
-### Check panel (`check_panel.py`) and the "entered but not added" stop
+### Check panel (`check_panel.py`)
 
 A warning-edged card to the right of the Digitize form, in **every** Digitize mode and both
 layouts, after TaxonWorks' "Soft Validation" box but in this app's tokens (left border
@@ -521,12 +535,10 @@ dialogs would otherwise be the first to say.
   a field reached with Tab clear of them.
 - **Findings (`digitize_tab._check_findings`):**
   0. *Required inputs missing* — `Identifier code is missing` (standard), `Collection is
-     missing` (visiting), `Identification is missing`. They come from
-     `_required_missing`, the **one** list Save's `_validate` also refuses on, so panel and
-     validation cannot disagree. In Mounting: `Row N has no identification`
+     missing` (visiting), `Taxon name is missing`. They come from
+     `_blockers` (see "Next and Save say whether they are ready"). In Mounting: `Row N has no identification`
      (`ms_state["rows_without_identification"]`).
-  1. *Identification entered but not added* (not in Mounting, which has no add row) — fix
-     `Add`; it replaces "Identification is missing" while a taxon waits in the add row.
+  1. *Half-filled entries* — an identification or association with a part missing.
   2. *Collecting Event: X is missing* — one row per label from
      `validation.missing_event_fields`, the **same** function as the Save-time
      "event is missing…" dialog (#173), which stays. Shown for a reused event too.
@@ -536,14 +548,10 @@ dialogs would otherwise be the first to say.
      link that opens the event in Records** to examine it; `Use` reuses it through the
      normal reuse path (read-only fields, detach-and-copy banner). The query is cached on the
      `(lat, lon, date)` triple and dropped by the cross-tab refresher `digitize_checks`.
-  4. *Biological association entered but not added* (a relationship or a taxon alone
-     counts) — fix `Add`.
-- **Save stop.** `digitize_tab._resolve_pending` runs **first** in both Save paths (the
-  standard/visiting Save and, via `confirm_pending`, the Mounting Save): with a row from 1
-  or 4 pending it asks *Add and save / Save without it / Cancel* (`confirm_dialog.choose`).
-  "Add and save" aborts if a row cannot be added (no relationship yet, taxon still
-  importing) rather than saving without it. It runs before validation so "Add at least one
-  identification" is never shown for an identification that is merely waiting to be added.
+- **In a narrow window** what the button already says (`at_button`) is left out of the bar.
+- **Nothing entered is dropped.** Save adds complete entries first (`_add_entered`) and
+  refuses half-filled ones; the Mounting Save does the same for an association
+  (`confirm_pending`).
 
 ### Collecting event form (`collecting_event_form.py`) and starting from an existing record
 

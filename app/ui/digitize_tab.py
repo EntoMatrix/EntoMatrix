@@ -38,7 +38,7 @@ from app.ui.annotation_panel import (build_annotation_button,
                                      confirm_staged_on_existing_event)
 from app.ui.event_completeness import confirm_incomplete_event
 from app.ui.check_panel import build_check_panel, check_strip
-from app.ui.confirm_dialog import choose
+from app.ui.ready_button import focus_field, ready_note, summary
 import app.services.media as media_svc
 import app.services.external_ids as extid_svc
 import app.services.annotations as ann_svc
@@ -604,15 +604,22 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _refresh_assoc_list()
                 return True
 
-            def _assoc_pending() -> str | None:
-                """What is entered in the add row but not staged, as display text —
-                None when the row is empty. A relationship or taxon alone counts:
-                half an association is still something the user meant to keep."""
-                rel = rel_field["get_value"]() or ""
-                taxon = bio_obj_state["label"] if bio_obj_state["taxon_id"] else ""
-                if not (rel or taxon):
+            def _assoc_blocker() -> dict | None:
+                """What keeps the association being entered from being added: a part of it
+                is missing. None when the row is empty or complete."""
+                rel, taxon = rel_field["get_value"](), bio_obj_state["taxon_id"]
+                if taxon == -1:
+                    what, text = "Associated taxon", "The associated taxon is still importing"
+                elif rel and not taxon:
+                    what, text = "Associated taxon", "Associated taxon is missing"
+                elif not rel and (taxon or bio_qual["get_value"]()):
+                    what, text = "Relationship", "Relationship is missing"
+                else:
                     return None
-                return " — ".join(x for x in (rel, taxon) if x)
+                return {"step": 3, "group": "Biological Associations", "key": "assoc-half",
+                        "what": what, "text": text, "error": f"{text}: complete the "
+                        "biological association or clear it.", "clear": entry["clear"],
+                        "field": "Relationship" if what == "Relationship" else "Type plant"}
 
             assoc_list_col = ui.column().classes("w-full gap-1")
 
@@ -672,7 +679,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 on_saved=lambda: _ms_on_saved(),
                 event_id_getter=lambda: state["event_id"],
                 recorded_by_getter=lambda: ce["recby_get"](),
-                confirm_pending=lambda: _resolve_pending(),
+                confirm_pending=lambda: _add_entered_for_mounting(),
                 confirm_event_annotations=lambda ev_id: confirm_staged_on_existing_event(
                     _sf, event_ann, ev_id),
                 event_has_content=lambda: ce["has_content"](),
@@ -692,7 +699,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             save_strip = check_strip(own_line=True)
             ui.space()
             status_lbl = ui.label("").classes("text-sm italic").style("color:var(--tp-base-soft)")
-            save_btn   = ui.button("Save specimen", icon="save").classes("btn-save")
+            with ui.row().classes("items-center gap-3 no-wrap ml-auto min-w-0"):  # wraps as one
+                show_save_state = ready_note(lambda: _clear_half_entries(None))
+                save_btn = ui.button("Save specimen", icon="save").classes("btn-save shrink-0")
 
         # ── STEP NAV (single-card mode, non-final steps) ─────────
         # Back / Next between cards; shown only in single-card mode and
@@ -704,8 +713,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             back_btn = ui.button("Back", icon="chevron_left").props("flat")
             nav_strip = check_strip()
             ui.space()
+            show_next_state = ready_note(lambda: _clear_half_entries(_step_idx[0]))
             next_btn = ui.button("Next") \
-                .props("icon-right=chevron_right").classes("btn-save")
+                .props("icon-right=chevron_right").classes("btn-save shrink-0")
         step_nav_row.set_visibility(False)
 
         # ── RECENT SPECIMENS ──────────────────────────────────────
@@ -782,47 +792,65 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 "confidential":      1 if active["conf_chk"].value else 0,
             }
 
-        def _required_missing() -> list[dict]:
-            """The required specimen / identification inputs still missing (standard
-            and visiting). ONE list for both readers: Save refuses on the first entry's
-            ``error``, the check panel shows every entry's ``text`` — so the panel can
-            never promise a save that the validation then refuses, or the reverse."""
+        def _blockers() -> list[dict]:
+            """What keeps the specimen from being saved (standard and visiting), in the
+            order of the steps. The ONE list behind the colour of Next and Save, their text,
+            the check panel and Save's own refusal, so they cannot disagree.
+
+            ``step``: the card; ``what`` / ``text``: for the page; ``error``: Save's message;
+            ``field``: where the cursor goes; ``clear``: empties a half-filled entry."""
             out: list[dict] = []
+
+            def add(step, key, what, text, error, field=None, clear=None):
+                out.append({"step": step, "group": _STEP_LABELS[step], "key": key, "what": what,
+                            "text": text, "error": error, "field": field, "clear": clear})
+
             active = _active_spec[0]
             ident = active["get_identifier_fields"]()
             if active["policy"] == "visiting":
                 # Only the collection is required. A foreign collection's
                 # specimen may have no catalog number at all (migration 0072).
                 if not (active["repo_field"]["get_value"]() or "").strip():
-                    out.append({
-                        "group": "Specimen", "key": "spec-collection",
-                        "text": "Collection is missing",
-                        "error": "Choose the collection this specimen belongs to."})
-            else:  # standard
-                # Membership derives from the default collection's code
-                # (#83); institutionCode is optional metadata on the repo.
-                if not ident["collection_code"]:
-                    out.append({
-                        "group": "Specimen", "key": "spec-default-collection",
-                        "text": "No default collection is set (Settings)",
-                        "error": "No default collection set. Open Settings to choose one."})
-                elif not ident["catalog_number"]:
-                    out.append({
-                        "group": "Specimen", "key": "spec-identifier",
-                        "text": "Identifier code is missing",
-                        "error": "Select an identifier code first."})
-            if not det_state["get_dets"]():
-                out.append({
-                    "group": "Identifications", "key": "det-missing",
-                    "text": "Identification is missing",
-                    "error": "Add at least one identification."})
-            return out
+                    add(0, "spec-collection", "Collection", "Collection is missing",
+                        "Choose the collection this specimen belongs to.", "Collection")
+            # standard: membership derives from the default collection's code
+            # (#83); institutionCode is optional metadata on the repo.
+            elif not ident["collection_code"]:
+                add(0, "spec-default-collection", "Default collection",
+                    "No default collection is set (Settings)",
+                    "No default collection set. Open Settings to choose one.")
+            elif not ident["catalog_number"]:
+                add(0, "spec-identifier", "Identifier code", "Identifier code is missing",
+                    "Select an identifier code first.", "identifier")
+            half = det_state["half_entered"]()
+            if det_state["importing"]():
+                add(1, "det-importing", "Taxon name", "The taxon is still importing",
+                    "The taxon is still importing. Wait a moment.")
+            elif half and det_state["get_dets"]():
+                add(1, "det-half", "Taxon name", "Taxon name is missing",
+                    "Choose a taxon for the identification you started, or clear it.",
+                    "Enter genus", det_state["clear_entry"])
+            elif not det_state["has_pending"]() and not det_state["get_dets"]():
+                add(1, "det-missing", "Taxon name", "Taxon name is missing",
+                    "Choose a taxon for the identification.", "Enter genus",
+                    det_state["clear_entry"] if half else None)
+            bad_event = validate_event_fields(ce["collect_fields"]())
+            if bad_event:
+                add(2, "ev-invalid", "Correct event data", bad_event, bad_event)
+            assoc = _assoc_blocker()
+            return out + ([assoc] if assoc else [])
 
-        def _validate() -> str | None:
-            missing = _required_missing()
-            if missing:
-                return missing[0]["error"]
-            return validate_event_fields(ce["collect_fields"]())
+        def _recommended() -> list[str]:
+            """Event fields worth filling in; Save asks about them but never refuses."""
+            return missing_event_fields(ce["collect_fields"](),
+                                        recorded_by=bool(ce["recby_get"]()))
+
+        def _clear_half_entries(step: int | None) -> None:
+            """Empty the half-filled entries of one step (None: of all)."""
+            for b in _blockers():
+                if b["clear"] and step in (None, b["step"]):
+                    b["clear"]()
+            _sync_ready()
 
         def _clear_after_save():
             _active_spec[0]["reset"]()
@@ -890,52 +918,31 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                        for a in bio_state["associations"])
             )
 
-        async def _resolve_pending() -> bool:
-            """Stop a Save that would drop a row entered but never added.
+        def _add_entered() -> bool:
+            """Add the complete entries still in their forms, so Save never drops one.
+            False if one could not be added (it has said why)."""
+            if (_mode_state["value"] != "mounting" and det_state["has_pending"]()
+                    and not det_state["add_pending"]()):
+                return False
+            return not rel_field["get_value"]() or _add_assoc()
 
-            An identification or association sitting in its add row is not part of the
-            specimen yet, so Save would discard it without a word. Ask instead: add it
-            and save, save without it, or cancel. Returns True iff the save may go on.
-            Runs BEFORE validation, so "Add at least one identification" is not shown
-            for an identification that is merely waiting to be added.
-            """
-            pending: list[tuple[str, callable]] = []
-            if _mode_state["value"] != "mounting" and det_state["has_pending"]():
-                pending.append((f"Identification: {det_state['pending_label']()}",
-                                det_state["add_pending"]))
-            assoc = _assoc_pending()
-            if assoc:
-                pending.append((f"Biological association: {assoc}", _add_assoc))
-            if not pending:
-                return True
-            try:
-                choice = await choose(
-                    title="Entered but not added",
-                    body="\n".join(text for text, _ in pending)
-                         + "\n\nSaving now would leave this out of the specimen.",
-                    options=[("skip", "Save without it", "warning"),
-                             ("add", "Add and save", "secondary")],
-                    enter=True,
-                )
-            except Exception as exc:
-                ui.notify(f"Save failed: {exc}", type="negative")
+        async def _add_entered_for_mounting() -> bool:
+            blocker = _assoc_blocker()
+            if blocker:
+                ui.notify(blocker["error"], type="negative")
+                focus_field(blocker["field"])
                 return False
-            if choice is None:
-                return False
-            if choice == "add":
-                # A row that cannot be added (no relationship yet, taxon still
-                # importing) has already said why — stop rather than save without it.
-                for _text, add in pending:
-                    if not add():
-                        return False
-            return True
+            return _add_entered()
 
         async def _on_save():
-            if not await _resolve_pending():
+            blockers = _blockers()
+            if blockers:
+                ui.notify(blockers[0]["error"], type="negative")
+                _go_to_step(blockers[0]["step"])
+                if blockers[0]["field"]:
+                    focus_field(blockers[0]["field"])
                 return
-            err = _validate()
-            if err:
-                ui.notify(err, type="negative")
+            if not _add_entered():
                 return
             try:
                 _with_session(lambda s: check_staged_relationships(
@@ -1095,6 +1102,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # In single-card mode, return to the first step for the next
             # specimen (no-op in normal mode).
             _step_idx[0] = 0
+            _visited.clear()
             _refresh_card_visibility()
             _mark_form_clean("Specimen Digitization")
             for fn in _refreshers.values():
@@ -1127,7 +1135,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
         def _check_findings() -> list[dict]:
             out: list[dict] = []
-            if _mode_state["value"] == "mounting":
+            is_mounting = _mode_state["value"] == "mounting"
+            if is_mounting:
+                assoc = _assoc_blocker()
+                blockers = [assoc] if assoc else []
                 # Mounting has no identifier field (codes are reserved at Save) and
                 # no add row; its required input is an identification per row.
                 for n in ms_state["rows_without_identification"]():
@@ -1135,26 +1146,19 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                 "text": f"Row {n} has no identification",
                                 "missing": "Identification"})
             else:
-                det_pending = det_state["has_pending"]()
-                for m in _required_missing():
-                    # An identification waiting in the add row is reported as
-                    # "entered but not added" (with its Add button), not as missing.
-                    if m["key"] == "det-missing" and det_pending:
-                        continue
-                    out.append({**{k: m[k] for k in ("group", "key", "text")},
-                                "missing": m["text"].removesuffix(" is missing")})
-                if det_pending:
-                    out.append({
-                        "group": "Identifications", "key": "det-pending",
-                        "text": f"{det_state['pending_label']()} is entered but not added",
-                        "fix": ("Add", det_state["add_pending"]),
-                    })
-            for label in missing_event_fields(
-                    ce["collect_fields"](), recorded_by=bool(ce["recby_get"]())):
+                blockers = _blockers()
+            single = _is_stepper()
+            for b in blockers:
+                # A malformed value is said at the button; here it would flicker while typing.
+                if b["key"] != "ev-invalid":
+                    out.append({"group": b["group"], "key": b["key"], "text": b["text"],
+                                "missing": b["what"], "at_button": not is_mounting})
+            for label in _recommended():
                 # "Coordinates" is the one plural label.
                 verb = "are" if label == "Coordinates" else "is"
                 out.append({"group": "Collecting Event", "key": f"ev-missing-{label}",
-                            "text": f"{label} {verb} missing", "missing": label})
+                            "text": f"{label} {verb} missing", "missing": label,
+                            "at_button": not is_mounting and (single or not blockers)})
             # Suggest only while a NEW event is being entered; a reused event is
             # already one of them.
             if state["event_id"] is None:
@@ -1169,13 +1173,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         "tooltip": "Examine this event in Records",
                         "fix": ("Use", lambda eid=m["id"]: _use_event(eid)),
                     })
-            assoc = _assoc_pending()
-            if assoc:
-                out.append({
-                    "group": "Biological Associations", "key": "assoc-pending",
-                    "text": f"{assoc} is entered but not added",
-                    "fix": ("Add", _add_assoc),
-                })
             return out
 
         def _refresh_checks():
@@ -1217,6 +1214,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # stepper) is computed in one place — _refresh_card_visibility.
             _active_spec[0] = spec_visiting if is_visiting else spec
             _step_idx[0] = 0
+            _visited.clear()
             _apply_digitize_layout()
             # Full wipe on every toggle to avoid unsaved state leaking
             spec["reset"]()
@@ -1249,6 +1247,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _STEP_LABELS = ["Specimen", "Identifications",
                         "Collecting Event", "Biological Associations"]
 
+        _visited: set[int] = set()        # steps left once since the last save
+
+        def _is_stepper() -> bool:
+            return (get_config().digitize_layout == "single_card"
+                    and _mode_state["value"] != "mounting")
+
         def _step_cards():
             first = (spec_visiting["card"]
                      if _mode_state["value"] == "visiting" else specimen_card)
@@ -1263,17 +1267,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _chip = ui.element("div").classes("tp-step-chip") \
                     .on("click", lambda _e, idx=_i: _go_to_step(idx))
                 with _chip:
-                    ui.label(str(_i + 1)).classes("tp-step-num")
+                    _num = ui.label(str(_i + 1)).classes("tp-step-num")
                     ui.label(_lbl)
-                _step_chip_els.append(_chip)
+                _step_chip_els.append((_chip, _num))
 
         def _refresh_card_visibility():
             mode = _mode_state["value"]
             is_ms       = mode == "mounting"
             is_standard = mode == "standard"
             is_visiting = mode == "visiting"
-            single = (get_config().digitize_layout == "single_card"
-                      and not is_ms)
+            single = _is_stepper()
             cards = _step_cards()
             _step_idx[0] = max(0, min(_step_idx[0], len(cards) - 1))
             cur_card = cards[_step_idx[0]]
@@ -1300,28 +1303,38 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # window, so a long card (Collecting Event) never scrolls them away.
             (std_save_row.classes(add="tp-sticky-bar") if single
              else std_save_row.classes(remove="tp-sticky-bar"))
-            _sync_next_label()
-            for i, chip in enumerate(_step_chip_els):
+            _sync_ready()
+            for i, (chip, _num) in enumerate(_step_chip_els):
                 (chip.classes(add="active") if i == _step_idx[0]
                  else chip.classes(remove="active"))
             back_btn.set_enabled(_step_idx[0] > 0)
 
-        def _next_adds_identification() -> bool:
-            return (_step_cards()[_step_idx[0]] is identification_card
-                    and det_state["has_pending"]())
+        _chip_marks: list = [None] * len(_step_chip_els)
 
-        _next_label = ["Next"]
-
-        def _sync_next_label():
-            label = ("Add identification & Next" if _next_adds_identification()
-                     else "Next")
-            if label != _next_label[0]:
-                _next_label[0] = label
-                next_btn.set_text(label)
+        def _sync_ready() -> None:
+            """Colour and text of Next and Save, and the marks on the step chips."""
+            if _mode_state["value"] == "mounting":
+                return
+            blockers, recommended = _blockers(), _recommended()
+            step = _step_idx[0]
+            here = [b for b in blockers if b["step"] == step]
+            show_next_state(next_btn, *summary(here, recommended if step == 2 else []),
+                            any(b["clear"] for b in here))
+            show_save_state(save_btn, *summary(blockers, recommended),
+                            any(b["clear"] for b in blockers))
+            for i, (chip, num) in enumerate(_step_chip_els):
+                mark = ("" if i == step or i not in _visited
+                        else "required" if any(b["step"] == i for b in blockers)
+                        else "recommended" if i == 2 and recommended else "ok")
+                if mark != _chip_marks[i]:
+                    _chip_marks[i] = mark
+                    chip.classes(remove="step-ok step-recommended step-required")
+                    if mark:
+                        chip.classes(add=f"step-{mark}")
+                    num.set_text("✓" if mark == "ok" else str(i + 1))
 
         def _apply_digitize_layout():
-            single = (get_config().digitize_layout == "single_card"
-                      and _mode_state["value"] != "mounting")
+            single = _is_stepper()
             # Mounting is a row table plus the event card — it needs no more than 5xl.
             width = ("max-w-4xl" if single
                      else "max-w-5xl" if _mode_state["value"] == "mounting"
@@ -1331,20 +1344,28 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _refresh_card_visibility()
 
         def _go_to_step(i: int):
+            if i != _step_idx[0]:
+                _visited.add(_step_idx[0])
             _step_idx[0] = max(0, min(i, len(_step_cards()) - 1))
             _refresh_card_visibility()
 
         def _step_nav(delta: int):
-            if (get_config().digitize_layout != "single_card"
-                    or _mode_state["value"] == "mounting"):
+            if not _is_stepper():
                 return
             _go_to_step(_step_idx[0] + delta)
 
         def _on_next():
-            # On the Identifications step, Next first adds the identification being
-            # entered — the step most often left by forgetting "Add identification".
-            # A failed add (taxon still importing) keeps the user on the step.
-            if _next_adds_identification() and not det_state["add_pending"]():
+            # Next means "this step is done": it adds a complete identification and stays,
+            # with the cursor in the field, while something required is missing.
+            step = _step_idx[0]
+            here = [b for b in _blockers() if b["step"] == step]
+            if here:
+                _sync_ready()
+                if here[0]["field"]:
+                    focus_field(here[0]["field"])
+                return
+            if (_step_cards()[step] is identification_card and det_state["has_pending"]()
+                    and not det_state["add_pending"]()):
                 return
             _step_nav(1)
 
@@ -1352,8 +1373,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         next_btn.on_click(_on_next)
         # Value-based, like the unsaved-changes poll: picking a taxon fires no event
         # this tab sees.
-        ui.timer(0.5, _sync_next_label)
-        step_keys.mark("digitize", step_header_row, back_btn, next_btn)
+        ui.timer(0.5, _sync_ready)
+        # The arrow keys and the chips only move: they are the way past an unfinished step.
+        with step_header_row:
+            _forward = ui.element("span").classes("hidden").on("click", lambda: _step_nav(1))
+        step_keys.mark("digitize", step_header_row, back_btn, _forward)
 
         # Apply the configured layout now (also re-applied on mode switch
         # and after saving the Settings dialog).
@@ -1386,6 +1410,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
     def _reset_layout():
         """Re-apply the configured layout from its first step (Settings changed it)."""
         _step_idx[0] = 0
+        _visited.clear()
         _apply_digitize_layout()
 
     return {"reset_layout": _reset_layout}

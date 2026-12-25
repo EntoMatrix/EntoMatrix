@@ -12,7 +12,7 @@ import logging
 import os
 import sys
 
-from app.ui import dwc_help, form_section, specimen_map, step_keys
+from app.ui import dwc_help, form_section, ready_button, specimen_map, step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
 
@@ -123,6 +123,7 @@ def index():
     ui.add_head_html(dialog_keys.HEAD_HTML)
     ui.add_head_html(step_keys.HEAD_HTML)
     ui.add_head_html(form_section.CSS)
+    ui.add_head_html(ready_button.CSS)
     ui.add_head_html(dwc_help.HEAD_HTML)
     ui.add_head_html(_record_summary.CSS)   # the shared record-summary styles
     ui.add_head_html("""
@@ -267,6 +268,9 @@ def index():
         font-size:.72rem; background:rgba(0,0,0,.10);
       }
       .tp-step-chip.active .tp-step-num { background:rgba(255,255,255,.25); }
+      .tp-step-chip.step-ok .tp-step-num { background:rgb(22,163,74); color:#fff; }
+      .tp-step-chip.step-recommended .tp-step-num { box-shadow:0 0 0 2px var(--tp-warning); }
+      .tp-step-chip.step-required .tp-step-num { box-shadow:0 0 0 2px var(--tp-danger); }
       .tp-step-sep { color:var(--tp-base-faint); opacity:.45; padding:0 2px; }
       /* Anchoring inside the Digitize tab. Quasar makes every tab panel a scroll
          container (.q-panel-parent overflow:hidden, .q-panel.scroll overflow:auto),

@@ -16,7 +16,7 @@ CSS = """<style>
 .ce-section {
     border: 1px solid var(--tp-base-border); border-left: 3px solid var(--tp-secondary);
     border-radius: 8px; background: var(--tp-base-background);
-    padding: 6px 12px 12px; min-width: 0;
+    padding: 6px 12px 12px; min-width: 0; width: 100%;
 }
 .ce-section--closed { padding-bottom: 6px; }
 .ce-section--actions-last { display: flex; flex-direction: column-reverse; }

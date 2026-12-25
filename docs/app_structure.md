@@ -55,10 +55,10 @@ duplicate form):
   mode ignores the stepper** (it keeps its own multi-specimen staging layout).
 
 **A row entered but not added is never dropped silently.** An identification or biological
-association sitting in its add row is not part of the specimen yet; Save stops and asks
-(add it and save / save without it / cancel) instead of discarding it, and the check panel
-beside the form shows it — together with missing event essentials and existing events at the
-same coordinates and date — before Save is pressed. Build detail → design.md "Check panel".
+association sitting in its add row is added by Next / Save when it is complete; when a part
+is missing, the button is red, names the part and refuses. Moving with the step chips or the
+arrow keys is always possible and leaves the entry in its form. Build detail → design.md
+"Next and Save say whether they are ready".
 
 **Why this is a policy, not an incidental:** a specimen record is atomic (specimen + IDs +
 event + associations save together), so "commit a card and advance" can only mean *advance

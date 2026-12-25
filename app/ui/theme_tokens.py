@@ -10,6 +10,8 @@ CSS = """
         --tp-primary:           rgb(0,0,0);
         --tp-primary-content:   rgb(255,255,255);
         --tp-secondary:         rgb(3,105,161);
+        --tp-danger:            rgb(198,40,40);
+        --tp-warning:           rgb(180,83,9);
         --tp-secondary-hover:   #075985;
         --tp-base-background:   rgb(245,247,251);
         --tp-base-foreground:   rgb(255,255,255);
@@ -33,6 +35,8 @@ CSS = """
         --tp-primary:           rgb(23,23,23);
         --tp-primary-content:   rgb(255,255,255);
         --tp-secondary:         rgb(14,165,233);
+        --tp-danger:            rgb(248,113,113);
+        --tp-warning:           rgb(245,158,11);
         --tp-secondary-hover:   #0284c7;
         --tp-base-background:   rgb(23,23,23);
         --tp-base-foreground:   rgb(38,38,38);

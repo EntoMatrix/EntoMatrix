@@ -19,7 +19,8 @@ A finding is a dict::
      "on_click": callable | None,          # makes the text itself a link
      "tooltip": str | None,                # for the link
      "missing": str | None,                # what is missing: a strip lists these in one line
-     "strip_text": str | None}             # the text in a strip, where no heading explains it
+     "strip_text": str | None,             # the text in a strip, where no heading explains it
+     "at_button": bool}                    # said beside the bar's button: not in the strips
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ _CSS = """
                     max-height:calc(100vh - var(--tp-header-h, 0px) - 32px);
                     overflow-y:auto; }
   .tp-check       { width:100%; padding:14px 16px 16px !important;
-                    border-left:4px solid var(--tp-warning, #f59e0b) !important; }
+                    border-left:4px solid #f59e0b !important; }
   .tp-check.tp-check-empty { visibility:hidden; }
   .tp-check-title { font-size:1rem; font-weight:600; }
   .tp-check-group { font-size:.75rem; font-weight:700; letter-spacing:.08em;
@@ -49,7 +50,7 @@ _CSS = """
                     margin-top:12px; }
   .tp-check-row   { display:flex; align-items:flex-start; gap:8px; width:100%;
                     font-size:.86rem; line-height:1.35; margin-top:7px; }
-  .tp-check-row .q-icon { color:var(--tp-warning, #f59e0b); margin-top:1px; }
+  .tp-check-row .q-icon { color:#f59e0b; margin-top:1px; }
   .tp-check-text  { flex:1; min-width:0; overflow-wrap:anywhere; }
   .tp-check-link  { color:var(--tp-secondary); cursor:pointer; }
   .tp-check-link:hover { text-decoration:underline; }
@@ -110,6 +111,7 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]], strips: tuple = 
                         group = f["group"]
                         ui.label(group).classes("tp-check-group")
                     _render_row(f)
+        findings = [f for f in findings if not f.get("at_button")]
         for strip in strips:
             strip.clear()
             with strip:
@@ -144,7 +146,7 @@ def build_check_panel(*, findings_fn: Callable[[], list[dict]], strips: tuple = 
 
     def _refresh() -> None:
         findings = findings_fn()
-        sig = tuple((f["group"], f["key"], f["text"]) for f in findings)
+        sig = tuple((f["group"], f["key"], f["text"], f.get("at_button")) for f in findings)
         if sig != last_sig[0]:
             last_sig[0] = sig
             _render(findings)
