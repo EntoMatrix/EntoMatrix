@@ -223,7 +223,7 @@ def export_decision(
         # No setting here, by design — a confidential collector is never exported.
         reasons.extend(f"recordedBy {name} is confidential" for name in confidential)
         recorded_by_state = "confidential"
-    elif unasked and cfg.tw_export_nonconsent == "consented_only":
+    elif unasked and (cfg.tw_export_nonconsent or "name_removed") != "name_removed":
         reasons.extend(f"recordedBy {name} has not consented" for name in unasked)
         recorded_by_state = "blocked"
     elif unasked:                                # "name_removed" — the default

@@ -6,6 +6,7 @@ alive while another category or tab is shown, so an install keeps running.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Callable
 
 from nicegui import ui
@@ -13,6 +14,7 @@ from nicegui import ui
 import app.services.person_defaults as pd_svc
 import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
+import app.config as config_file
 from app.config import get_config, reload_config, save_config
 from app.services import launcher
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
@@ -44,6 +46,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     code_boxes: dict[str, object] = {}
     people: dict[str, dict] = {}                # pd_svc.set_defaults argument → person field
     seen: dict = {}                             # the values as loaded or last saved
+    loading = [False]
 
     def toggle(attribute: str, options: dict, **kwargs):
         config_fields[attribute] = ui.toggle(options, **kwargs).props("no-caps") \
@@ -119,7 +122,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                 hint("In a tab of your default browser, or in a window of its own (needs Chrome, "
                      "Chromium, Edge or Brave). From the next start on.")
                 toggle("launch_mode", {"tab": "Browser tab", "app": "App window"},
-                       on_change=_warn_without_app_browser)
+                       on_change=lambda e: loading[0] or _warn_without_app_browser(e))
             _, body = form_section("Map", "map")
             with body:
                 hint("The layer a map opens with.")
@@ -228,12 +231,23 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         return out
 
     def load() -> None:
-        # From disk: the cached settings can be older than the file (edited by hand, or in a
-        # second window), and Save writes every value back.
-        cfg = reload_config()
-        config_fields["default_license"].set_options(_license_options(cfg.default_license.strip()))
+        loading[0] = True
+        try:
+            fill(get_config())
+        finally:
+            loading[0] = False
+
+    def fill(cfg) -> None:
+        licence = (cfg.default_license or "").strip()
+        config_fields["default_license"].set_options(_license_options(licence))
+        unknown.clear()
         for attribute, widget in config_fields.items():
-            widget.value = getattr(cfg, attribute)
+            value = licence if attribute == "default_license" else getattr(cfg, attribute)
+            options = getattr(widget, "options", None)
+            if options is not None and value not in options:
+                unknown[attribute] = value          # shown empty, and said when the page opens
+                value = None
+            widget.value = value
         for code, box in code_boxes.items():
             box.value = code in cfg.bio_assoc_default_codes
         collection_sel.set_options(collection_options(), value=default_collection_id())
@@ -242,6 +256,8 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                 field["set_value"](name)
         seen.clear()
         seen.update(values())
+
+    unknown: dict[str, object] = {}
 
     def has_content() -> bool:
         return values() != seen
@@ -258,19 +274,28 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
             ui.notify("Choose a default collection: nothing can be saved without one.",
                       type="warning")
             return
+        # Only what was changed here, in both places: the rest may be newer than this page
+        # (a person renamed, a second window, the file edited by hand).
+        in_database = changed & {"collection", *people}
+        in_file = changed - in_database
         try:
             with session_factory() as s, s.begin():
                 if "collection" in changed:
                     repo_svc.set_default(s, now["collection"])
                 if changed & set(people):
-                    pd_svc.set_defaults(s, **{a: f["commit"](s) for a, f in people.items()})
-            cfg = get_config()
-            for attribute in config_fields:
-                setattr(cfg, attribute, now[attribute])
-            cfg.bio_assoc_default_codes = now["bio_assoc_default_codes"]
-            save_config(cfg)
+                    pd_svc.change_defaults(s, **{a: f["commit"](s) for a, f in people.items()
+                                                 if a in changed})
         except Exception as exc:
             ui.notify(f"Not saved: {exc}", type="negative")
+            return
+        seen.update({k: now[k] for k in in_database})
+        try:
+            if in_file:
+                save_config(replace(reload_config(), **{a: now[a] for a in in_file}))
+        except Exception as exc:
+            done = "The default collection and names were saved, the other settings not" \
+                if in_database else "Not saved"
+            ui.notify(f"{done}: {exc}", type="negative", multi_line=True, timeout=8000)
             return
         load()
         on_saved(changed)
@@ -286,7 +311,16 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
 
     def open_page() -> None:
         if not has_content():       # what is not saved yet stays
+            reload_config()         # edited by hand, or in a second window
             load()
+        if config_file.load_problem:
+            ui.notify(f"config.json cannot be read ({config_file.load_problem}). The settings "
+                      "read before are still in use.", type="negative", multi_line=True,
+                      timeout=0, close_button="OK")
+        for attribute, value in unknown.items():
+            ui.notify(f"config.json holds an unknown value for {attribute}: “{value}”. "
+                      "Choose one and save.", type="warning", multi_line=True, timeout=0,
+                      close_button="OK")
 
     return {"open": open_page, "has_content": has_content}
 

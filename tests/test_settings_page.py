@@ -187,3 +187,63 @@ def test_arrow_keys_and_refusal(world):
     expect(page.get_by_text("Not installed")).to_be_visible()
     page.get_by_role("button", name="Catalogue of Life").click()
     expect(page.get_by_text("No datasets added")).to_be_visible()
+
+
+def test_saves_only_what_was_changed_here(world):
+    page, engine, config = world
+    page.get_by_label("Default identifiedBy").fill("J. Smith")
+    expect(page.locator(".pf-dropdown").filter(visible=True)).to_contain_text("J. Smith")
+    page.keyboard.press("Enter")
+    _save(page)
+    expect(page.locator("#log")).to_contain_text("saved identified_by_id")
+    _tab(page, "Labels")
+    page.get_by_role("button", name="US Letter").click()
+    _tab(page, "General")
+    page.wait_for_timeout(600)              # the panel slides in; the field would lose the cursor
+    page.get_by_label("Default recordedBy").fill("Ann Holder")
+    expect(page.locator(".pf-dropdown").filter(visible=True)).to_contain_text("Ann Holder")
+    page.keyboard.press("Enter")
+    # meanwhile: a person renamed, and another window saved a setting
+    with engine.begin() as c:
+        c.execute(text("UPDATE person SET full_name = 'John Smith' WHERE full_name = 'J. Smith'"))
+    data = json.loads(config.read_text()) | {"tw_export_nonconsent": "consented_only"}
+    config.write_text(json.dumps(data))
+    _save(page)
+    expect(page.locator("#log")).to_have_text("saved paper_format,recorded_by_id")
+    data = json.loads(config.read_text())
+    assert (data["paper_format"], data["tw_export_nonconsent"]) == ("Letter", "consented_only")
+    with engine.connect() as c:
+        assert c.execute(text("SELECT full_name FROM person ORDER BY 1")).scalars().all() == \
+            ["Ann Holder", "John Smith"]
+        assert c.execute(text("SELECT p.full_name FROM person_defaults d JOIN person p "
+                              "ON p.id = d.default_identified_by_id")).scalar() == "John Smith"
+
+
+def test_a_config_edited_badly(world):
+    page, _, config = world
+    page.get_by_role("button", name="Close").click()
+    config.write_text(json.dumps({"tw_token": "t", "default_license": None, "launch_mode": "app",
+                                  "tw_export_nonconsent": "consented-only"}))
+    page.get_by_role("button", name="gear").click()
+    expect(page.get_by_text("unknown value for tw_export_nonconsent: “consented-only”")).to_be_visible()
+    expect(page.get_by_text("none is installed")).to_have_count(0)      # nobody clicked it
+    page.get_by_role("button", name="Close").click()
+    config.write_text("{ broken")
+    page.get_by_role("button", name="gear").click()
+    expect(page.get_by_text("config.json cannot be read")).to_be_visible()
+    _tab(page, "TaxonWorks")
+    expect(page.get_by_label("Project token")).to_have_value("t")       # still what was read before
+
+
+def test_says_which_part_was_saved(world):
+    page, engine, config = world
+    page.get_by_label("Default collection").click()
+    page.locator(".q-menu .q-item").filter(has_text="Museum").click()
+    _tab(page, "Labels")
+    page.get_by_role("button", name="US Letter").click()
+    config.unlink()
+    config.mkdir()                                              # cannot be written
+    _save(page)
+    expect(page.get_by_text("The default collection and names were saved, the other settings not")).to_be_visible()
+    with Session(engine) as s:
+        assert s.query(Repository).filter_by(is_default=1).one().collection_full_name == "Museum"

@@ -299,7 +299,9 @@ def reload_config() -> AppConfig:
     fields, so what it shows — and what it writes back — is what the file actually holds.
     """
     global _instance
-    _instance = _load()
+    loaded = _load()
+    if load_problem is None or _instance is None:   # unreadable: keep what was read before
+        _instance = loaded
     return _instance
 
 
@@ -346,11 +348,11 @@ def save_theme(theme: str) -> None:
 def save_config(cfg: AppConfig) -> None:
     global _instance, load_problem
     _keep_unreadable()
-    load_problem = None
-    _instance = cfg
     # encoding is explicit so config.json round-trips identically on every platform
     # (the Windows default is cp1252, which would choke on any non-ASCII value).
     _CONFIG_PATH.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
+    load_problem = None         # only now: a failed write changes nothing
+    _instance = cfg
 
 
 def _load() -> AppConfig:
