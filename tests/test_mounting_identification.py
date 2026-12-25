@@ -110,9 +110,11 @@ def test_user_and_today_are_filled_in(page):
 
 
 def test_filled_in_fields_pulse_once(page):
-    pulses = page.evaluate("""() => [...document.querySelectorAll('.q-dialog .filled-pulse')].map(e => {
-        const a = e.getAnimations()[0]; return a && a.effect.getTiming().iterations; })""")
-    assert pulses == [1, 1]
+    fields = page.locator(".q-dialog .filled-pulse")
+    expect(fields).to_have_count(2)                       # the window may still be opening
+    for i in range(2):                                    # the style: the animation itself ends
+        expect(fields.nth(i)).to_have_css("animation-name", "filled-pulse")
+        expect(fields.nth(i)).to_have_css("animation-iteration-count", "1")
     _pick_taxon_and_apply(page)
     page.get_by_role("button", name="Otiorhynchus").click()         # the user's by now
     expect(page.locator(".q-dialog .filled-wrap")).to_have_count(2)
