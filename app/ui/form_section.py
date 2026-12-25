@@ -69,6 +69,7 @@ CSS = """<style>
 .count-chip { background: var(--tp-secondary) !important; color: #fff !important;
     font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
 .boxed-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
+.boxed-btn.boxed-required { border-color: var(--tp-danger); color: var(--tp-danger) !important; }
 .boxed-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
 </style>"""
 

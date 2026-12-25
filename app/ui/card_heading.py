@@ -10,7 +10,7 @@ _KINDS = {
     "Specimen":                ("bug_report", "var(--tp-base-content)"),
     "Identifications":         ("label", "var(--tp-base-content)"),
     "Set identification":      ("label", "var(--tp-base-content)"),
-    "Specimens to be labeled": ("label", "var(--tp-base-content)"),
+    "Specimens to be labeled": ("bug_report", "var(--tp-base-content)"),
 }
 
 

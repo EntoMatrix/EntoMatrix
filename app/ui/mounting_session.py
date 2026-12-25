@@ -32,6 +32,7 @@ from app.ui.card_heading import card_heading
 from app.ui.check_panel import check_strip
 from app.ui.form_section import boxed_button
 from app.ui.identification_list import build_identification_fields
+from app.ui.ready_button import CSS as READY_CSS, field_outlines, focus_field
 from app.ui.annotation_panel import build_annotation_button
 from app.ui.event_completeness import confirm_incomplete_event
 import app.services.person_defaults as pd_svc
@@ -106,7 +107,9 @@ def build_mounting_session_section(
 
         with ui.dialog().props("persistent") as dlg:
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-            with ui.card().classes("w-full max-w-lg p-4"):
+            with ui.card().classes("det-dialog w-full max-w-lg p-4"):
+                ui.add_head_html(READY_CSS)
+                show_outlines = field_outlines(".det-dialog")
                 card_heading("Set identification")
                 ui.separator()
 
@@ -132,6 +135,7 @@ def build_mounting_session_section(
                     tid = ts["taxon_id"]
                     if not tid:
                         ui.notify("Select a taxon first.", type="warning")
+                        focus_field("Enter genus")
                         return
                     if tid == -1:
                         ui.notify("Taxon import still in progress — wait a moment.", type="warning")
@@ -175,8 +179,17 @@ def build_mounting_session_section(
                         ui.button("Apply to all below", on_click=lambda: _do_apply(True))
                         .props("flat")
                     )
-                    ui.button("Apply", on_click=lambda: _do_apply(False)) \
+                    apply_btn = ui.button("Apply", on_click=lambda: _do_apply(False)) \
                         .classes(f"btn-save {dialog_keys.ENTER}")
+
+                def _show_required() -> None:
+                    """The taxon is the one thing needed: red until chosen, as in the tab."""
+                    missing = not ts["taxon_id"]
+                    show_outlines(["Enter genus"] if missing else [], [])
+                    apply_btn.classes(**{"add" if missing else "remove": "btn-required"})
+
+                _show_required()
+                ui.timer(0.3, _show_required)      # picking a taxon fires no event
 
         dlg.open()
 
@@ -255,7 +268,8 @@ def build_mounting_session_section(
                     if det is None:
                         boxed_button("Set identification", "add",
                                      lambda _, idx=i: _open_det_dialog(idx)) \
-                            .props("align=left").classes("flex-1")
+                            .props("align=left").classes("flex-1 boxed-required") \
+                            .tooltip("Required: a row cannot be saved without an identification")
                         # copy-from-previous shortcut
                         if i > 0 and rows[i - 1]["det"] is not None:
                             (

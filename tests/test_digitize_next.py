@@ -582,3 +582,27 @@ def test_plus_one_counts_on_from_the_last_number(open_page, server):
     page.get_by_role("button", name="Unlock collection").click()     # lets go of both
     expect(plus).to_be_visible()
     expect(number).to_have_value("EXM-")
+
+
+def test_mounting_marks_the_missing_identification_and_taxon(open_page):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    open_it = page.get_by_role("button", name="Set identification").filter(visible=True)
+    expect(open_it).to_have_class(re.compile("boxed-required"))
+    open_it.click()
+    dialog, apply_ = page.locator(".det-dialog"), page.get_by_role("button", name="Apply", exact=True)
+    expect(apply_).to_have_class(re.compile("btn-required"))
+    colour = """() => getComputedStyle(document.querySelector('.det-dialog .q-field'
+        + ':has([placeholder^="Enter genus"]) .q-field__control'), ':before').borderColor"""
+    page.wait_for_timeout(500)                                       # the colour fades in
+    red = page.evaluate(colour)
+    apply_.click()
+    expect(dialog).to_be_visible()                                   # refused
+    dialog.get_by_placeholder("Enter genus").fill("Otior")
+    page.locator(".tw-dropdown-item:visible").first.click()
+    expect(apply_).not_to_have_class(re.compile("btn-required"))
+    page.wait_for_timeout(500)
+    assert page.evaluate(colour) != red
+    apply_.click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("button", name="Set identification").filter(visible=True)).to_have_count(0)
