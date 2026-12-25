@@ -1236,7 +1236,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 assoc = _assoc_blocker()
                 blockers = [assoc] if assoc else []
                 # Mounting has no identifier field (codes are reserved at Save) and
-                # no add row; its required input is an identification per row.
+                # no add row; an identification per row is recommended (Save asks).
                 for n in ms_state["rows_without_identification"]():
                     out.append({"group": "Identifications", "key": f"ms-det-{n}",
                                 "text": f"Row {n} has no identification",

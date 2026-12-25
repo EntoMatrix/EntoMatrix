@@ -161,7 +161,7 @@ incidental of each tab:
 | **Digitize standard** | reserved code | `False` | **nothing** — identifier is pre-printed in a batch and pinned by hand; the specimen already carries its own data labels. The code is still bound (`assign_code`). |
 | **Digitize visiting** ("other collection") | `None` | — | nothing — the collection is picked from the vocabulary, the foreign `catalogNumber` is optional, no reserved code; bio associations still saved. |
 | **Import & Assign** (retroactive digitisation) | reserved code | `False` | **nothing** — same as standard: the specimen already has its data + identification labels; only the pre-printed identifier is added. |
-| **Mounting** | reserved code | `True` | identifier + data + determination — a freshly mounted specimen needs its whole sheet printed, grouped under a "Mounting Session" header. |
+| **Mounting** | reserved code | `True` | identifier + data + determination — a freshly mounted specimen needs its whole sheet printed, grouped under a "Mounting Session" header. Saved unidentified (Save asks first) it gets no determination label. |
 
 **Rationale:** standard / visiting / import specimens already have physical labels; only
 mounting produces fresh specimens that need a printed sheet. (Historical note: Digitize

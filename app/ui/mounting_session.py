@@ -268,8 +268,9 @@ def build_mounting_session_section(
                     if det is None:
                         boxed_button("Set identification", "add",
                                      lambda _, idx=i: _open_det_dialog(idx)) \
-                            .props("align=left").classes("flex-1 boxed-required") \
-                            .tooltip("Required: a row cannot be saved without an identification")
+                            .props("align=left").classes("flex-1 boxed-recommended") \
+                            .tooltip("Recommended: without it there is no identification label, "
+                                     "and no export to TaxonWorks")
                         # copy-from-previous shortcut
                         if i > 0 and rows[i - 1]["det"] is not None:
                             (
@@ -342,9 +343,6 @@ def build_mounting_session_section(
                 return "No default collection set — open Settings and choose one."
         if not rows:
             return "Add at least one specimen row."
-        for i, row in enumerate(rows):
-            if row["det"] is None:
-                return f"Row {i + 1} has no identification — set it before saving."
         # Same event/coordinate checks as the standard Digitize path, so a malformed
         # shared collecting event fails with a friendly message up front rather than
         # a cryptic CHECK-constraint rollback after codes are reserved.
@@ -373,21 +371,25 @@ def build_mounting_session_section(
             ui.notify(f"Save failed: {exc}", type="negative")
             return
         # Soft completeness confirm (#173) — checked on every save, including a
-        # reused event, same as the standard Digitize path. Its own try/except so an
+        # reused event, same as the standard Digitize path; here it also asks about rows
+        # without an identification. Its own try/except so an
         # error here reports like any other save failure instead of escaping unhandled.
+        unidentified = rows_without_identification()
         try:
             proceed = await confirm_incomplete_event(
-                collect_event_fields(), recorded_by=bool(recorded_by_getter())
+                collect_event_fields(), recorded_by=bool(recorded_by_getter()),
+                unidentified=unidentified,
             )
         except Exception as exc:
             ui.notify(f"Save failed: {exc}", type="negative")
             return
         if not proceed:
             return
-        # The confirm dialog is modal, but re-validate anyway rather than trust
-        # that — the save loop below reads the live `rows` list, and _validate()'s
-        # per-row determination check ran before the await; a row added while the
-        # dialog was open would otherwise reach the save loop with det=None.
+        # The confirm dialog is modal, but re-check anyway rather than trust that: the
+        # save loop below reads the live `rows` list.
+        if rows_without_identification() != unidentified:
+            ui.notify("The rows have changed. Save again.", type="warning")
+            return
         err = _validate()
         if err:
             ui.notify(err, type="negative")
@@ -419,13 +421,24 @@ def build_mounting_session_section(
                     # session's specimens.
                     event_id: int | None = event_id_getter()
                     for row, code in zip(rows, codes):
-                        det = row["det"]
-                        # Freeze the determination name at save time — WITH authorship.
-                        _det_taxon = s.get(Taxon, det["taxon_id"])
-                        verbatim = compose_full_name(s, _det_taxon) if _det_taxon else None
+                        det = row["det"]                 # None: saved unidentified
+                        det_fields = {}
+                        if det is not None:
+                            # Freeze the determination name at save time — WITH authorship.
+                            _det_taxon = s.get(Taxon, det["taxon_id"])
+                            det_fields = {
+                                "sex":                      det.get("sex"),
+                                "type_status":              det.get("type_status"),
+                                "identified_by_id":         det["identified_by_id"],
+                                "date_identified":          det["date_identified"],
+                                "identification_qualifier": det["qualifier"],
+                                "identification_remarks":   det["remarks"],
+                                "verbatim_identification":
+                                    compose_full_name(s, _det_taxon) if _det_taxon else None,
+                            }
                         co = svc.save_specimen_entry(
                             s,
-                            taxon_id=det["taxon_id"],
+                            taxon_id=det["taxon_id"] if det is not None else None,
                             event_id=event_id,
                             event_fields=ev_fields,
                             specimen_fields={
@@ -439,15 +452,7 @@ def build_mounting_session_section(
                                 "disposition_id":    None,
                                 "basis_of_record":   NEW_SPECIMEN_DEFAULTS["basis_of_record"],
                             },
-                            determination_fields={
-                                "sex":                      det.get("sex"),
-                                "type_status":              det.get("type_status"),
-                                "identified_by_id":         det["identified_by_id"],
-                                "date_identified":          det["date_identified"],
-                                "identification_qualifier": det["qualifier"],
-                                "identification_remarks":   det["remarks"],
-                                "verbatim_identification":  verbatim,
-                            },
+                            determination_fields=det_fields,
                         )
                         if event_id is None:
                             event_id = co.collecting_event_id
@@ -583,8 +588,8 @@ def build_mounting_session_section(
         )
 
     def rows_without_identification() -> list[int]:
-        """1-based numbers of the rows _validate would refuse for a missing
-        identification — for the tab's check panel."""
+        """1-based numbers of the rows without an identification — for the tab's check
+        panel and the question at Save."""
         return [i + 1 for i, row in enumerate(rows) if row["det"] is None]
 
     return {"wipe": wipe, "has_content": has_content,

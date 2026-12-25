@@ -514,8 +514,9 @@ required rows and Save's refusal, in both layouts (not Mounting, which has its o
   needs its label in `_RECOMMENDED_FIELDS`). Since they are in
   view on the event step, Next only counts them; Save names them. A reused, read-only event
   has no outlines, so there Next names them too.
-- Mounting requires an identification per row: "Set identification" has a red outline until it
-  is set, and in its window the taxon name and "Apply" are red until a taxon is chosen.
+- Mounting recommends an identification per row: "Set identification" is orange until it is set,
+  and Save asks before saving without one (one question together with missing event fields).
+  In its window the taxon name and "Apply" are red until a taxon is chosen.
 - A step that has been left shows a green tick, an orange ring or a red ring on its chip.
 
 **Arrow keys:** wherever there is a Back/Next pair, ←/→ press those buttons (Controlled

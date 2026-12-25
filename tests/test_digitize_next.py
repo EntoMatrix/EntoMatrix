@@ -588,7 +588,7 @@ def test_mounting_marks_the_missing_identification_and_taxon(open_page):
     page = open_page("normal")
     page.get_by_role("button", name="To mounting").click()
     open_it = page.get_by_role("button", name="Set identification").filter(visible=True)
-    expect(open_it).to_have_class(re.compile("boxed-required"))
+    expect(open_it).to_have_class(re.compile("boxed-recommended"))
     open_it.click()
     dialog, apply_ = page.locator(".det-dialog"), page.get_by_role("button", name="Apply", exact=True)
     expect(apply_).to_have_class(re.compile("btn-required"))
@@ -606,3 +606,25 @@ def test_mounting_marks_the_missing_identification_and_taxon(open_page):
     apply_.click()
     expect(dialog).to_have_count(0)
     expect(page.get_by_role("button", name="Set identification").filter(visible=True)).to_have_count(0)
+
+
+def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    count = "SELECT (SELECT count(*) FROM collection_object), " \
+            "(SELECT count(*) FROM taxon_determination WHERE collection_object_id IS NOT NULL)"
+    objects, dets = _rows(server, count)[0]
+    last = _rows(server, "SELECT coalesce(max(id), 0) FROM print_queue")[0][0]
+    save = page.get_by_role("button", name="Save Specimens and Print labels")
+    save.click()
+    question = page.locator(".q-dialog").get_by_text("Row 1 has no identification", exact=True)
+    expect(question).to_be_visible()
+    page.get_by_role("button", name="Cancel").click()
+    expect(question).to_have_count(0)
+    assert _rows(server, count)[0] == (objects, dets)
+    save.click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Saved 1 specimen")).to_be_visible()
+    assert _rows(server, count)[0] == (objects + 1, dets)
+    assert sorted(r[0] for r in _rows(
+        server, "SELECT label_type FROM print_queue WHERE id > :i", i=last)) == ["data", "identifier"]

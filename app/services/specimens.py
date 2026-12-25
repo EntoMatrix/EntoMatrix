@@ -224,7 +224,7 @@ def create_determination(
 def save_specimen_entry(
     session: Session,
     *,
-    taxon_id: int,
+    taxon_id: int | None,
     event_id: int | None,
     event_fields: dict,
     specimen_fields: dict,
@@ -234,11 +234,15 @@ def save_specimen_entry(
     """Orchestrator: create/reuse event, then specimen, then determination in
     one transaction. Caller owns session.begin().
 
+    ``taxon_id`` None: the specimen is saved unidentified (Mounting, after asking).
+
     ``reuse_event`` (Import & Assign): when no ``event_id`` is given, reuse an
     existing collecting_event that is 100% identical to ``event_fields`` instead of
     always inserting a new one (`get_or_create_exact_event`), so a batch sharing a
     collecting event does not spawn one identical event row per specimen. Off by
     default — other paths keep creating fresh events."""
+    if taxon_id is None and determination_fields:
+        raise ValueError("An identification needs a taxon.")
     if event_id is None:
         if reuse_event:
             ce, _ = get_or_create_exact_event(session, **event_fields)
@@ -249,9 +253,10 @@ def save_specimen_entry(
         eid = event_id
 
     co = create_collection_object(session, collecting_event_id=eid, **specimen_fields)
-    create_determination(
-        session, collection_object_id=co.id, taxon_id=taxon_id, **determination_fields
-    )
+    if taxon_id is not None:
+        create_determination(
+            session, collection_object_id=co.id, taxon_id=taxon_id, **determination_fields
+        )
     return co
 
 
@@ -280,7 +285,8 @@ def finalize_specimen(
         labels, so nothing is queued (the code is still bound).
       - Mounting: ``True`` — these are freshly mounted specimens that need a whole
         sheet printed, so the identifier, data (occurrence) and determination
-        labels are all queued. The identifier row sits with the data row so the
+        labels are all queued (no determination label for an unidentified one). The
+        identifier row sits with the data row so the
         pair can be matched while cutting the sheet (the print service interleaves
         identifier ↔ data per specimen).
       - Visiting: irrelevant (no ``code``, nothing queued).
@@ -303,8 +309,10 @@ def finalize_specimen(
                                print_group_id=print_group_id, source=source)
             enqueue_data(session, collection_object_id,
                          print_group_id=print_group_id, source=source)
-            enqueue_determination(session, collection_object_id,
-                                  print_group_id=print_group_id, source=source)
+            if session.query(TaxonDetermination.id).filter_by(
+                    collection_object_id=collection_object_id, is_current=1).first():
+                enqueue_determination(session, collection_object_id,
+                                      print_group_id=print_group_id, source=source)
     created = []
     for assoc in associations:
         ba = save_association_as_field_occurrence(
