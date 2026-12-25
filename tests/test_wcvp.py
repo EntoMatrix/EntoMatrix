@@ -584,3 +584,23 @@ def test_an_install_interrupted_between_the_renames_is_repaired(tmp_path):
     with pytest.raises(FileNotFoundError):
         wcvp.install(folder, archive=tmp_path / "gone.zip")
     assert (folder / "wcvp_dwca.zip").read_bytes() == archive.read_bytes()
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_an_archive_left_beside_the_new_one(tmp_path, finished):
+    """Killed between the two renames, the installed index still belongs to `.old`. If only
+    deleting `.old` failed, the new archive is the right one."""
+    folder = tmp_path / "wcvp"
+    first = _archive(tmp_path, [_row("1", "Quercus robur")])
+    wcvp.install(folder, archive=first)
+    (tmp_path / "new").mkdir()
+    new = _archive(tmp_path / "new", [_row("2", "Fagus sylvatica")])
+    (folder / "wcvp_dwca.zip").rename(folder / "wcvp_dwca.zip.old")
+    (folder / "wcvp_dwca.zip").write_bytes(new.read_bytes())
+    if not finished:
+        (folder / "wcvp.sqlite.new").write_bytes(b"built from the new one")
+    with pytest.raises(FileNotFoundError):
+        wcvp.install(folder, archive=tmp_path / "gone.zip")
+    assert (folder / "wcvp_dwca.zip").read_bytes() == (new if finished else first).read_bytes()
+    assert sorted(f.name for f in folder.iterdir()) == [
+        "README.md", "wcvp.sqlite", "wcvp_dwca.zip"]

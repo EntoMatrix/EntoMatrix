@@ -38,7 +38,7 @@ def test_edit_label(session):
     qid, _ = _queue(session)
     original = pq.row_current_html(session, qid)
     assert pq.edit_label(session, qid, original) == ("unchanged", 0)
-    assert pq.edit_label(session, qid, "<div><br></div>") == ("emptied", 0)
+    assert pq.edit_label(session, qid, "<div><br></div>") == ("unchanged", 0)
     assert _stored(session) == {None}
 
     assert pq.edit_label(session, qid, "<div>Short</div>") == ("edited", 2)
@@ -48,6 +48,17 @@ def test_edit_label(session):
     pq.edit_label(session, qid, "<div>Short</div>")
     assert pq.edit_label(session, qid, "") == ("cleared", 2)
     assert pq.edit_label(session, 999, "x") == ("unchanged", 0)
+
+
+def test_an_explicit_save_reaches_labels_queued_later(session):
+    first, later = _queue(session)
+    pq.edit_label(session, first, "<div>Short</div>")
+    session.get(PrintQueue, later).text_override = None
+    text = pq.row_current_html(session, first)
+    assert pq.edit_label(session, first, text) == ("unchanged", 0)
+    assert pq.edit_label(session, first, text, apply_to_all=True) == ("edited", 2)
+    assert _stored(session) == {"<div>Short</div>"}
+    assert pq.edit_label(session, first, text, apply_to_all=True) == ("unchanged", 0)
 
 
 def test_an_override_from_before_the_editor_is_unchanged_too(session):
@@ -140,6 +151,11 @@ def test_the_preview_says_only_what_happened(server):
         expect(label).to_contain_text("Berchtesgaden")
         expect(note).to_have_count(0)
         assert stored() == {None}
+
+        label.evaluate("el => { el.focus(); el.innerHTML += '<div><br></div>'; el.blur(); }")
+        page.wait_for_function("""() => !document.querySelector('.pq-edit[data-qid]')
+            .innerHTML.includes('<br>')""")                  # a blank line does not print
+        expect(note).to_have_count(0)
 
         label.fill("Short")
         leave()

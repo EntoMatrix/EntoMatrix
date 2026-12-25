@@ -827,8 +827,10 @@ def install(folder: Path | None = None, *, url: str = WCVP_DWCA_URL,
     old = folder / "wcvp_dwca.zip.old"
     index, new_index = folder / "wcvp.sqlite", folder / "wcvp.sqlite.new"
 
-    if old.exists() and not target.exists():        # interrupted between the two renames
-        old.replace(target)
+    # Interrupted while replacing: the index still waits beside the installed one, which
+    # was built from the old archive. Without it, `.old` is only a leftover.
+    if old.exists() and (new_index.exists() or not target.exists()):
+        _replace_with_retry(old, target)
     for leftover in (part, old, new_index):
         leftover.unlink(missing_ok=True)
     try:
@@ -862,7 +864,8 @@ def install(folder: Path | None = None, *, url: str = WCVP_DWCA_URL,
             raise
     except BaseException:
         part.unlink(missing_ok=True)
-        new_index.unlink(missing_ok=True)
+        if not old.exists():              # else it could not be put back: the next install does
+            new_index.unlink(missing_ok=True)
         raise
 
     try:

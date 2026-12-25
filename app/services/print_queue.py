@@ -623,6 +623,16 @@ def remove_specimen(session: Session, co_id: int) -> int:
     return len(victims)
 
 
+def _identical_rows(session: Session, row: PrintQueue) -> list[PrintQueue]:
+    """The queued labels linked to this one, itself included: same type, same auto text. A
+    row without auto text is on its own (see set_override_for_identical)."""
+    target = _row_auto_identity(session, row)
+    if target is None:
+        return [row]
+    return [r for r in session.query(PrintQueue).filter_by(label_type=row.label_type)
+            if _row_auto_identity(session, r) == target]
+
+
 def set_override_for_identical(session: Session, queue_id: int, text: str | None) -> int:
     """Set a print-only override on the given row AND every other queued label
     that is identical to it (same type + same auto text — see _row_auto_identity).
@@ -647,43 +657,37 @@ def set_override_for_identical(session: Session, queue_id: int, text: str | None
         return 0
 
     value = lbl.canonical_override(text)
-    target = _row_auto_identity(session, row)
-
-    if target is None:
-        # No auto text → no group. Edit this row alone (previously: silently dropped).
-        row.text_override = value
-        row.updated_at = _utcnow()
-        session.flush()
-        return 1
-
-    n = 0
-    for r in session.query(PrintQueue).filter(PrintQueue.label_type == row.label_type).all():
-        if _row_auto_identity(session, r) == target:
-            r.text_override = value
-            r.updated_at = _utcnow()
-            n += 1
+    rows = _identical_rows(session, row)
+    for r in rows:
+        r.text_override = value
+        r.updated_at = _utcnow()
     session.flush()
-    return n
+    return len(rows)
 
 
-def edit_label(session: Session, queue_id: int, html: str | None) -> tuple[str, int]:
-    """Store what the preview's label box holds after the user left it. Returns what
+def edit_label(session: Session, queue_id: int, html: str | None, *,
+               apply_to_all: bool = False) -> tuple[str, int]:
+    """Store what a label's box or editor holds after the user left it. Returns what
     happened and to how many identical labels:
 
-    - ``unchanged``: the box reads as before; nothing is written (#148)
-    - ``emptied``: a label without an override was emptied; nothing to store, but the box
-      must be drawn again, because its original text is what prints
+    - ``unchanged``: it reads as before, or a label without an override was emptied;
+      nothing is written (#148)
     - ``cleared``: the override is gone (emptied, or edited back to the original text)
-    - ``edited``: the text is the new override"""
+    - ``edited``: the text is the new override
+
+    ``apply_to_all``: an explicit save. An identical label that reads differently, because
+    it was queued after the edit, then gets the text even if this one stays as it is."""
     row = session.get(PrintQueue, queue_id)
-    text = lbl.canonical_override(html)
-    if (row is None or row.label_type == "identifier"
-            or text == lbl.canonical_override(row_current_html(session, queue_id))):
+    if row is None or row.label_type == "identifier":
         return "unchanged", 0
+    text = lbl.canonical_override(html)
+    same = text == lbl.canonical_override(row_current_html(session, queue_id))
     if text == lbl.canonical_override(row_auto_html(session, queue_id)):
         text = None
-    if text is None and not row.text_override:
-        return "emptied", 0
+    if same or (text is None and not row.text_override):
+        if not apply_to_all or all((r.text_override or None) == text or r is row
+                                   for r in _identical_rows(session, row)):
+            return "unchanged", 0
     n = set_override_for_identical(session, queue_id, text)
     return ("edited" if text else "cleared"), n
 

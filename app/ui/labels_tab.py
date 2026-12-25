@@ -83,20 +83,22 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     _records_handle["open_specimen"](co_id)
                 main_tabs.set_value("records")
 
-            def _edit_label(qid, raw_html):
-                # The WYSIWYG box (or source field) hands back HTML, on every blur:
+            def _edit_label(qid, raw_html, apply_to_all=False):
+                # The WYSIWYG box (or the larger editor) hands back HTML, on every blur:
                 # print_queue.edit_label says whether anything changed.
                 with _sf() as session:
                     with session.begin():
-                        what, n = pq_svc.edit_label(session, qid, raw_html)
-                        original = pq_svc.row_auto_html(session, qid)
+                        what, n = pq_svc.edit_label(session, qid, raw_html,
+                                                    apply_to_all=apply_to_all)
+                        current = pq_svc.row_current_html(session, qid)
                 if what == "unchanged":
-                    return
-                if what == "emptied":
-                    # The sheet is the same as before, so setting it again draws nothing.
-                    ui.run_javascript(
-                        f"document.querySelectorAll('.pq-edit[data-qid=\"{qid}\"]')"
-                        f".forEach(el => {{ el.innerHTML = {json.dumps(original)}; }})")
+                    # Emptied, or only what never prints was added (a blank line): the box
+                    # has to show what prints. Setting the unchanged sheet draws nothing.
+                    if raw_html != current:
+                        ui.run_javascript(
+                            f"document.querySelectorAll('.pq-edit[data-qid=\"{qid}\"]')"
+                            ".forEach(el => { if (el !== document.activeElement)"
+                            f" el.innerHTML = {json.dumps(current)}; }})")
                     return
                 if what == "edited":
                     ui.notify(f"Applied edit on {n} identical label{'s' if n != 1 else ''}.",
@@ -223,7 +225,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                             else await ui.run_javascript(
                                 f"document.getElementById('{_DLG_ED}').innerHTML"))
                     dlg.close()
-                    _edit_label(qid, html)
+                    _edit_label(qid, html, apply_to_all=True)
                 save_btn.on_click(_save)
 
                 # Per-action dialog: delete on close so its timers don't leak.
