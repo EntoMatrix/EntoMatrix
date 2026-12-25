@@ -265,6 +265,11 @@ inside it), for every Tier 2 field without exception.
 | `recordedBy` | user's full name |
 | `dateIdentified` | today's full date (e.g. `"2026-10-06"`, `date_input.append_today_pin`) — the full date, not the year, so identification activity is countable per day/month; the determination label still prints only the year |
 
+**What the app filled in is marked** where that is not obvious (`filled_mark.py`): a small grey
+wand on the field's edge, its tooltip says where the value came from, and it goes once the value
+is another one. Used for what "Detect location" wrote and for Mounting's default person and
+date. Not for constants such as `pinned`, nor for a value inserted with a pin.
+
 **Exception — Mounting:** a new identification starts with `identifiedBy` (the configured
 default) and `dateIdentified` (today) already filled in; the user removes them with the ✕.
 A stored identification opens as it was saved, so a removed value stays removed.
@@ -579,9 +584,21 @@ field is visible until one is clicked; clicking the active one again closes it.
 
 | Button | Searches | A pick |
 |---|---|---|
+| Reuse last *place, date* | – (one click) | links the event of the last specimen saved in this window; hidden until there is one |
 | Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
 | Detach and copy | events | everything copied into a new, editable event; search closes |
 | Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
+
+**Reuse last replaces "Keep event" / "Keep determination"** (`_last`). Nothing is carried over
+by itself: a forgotten checkbox produced wrong records, and "Keep event" saved a second,
+identical event for every further specimen. The Identifications card has the same button: it
+fills the add row with name, qualifier, who and when, never sex, type status or remarks, which
+belong to one specimen. Today's date stays today's; an older date is copied.
+
+**The one lock: the collection** ("Digitize other Collection", `specimen_form` `_lock`). Locked =
+read-only, tinted, blue frame (`.field-locked`), and "Locked: *name*" beside Save. The lock
+vibrates when it is closed, after every save, and when the locked field is clicked. It opens on a
+mode change and with a new page, follows a renamed collection and lets go of a deleted one.
 
 "Reuse locality" rules:
 - It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place

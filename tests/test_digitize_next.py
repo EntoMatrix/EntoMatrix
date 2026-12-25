@@ -76,8 +76,20 @@ def page(layout: str):
         ui.add_head_html(css)
     digitize_tab.build_digitize_tab(
         factory, refreshers={}, mark_form_clean=lambda *_: None, bio_codes=[],
-        mode_state={'value': 'standard', 'handler': None, 'has_content': None},
+        mode_state=(mode := {'value': 'standard', 'handler': None, 'has_content': None}),
         on_open_event=lambda _: None)
+    def switch(value):
+        mode['value'] = value
+        mode['handler'](value)
+    for value in ('standard', 'visiting', 'mounting'):
+        ui.button('To ' + value, on_click=lambda v=value: switch(v))
+
+async def _place(lat, lon):
+    return {'country': 'Germany', 'country_code': 'DE', 'state': 'Bavaria', 'state_code': 'DE-BY',
+            'region': 'Oberbayern', 'county': 'Garmisch-Partenkirchen',
+            'municipality': 'Mittenwald', 'island': ''}
+from app.ui import collecting_event_form
+collecting_event_form.geocoding.lookup = _place
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -98,6 +110,8 @@ def server(tmp_path_factory):
         for name in ("Quercus", "Fagus"):
             s.add(Taxon(scientific_name=name, taxon_rank="genus", nomenclatural_code="ICN",
                         created_at=now, updated_at=now))
+        s.add(Repository(collection_code="EXM", collection_full_name="Example Museum",
+                         is_default=0, created_at=now, updated_at=now))
         s.add(CollectingEvent(locality="Reused place",
                               created_at=now, updated_at=now))
         if not s.query(BiologicalRelationship).count():
@@ -300,6 +314,7 @@ def test_a_reused_events_empty_fields_are_named(open_page):
     page.locator(".q-menu .q-item").first.click()
     expect(page.locator(".ready-note:visible")).to_contain_text(
         "Recommended: Coordinates, country, state/province, municipality, date, recorded by")
+    page.wait_for_timeout(500)                                       # the border colour fades
     assert _outline(page, "municipality") is None
 
 
@@ -345,3 +360,123 @@ def test_what_is_required_comes_first_and_alone():
 
 def test_every_recommended_field_can_be_outlined():
     assert set(_RECOMMENDED_FIELDS) == set(missing_event_fields({}, recorded_by=False))
+
+
+def _rows(server, sql, **values):
+    with server[1].connect() as c:
+        return c.execute(text(sql), values).all()
+
+
+def _choose_collection(page):
+    page.get_by_label("Collection *").click()
+    page.locator(".pf-item:visible").filter(has_text="Example Museum").first.click()
+
+
+def _locked(page):
+    return page.locator(".field-locked:visible")
+
+
+def test_reuse_last_links_the_same_event_and_refills_the_name(open_page, server):
+    page = open_page("normal")
+    last = page.locator(".reuse-last:visible")
+    expect(last).to_have_count(0)
+    page.get_by_role("button", name="To visiting").click()
+    before = _rows(server, "SELECT count(*) FROM collecting_event")[0][0]
+    _choose_collection(page)
+    page.get_by_label("catalogNumber").filter(visible=True).fill("R-1")
+    _pick_taxon(page, "Enter genus")
+    page.get_by_label("remarks", exact=True).filter(visible=True).fill("worn")
+    page.get_by_label("dateIdentified").filter(visible=True).fill("1987-06-05")
+    page.get_by_label("municipality").fill("Mittenwald")
+    page.get_by_label("eventDate", exact=True).fill("2024-06-15")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Last saved")).to_be_attached()
+
+    expect(page.get_by_label("municipality")).to_have_value("")      # nothing stays by itself
+    expect(page.get_by_label("Collection *")).to_be_visible()
+    expect(last).to_have_count(2)
+    expect(last.nth(0)).to_contain_text("Otiorhynchus")
+    expect(last.nth(1)).to_contain_text("Mittenwald, 2024-06-15")
+    last.nth(1).click()
+    expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
+    last.nth(0).click()
+    expect(last).to_have_count(0)
+    expect(page.get_by_label("dateIdentified").filter(visible=True)).to_have_value("1987-06-05")
+    expect(page.get_by_label("remarks", exact=True).filter(visible=True)).to_have_value("")
+    _choose_collection(page)
+    page.get_by_label("catalogNumber").filter(visible=True).fill("R-2")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(last).to_have_count(2)
+
+    saved = _rows(server, 'SELECT collecting_event_id FROM collection_object '
+                          'WHERE "dwc:catalogNumber" IN (\'R-1\', \'R-2\')')
+    assert len(saved) == 2 and saved[0] == saved[1]
+    assert _rows(server, "SELECT count(*) FROM collecting_event")[0][0] == before + 1
+
+
+def test_a_locked_collection_stays_until_unlocked(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    lock, bar = page.get_by_role("button", name="Lock collection"), page.get_by_role(
+        "button", name="Locked: Example Museum")
+    lock.click()
+    expect(page.get_by_text("Choose the collection first")).to_be_visible()
+    expect(_locked(page)).to_have_count(0)
+    _choose_collection(page)
+    lock.click()
+    expect(_locked(page)).to_contain_text("Example Museum")
+    expect(bar).to_be_visible()
+
+    page.evaluate("""() => { window.shakes = 0; const a = Element.prototype.animate;
+        Element.prototype.animate = function (...x) {
+            if (this.textContent === 'lock') window.shakes++; return a.apply(this, x); }; }""")
+    _locked(page).click()                                            # an attempt to change it
+    page.wait_for_function("window.shakes === 1")
+    page.get_by_label("catalogNumber").filter(visible=True).fill("L-1")
+    _pick_taxon(page, "Enter genus")
+    _button(page, "Save specimen").click()
+    page.get_by_role("button", name="Save anyway").click()
+    expect(page.get_by_text("Last saved")).to_be_attached()
+    expect(_locked(page)).to_contain_text("Example Museum")
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("")
+    page.wait_for_function("window.shakes === 2")                    # reminds after the save
+
+    # Renamed elsewhere: follow it, or the next save would create the old name again.
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET collection_full_name = 'Example Museum Vienna' "
+                       "WHERE collection_full_name = 'Example Museum'"))
+    expect(_locked(page)).to_contain_text("Example Museum Vienna")
+    with server[1].begin() as c:
+        c.execute(text("UPDATE repository SET collection_full_name = 'Example Museum' "
+                       "WHERE collection_full_name = 'Example Museum Vienna'"))
+    expect(_locked(page)).not_to_contain_text("Vienna")
+
+    page.get_by_role("button", name="To standard").click()           # another mode: let go
+    expect(bar).to_be_hidden()
+    page.get_by_role("button", name="To visiting").click()
+    expect(_locked(page)).to_have_count(0)
+    expect(page.get_by_label("Collection *")).to_be_visible()
+
+
+def test_looked_up_fields_are_marked_until_changed(open_page):
+    page = open_page("normal")
+    marks = page.locator(".filled-mark:visible")
+    page.get_by_label("latitude").fill("47.442")
+    page.get_by_label("longitude").fill("11.261")
+    page.get_by_role("button", name="Detect location").click()
+    expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
+    expect(marks).to_have_count(5)                                   # no island: nothing filled
+    page.get_by_label("municipality").fill("Krün")
+    expect(marks).to_have_count(4)
+
+
+def test_mounting_marks_the_default_person_and_date(open_page):
+    page = open_page("normal")
+    page.get_by_role("button", name="To mounting").click()
+    page.get_by_role("button", name="Set identification").first.click()
+    marks = page.locator(".filled-mark:visible")
+    expect(marks).to_have_count(1)                                   # no default person set here
+    page.get_by_label("dateIdentified").filter(visible=True).fill("2020")
+    expect(marks).to_have_count(0)

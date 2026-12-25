@@ -32,6 +32,7 @@ from nicegui import ui
 
 import app.services.identifiers as id_svc
 import app.services.repositories as repo_svc
+from app.models import Repository
 from app.services.vocabularies import preparation_vocab, disposition_vocab
 from app.ui.card_heading import card_heading
 from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
@@ -169,8 +170,16 @@ def build_specimen_form(
                 # Identity up top: which collection holds it (picked from the vocabulary,
                 # or added by name), and its catalog number there — if it has one.
                 with field_grid("ce-g32"):
-                    repo_field = build_repository_field(
-                        session_factory, "Collection *", exclude_default=True)
+                    with ui.row().classes("w-full items-center no-wrap gap-1"):
+                        with ui.element("div").classes("flex-1 min-w-0") as repo_box:
+                            repo_field = build_repository_field(
+                                session_factory, "Collection *", exclude_default=True)
+                        lock_btn = ui.button(icon="lock_open", on_click=lambda: _toggle_lock()) \
+                            .props("flat dense round")
+                        with lock_btn:
+                            lock_tip = ui.tooltip("")
+                    # A chosen value is not an input, so a click is the attempt to change it.
+                    repo_box.on("click", lambda: _lock["on"] and _shake_lock())
                     cat_num = (
                         text_field("catalogNumber", placeholder="leave empty if it has none")
                         .tooltip("The number this specimen carries in that collection. "
@@ -337,6 +346,70 @@ def build_specimen_form(
             _last_codes = codes
             cat_num.set_options({c: c for c in codes})
 
+    # ── Lock: the collection stays for the next specimen (visiting only) ──────
+    # "id" is the locked collection's row (None while it is still a new name): a rename or
+    # deletion elsewhere must not make the next save create the old name again.
+    _lock: dict = {"on": False, "id": None}
+
+    def _shake_lock() -> None:
+        ui.run_javascript(f"""setTimeout(() => {{
+            const icon = getElement({lock_btn.id})?.$el.querySelector('.q-icon');
+            if (!icon || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            icon.animate([0, -13, 13, -13, 13, -8, 0].map((r, i) => ({{
+                transform: `translateX(${{Math.sign(r) * (i < 5 ? 3 : 1)}}px) rotate(${{r}}deg)`}})),
+                700);
+        }}, 100)""")
+
+    def _set_lock(on: bool) -> None:
+        _lock["on"], _lock["id"] = on, None
+        repo_field["set_readonly"](on)
+        lock_btn.props(f"icon={'lock' if on else 'lock_open'} "
+                       f'aria-label="{"Unlock" if on else "Lock"} collection"')
+        lock_tip.set_text("Locked: this collection stays for the next specimens. Click to unlock."
+                          if on else "Keep this collection for the next specimens")
+        repo_box.classes(add="field-locked") if on else repo_box.classes(remove="field-locked")
+
+    def _toggle_lock() -> None:
+        if not _lock["on"] and not repo_field["get_value"]():
+            ui.notify("Choose the collection first, then lock it.", type="warning")
+            return
+        _set_lock(not _lock["on"])
+        sync_lock()
+        if _lock["on"]:
+            _shake_lock()
+
+    def sync_lock() -> None:
+        """Follow the locked collection when it was renamed; let go of a deleted one."""
+        if not _lock["on"]:
+            return
+        name = repo_field["get_value"]()
+        with session_factory() as s:
+            if _lock["id"] is None:
+                _lock["id"] = repo_svc.id_by_name(s, name)
+                return
+            repo = s.get(Repository, _lock["id"])
+            now = repo.collection_full_name if repo else None
+        if now == name:
+            return
+        locked_id = _lock["id"]
+        _set_lock(False)
+        repo_field["refresh"]()
+        repo_field["set_value"](now)
+        if now:
+            _set_lock(True)
+            _lock["id"] = locked_id
+        else:
+            ui.notify(f"The locked collection “{name}” no longer exists. Choose another one.",
+                      type="warning")
+
+    if is_visiting:
+        _set_lock(False)
+        ui.timer(2.0, sync_lock)
+
+    def locked_collection() -> str | None:
+        """The name of the locked collection, None when nothing is locked."""
+        return repo_field["get_value"]() if _lock["on"] else None
+
     def has_content() -> bool:
         """True if the user has entered uncommitted data in this card.
 
@@ -361,7 +434,8 @@ def build_specimen_form(
                 return True
         except (TypeError, ValueError):
             pass
-        if is_visiting and (repo_field["get_value"]() or "").strip():
+        # A locked collection is carried over, not entered for this specimen.
+        if is_visiting and not _lock["on"] and (repo_field["get_value"]() or "").strip():
             return True
         if conf_chk.value:
             return True
@@ -370,7 +444,7 @@ def build_specimen_form(
     def reset() -> None:
         if cat_num is not None:
             cat_num.value = "" if is_visiting else None
-        if is_visiting:
+        if is_visiting and not _lock["on"]:
             repo_field["set_value"](None)
         count_in.value  = NEW_SPECIMEN_DEFAULTS["individual_count"]
         with session_factory() as _s:
@@ -396,6 +470,10 @@ def build_specimen_form(
         "coll_code_disp": coll_code_disp,
         "repo_field":     repo_field,
         "commit_repository": commit_repository,
+        "locked_collection": locked_collection,
+        "sync_lock":      sync_lock,
+        "shake_lock":     _shake_lock,
+        "unlock":         lambda: _set_lock(False),
         "rem_in":         rem_in,
         "othercat_in":    othercat_in,
         "conf_chk":       conf_chk,

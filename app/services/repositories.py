@@ -146,6 +146,12 @@ def delete_repository(session: Session, repo_id: int) -> None:
     session.flush()
 
 
+def id_by_name(session: Session, name: str | None) -> int | None:
+    """The id of the collection with exactly this name, None if there is none."""
+    return session.query(Repository.id).filter(
+        Repository.collection_full_name == name).scalar()
+
+
 def get_or_create_by_name(session: Session, name: str) -> Repository:
     """The collection named ``name``, creating a name-only row if there is none.
 

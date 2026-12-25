@@ -45,6 +45,11 @@ CSS = """<style>
     .ce-g5, .ce-g221 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ce-g241 { grid-template-columns: minmax(0, 1fr); }
 }
+/* A value that stays for the next record (Digitize: the locked collection). */
+.field-locked .q-field__control, .field-locked .pf-selected-display {
+    background: color-mix(in srgb, var(--tp-secondary) 20%, var(--tp-base-foreground)) !important;
+    box-shadow: 0 0 0 2px var(--tp-secondary);
+}
 .boxed-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
 .boxed-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
 </style>"""

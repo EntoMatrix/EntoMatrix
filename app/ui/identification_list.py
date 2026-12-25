@@ -47,6 +47,7 @@ from app.services.taxa import (
     split_scientific_name_authorship,
 )
 from app.ui.taxon_search import build_taxon_search, _local_item_html
+from app.ui.filled_mark import filled_field
 from app.ui.date_input import AUTO_CHANGED_CSS, attach_date_validation, append_today_pin
 from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
@@ -63,12 +64,14 @@ def build_identification_fields(
     initial: dict | None = None,
     with_verbatim: bool = True,
     today_pin_always: bool = False,
+    filled_in: bool = False,
     **taxon_search,
 ) -> dict:
     """The fields of ONE identification: Name, Identified by, Sex and type, remarks.
 
     The single definition for adding one, editing one, and the Mounting dialog.
     ``initial`` uses the keys of the returned dict (taxon: ``taxon_id`` / ``taxon_label``);
+    ``filled_in``: identified_by and date in ``initial`` are defaults, so they are marked.
     ``taxon_search`` goes to build_taxon_search. ``last_row`` is the row holding the
     remarks, for the caller's button.
     """
@@ -102,13 +105,17 @@ def build_identification_fields(
                 "the taxon chosen above (for search, grouping & export); this only sets the "
                 "frozen verbatim identification. Leave blank to use the composed name.")
     with by_body:
-        fields["identified_by"] = build_person_field(
-            session_factory, "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
-            default_fn=default_idby, initial_value=init.get("identified_by"))
-        fields["date"] = text_field("dateIdentified", value=init.get("date") or "",
-                                    placeholder="YYYY-MM-DD")
-        append_today_pin(fields["date"], visible_when_empty=not today_pin_always)
-        attach_date_validation(fields["date"], no_future=True)
+        who, when = init.get("identified_by"), init.get("date")
+        with filled_field("Filled in: your default person", filled_in and who,
+                          lambda: fields["identified_by"]["get_value"]()):
+            fields["identified_by"] = build_person_field(
+                session_factory, "identifiedBy", used_in=USED_AS_IDENTIFIED_BY,
+                default_fn=default_idby, initial_value=who)
+        with filled_field("Filled in: today", filled_in and when, lambda: fields["date"].value):
+            fields["date"] = text_field("dateIdentified", value=when or "",
+                                        placeholder="YYYY-MM-DD").classes("w-full")
+            append_today_pin(fields["date"], visible_when_empty=not today_pin_always)
+            attach_date_validation(fields["date"], no_future=True)
     with sex_body:
         fields["sex"] = ui.select(_SEX_OPTIONS, label="sex", value=init.get("sex") or None) \
             .props("outlined dense")
@@ -712,6 +719,24 @@ def build_identification_list(
             or bool(add_sex.value) or bool(add_type["get_value"]()) \
             or bool(add_qual["get_value"]()) or bool(add_rem.value) or bool(add_verbatim.value)
 
+    def _state_enter(det: dict) -> bool:
+        """Fill the add row from another specimen's identification `det` (a get_dets row):
+        name, qualifier, who and when. Not sex, type status or remarks: those belong to the
+        one specimen. Left in the add row, so they can be entered before it is added."""
+        with session_factory() as s:
+            taxon = s.get(Taxon, det["taxon_id"])
+            if taxon is None:
+                return False
+            html, composed = render_full_name_of(taxon), compose_full_name(s, taxon)
+        _clear_entry()
+        add_taxon_state["choose"](det["taxon_id"], html, composed)
+        add_idby_state["set_value"](det.get("identified_by"))
+        add_dtid.value = det.get("date_identified") or ""
+        add_qual["set_value"](det.get("identification_qualifier"))
+        verbatim = det.get("verbatim_identification") or ""
+        add_verbatim.value = verbatim if verbatim != composed else ""
+        return True
+
     def _state_half_entered() -> bool:
         """The add row holds something but no taxon. The user and today, as the pins put
         them in, do not count: they are defaults, not information about a specimen."""
@@ -805,6 +830,7 @@ def build_identification_list(
         "half_entered": _state_half_entered,
         "importing": _state_importing,
         "clear_entry": _clear_entry,
+        "enter": _state_enter,
         "add_pending": _do_add,
         "has_changes": _state_has_changes,
         "commit": _state_commit,

@@ -37,6 +37,7 @@ from app.services.vocabularies import (
     administrative_region_vocab, country_vocab, county_vocab, habitat_vocab,
     island_vocab, sampling_protocol_vocab, state_province_vocab,
 )
+from app.ui.filled_mark import filled_mark
 from app.ui.form_section import form_section, text_field
 from app.ui.map_picker import build_map_picker
 from app.services.persons import USED_AS_RECORDED_BY
@@ -150,7 +151,20 @@ def build_collecting_event_form(
     _st = {"populating": False, "editable": True, "ro_reason": "", "looking_up": False,
            "filled": 0}
 
+    # Fields filled in by "Detect location": (field, its wand). The wand shows while the field
+    # still holds what the lookup wrote.
+    _wands: list = []
+    _looked_up: dict = {}
+
+    def _add_wand(field) -> None:
+        _wands.append((field, filled_mark("Filled in from the coordinates (Detect location)")))
+
+    def _show_wands() -> None:
+        for field, wand in _wands:
+            wand.set_visibility(bool(field.value) and field.value == _looked_up.get(id(field)))
+
     def _fire_edit():
+        _show_wands()
         if not _st["populating"] and on_field_edit:
             on_field_edit()
 
@@ -184,7 +198,7 @@ def build_collecting_event_form(
         person field) rather than a bare text input — these levels are FK-backed vocabs and
         should look like it. The warning menu / ✓ / spinner stay as siblings in the row.
         """
-        with ui.row().classes("col-span-1 items-center gap-0 w-full"):
+        with ui.row().classes("col-span-1 items-center gap-0 w-full filled-wrap"):
             if vocab is not None:
                 inp = _VocabInput(build_vocab_field(
                     session_factory, vocab, label,
@@ -209,6 +223,7 @@ def build_collecting_event_form(
                 .classes("hidden")
             )
             spinner = ui.spinner(size="xs").props("color=primary").classes("hidden")
+            _add_wand(inp)
         return inp, btn, tip, items_col, ok_icon, spinner
 
     def _spin(spinners, on: bool) -> None:
@@ -319,6 +334,8 @@ def build_collecting_event_form(
             muni_in.value = f.get("municipality", "")
             island_in.value = f.get("island", "")
             _st["populating"] = False
+            _looked_up.clear()
+            _looked_up.update((id(field), field.value) for field, _ in _wands)
             _fire_edit()
 
         # Blank first, so the previous point's values can neither sit there during the lookup
@@ -502,11 +519,12 @@ def build_collecting_event_form(
         # administrative region (Regierungsbezirk tier) — a controlled vocab too, but no DwC
         # term. Filled from the enclosing admin_level-5 boundary when Nominatim names one and that
         # L5 is not itself the ISO state. Resolved name→id in the events service.
-        with ui.row().classes("col-span-1 items-center gap-0 w-full"):
+        with ui.row().classes("col-span-1 items-center gap-0 w-full filled-wrap"):
             region_in = _VocabInput(build_vocab_field(
                 session_factory, administrative_region_vocab, "admin. region",
                 on_change=_fire_edit, classes="flex-1 min-w-0"))
             _region_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
+            _add_wand(region_in)
         county_in, _county_warn, _county_tip, _county_items, _county_ok, _county_sp = _geocode_input(
             "county", on_change=lambda _=None: _level_changed("county", county_in.value), vocab=county_vocab)
         muni_in, _muni_warn, _muni_tip, _muni_items, _muni_ok, _muni_sp = _geocode_input(
@@ -516,11 +534,12 @@ def build_collecting_event_form(
     with place_body, ui.element("div").classes("ce-grid ce-g221"):
         locality_in = text_field("locality", on_change=_fire_edit)
         verblocal_in = text_field("verbatimLocality", on_change=_fire_edit)
-        with ui.row().classes("items-center gap-0 w-full"):
+        with ui.row().classes("items-center gap-0 w-full filled-wrap"):
             island_in = _VocabInput(build_vocab_field(
                 session_factory, island_vocab, "island",
                 on_change=_fire_edit, classes="flex-1 min-w-0"))
             _island_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
+            _add_wand(island_in)
 
     _geocode_spinners = [_cntry_sp, _state_sp, _region_sp, _county_sp, _muni_sp, _island_sp]
 
@@ -634,6 +653,8 @@ def build_collecting_event_form(
 
     def _reset() -> None:
         _st["filled"] += 1
+        _looked_up.clear()
+        _show_wands()
         for w in _event_widgets.values():
             w.value = ""
         conf_chk.value = False
@@ -646,6 +667,8 @@ def build_collecting_event_form(
         def _s(v):
             return "" if v is None else str(v)
         _st["filled"] += 1
+        _looked_up.clear()
+        _show_wands()
         _st["populating"] = True
         for name, w in _event_widgets.items():
             w.value = _s(snapshot.get(name))
@@ -667,6 +690,8 @@ def build_collecting_event_form(
         leave every other field as it is. `confidential` can only SET the flag: the place of
         a confidential event must not reach the export through a new, unmarked event."""
         _st["filled"] += 1
+        _looked_up.clear()
+        _show_wands()
         _st["populating"] = True
         for name in PLACE_FIELDS:
             if name in _event_widgets:

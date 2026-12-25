@@ -115,6 +115,7 @@ def build_mounting_session_section(
                     session_factory, default_idby=_default_idby, with_verbatim=False,
                     sources=("local", "taxonworks", "datasets"),
                     placeholder="Enter genus or species name…", autofocus=True,
+                    filled_in=not rows[row_idx].get("det"),
                     initial={
                         "taxon_id": prefill.get("taxon_id"),
                         "taxon_label": prefill.get("taxon_label"),
