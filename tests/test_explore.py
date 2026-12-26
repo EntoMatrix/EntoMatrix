@@ -680,3 +680,20 @@ def test_explore_row_html_matches_explore(session):
     r = ex.specimen_rows_by_id(session, [co.id])[co.id]
     html = rs.explore_row_html(r)
     assert "A1" in html and "Watzmann" in html
+
+
+def test_each_view_shows_its_own_number():
+    from app.ui.explore import count_text
+    c = {"specimens": 4, "species_group": 2, "events": 1, "georeferenced": 3, "georeferenced_events": 1}
+    assert count_text("taxa", c) == "2 species-group names"
+    assert count_text("specimens", c) == count_text("dashboard", c) == "4 specimens"
+    assert count_text("events", c) == "1 event"
+    assert count_text("map", c) == "3 specimens and 1 event georeferenced"
+
+
+def test_only_events_with_coordinates_are_georeferenced(session):
+    _fixture(session)
+    rows = ex.query_specimens(session, None)
+    there = {r.event_id for r in rows if r.lat is not None and r.lon is not None}
+    c = ex.counts(session)
+    assert c["georeferenced_events"] == len(there) <= c["events"]

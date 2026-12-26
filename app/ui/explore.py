@@ -311,6 +311,20 @@ def _carry(accum: list[tuple[int, int]], years: list[int]) -> list[int]:
     return out
 
 
+def count_text(view: str, c: dict) -> str:
+    """The number(s) that belong to the open view, not all there are."""
+    def n(key: str, one: str) -> str:        # singular for 0 or 1
+        return f"{c[key]} {one}{'s' * (c[key] > 1)}"
+
+    if view == "taxa":
+        return n("species_group", "species-group name")
+    if view == "events":
+        return n("events", "event")
+    if view == "map":
+        return f"{n('georeferenced', 'specimen')} and {n('georeferenced_events', 'event')} georeferenced"
+    return n("specimens", "specimen")
+
+
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         refreshers: dict | None = None) -> dict:
     ui.add_head_html(_CSS)
@@ -961,14 +975,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             count_lbl.set_text("Comparing — " + "  ·  ".join(parts))
         else:
             c = _with(lambda s: ex_svc.counts(s, flt, id_scope=state["id_scope"]))
-            def _n(n, one, many):        # singular for 0 or 1, plural for ≥2
-                return f"{n} {one if n <= 1 else many}"
-            count_lbl.set_text(
-                f"{_n(c['specimens'], 'specimen', 'specimens')}"
-                f" · {_n(c['species_group'], 'species-group name', 'species-group names')}"
-                f" · {_n(c['events'], 'event', 'events')}"
-                f" · {c['georeferenced']} {'specimen' if c['georeferenced'] <= 1 else 'specimens'}"
-                " georeferenced")
+            count_lbl.set_text(count_text(state["view"], c))
         results.clear()
         with results:
             if state["view"] == "taxa":
@@ -985,10 +992,13 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     _view_btns = {"taxa": taxa_btn, "specimens": specimens_btn,
                   "events": events_btn, "map": map_btn, "dashboard": dashboard_btn}
 
-    def _set_view(v):
+    def _open_view(v):
         state["view"] = v
         for name, btn in _view_btns.items():
-            btn.props(f'{"" if name == v else "flat"}')
+            btn.props(remove="flat") if name == v else btn.props("flat")
+
+    def _set_view(v):
+        _open_view(v)
         _refresh()
 
     taxa_btn.on_click(lambda: _set_view("taxa"))
@@ -1028,9 +1038,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         `_set_view`, which would refresh once against the about-to-be-replaced old
         groups) and lets `_load_search`'s own refresh do the one real query.
         """
-        state["view"] = "specimens"
-        for name, btn in _view_btns.items():
-            btn.props(f'{"" if name == "specimens" else "flat"}')
+        _open_view("specimens")
         _load_search(groups)
 
     def _apply_favorite(fav_id):

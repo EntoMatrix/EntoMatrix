@@ -849,7 +849,8 @@ def counts(session: Session, filters: list[dict] | None = None,
     """Headline counts for the current filter set.
 
     ``species_group`` = distinct species/subspecies determinations (genus/subgenus-level
-    determinations are excluded); ``georeferenced`` = specimens carrying coordinates."""
+    determinations are excluded); ``georeferenced`` = specimens carrying coordinates,
+    ``georeferenced_events`` = their events."""
     rows = query_specimens(session, filters, combine=combine, id_scope=id_scope)
     return {
         "specimens": len(rows),
@@ -858,6 +859,8 @@ def counts(session: Session, filters: list[dict] | None = None,
             if r.taxon_id and (r.taxon_rank or "").lower() in _SPECIES_GROUP_RANKS}),
         "events": len({r.event_id for r in rows if r.event_id}),
         "georeferenced": sum(1 for r in rows if r.lat is not None and r.lon is not None),
+        "georeferenced_events": len({r.event_id for r in rows if r.event_id
+                                     and r.lat is not None and r.lon is not None}),
     }
 
 
