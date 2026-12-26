@@ -674,6 +674,9 @@ Collections). Choosing a collection in "Digitize other Collection" puts its pref
 catalogNumber, with the cursor behind it; it can be edited there (legacy numbers). **The prefix
 alone is no number** and saves as NULL. Another collection replaces the prefix only while
 nothing was typed. Changing it in the vocabulary never touches a record.
+The browser fills the prefix in itself, from the row that is picked, and tells the server before the pick; the
+server then writes nothing. A write from the server would replace the digits typed meanwhile (#187), so nothing
+in that path may call `update()` on the number field either.
 
 **"+1": previous number + 1** (`specimen_form` `_number`, `specimens.next_catalog_number`). Offered
 only for a collection set to *incremental* (`repository.catalog_number_incremental`, off by

@@ -73,6 +73,12 @@ def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bo
     return (row[0] or "", bool(row[1])) if row else ("", False)
 
 
+def catalog_number_prefixes(session: Session) -> dict[str, str]:
+    """Collection name → its prefix, for the collections that have one."""
+    return {name: prefix for name, prefix in session.query(
+        Repository.collection_full_name, Repository.catalog_number_prefix) if prefix}
+
+
 def create_repository(
     session: Session,
     *,

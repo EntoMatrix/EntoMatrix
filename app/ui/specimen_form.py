@@ -209,7 +209,8 @@ def build_specimen_form(
                     # happen after the focus event, hence the delay. A key that comes first
                     # settles it, or a late move would undo a Ctrl+A.
                     _to_end = """const i = e.target, end = () => {
-                        if (i.dataset.prefix && i.value === i.dataset.prefix)
+                        const prefix = i.closest('.count-in').dataset.prefix;
+                        if (prefix && i.value === prefix)
                             i.setSelectionRange(i.value.length, i.value.length); };"""
                     cat_num.on("focus", js_handler="e => {" + _to_end + """ i.waiting = true;
                         setTimeout(() => { if (i.waiting) end(); i.waiting = false; }); }""")
@@ -217,6 +218,18 @@ def build_specimen_form(
                         if ((i.waiting || i.selectionEnd === 0) && e.key.length === 1
                             && !e.ctrlKey && !e.metaKey) end();
                         i.waiting = false; }""")
+                    # The browser fills the prefix in the moment a collection is picked, and
+                    # says so before it reports the pick: then the server finds it there and
+                    # sends nothing, which would replace what was typed meanwhile (#187).
+                    cat_num.on("prefill", lambda e: _number.update(filled=e.args))
+                    repo_box.on("click.capture", js_handler=f"""e => {{
+                        const prefix = e.target.closest('.pf-item')?.dataset.numberPrefix;
+                        const box = getHtmlElement({num_box.id}), field = getElement({cat_num.id});
+                        if (!prefix || !['', box.dataset.prefix || ''].includes(field.inputValue || '')) return;
+                        box.dataset.prefix = prefix;
+                        field.$emit('update:value', prefix);
+                        field.$emit('prefill', prefix);
+                        field.inputValue = prefix; }}""")
             with field_grid("ce-g212" if is_standard else "ce-g14"):
                 if is_standard:
                     _last_codes = list(_reserved_opts())
@@ -418,8 +431,9 @@ def build_specimen_form(
             _set_count(False)
         if untouched:
             _fill_number()
-        cat_num._props["data-prefix"] = _number["prefix"]
-        cat_num.update()
+        # Not on cat_num: updating that sends its value along, over what is being typed.
+        num_box._props["data-prefix"] = _number["prefix"]
+        num_box.update()
         lock_btn.set_visibility(bool(name))
         count_btn.set_visibility(_number["incremental"])     # the collection's own setting
 
