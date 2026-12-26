@@ -31,22 +31,29 @@ HEAD_HTML = """<script>
     return (qs.classList.contains('exact-first') && typed &&
             vis.find(function(it){ return (it.textContent.trim().toLowerCase() + ' ').startsWith(typed + ' '); })) || vis[0];
   }
-  // Highlight the first filtered option as the user types, so it is visibly the
-  // one Enter will take (Quasar leaves nothing highlighted until ArrowDown).
+  // Highlight the row Enter will take, so it is seen (Quasar leaves nothing highlighted until
+  // ArrowDown). The list may be drawn, or drawn again, later than this: looked at for a second.
+  var arrowed = false, typed = 0;
+  function mark(qs){
+    var m = openMenu(); if (!m) return;
+    var vis = visibleItems(m); if (!vis.length) return;
+    var on = vis.filter(function(it){ return it.classList.contains(FOCUS_CLS); });
+    var row = best(qs, vis);
+    if (qs.classList.contains('exact-first') ? arrowed || (on.length === 1 && on[0] === row) : on.length) return;
+    on.forEach(function(it){ it.classList.remove(FOCUS_CLS); });
+    row.classList.add(FOCUS_CLS);
+    if (row !== vis[0]) row.scrollIntoView({block: 'nearest'});
+  }
   document.addEventListener('input', function(e){
     var qs = e.target && e.target.closest && e.target.closest('.q-select--with-input');
     if (!qs) return;
-    setTimeout(function(){
-      var m = openMenu(); if (!m) return;
-      var vis = visibleItems(m); if (!vis.length) return;
-      if (qs.classList.contains('exact-first'))
-        vis.forEach(function(it){ it.classList.remove(FOCUS_CLS); });
-      if (!vis.some(function(it){return it.classList.contains(FOCUS_CLS);})) {
-        var row = best(qs, vis);
-        row.classList.add(FOCUS_CLS);
-        if (row !== vis[0]) row.scrollIntoView({block: 'nearest'});
-      }
-    }, 60);
+    arrowed = false;
+    var mine = ++typed;
+    [60, 150, 300, 600, 1000].forEach(function(ms){
+      setTimeout(function(){ if (mine === typed && qs.contains(document.activeElement)) mark(qs); }, ms); });
+  }, true);
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') arrowed = true;
   }, true);
   // Enter: take the highlighted option (else the first visible), then advance
   // focus to the next field — the same "type → Enter → next" flow as the
@@ -58,7 +65,7 @@ HEAD_HTML = """<script>
     if (!qs) return;
     var m = openMenu(); if (!m) return;
     var vis = visibleItems(m); if (!vis.length) return;
-    var target = vis.find(function(it){return it.classList.contains(FOCUS_CLS);}) || best(qs, vis);
+    var target = (!qs.classList.contains('exact-first') || arrowed) && vis.find(function(it){return it.classList.contains(FOCUS_CLS);}) || best(qs, vis);
     e.preventDefault(); e.stopPropagation();
     target.click();
     setTimeout(function(){

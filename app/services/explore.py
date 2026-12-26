@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, and_, or_, not_, false, true, exists
+from sqlalchemy import func, and_, or_, not_, false, true, exists, select
 from sqlalchemy.orm import Session, joinedload, aliased
 
 from app.services.type_status import type_status_text, typed_determinations
@@ -33,7 +34,7 @@ from app.services.taxa import (
     expand_taxon_scope, synonym_group_ids,
 )
 from app.services.events import collected_by
-from app.services.taxonomy import top_key
+from app.services.taxonomy import order_key, top_key
 from app.services.label_text import format_locality_label, format_place
 from app.services.biological import association_host as _assoc_host
 
@@ -418,7 +419,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             # here. Never offered by `search_facets`; only ever constructed in code.
             return CollectionObject.catalog_number.in_(key)
         if kind == "co_ids":                       # the same, by id; code only (Permits)
-            return CollectionObject.id.in_(key)
+            return CollectionObject.id.in_(_id_list(key))
         if kind == "disposition":
             col = CollectionObject.disposition_id
             # exclude also keeps specimens with NO disposition (they aren't "loaned" either).
@@ -502,7 +503,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "catalog_numbers":
             return CollectionObject.catalog_number.notin_(key)
         if kind == "co_ids":
-            return CollectionObject.id.notin_(key)
+            return CollectionObject.id.notin_(_id_list(key))
         if kind == "disposition":
             return CollectionObject.disposition_id.is_distinct_from(int(key))
         if kind == "date":
@@ -690,6 +691,11 @@ class ChecklistGroup:
     species: list[ChecklistSpecies] = field(default_factory=list)
 
 
+def _id_list(ids):
+    """Ids as one SQL value: "show 40000" must not meet SQLite's limit of variables."""
+    return select(func.json_each(json.dumps([int(i) for i in ids])).table_valued("value").c.value)
+
+
 def _ancestor_chain(t: Taxon, idx: dict[int, Taxon]) -> list[Taxon]:
     """[root … t] following parent links (excludes kingdom scaffolding)."""
     chain, cur = [], t
@@ -739,8 +745,7 @@ def checklist(session: Session, filters: list[dict] | None = None,
         chain = _ancestor_chain(t, idx)
         # Drawer order: each ancestor sorts by its manual sort_order first (the
         # arranged taxonomic sequence at family-and-above), then alphabetically.
-        names = [(c.sort_order if c.sort_order is not None else 10 ** 9,
-                  c.scientific_name or "") for c in chain]
+        names = [order_key(c) for c in chain]
         if chain:
             above = idx.get(chain[0].parent_name_usage_id)
             names.insert(0, top_key(chain[0], above if above and above.taxon_rank == "kingdom" else None))

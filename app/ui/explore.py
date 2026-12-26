@@ -1039,6 +1039,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         groups) and lets `_load_search`'s own refresh do the one real query.
         """
         _open_view("specimens")
+        state["id_scope"] = {"current"}      # what the sender counted by
         _load_search(groups)
 
     def _apply_favorite(fav_id):

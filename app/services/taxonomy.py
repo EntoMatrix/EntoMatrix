@@ -24,7 +24,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Taxon, TaxonDetermination
-from app.services.taxa import TAXON_RANKS, format_scientific_name, rank_key, rank_order
+from app.services.taxa import (
+    TAXON_RANKS, expand_taxon_scope, format_scientific_name, rank_key, rank_order, taxon_links,
+)
 from app.services.taxonworks import is_configured, taxonpages_url
 
 # Ranks the user may manually re-order (the collection's taxonomic sequence):
@@ -39,8 +41,9 @@ _NO_ORDER = 10 ** 9   # sort key for an unset sort_order → after the arranged 
 
 def order_key(t: Taxon):
     """Sibling display key: manual sort_order first (the arranged taxonomic
-    sequence), then alphabetical. Unset sort_order ⇒ pure alphabetical."""
-    return (t.sort_order if t.sort_order is not None else _NO_ORDER,
+    sequence), then alphabetical. Unset sort_order ⇒ pure alphabetical. The code goes before
+    both, because `move_taxa` numbers the siblings of each code by themselves."""
+    return (t.nomenclatural_code or "", t.sort_order if t.sort_order is not None else _NO_ORDER,
             t.scientific_name or "")
 
 
@@ -243,19 +246,32 @@ def build_taxonomy_tree(
 
 def specimens_facet(session: Session, node_id: str) -> dict | None:
     """Explore's filter for the specimens a node of the tree counts; None = the name is gone.
-    Explore finds a taxon with all its synonyms, but a synonym's own row counts only what is
-    identified under that very name: those are named one by one."""
+    Explore finds a taxon with all its synonyms, and the valid names of the synonyms below it. The
+    tree counts a specimen only under its valid name, and in a synonym's own row only what is
+    identified under that very name. Where the two differ, the specimens are named one by one."""
     kind, _, taxon_id = node_id.rpartition("-")
     taxon = session.get(Taxon, int(taxon_id))
     if taxon is None:
         return None
     label = format_scientific_name(taxon)
+    tag, counted = "Identified as", {taxon.id}
+    links = taxon_links(session)
+    used: dict[int, list[int]] = defaultdict(list)
+    for name, co_id in session.query(TaxonDetermination.taxon_id, TaxonDetermination.collection_object_id).filter(
+            TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None)):
+        used[name].append(co_id)
     if kind != "syn":
-        return {"kind": "taxon", "key": taxon.id, "label": label, "tag": (taxon.taxon_rank or "taxon").capitalize()}
-    ids = session.query(TaxonDetermination.collection_object_id).filter(
-        TaxonDetermination.taxon_id == taxon.id, TaxonDetermination.is_current == 1,
-        TaxonDetermination.collection_object_id.isnot(None))
-    return {"kind": "co_ids", "key": tuple(sorted(i for (i,) in ids)), "label": label, "tag": "Identified as"}
+        tag = (taxon.taxon_rank or "taxon").capitalize()
+        children, accepted_of, syn_map = links
+        stack = [taxon.id]
+        while stack:
+            here = stack.pop()
+            counted |= {here, *syn_map.get(here, ())}
+            stack.extend(c for c in children.get(here, ()) if not accepted_of.get(c))
+        if not any(used.get(i) for i in expand_taxon_scope(taxon.id, *links) - counted):
+            return {"kind": "taxon", "key": taxon.id, "label": label, "tag": tag}
+    ids = {co_id for i in counted for co_id in used.get(i, ())}
+    return {"kind": "co_ids", "key": tuple(sorted(ids)), "label": label, "tag": tag}
 
 
 def _build_node(

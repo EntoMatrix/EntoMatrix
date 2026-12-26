@@ -208,3 +208,48 @@ def test_explore_keeps_the_kingdoms_apart_too(session):
     session.flush()
     assert [sp.label for g in explore.checklist(session) for sp in g.species] == \
         ["Zzmyces", "Aamyces", "Zzphyta", "Aaphyta"]
+
+
+def test_codes_under_one_parent_do_not_push_each_other(session):
+    parent = _t(session, "Mixta", "kingdom")
+    a, b, c = (_t(session, n, "phylum", parent) for n in ("Aaphyta", "Bbozoa", "Ccphyta"))
+    a.nomenclatural_code = c.nomenclatural_code = "ICN"
+    session.flush()
+    names = lambda: [r["name"] for r in tax.build_taxonomy_tree(session) if r["name"] in ("Aaphyta", "Bbozoa", "Ccphyta")]  # noqa: E731
+    assert names() == ["Aaphyta", "Ccphyta", "Bbozoa"]
+    assert tax.move_taxa(session, [c.id], -1) and names() == ["Ccphyta", "Aaphyta", "Bbozoa"]
+    assert b.sort_order is None
+
+
+def test_the_count_and_what_it_opens_agree(session):
+    from app.models import CollectionObject, TaxonDetermination
+    from app.services import explore
+    from tests.helpers import ensure_repo
+    repo = ensure_repo(session, "Doe")
+    family = _t(session, "Curculionidae", "family")
+    here, there = _t(session, "Curculio", "genus", family), _t(session, "Otiorhynchus", "genus", family)
+    own, valid = _t(session, "Curculio nucum", "species", here), _t(session, "Otiorhynchus armadillo", "species", there)
+    old = _t(session, "Curculio armadillo", "species", here)
+    old.accepted_name_usage_id = valid.id
+    for i, t in enumerate((own, old, old, valid)):
+        co = CollectionObject(catalog_number=f"C-{i}", repository_id=repo, individual_count=1,
+                              created_at=_utcnow(), updated_at=_utcnow())
+        session.add(co)
+        session.flush()
+        session.add(TaxonDetermination(collection_object_id=co.id, taxon_id=t.id, is_current=1,
+                                       created_at=_utcnow(), updated_at=_utcnow()))
+    session.flush()
+
+    def rows(nodes):
+        for n in nodes:
+            yield n
+            yield from rows(n.get("children", ()))
+    seen = {}
+    for n in rows(tax.build_taxonomy_tree(session)):
+        if n["spec_count"]:
+            facet = tax.specimens_facet(session, n["id"])
+            assert len(explore.query_specimens(session, [{"op": "and", "facets": [facet]}])) == n["spec_count"], n["name"]
+            seen[n["name"]] = (n["spec_count"], facet["kind"])
+    assert seen["Curculio"] == (1, "co_ids") and seen["Curculionidae"] == (4, "taxon")
+    many = tuple(range(1, 300_001))                 # beyond SQLite's limit of variables
+    assert len(explore.query_specimens(session, [{"kind": "co_ids", "key": many}])) == 4
