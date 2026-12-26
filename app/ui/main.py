@@ -765,7 +765,7 @@ def index(raining: bool = False):
       .app-header-row   { padding:.35rem 1.5rem;
                           background:rgb(82,82,91); color:var(--tp-primary-content); }
       .dark .app-header-row { background:var(--tp-primary); }
-      .app-mode-row     { padding:.3rem 1.5rem;
+      .app-mode-row     { padding:.45rem 1.5rem;
                           background:var(--tp-base-foreground);
                           border-bottom:1px solid var(--tp-base-border); }
       /* ── mode_row.py: Digitize modes, Import ─────────────────────────────── */
@@ -962,7 +962,7 @@ def index(raining: bool = False):
         main_tabs.set_value("settings")
 
     # ── header (two rows: title + tabs — both fixed via q-header) ──────────
-    with ui.header().classes("app-header q-pa-none"):
+    with ui.header().classes("app-header q-pa-none gap-0"):
         # Row 1: title + controls
         with ui.row().classes("app-header-row items-center gap-4 w-full no-wrap"):
             ui.html('<span class="header-beetle"></span>')
