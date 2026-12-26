@@ -34,14 +34,14 @@ def build_taxonomy_tab(session_factory, *, refreshers):
         with _sf() as s:
             return fn(s)
 
-    with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
+    with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-2 pb-16 gap-4"):
 
         # Current code filter: None = all, "ICZN", "ICN". Its buttons are in the page's header.
         _nomen_filter: dict = {"code": "ICZN"}
 
-        with ui.card().classes("w-full shadow-sm"):
+        with ui.card().classes("w-full shadow-sm gap-2"):
             _collapsed = {"on": False}   # tree starts fully expanded
-            with ui.row().classes("items-center gap-2 mb-3 w-full"):
+            with ui.row().classes("items-center gap-2 w-full"):
                 ui.label("Checklist").classes("section-label")
                 ui.space()
 
@@ -221,7 +221,8 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                     clearable=True,
                     label="Filter by taxon…",
                 )
-                .classes("w-full mb-4")
+                .props("outlined dense")
+                .classes("w-full")
                 .tooltip("Type a name at any rank to filter the checklist")
             )
 
@@ -230,7 +231,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
             # (native q-tree selection, Python-side on_select) enables
             # the ↑/↓ buttons; below family stays alphabetical.
             _sel_taxon: dict[str, int | None] = {"tid": None}
-            _reorder_bar = ui.row().classes("items-center gap-1 mb-3")
+            _reorder_bar = ui.row().classes("items-center gap-1")
             with _reorder_bar:
                 ui.icon("swap_vert").classes("text-base") \
                   .style("color:var(--tp-base-soft)")

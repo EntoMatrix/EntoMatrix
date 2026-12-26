@@ -292,6 +292,8 @@ def index(raining: bool = False):
          changes behaviour. Measured on a bare NiceGUI page: without these two rules
          a sticky element scrolls away, with them it holds. */
       .tp-main-panels { overflow:clip !important; }
+      /* One distance from the header to the first card, on every page. */
+      .tp-main-panels > .q-panel > .q-tab-panel, .tp-sub-panel { padding-top:0 !important; }
       .tp-main-panels > .q-panel.scroll:has(.tp-dig-root) { overflow:visible !important; }
       /* Back/Next row and (single-card) Save bar: stay at the bottom of the window. */
       .tp-sticky-bar { position:sticky; bottom:0; z-index:5;
@@ -1165,7 +1167,7 @@ def index(raining: bool = False):
         # ================================================================
         # Its callbacks run on a click, long after the tabs below are built.
         with ui.tab_panel("overview"):
-            with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
+            with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-2 pb-16 gap-4"):
                 def _overview_open_explore(groups):
                     _explore_handle["open_groups"](groups)
                     main_tabs.set_value("explore")
@@ -1209,7 +1211,7 @@ def index(raining: bool = False):
         with ui.tab_panel("records"):
             # Wide like Explore (#137): the condensed record sheet lays out map + media +
             # details across the reclaimed wide-screen space.
-            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16 gap-4"):
+            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16 gap-4"):
                 def _records_saved():
                     _mark_form_clean("Records")
                     for fn in _refreshers.values():
@@ -1237,7 +1239,7 @@ def index(raining: bool = False):
         with ui.tab_panel("explore"):
             # Wider than the other tabs (#137): Explore has a favorites rail on the left
             # and data/charts on the right that both benefit from reclaimed wide-screen space.
-            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16 gap-2"):
+            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16 gap-2"):
                 def _records_busy() -> bool:
                     """Opening a record replaces what Records shows, never an unsaved edit."""
                     if not _records_handle["has_content"]():
@@ -1275,7 +1277,7 @@ def index(raining: bool = False):
             # checklist (#39). The buttons in the header pick between them.
             with ui.tab_panels(value="assign").classes("w-full") as _import_sub:
                 _import_sub.on_value_change(lambda e: _mark_import(e.value))
-                with ui.tab_panel("assign"):
+                with ui.tab_panel("assign").classes("tp-sub-panel"):
                     _import_handle = build_import_assign_tab(
                         _sf, _refreshers,
                         on_saved=lambda: _mark_form_clean("Import & Assign"),
@@ -1296,7 +1298,7 @@ def index(raining: bool = False):
 
                     ui.timer(1.0, _sync_imp_dirty)
 
-                with ui.tab_panel("bulk"):
+                with ui.tab_panel("bulk").classes("tp-sub-panel"):
                     with ui.column().classes("w-full max-w-[88rem] mx-auto pt-2 pb-16 gap-4"):
                         build_bulk_import_tab(_sf, _refreshers)
 
@@ -1304,7 +1306,7 @@ def index(raining: bool = False):
         # TAB: BATCH TOOLS
         # ================================================================
         with ui.tab_panel("batch"):
-            with ui.column().classes("w-full px-4 pt-6 pb-16"):
+            with ui.column().classes("w-full px-4 pt-2 pb-16"):
                 build_batch_tab(_sf, _refreshers)
 
         # ================================================================
@@ -1322,7 +1324,7 @@ def index(raining: bool = False):
         _twsync_handle = None
         if get_config().taxonworks_enabled:
             with ui.tab_panel("twsync"):
-                with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
+                with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-2 pb-16 gap-4"):
                     # Hand a subset of specimens (e.g. "Diverged" for one collection)
                     # straight to Explore's own views — same "drill into another tab"
                     # pattern as _explore_open_spec/_explore_open_event above, just in
@@ -1340,7 +1342,7 @@ def index(raining: bool = False):
         # TAB: CONTROLLED VOCABULARIES
         # ================================================================
         with ui.tab_panel("vocab"):
-            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16 gap-4"):
+            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16 gap-4"):
                 build_controlled_vocab_tab(
                     _sf,
                     on_person_changed=lambda: _refreshers.get("person_opts") and _refreshers["person_opts"](),
@@ -1374,7 +1376,7 @@ def index(raining: bool = False):
                 ui.notify("This loan is no longer open.", type="warning")
 
         with ui.tab_panel("permits"):
-            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16"):
+            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16"):
                 _permits_handle = build_permits_tab(
                     _sf, _refreshers, on_open_specimen=_explore_open_spec,
                     on_digitize_loan=_digitize_loan)
@@ -1393,7 +1395,7 @@ def index(raining: bool = False):
         # SETTINGS  (#181): a panel without a tab, opened by the gear
         # ================================================================
         with ui.tab_panel("settings"):
-            with ui.column().classes("w-full max-w-4xl mx-auto px-4 pt-6 pb-16"):
+            with ui.column().classes("w-full max-w-4xl mx-auto px-4 pt-2 pb-16"):
                 _tw_shown = get_config().taxonworks_enabled
 
                 def _reload_now() -> None:

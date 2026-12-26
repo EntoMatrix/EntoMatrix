@@ -129,7 +129,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
     def _row_options() -> dict:
         return {i: _option_label(r) for i, r in enumerate(state["rows"])}
 
-    with ui.column().classes("w-full max-w-4xl mx-auto px-4 pt-6 pb-16 gap-4"):
+    with ui.column().classes("w-full max-w-4xl mx-auto px-4 pt-2 pb-16 gap-4"):
 
         # ================================================================
         # CARD 1 — Find & assign (the rapid loop; on top so no scrolling

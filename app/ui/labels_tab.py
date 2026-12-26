@@ -41,7 +41,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
         with _sf() as s:
             return fn(s)
 
-    with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16 gap-6"):
+    with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16 gap-6"):
 
         # ── Print queue ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
