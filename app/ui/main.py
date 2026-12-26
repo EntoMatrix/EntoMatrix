@@ -844,8 +844,13 @@ def index(raining: bool = False):
                         color:var(--tp-base-faint); margin-right:8px; align-self:center; }
       /* Flatten the tree's per-level indentation so every name lines up at the same
          column — hierarchy is carried by the rank label + type size (catalogue style),
-         not by indentation. Collapse/expand still works via the node arrows. */
+         not by indentation. A click on a row collapses / expands it. */
       .checklist-tree .q-tree__children { padding-left:0; }
+      /* An arrow only on a collapsed row: "there is more beneath". Quasar turns the arrow of
+         an open one; without indentation both read as "open this". */
+      .checklist-tree .q-tree__arrow { transition:none; transform:none; font-size:20px;
+                                       color:var(--tp-secondary); }
+      .checklist-tree .q-tree__arrow--rotate { opacity:0; }
       /* reorderable hint (family-and-above): faint, brightens on row hover.
          The actual reorder happens via row-select + the ↑/↓ toolbar buttons. */
       .tax-move-hint { opacity:0; transition:opacity .12s; margin-left:4px;

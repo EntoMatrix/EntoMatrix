@@ -347,7 +347,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 label_key="label",
                 children_key="children",
                 on_select=_on_node_select,
-            ).classes("w-full checklist-tree").props("no-connectors dense")
+            ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more")
             tax_tree.add_slot("default-header", _NODE_SLOT)
 
             async def _expand():
