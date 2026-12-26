@@ -24,9 +24,10 @@ _FILTER = """(rows, terms, cols) => rows.filter(r => cols.some(c => c.search !==
 
 
 def vocab_list(title: str, help_text: str, add_label: str, *, columns: list[dict],
-               load_rows: Callable[[], list[dict]], actions: str, on_add: Callable) -> tuple:
+               load_rows: Callable[[], list[dict]], actions: str, on_add: Callable,
+               more: Callable[[], None] | None = None) -> tuple:
     """Heading with "Add …", filter and table, into the current card. ``actions`` are the
-    buttons of a row. Returns (table, refresh)."""
+    buttons of a row; ``more()`` puts further buttons before "Add …". Returns (table, refresh)."""
     with ui.row().classes("items-center gap-3 mb-1 w-full no-wrap"):
         ui.label(title).classes("section-label shrink-0")
         ui.space()
@@ -34,6 +35,8 @@ def vocab_list(title: str, help_text: str, add_label: str, *, columns: list[dict
             .classes("w-56")
         with search.add_slot("prepend"):
             ui.icon("search", size="18px")
+        if more:
+            more()
         boxed_button(add_label, "add", on_add).classes("shrink-0")
     ui.label(help_text).classes("text-sm").style("color:var(--tp-base-soft)")
     rows = load_rows()
@@ -125,6 +128,11 @@ def build_entry_window(session_factory, noun: str, *, build: Callable[[], dict],
         entry["id"] = int(row["id"]) if row else None
         heading.set_text(f"{'Edit' if row else 'New'} {noun}")
         form["show"](row)
+        # Typed text is not sent back to the browser, so a value the field already has here
+        # (the entry added just before) would not appear in the window drawn anew.
+        for field in dialog.descendants():
+            if isinstance(field, ui.input):
+                field.update()
         check()
         dialog.open()
         if not row:
@@ -137,7 +145,8 @@ def build_merge_window(session_factory, noun: str, *, sides: Callable, preview: 
                        merge: Callable, after: Callable[[], None]) -> Callable:
     """The merge window. ``sides(absorb_id)`` → ``({id: label} of all, the same without the
     absorbed one, id to keep that is safe to pre-select or None)``; ``preview`` and ``merge``
-    take ``(session, keep_id=, absorb_id=)``. Returns ``open(row)``."""
+    take ``(session, keep_id=, absorb_id=)``; a ValueError of ``preview`` says why the two cannot
+    be merged. Returns ``open(row)``."""
     ctx: dict = {"absorb": None, "keep": None, "others": {}, "labels": {}}
     with ui.dialog() as dialog, ui.card().classes("w-[520px] max-w-full gap-2"):
         ui.label(f"Merge {noun}").classes("section-label")
@@ -171,13 +180,19 @@ def build_merge_window(session_factory, noun: str, *, sides: Callable, preview: 
             keep_lbl.set_text("Choose below")
             count_lbl.set_text("")
             return
-        with session_factory() as s:
-            n = preview(s, keep_id=keep, absorb_id=ctx["absorb"]).reference_count
+        problem = n = None
+        try:
+            with session_factory() as s:
+                n = preview(s, keep_id=keep, absorb_id=ctx["absorb"]).reference_count
+        except ValueError as exc:
+            problem = str(exc)
+        merge_btn.set_enabled(problem is None)
+        count_lbl.style(f"color:var({'--tp-danger' if problem else '--tp-base-soft'})")
         # The label of the list, never the bare name: two rows of one name are exactly the
         # case being merged.
         keep_lbl.set_text(ctx["labels"][keep])
-        count_lbl.set_text(f"{n} record{'s' * (n != 1)} will change to it. This cannot be undone."
-                           if n else "No record uses the deleted entry. This cannot be undone.")
+        count_lbl.set_text(problem or f"{n} record{'s' * (n != 1)} will change to it. This cannot be undone."
+                           if problem or n else "No record uses the deleted entry. This cannot be undone.")
 
     def start(absorb_id: int, keep_id: int | None = None) -> None:
         labels, others, default = sides(absorb_id)

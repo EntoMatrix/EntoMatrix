@@ -1503,8 +1503,9 @@ passes only its fields (framed sections, `text_field`), what they show and what 
 required name is outlined in red and named beside Save until it is filled in; the cursor starts
 there, Enter saves. `build_merge_window`: what is deleted, what is kept, how many records
 change. The list is redrawn only when its rows changed, or it would jump back to page 1 every
-two seconds. *Tags & data attributes* and *Biological relationships* (`tw_vocab_section.py`) do
-not use it yet.
+two seconds. *Tags & data attributes* and *Biological relationships* (`tw_vocab_section.py`) use
+it too; their TaxonWorks buttons stand before "Add …", hidden without TaxonWorks. A merge that is
+not possible says why in the merge window.
 
 ### Form cards, headings and sections
 
