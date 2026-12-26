@@ -34,6 +34,7 @@ config._DATA_DIR, config._CONFIG_PATH = tmp, tmp / 'config.json'
 from app.ui import form_section, settings_page, step_keys, theme_tokens
 from app.ui import person_field
 settings_page.launcher.chromium_available = lambda: False
+settings_page.file_manager.reveal = lambda p: (tmp / 'revealed').write_text(str(p))
 factory = sessionmaker(create_engine(sys.argv[2]))
 
 @ui.page('/')
@@ -248,3 +249,15 @@ def test_says_which_part_was_saved(world):
     expect(page.get_by_text("The default collection and names were saved, the other settings not")).to_be_visible()
     with Session(engine) as s:
         assert s.query(Repository).filter_by(is_default=1).one().collection_full_name == "Museum"
+
+
+def test_the_data_folder_opens_with_the_database_selected(world):
+    page, _, config = world
+    page.get_by_role("button", name="Open data folder").click()
+    revealed = config.parent / "revealed"
+    for _ in range(50):
+        if revealed.exists():
+            break
+        time.sleep(0.1)
+    assert revealed.read_text() == str(config.parent / "collection.db")
+    expect(page.get_by_text("Not saved yet")).to_be_hidden()       # it is no setting

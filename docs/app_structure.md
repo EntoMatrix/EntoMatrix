@@ -42,7 +42,8 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 leads back. Categories as in Controlled Vocabularies, one Save for all of them; what is not
 saved stays while other tabs are used and is named in the unsaved-changes banner. Opening the
 page re-reads `config.json`. Its *Name sources* (`name_sources_settings.py`) act at once and
-keep running in the background.
+keep running in the background. *General → Data folder* shows `collection.db` in the file manager: that,
+not a page in the app, is the way to look at the database itself (decided 2026-12-26).
 
 #### Digitize layout modes (decided)
 

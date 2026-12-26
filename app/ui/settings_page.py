@@ -6,6 +6,7 @@ alive while another category or tab is shown, so an install keeps running.
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from typing import Callable
 
@@ -16,7 +17,7 @@ import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
 import app.config as config_file
 from app.config import get_config, reload_config, save_config
-from app.services import launcher
+from app.services import file_manager, launcher
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
 from app.ui import step_keys
@@ -130,6 +131,16 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     {"street": "Street map", "satellite": "Satellite",
                      "satellite_labels": "Satellite + labels"},
                     label="Default map layer").props("outlined dense")
+        header, body = form_section("Data folder", "folder_open")
+        database = config_file._DATA_DIR / "collection.db"
+        with header:
+            boxed_button("Open data folder", "folder_open",
+                         lambda: asyncio.to_thread(file_manager.reveal, database))
+        with body:
+            hint(f"Everything you enter is on this computer, in {database.parent}")
+            hint("collection.db is the database, “snapshots” holds its last ten backups. To look into the "
+                 "database with another program, open it read-only; to copy it, close the app first. "
+                 "Do not pass on config.json: it can hold your TaxonWorks token.")
 
     def digitize() -> None:
         _, body = form_section("Layout", "view_agenda")
