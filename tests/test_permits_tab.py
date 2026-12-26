@@ -36,9 +36,27 @@ from app.services import file_manager
 from app.ui import dialog_keys, form_section, permits_tab, ready_button, record_summary, taxon_search, theme_tokens
 from app.ui import specimen_map
 from app.ui.map_picker import add_map_assets
-from app.services import media as media_svc
+from app.services import media as media_svc, regions
+from app.services.permit_area import from_wkt
 
 tmp = Path(sys.argv[3])
+regions.boundaries_dir = lambda: tmp
+loaded = []
+def _region(name, kind, source, wkt):
+    from dataclasses import replace
+    return regions.Region(name, kind, 'Austria', 'AT', source, replace(from_wkt(wkt), name=name, source=source + ', a licence'))
+async def _search(query):                                # no network
+    if query == 'offline':
+        raise regions.LookupFailed('no connection.')
+    return [] if query == 'nowhere' else [
+        _region('Karwendel', 'Nature reserve', 'OpenStreetMap', 'POLYGON ((11 47, 11.12 47, 11.12 47.1, 11 47.1, 11 47))')]
+async def _load_country(code, on_progress):
+    on_progress('3 MB')
+    loaded.append(code)
+regions.search, regions.load_country = _search, _load_country
+regions.loaded_countries = lambda: list(loaded)
+regions.search_loaded = lambda query: [
+    _region('Tirol', 'Level 1', 'geoBoundaries 2020', 'POLYGON ((10 46.8, 13 46.8, 13 47.6, 10 47.6, 10 46.8))')] if loaded else []
 media_svc.media_dir = lambda: tmp / 'media'
 permits_tab.permit_reports_dir = lambda: tmp / 'reports'
 from app.ui import loan_page

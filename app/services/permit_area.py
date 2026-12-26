@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -35,6 +35,7 @@ class AreaInfo:
     n_polygons: int
     km2: float
     notes: tuple[str, ...] = ()        # e.g. points that were left out
+    source: str = ""                   # whose boundary, of when, under which licence
 
     @property
     def summary(self) -> str:
@@ -81,6 +82,26 @@ def from_file(data: bytes, filename: str) -> AreaInfo:
     except Exception as exc:
         raise AreaError(f"{filename}: its coordinate system cannot be converted ({exc}).") from exc
     return _finish(list(frame.geometry), filename, converted=converted)
+
+
+def from_geometry(geom: BaseGeometry, name: str, source: str = "") -> AreaInfo:
+    """An area in WGS 84 that did not come from the user's own file."""
+    return replace(_finish([geom], name, converted=False), source=source)
+
+
+def stored(wkt: str, name: str, source: str | None) -> AreaInfo:
+    """A saved area as it was, with its size."""
+    return replace(from_wkt(wkt), wkt=wkt, name=name, source=source or "")
+
+
+def count_inside(wkt: str, points: list[tuple[float, float]]) -> list[bool]:
+    """Which (latitude, longitude) lie in the area, by position alone: no uncertainty."""
+    if not points:
+        return []
+    geom = area_for(wkt).geom
+    shapely.prepare(geom)
+    lats, lons = zip(*points)
+    return shapely.intersects_xy(geom, lons, lats).tolist()
 
 
 def from_wkt(text: str) -> AreaInfo:

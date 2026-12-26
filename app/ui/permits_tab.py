@@ -16,7 +16,7 @@ from app.models import Permit
 from app.services import explore, file_manager, loans, permit_area, permit_report
 from app.services import permits as svc
 from app.services.taxa import format_scientific_name
-from app.ui import dialog_keys, loan_page
+from app.ui import area_field, dialog_keys, loan_page
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.document_box import document_links
@@ -179,6 +179,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
                       on_digitize_loan) -> dict:
     """Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
+    ui.add_head_html(area_field.CSS)
     ui.add_head_html(LOAN_CSS)
     # What is open: a permit ("id") or a loan ("loan"), never both.
     st: dict = {"id": None, "loan": None, "group": None, "shown": _PAGE, "form": None,
@@ -335,6 +336,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
                 permit_only = svc.permit_only(p.type, p.reference_number, p.issued_by,
                                               [t.maximum for t in p.taxa])
                 area_name, remarks = p.area_name, p.remarks
+                if area_name and p.area_source:
+                    area_name += f" · {p.area_source}"
             if c.kind is None:
                 ui.label("Is this a permit or a project?").classes("section-label")
                 kind_choice(lambda kind: _tell_kind(c.id, kind, permit_only))

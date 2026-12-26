@@ -1571,7 +1571,8 @@ beside a row, never on the text.
 
 Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
 Explore → Map (between Events and Dashboard) and by the Records sheets: above the specimen list
-on an event, at the end of the left column on a specimen.
+on an event, at the end of the left column on a specimen; also for the area of a permit, where
+`start_drawing` lets the user click a polygon on it (docs/permits.md → Area).
 
 - **One dot per specimen.** 12 px; dots closer than 14 px form a numbered 22 px circle
   (wider from 100 on; small, so that the place names stay readable); a click zooms in, and

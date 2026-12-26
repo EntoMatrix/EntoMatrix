@@ -24,7 +24,7 @@ import time
 import httpx
 
 _URL = "https://nominatim.openstreetmap.org/reverse"
-_UA = {"User-Agent": "EntomologicalCollection/1.0"}
+USER_AGENT = {"User-Agent": "EntomologicalCollection/1.0"}
 _ZOOM = 14
 _TIMEOUT_S = 8.0
 _MIN_GAP_S = 1.05
@@ -98,6 +98,13 @@ _lock = asyncio.Lock()
 
 
 async def _get(client: httpx.AsyncClient, **params) -> dict:
+    return await request(client, _URL, {**params, "zoom": _ZOOM, "addressdetails": 1})
+
+
+async def request(client: httpx.AsyncClient, url: str, params: dict,
+                  timeout_s: float = _TIMEOUT_S) -> dict:
+    """One request to Nominatim, at the distance its policy asks for. ``timeout_s`` is the
+    client's, for the message. Raises ``LookupFailed``."""
     global _last_request
     reason = ""
     for attempt in range(2):
@@ -105,9 +112,9 @@ async def _get(client: httpx.AsyncClient, **params) -> dict:
             await asyncio.sleep(max(0.0, _last_request + _MIN_GAP_S - time.monotonic()))
             _last_request = time.monotonic()
         try:
-            r = await client.get(_URL, params={**params, "zoom": _ZOOM, "addressdetails": 1})
+            r = await client.get(url, params=params)
         except httpx.TimeoutException:
-            reason = f"it did not answer within {_TIMEOUT_S:.0f} s"
+            reason = f"it did not answer within {timeout_s:.0f} s"
         except httpx.TransportError as ex:
             reason = f"no connection ({type(ex).__name__}); is the internet available?"
         else:
@@ -132,7 +139,7 @@ async def lookup(lat: float, lon: float) -> dict[str, str] | None:
 
     Raises ``LookupFailed``. All or nothing: half an answer is never returned.
     """
-    async with httpx.AsyncClient(timeout=_TIMEOUT_S, headers=_UA) as client:
+    async with httpx.AsyncClient(timeout=_TIMEOUT_S, headers=USER_AGENT) as client:
         tagged = await _get(client, lat=lat, lon=lon, format="jsonv2")
         if tagged.get("error") == "Unable to geocode":
             return None

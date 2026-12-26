@@ -515,6 +515,7 @@ class PermitInput:
     date_to: str | None = None
     area_wkt: str | None = None
     area_name: str | None = None
+    area_source: str | None = None
     remarks: str | None = None
     people: list[int] = field(default_factory=list)
     include: list[TaxonRow] = field(default_factory=list)
@@ -620,6 +621,7 @@ def save_permit(session: Session, permit_id: int | None, data: PermitInput) -> P
     permit.issued_by, permit.remarks = _text(data.issued_by), _text(data.remarks)
     permit.date_from, permit.date_to = first, last
     permit.area_wkt, permit.area_name = data.area_wkt or None, data.area_name or None
+    permit.area_source = data.area_source or None
     permit.updated_at = now
     session.add(permit)
     permit.people.clear()

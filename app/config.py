@@ -221,6 +221,14 @@ def taxonworks_export_dir() -> Path:
     return path
 
 
+def boundaries_dir() -> Path:
+    """Countries whose boundaries were fetched from geoBoundaries (services/regions.py). Only a
+    copy: a permit keeps its own area, so the folder may be deleted."""
+    path = _DATA_DIR / "boundaries"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def media_dir() -> Path:
     """Resolved managed media store (created if missing). Files live content-addressed
     under here as <xx>/<sha256>.<ext>."""

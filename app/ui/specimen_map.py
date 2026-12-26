@@ -47,6 +47,12 @@ HEAD_HTML = """<style>
 .sp-dot--added { background: #7c5cd6; }
 .sp-dot--excluded { background: #8a8a8a; }
 .sp-area { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .1; }
+/* Drawing: a click on a dot is a corner like any other. */
+.sp-drawing, .sp-drawing .leaflet-interactive { cursor: crosshair; }
+.sp-drawing .leaflet-marker-pane { pointer-events: none; }
+.sp-draw { stroke: var(--tp-secondary); stroke-width: 2.5; fill: none; }
+.sp-draw--next { stroke-dasharray: 5 5; opacity: .7; }
+.sp-corner { stroke: var(--tp-secondary); stroke-width: 2; fill: #fff; fill-opacity: 1; }
 .sp-radius { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .12; }
 .sp-open { margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer;
            color: var(--q-primary); font-weight: 500; font-size: .8rem; }
@@ -118,8 +124,8 @@ window.spMap = (function () {
     function dot(kind) {
       return L.divIcon({className: 'sp-dot' + (kind ? ' sp-dot--' + kind : ''), iconSize: [12, 12]});
     }
-    var area = o.area && L.geoJSON(o.area, {interactive: false,
-                                            style: {className: 'sp-area', weight: 2}}).addTo(map);
+    var area = o.area && outlineLayer(o.area).addTo(map);
+    map._spArea = area;
     var group = L.markerClusterGroup({
       maxClusterRadius: 14, showCoverageOnHover: false,
       zoomToBoundsOnClick: false, spiderfyOnMaxZoom: false,        // see clusterclick
@@ -191,6 +197,77 @@ window.spMap = (function () {
     });
   }
 
+  function outlineLayer(area) {
+    return L.geoJSON(area, {interactive: false, style: {className: 'sp-area', weight: 2}});
+  }
+  function setArea(id, area) {
+    var map = maps[id];
+    if (!map) return;
+    if (map._spArea) map._spArea.remove();
+    map._spArea = area && outlineLayer(area).addTo(map);
+  }
+
+  // A polygon, corner by corner. The server is told once: the corners, or null.
+  var drawing = null;                                 // one at a time
+  function startDrawing(id, since) {
+    var map = maps[id], el = document.getElementById(id);
+    since = since || Date.now();
+    if (!map) {                                       // the window is still opening
+      if (Date.now() - since < 5000) setTimeout(function () { startDrawing(id, since); }, 100);
+      return;
+    }
+    stopDrawing();
+    var corners = [], box = map.getContainer();
+    var line = L.polyline([], {className: 'sp-draw', interactive: false}).addTo(map);
+    var next = L.polyline([], {className: 'sp-draw sp-draw--next', interactive: false}).addTo(map);
+    var dots = L.layerGroup().addTo(map);
+    function redraw() {
+      line.setLatLngs(corners);
+      next.setLatLngs([]);
+      dots.clearLayers();
+      corners.forEach(function (c, i) {
+        L.circleMarker(c, {radius: i ? 4 : 6, className: 'sp-corner', interactive: false}).addTo(dots);
+      });
+    }
+    function apart(a, b) { return map.latLngToContainerPoint(a).distanceTo(map.latLngToContainerPoint(b)); }
+    function click(e) {
+      var last = corners[corners.length - 1];
+      if (last && apart(last, e.latlng) < 4) return;      // the second half of a double-click
+      if (corners.length > 2 && apart(corners[0], e.latlng) < 10) return end(true);
+      corners.push(e.latlng);
+      redraw();
+    }
+    function move(e) {
+      if (corners.length) next.setLatLngs([corners[corners.length - 1], e.latlng, corners[0]]);
+    }
+    function double() { if (corners.length > 2) end(true); }
+    function key(e) {
+      if (!box.isConnected) return end(false);
+      if (e.key === 'Escape') end(false);
+      else if (e.key === 'Enter') { if (corners.length > 2) end(true); }
+      else if (e.key === 'Backspace') { corners.pop(); redraw(); }
+      else return;
+      e.preventDefault(); e.stopImmediatePropagation();   // the window keeps out of it
+    }
+    function end(use) {
+      if (!drawing) return;
+      drawing = null;
+      map.off({click: click, mousemove: move, dblclick: double});
+      window.removeEventListener('keydown', key, true);
+      [line, next, dots].forEach(function (l) { l.remove(); });
+      map.doubleClickZoom.enable();
+      box.classList.remove('sp-drawing');
+      emit(el, 'spdrawn', use ? corners.map(function (c) { return [c.lng, c.lat]; }) : null);
+    }
+    drawing = {id: id, end: end};
+    map.closePopup();
+    map.doubleClickZoom.disable();
+    box.classList.add('sp-drawing');
+    map.on({click: click, mousemove: move, dblclick: double});
+    window.addEventListener('keydown', key, true);
+  }
+  function stopDrawing(id) { if (drawing && (!id || drawing.id === id)) drawing.end(false); }
+
   function popup(id, spId, html) {
     var p = maps[id] && maps[id]._spPopup;
     if (p && p._spId === spId) p.setContent(html);      // not one opened in the meantime
@@ -198,7 +275,8 @@ window.spMap = (function () {
   function zoomTo(id, lat, lon, level, radius, groupId) {
     if (maps[id]) tpZoomTo(maps[id], [lat, lon], level, radius, document.getElementById(groupId));
   }
-  return {draw: draw, popup: popup, zoomTo: zoomTo, maps: maps};
+  return {draw: draw, popup: popup, zoomTo: zoomTo, maps: maps,
+          setArea: setArea, startDrawing: startDrawing, stopDrawing: stopDrawing};
 })();
 </script>"""
 
@@ -219,10 +297,12 @@ def build_specimen_map(
     wheel_zoom: bool = True,
     key: str | None = None,
     area: dict | None = None,
-) -> None:
+    on_drawn: Callable[[list | None], None] | None = None,
+) -> ui.element:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
     A fifth value colours the dot (``check``, ``added``, ``excluded``). ``area``: a GeoJSON
-    geometry drawn below the dots; the view then opens on it.
+    geometry drawn below the dots; the view then opens on it. ``on_drawn`` gets the corners
+    (longitude, latitude) of a polygon after ``start_drawing``, or None when it was given up.
 
     ``popup_html(id)`` must return escaped html (``record_summary``). ``on_open`` adds an
     "Open record" button to the popup. ``key`` keeps the view when the same points are
@@ -243,6 +323,8 @@ def build_specimen_map(
     box.on("sppick", _pick, args=["detail"])
     if on_open is not None:
         box.on("spopen", lambda e: on_open(int(e.args["detail"])), args=["detail"])
+    if on_drawn is not None:
+        box.on("spdrawn", lambda e: on_drawn(e.args["detail"]), args=["detail"])
     options = {"points": points, "layer": get_config().map_default_layer,
                "zooms": f"c{zooms.id}" if zooms is not None else None, "zoom": DEFAULT_ZOOM,
                "wheel": wheel_zoom, "key": key, "area": area}
@@ -254,6 +336,21 @@ def build_specimen_map(
             _zoom_buttons(lambda level: ui.run_javascript(
                 f"spMap.zoomTo('c{box.id}', {lat}, {lon}, {level}, "
                 f"{radius or 0}, 'c{zooms.id}')"))
+    return box
+
+
+def set_area(box: ui.element, area: dict | None) -> None:
+    """Another outline on a map that is already there; the view stays."""
+    ui.run_javascript(f"spMap.setArea('c{box.id}', {_js(area)})")
+
+
+def start_drawing(box: ui.element) -> None:
+    """Let the user click a polygon; ``on_drawn`` is told once, whatever happens."""
+    ui.run_javascript(f"spMap.startDrawing('c{box.id}')")
+
+
+def stop_drawing(box: ui.element) -> None:
+    ui.run_javascript(f"spMap.stopDrawing('c{box.id}')")
 
 
 def _js(value) -> str:

@@ -7,25 +7,33 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from app.ui.form_section import boxed_button
+
 
 def row_button(icon: str, label: str, on_click):
     return ui.button(icon=icon, on_click=on_click) \
         .props(f'flat dense round size=sm aria-label="{label}"').tooltip(label)
 
 
-def drop_zone(text: str, accept: str, on_file, *, multiple: bool = False) -> None:
-    """``on_file(name, data)`` for the file dropped or chosen, or with ``multiple`` for each."""
+def drop_zone(text: str, accept: str, on_file, *, multiple: bool = False,
+              button: tuple[str, str] | None = None):
+    """``on_file(name, data)`` for the file dropped or chosen, or with ``multiple`` for each.
+    ``button`` (text, icon): the size and look of a button instead of the dashed box."""
     async def _uploaded(e) -> None:
         files = [(name, content.read()) for name, content in zip(e.names, e.contents)]
         upload.reset()
         for name, data in files:
             on_file(name, data)
-    with ui.element("div").classes("pm-drop"):
-        ui.label(text)
+    with ui.element("div").classes("pm-drop" + (" ar-file" if button else "")) as zone:
+        if button:
+            boxed_button(*button).props("tabindex=-1")
+        else:
+            ui.label(text)
         upload = ui.upload(on_multi_upload=_uploaded, auto_upload=True, multiple=multiple,
                            on_rejected=lambda _: ui.notify("This kind of file cannot be used "
                                                            "here.", type="warning")) \
             .props(f'accept="{accept}" flat')
+    return zone
 
 
 def show_documents(box, documents: list[dict]) -> None:

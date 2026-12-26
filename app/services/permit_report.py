@@ -257,6 +257,7 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
         ("reference no.", permit.reference_number),
         ("issued by", permit.issued_by), ("from", permit.date_from), ("to", permit.date_to),
         ("people", " | ".join(people) or None), ("area", permit.area_name),
+        ("area source", permit.area_source),
         ("taxa", names(c.taxa)), ("except", names(c.excepted)), ("remarks", permit.remarks),
         ("specimens were", "found by the conditions above" if c.mode == permits.AUTO
          else "added by hand"),

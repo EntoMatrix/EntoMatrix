@@ -1,7 +1,7 @@
 """Permits & projects (#180): a named set of specimens with conditions, limits, documents.
 
 Only the conditions and the user's own decisions are stored; see ``app/services/permits.py``
-for what a permit covers. DDL (STRICT, CHECKs, triggers): migrations 0078, 0079.
+for what a permit covers. DDL (STRICT, CHECKs, triggers): migrations 0078, 0079, 0084.
 """
 from __future__ import annotations
 
@@ -33,7 +33,9 @@ class Permit(Base, TimestampMixin):
     date_from: Mapped[Optional[str]] = mapped_column(String)
     date_to: Mapped[Optional[str]] = mapped_column(String)
     area_wkt: Mapped[Optional[str]] = mapped_column(String)          # WGS 84, lon lat
-    area_name: Mapped[Optional[str]] = mapped_column(String)         # the file it came from
+    area_name: Mapped[Optional[str]] = mapped_column(String)         # the region, or the file
+    # Whose boundary, of when, under which licence; NULL for a file or pasted text.
+    area_source: Mapped[Optional[str]] = mapped_column(String)
     remarks: Mapped[Optional[str]] = mapped_column(String)
 
     people: Mapped[List["PermitPerson"]] = relationship(
@@ -56,6 +58,8 @@ class Permit(Base, TimestampMixin):
         CheckConstraint("date_from IS NULL OR date_to IS NULL OR date_from <= date_to",
                         name="ck_permit_dates_in_order"),
         CheckConstraint("(area_wkt IS NULL) = (area_name IS NULL)", name="ck_permit_area_has_name"),
+        CheckConstraint("area_source IS NULL OR area_wkt IS NOT NULL",
+                        name="ck_permit_area_source_needs_area"),
     )
 
 

@@ -14,10 +14,11 @@ from app.services import permits as svc
 from app.services import permit_area
 from app.services.persons import USED_AS_RECORDED_BY
 from app.services.taxa import format_scientific_name
-from app.ui import dialog_keys, ready_button
+from app.ui import ready_button
+from app.ui.area_field import build_area_field
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
-from app.ui.document_box import commit_documents, drop_zone, row_button, show_documents
+from app.ui.document_box import commit_documents, row_button, show_documents
 from app.ui.document_box import snapshot as document_snapshot
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.people_field import build_people_field
@@ -107,7 +108,8 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             "title", "type", "reference_number", "issued_by", "date_from", "date_to", "remarks")}
         kind: list[str | None] = [p.kind if p else None]
         mode = [p.mode if p else svc.AUTO]
-        area: dict = {"wkt": p.area_wkt, "name": p.area_name} if p and p.area_wkt else {}
+        area_was = permit_area.stored(p.area_wkt, p.area_name, p.area_source) \
+            if p and p.area_wkt else None
         people_names = [x.person.full_name for x in p.people] if p else []
         taxa = [(t.kind, t.taxon_id, format_scientific_name(t.taxon) if t.taxon else "", t.maximum)
                 for t in p.taxa] if p else []
@@ -115,62 +117,6 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                      for d in p.documents] if p else []
         types = svc.known_types(s)
     rows: list[dict] = []              # {"kind", "taxon", "maximum", "box"}
-
-    # ── area and documents ───────────────────────────────────────────────────
-
-    def _show_area() -> None:
-        area_box.clear()
-        with area_box:
-            if area:
-                info = permit_area.from_wkt(area["wkt"])
-                with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                    ui.icon("polyline", size="20px").style("color:var(--tp-secondary)")
-                    with ui.column().classes("gap-0 min-w-0"):
-                        ui.label(area["name"]).classes("ellipsis w-full")
-                        ui.label(area.get("summary") or info.summary).classes("text-xs") \
-                            .style("color:var(--tp-base-soft)")
-                    ui.space()
-                    row_button("close", "Remove area", lambda: (area.clear(), _show_area()))
-                return
-            drop_zone("Drop a file here or click: GeoPackage, Shapefile (.zip), GeoJSON, KML",
-                       ",".join(permit_area.SUFFIXES), _area_file)
-            ui.button("Paste WKT", on_click=_paste_wkt).props("flat dense no-caps size=sm") \
-                .classes("self-start")
-
-    def _set_area(info) -> None:
-        area.update(wkt=info.wkt, name=info.name, summary=info.summary)
-        _show_area()
-
-    def _area_file(name: str, data: bytes) -> None:
-        try:
-            _set_area(permit_area.from_file(data, name))
-        except permit_area.AreaError as exc:
-            ui.notify(str(exc), type="negative", timeout=10000, close_button=True)
-
-    def _paste_wkt() -> None:
-        # In the form, not in the area box: that one is emptied when the area arrives.
-        with form, ui.dialog() as dlg, ui.card().style("width:560px; max-width:95vw"):
-            ui.label("Paste WKT").classes("section-label")
-            ui.label("Longitude and latitude in WGS 84. For another coordinate system write its "
-                     "number in front: SRID=25832;POLYGON (…)").classes("text-sm") \
-                .style("color:var(--tp-base-soft)")
-            text = ui.textarea("WKT").props("outlined dense autofocus").classes("w-full")
-            problem = ui.label().classes("text-sm").style("color:var(--tp-danger)")
-
-            def _use() -> None:
-                try:
-                    _set_area(permit_area.from_wkt(text.value or ""))
-                except permit_area.AreaError as exc:
-                    problem.set_text(str(exc))
-                else:
-                    dlg.close()
-
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-                ui.button("Use", on_click=_use).props("no-caps").classes(
-                    f"btn-save {dialog_keys.ENTER}")
-        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-        dlg.open()
 
     # ── taxa ─────────────────────────────────────────────────────────────────
 
@@ -240,7 +186,9 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                 people["set_value"](None, people_names)
 
         with ui.element("div").classes("pm-pair"):
-            _, area_box = form_section("Area", "map")
+            with form_section("Area", "map")[1]:
+                area_field = build_area_field(session_factory, value=area_was)
+                area = area_field["value"]
             _, document_box = form_section("Documents", "picture_as_pdf")
 
         header, body = form_section("Taxa and limits", "account_tree")
@@ -336,7 +284,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     def _snapshot() -> tuple:
         return (kind[0], mode[0], *((f.value or "").strip() for f in (
                     title, type_, number, issued_by, first, last, remarks)),
-                people["get_value"](), area.get("wkt"),
+                people["get_value"](), (area() and area().wkt),
                 document_snapshot(documents),
                 tuple((r["kind"], r["taxon"]["taxon_id"], r["taxon"]["unpicked"](), _maximum(r))
                       for r in rows if not _is_empty(r)))
@@ -349,6 +297,8 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         out = []
         if not (title.value or "").strip():
             out.append({"what": "title", "text": "Title is missing"})
+        if region := area_field["unpicked"]():
+            out.append({"what": "area", "text": f"Choose the region “{region}” from the list, or empty the field"})
         for row in rows:
             typed = row["taxon"]["unpicked"]()
             if typed or row["taxon"]["taxon_id"] == -1:
@@ -361,7 +311,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         blockers = _blockers()
         empty = [label for label, value in (("from", first.value), ("to", last.value),
                                             ("person", people["get_value"]())) if not value]
-        nothing = mode[0] == svc.AUTO and len(empty) == 3 and not area and not any(
+        nothing = mode[0] == svc.AUTO and len(empty) == 3 and not area() and not any(
             r["taxon"]["taxon_id"] for r in rows)
         if kind[0] == svc.PROJECT:      # nothing depends on them there
             empty = []
@@ -379,14 +329,15 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                 ready_button.focus_field("title")
             return
         used = [r for r in rows if not _is_empty(r)]
-        unlink = []
+        unlink, place = [], area()
         try:
             with session_factory() as s, s.begin():
                 saved = svc.save_permit(s, permit_id, svc.PermitInput(
                     title=title.value, kind=kind[0], mode=mode[0], type=type_.value,
                     reference_number=number.value, issued_by=issued_by.value,
                     date_from=first.value, date_to=last.value, remarks=remarks.value,
-                    area_wkt=area.get("wkt"), area_name=area.get("name"),
+                    area_wkt=place and place.wkt, area_name=place and place.name,
+                    area_source=place and place.source,
                     people=people["commit"](s),
                     include=[svc.TaxonRow(r["taxon"]["taxon_id"], _maximum(r))
                              for r in used if r["kind"] == "include"],
@@ -415,7 +366,6 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         on_deleted()
 
     _set_mode(mode[0])
-    _show_area()
     show_documents(document_box, documents)
     for row_kind, taxon_id, label, maximum in taxa:
         _add_taxon(row_kind, taxon_id, label, maximum)

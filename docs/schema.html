@@ -875,7 +875,8 @@ erDiagram
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">mode</td><td><span class="tag tag-NN">NN</span>, <code>auto</code> (the conditions find the specimens) or <code>manual</code></td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">date_from / date_to</td><td>full ISO days, in order</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">area_wkt</td><td>polygon, WGS 84, longitude latitude</td></tr>
-      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">area_name</td><td>the file it came from; set exactly when the area is</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">area_name</td><td>the region or the file it came from; set exactly when the area is</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">area_source</td><td>whose boundary, of which year, under which licence; NULL for a file or pasted text. Migration 0084</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
     </tbody>
   </table>
@@ -1185,6 +1186,7 @@ erDiagram
       <tr><td class="col-local">trg_loan_specimen_collection_ins / _upd</td><td class="col-local">loan_specimen</td><td>triggers: an incoming loan takes only specimens of its own collection</td></tr>
       <tr><td class="col-local">ck_permit_date_from / _date_to / _dates_in_order</td><td class="col-local">permit</td><td>full ISO days; <code>date_from</code> ≤ <code>date_to</code></td></tr>
       <tr><td class="col-local">ck_permit_area_has_name</td><td class="col-local">permit</td><td><code>area_wkt</code> and <code>area_name</code> both set or both NULL</td></tr>
+      <tr><td class="col-local">ck_permit_area_source_needs_area</td><td class="col-local">permit</td><td><code>area_source</code> only with an <code>area_wkt</code></td></tr>
       <tr><td class="col-local">ck_permit_taxon_kind / _maximum / _not_empty / _except</td><td class="col-local">permit_taxon</td><td><code>kind</code> IN (include, except); <code>maximum</code> &gt; 0; a taxon or a maximum; an exception has a taxon and no maximum</td></tr>
       <tr><td class="col-local">ck_permit_specimen_decision</td><td class="col-local">permit_specimen</td><td><code>decision</code> IN (added, excluded)</td></tr>
     </tbody>

@@ -8,6 +8,7 @@ nothing goes to TaxonWorks.
 |---|---|
 | Rules: who belongs, limits, saving | `app/services/permits.py` |
 | Area: reading files and WKT, distance to the border | `app/services/permit_area.py` |
+| Area: regions by name, drawn polygons | `app/services/regions.py`, `app/ui/area_field.py` |
 | Excel report | `app/services/permit_report.py` |
 | Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
@@ -94,7 +95,30 @@ taxon limits all specimens together.
 
 ## Area
 
-GeoPackage, Shapefile (.zip), GeoJSON, KML or pasted WKT, stored as WKT in WGS 84. A file
+Four ways in (`app/ui/area_field.py`), one result: a polygon, stored as WKT in WGS 84 with its
+name, and where it comes from (`area_source`). The form then shows the outline and the specimens.
+It is a copy: when the source changes later, the permit does not.
+
+**Search a region** (#188, `app/services/regions.py`), on Enter only, never while typing
+(Nominatim's policy). Two sources that complete each other (measured 2026-12-26):
+
+| | OpenStreetMap (Nominatim) | geoBoundaries |
+|---|---|---|
+| Has | nearly everything with a name: municipalities, islands, reserves | administrative regions, four levels |
+| At the coast | with the sea (Region of Crete 17,613 km²) | land only (Crete 8,325 km²) |
+| Says | nothing about its age | source, year, licence |
+| Search by name | yes | no: a country's file is loaded once into `data/boundaries/`, when the user asks |
+
+geoBoundaries' levels are shown as "Level 1", not named: they are not the same thing in every
+country (Germany's 16 states, five groups of regions in Italy). Level 4 and below are not loaded;
+Italy alone has 7,901, and OpenStreetMap has them. TaxonWorks plans to move to geoBoundaries too
+(their issue #3627).
+
+**Draw on the map:** polygons are added or cut out, with Undo. Corners of a border that was found
+are not moved by hand: it can have tens of thousands, and what is not touched must stay exact.
+A line that crosses itself is refused.
+
+**File or WKT:** GeoPackage, Shapefile (.zip), GeoJSON, KML or pasted WKT. A file
 that does not say its coordinate system is refused, and so is one with polygons in several
 layers: a guess could move the area. The distance to the border is measured in a projection
 centred on the specimen, so it is right everywhere.
