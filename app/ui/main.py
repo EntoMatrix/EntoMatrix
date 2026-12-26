@@ -945,7 +945,7 @@ def index(raining: bool = False):
                     .classes("app-tabs w-full")
                 )
                 with main_tabs:
-                    ui.tab("overview", label="Overview",              icon="health_and_safety")
+                    ui.tab("overview", label="Overview",              icon="home")
                     ui.tab("digitize", label="Specimen Digitization", icon=icons.DIGITIZE)
                     ui.tab("records",  label="Records",               icon="edit_note")
                     ui.tab("explore",  label="Explore",               icon="travel_explore")
