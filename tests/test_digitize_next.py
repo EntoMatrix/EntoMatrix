@@ -102,7 +102,10 @@ def plants_page():
     chosen = ui.label().props('data-testid=chosen')
     ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
 
-@ui.page('/{layout}')
+# As in the app: on a slow computer the browser may be away for a moment, and after the usual
+# 3 seconds NiceGUI would load the page anew, without what was entered.
+from app.services.session_resume import RECONNECT_SECONDS
+@ui.page('/{layout}', reconnect_timeout=RECONNECT_SECONDS)
 def page(layout: str):
     digitize_tab.get_config = lambda: dataclasses.replace(real(), digitize_layout=layout)
     add_map_assets()
