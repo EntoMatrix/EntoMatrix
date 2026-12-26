@@ -19,6 +19,7 @@ ids (`tw_sync`), what is there and what differs (`tw_compare` and its siblings,
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -49,6 +50,8 @@ from app.ui.form_section import boxed_button
 from app.ui.refresh_all import build_refresh_all
 from app.ui.taxon_editor import open_taxon_window
 from app.ui.taxon_search import build_taxon_search
+
+_log = logging.getLogger(__name__)
 
 _ICON_DIVERGED = "sync_problem"
 _SOFT = "color:var(--tp-base-soft)"
@@ -316,13 +319,14 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             if r is None:
                 return
             state["repo_id"], state["repo_code"] = r.id, repo_svc.display_label(r)
-        state["generation"] += 1
+        _drop_plans()
+        state["compare"].clear()
         state["box"], state["error"] = None, ""
         _render()
 
     wc_select.on_value_change(_on_collection)
 
-    def _sync_scope(label: str | None = None) -> None:
+    def _sync_scope() -> None:
         tid = get_config().tw_scope_taxon_id
         name = ""
         if tid is not None:
@@ -816,8 +820,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             # columns and none is already blocked). Its failure does not
             # fail the Check: the terms count as not checked, and the
             # page says so.
-            _status(f"Checking annotation "
-                    f"terms…")
+            _status("Checking annotation terms…")
             term_checks = None
             terms_error = None
             try:
@@ -856,9 +859,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             # own try/except (#162) — a diagnostic-only sub-feature failing
             # must not discard the occurrence/name compare that already
             # succeeded at real cost (many TaxonWorks requests above).
-            _status(
-                f"Comparing media…"
-            )
+            _status("Comparing media…")
             media_result = None
             media_error = None
             try:
@@ -874,7 +875,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                 # Stated once, as the report's red banner (D10).
                 media_error = str(media_exc)
 
-            _status(f"Comparing annotations…")
+            _status("Comparing annotations…")
             ann_result = None
             ann_error = None
             try:
@@ -885,8 +886,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                 # Stated once, as the report's red banner (D10).
                 ann_error = str(ann_exc)
 
-            _status(f"Comparing biological "
-                    f"associations…")
+            _status("Comparing biological associations…")
             assoc_result = None
             assoc_error = None
             try:
@@ -896,14 +896,18 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                                                  index=index)
             except tw_svc.TaxonWorksUnreachable as assoc_exc:
                 assoc_error = str(assoc_exc)
-        except tw_svc.TaxonWorksUnreachable as exc:
-            state["error"] = str(exc)
-            check_failed = True
-        else:
-            check_failed = False
-        finally:
+        except Exception as exc:
+            if not isinstance(exc, tw_svc.TaxonWorksUnreachable):
+                _log.exception("The TaxonWorks check failed")
+            if state["repo_id"] == repo_id:         # else it is not about what is shown
+                state["error"] = str(exc) or type(exc).__name__
             state["checking_repo"] = None
-        if check_failed:
+            _render()
+            return
+        state["checking_repo"] = None
+        if get_config().tw_scope_taxon_id != scope_id:
+            # Its numbers are about other specimens than the graph now counts.
+            ui.notify("The taxon was changed during the check. Check again.", type="warning")
             _render()
             return
 

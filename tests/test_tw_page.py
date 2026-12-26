@@ -20,16 +20,18 @@ from tests.test_taxonomy_tab import NOW, REPO, _SERVER as _TAXONOMY_SERVER, _fil
 
 # OWN-2 is on TaxonWorks with another number of individuals; nothing real is asked or written.
 _SERVER = _TAXONOMY_SERVER.replace("from app.ui.taxonomy_tab import build_taxonomy_tab", """
-import pathlib
+import asyncio, pathlib
 import app.ui.tw_sync_tab as tab
 from app.models import Taxon
 from app.services import annotation_export, taxonworks as tw, tw_sync, tw_compare, tw_media_compare as mc
 from app.services import tw_annotation_compare as ac, tw_association_compare as bc
 from app.ui import dwc_help
-world = {'broken': False, 'names': False}
+world = {'broken': None, 'names': False, 'wait': False}
 async def index(on_progress=None):
     if world['broken']:
-        raise tw.TaxonWorksUnreachable('TaxonWorks did not answer.')
+        raise world['broken']
+    while world['wait']:
+        await asyncio.sleep(0.05)
     return tw_compare.build_catalog_index([dict(type='Identifier::Local::CatalogNumber',
         identifier_object_type='CollectionObject', cached='OWN-2', identifier='2', identifier_object_id=52,
         namespace_id=1, namespace={'short_name': 'OWN'})])
@@ -57,7 +59,9 @@ tab.taxonworks_export_dir = lambda: pathlib.Path(sys.argv[3])
     ui.add_head_html(dwc_help.HEAD_HTML)
     opened = ui.label('-').props('id=opened')
     refreshers = {}
-    ui.button('break', on_click=lambda: world.update(broken=True))
+    ui.button('break', on_click=lambda: world.update(broken=tw.TaxonWorksUnreachable('TaxonWorks did not answer.')))
+    ui.button('fault', on_click=lambda: world.update(broken=RuntimeError('something unforeseen')))
+    ui.button('wait', on_click=lambda: world.update(wait=not world['wait']))
     ui.button('names', on_click=lambda: world.update(names=True))
     ui.button('changed', on_click=lambda: refreshers['twsync']())
     ui.button('come back', on_click=lambda: handle['on_shown']())
@@ -68,7 +72,7 @@ assert "build_tw_sync_tab(factory" in _SERVER
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, request):
     db_url = f"sqlite:///{tmp_path / 'test.db'}"
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", db_url)
@@ -110,7 +114,8 @@ def world(tmp_path):
             yield page, out
             browser.close()
             assert errors == []
-        assert "Traceback" not in read_log(log), read_log(log)[-3000:]
+        if "fault" not in request.node.name:
+            assert "Traceback" not in read_log(log), read_log(log)[-3000:]
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -182,6 +187,28 @@ def test_after_a_change_or_a_failure_nothing_old_can_be_exported(world):
     expect(page.get_by_role("button", name="Export", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Check again")).to_be_enabled()
     assert not list(out.iterdir())
+
+
+def test_an_unforeseen_fault_is_said_and_the_page_stays_usable(world):
+    page, _ = world
+    _press(page, "fault")
+    _box(page, "check").click()
+    expect(page.get_by_text("something unforeseen")).to_be_visible()
+    expect(page.get_by_role("button", name="Check again")).to_be_enabled()
+
+
+def test_another_taxon_during_a_check_does_not_mix_the_numbers(world):
+    page, _ = world
+    _press(page, "wait")
+    _box(page, "check").click()
+    page.locator(".tw-pick").click()
+    page.get_by_placeholder("Only this taxon").fill("Otiorhynchus")
+    page.locator(".tw-dropdown-item").first.click()
+    expect(_box(page, "total")).to_contain_text("1")
+    _press(page, "wait")
+    expect(page.get_by_text("The taxon was changed during the check")).to_be_visible()
+    expect(_box(page, "not_uploaded")).to_have_count(0)
+    expect(_box(page, "diverged")).to_have_count(0)
 
 
 def test_the_taxon_filter(world):
