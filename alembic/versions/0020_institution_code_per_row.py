@@ -28,7 +28,7 @@ def upgrade() -> None:
         batch_op.add_column(
             sa.Column(
                 "dwc:institutionCode",
-                sa.String,
+                sa.Text,
                 nullable=False,
                 server_default="",
             )

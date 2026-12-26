@@ -21,7 +21,7 @@ depends_on = None
 
 def upgrade() -> None:
     with op.batch_alter_table("taxon_determination") as batch_op:
-        batch_op.add_column(sa.Column("dwc:typeStatus", sa.String, nullable=True))
+        batch_op.add_column(sa.Column("dwc:typeStatus", sa.Text, nullable=True))
 
     conn = op.get_bind()
     conn.execute(sa.text("PRAGMA foreign_keys = OFF"))

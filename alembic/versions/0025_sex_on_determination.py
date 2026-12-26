@@ -22,7 +22,7 @@ depends_on = None
 def upgrade() -> None:
     # Add dwc:sex to taxon_determination — simple ADD COLUMN, no FK guard needed.
     with op.batch_alter_table("taxon_determination") as batch_op:
-        batch_op.add_column(sa.Column("dwc:sex", sa.String, nullable=True))
+        batch_op.add_column(sa.Column("dwc:sex", sa.Text, nullable=True))
 
     # Drop dwc:sex from collection_object.
     # Needs FK guard: child tables (taxon_determination, label_code, etc.)

@@ -31,7 +31,7 @@ depends_on = None
 def upgrade() -> None:
     with op.batch_alter_table("print_queue") as batch_op:
         batch_op.add_column(sa.Column("print_group_id", sa.Integer, nullable=True))
-        batch_op.add_column(sa.Column("source", sa.String, nullable=True))
+        batch_op.add_column(sa.Column("source", sa.Text, nullable=True))
 
 
 def downgrade() -> None:
