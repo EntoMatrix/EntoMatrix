@@ -110,6 +110,27 @@ def test_enter_takes_what_was_typed_or_chosen(page):
     _taken(page, 899)
 
 
+def test_the_row_enter_takes_is_in_sight(page):
+    """Quasar scrolls to the old value on every key."""
+    seen = """() => { const r = document.querySelector('.q-menu .q-manual-focusable--focused');
+        if (!r) return false;
+        const a = r.getBoundingClientRect(), m = r.closest('.q-menu').getBoundingClientRect();
+        return a.top >= m.top - 1 && a.bottom <= m.bottom + 1; }"""
+    for label, old, text, lit in (("Plain", "Name 0555", "Name 0", "Name 0555"),      # still matches: stays
+                                  ("Exact", "Bigidae 0555", "Big", "Big 0899")):
+        _type(page, label, old, old)
+        page.keyboard.press("Enter")
+        _taken(page, 555)
+        page.wait_for_timeout(300)
+        _type(page, label, text, lit)
+        page.wait_for_timeout(1200)
+        expect(_lit(page)).to_have_text(lit)
+        assert page.evaluate(seen), label
+        page.keyboard.press("Escape")
+        page.reload()
+        page.wait_for_function("window.did_handshake")
+
+
 def test_a_list_opening_under_a_resting_mouse(page):
     _type(page, "Plain", "Name 08", "Name 0800")
     page.locator(".q-menu .q-item").nth(3).evaluate(

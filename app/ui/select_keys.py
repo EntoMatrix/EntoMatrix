@@ -28,14 +28,15 @@ HEAD_HTML = """<script>
     return Math.max(0, options.findIndex(function(o){
       return (String(o.label).trim().toLowerCase() + ' ').startsWith(text + ' '); }));
   }
+  function light(l){ l.q.setOptionIndex(0); l.q.scrollTo(0); }       // Quasar shows the old value's row
   function mark(l){
     var options = l.comp.filteredOptions, now = l.q.getOptionIndex();
     if (!options.length || chose || (now >= 0 && !(l.exact && textOf(l)))) return;
     var row = best(l, options);
     if (row) {                          // the very name goes to the top, however long the list
       l.comp.filteredOptions = [options[row]].concat(options.filter(function(o, i){ return i !== row; }));
-      l.comp.$nextTick(function(){ if (!chose && isOpen(l)) l.q.setOptionIndex(0); });
-    } else if (now !== 0) l.q.setOptionIndex(0);
+      l.comp.$nextTick(function(){ if (!chose && isOpen(l)) light(l); });
+    } else if (now !== 0) light(l);
   }
   // Highlight the row Enter will take. The list may be drawn, or drawn again, later than the
   // first look, which takes the highlight away: looked at for a second.
