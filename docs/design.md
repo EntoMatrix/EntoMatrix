@@ -1528,9 +1528,12 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 
 ### Overview
 
-`app/ui/overview_tab.py`, the page the app opens on. One card per subject; so far "Taxonomic health
-checks", with "last compared …" and the filled button at the top right.
+`app/ui/overview_tab.py`, the page the app opens on. One card per subject:
+"Collection" and "Taxonomic health checks", the latter with "last compared …" and the filled button at the top right.
 
+- **Collection:** four figures over all collections, no colour of judgement; what is counted is in
+  `app/services/collection_figures.py`. A share has a thin bar, "n of m", and "show n", which opens the specimens
+  that are missing in Explore. "Specimens" and "collecting events" carry their Darwin Core class for the "?" (`mark`).
 - **A tile per check:** a number in the warning colour, or a green "OK"; under it the check and what the
   number counts. Not asked yet is a grey "–", never "OK". A click shows its list below, one at a time;
   the first tile with something open is shown at the start.

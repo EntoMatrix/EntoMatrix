@@ -137,6 +137,20 @@ def test_a_new_synonymy_is_shown_reviewed_and_added(world):
     expect(page.locator("#opened")).to_contain_text("specimen")
 
 
+def test_the_figures_of_the_collection(world):
+    page, engine, ids = world
+    figs = page.locator(".ov-fig")
+    expect(figs).to_have_count(4)
+    expect(figs.nth(0)).to_contain_text("2")
+    expect(figs.nth(2)).to_contain_text("100 %")
+    expect(figs.nth(2).get_by_role("button")).to_have_count(0)
+    expect(figs.nth(3)).to_contain_text("0 of 2 specimens, 0 of 1 collecting events")
+    assert figs.locator("[data-dwc-term]").evaluate_all("l => l.map(e => [e.textContent, e.dataset.dwcTerm])") == [
+        ["Specimens", "MaterialEntity"], ["specimens", "MaterialEntity"], ["collecting events", "Event"]]
+    figs.nth(3).get_by_role("button", name="show 2").click()
+    expect(page.locator("#opened")).to_have_text("explore 2")
+
+
 def test_specimens_can_stay_as_identified(world):
     page, engine, ids = world
     with Session(engine) as s, s.begin():

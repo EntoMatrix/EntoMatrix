@@ -1,4 +1,5 @@
-"""Overview: the page the app opens on, with the taxonomic health checks (#185).
+"""Overview: the page the app opens on, with the figures of the collection and the taxonomic
+health checks (#185).
 
 One tile per check with "OK" or the number of open points; the list below shows the tile that
 was clicked. It shows what is stored and asks TaxonWorks only on the button, so it works offline.
@@ -20,9 +21,10 @@ import app.services.tw_sync as tw_sync
 import app.services.tw_taxonomy_compare as compare
 import app.services.taxonomy_health as health
 import app.ui.record_summary as rs
+from app.services.collection_figures import Figures, collection_figures, percent
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.ui import dialog_keys
-from app.ui.dwc_help import explain
+from app.ui.dwc_help import explain, mark
 from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.form_section import boxed_button, form_section
 from app.ui.refresh_all import build_refresh_all
@@ -38,6 +40,15 @@ _SOFT = "color:var(--tp-base-soft)"
 _LATER = "tp-taxonomy-reminder"
 
 CSS = """<style>
+.ov-figs { display:grid; grid-template-columns:.7fr .7fr 1.3fr 2.1fr; gap:12px 0; width:100%; }
+@media (max-width:900px) { .ov-figs { grid-template-columns:1fr 1fr; } }
+.ov-fig { padding:2px 14px; border-left:1px solid var(--tp-base-border); min-width:0; }
+.ov-fig:first-child { border-left:0; }
+.ov-fig small { font-size:.8rem; font-weight:400; color:var(--tp-base-soft); margin-right:10px; }
+.ov-bar { height:4px; border-radius:4px; background:var(--tp-base-muted); margin:6px 0; overflow:hidden; }
+.ov-bar i { display:block; height:100%; background:var(--tp-secondary); }
+.ov-show { font:inherit; font-size:.8rem; color:var(--tp-secondary); background:none; border:0; padding:0; cursor:pointer; }
+.ov-show:hover { text-decoration:underline; }
 .hc-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; width:100%; }
 .hc-tile { border:1px solid var(--tp-base-border); border-radius:8px; padding:12px 14px; min-width:0;
     background:var(--tp-base-background); cursor:pointer; text-align:left; font:inherit; color:inherit; }
@@ -122,6 +133,12 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
     refresh_all = build_refresh_all(refreshers)
 
     with ui.card().classes("w-full shadow-sm gap-3"):
+        with ui.row().classes("items-center gap-3"):
+            ui.icon("insights", size="22px").style("color:var(--tp-secondary)")
+            ui.label("Collection").classes("section-label")
+        figures = ui.element("div").classes("ov-figs")
+
+    with ui.card().classes("w-full shadow-sm gap-3"):
         with ui.row().classes("items-center w-full gap-3"):
             ui.icon("health_and_safety", size="22px").style("color:var(--tp-secondary)")
             ui.label("Taxonomic health checks").classes("section-label")
@@ -139,6 +156,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
             last = last_here(s) if use_tw else None
             found = compare.open_findings(s) if last else []
             data = {
+                "figures": collection_figures(s),
                 "invalid": health.specimens_under_invalid_names(s),
                 "as_identified": health.specimens_under_invalid_names(s, kept=True),
                 "issues": taxa_svc.verify_taxon_consistency(s),
@@ -149,9 +167,40 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 "kept": compare.open_findings(s, kept=True) if last else []}
         return data
 
+    def figure(number: str, title: str, *, below: str = "", bar: tuple[int, int] | None = None,
+               show: list[int] = (), label: str = "") -> None:
+        with ui.element("div").classes("ov-fig"):
+            ui.html(number).classes("hc-n")
+            ui.html(title).classes("hc-t")
+            if bar and bar[1]:
+                ui.html(f'<div class="ov-bar"><i style="width:{100 * bar[0] / bar[1]:.1f}%"></i></div>')
+                with ui.row().classes("items-baseline gap-x-2 gap-y-0"):
+                    ui.label(below).classes("hc-d")
+                    if show:
+                        with ui.element("button").classes("ov-show").props("type=button") \
+                                .on("click", lambda: open_in_explore(show, label)):
+                            ui.label(f"show {len(show)}")
+
+    def render_figures(f: Figures) -> None:
+        specimens, events = mark("MaterialEntity", "specimens"), mark("Event", "collecting events")
+        named, placed = f.specimens - len(f.not_to_species), f.specimens - len(f.no_coordinates)
+        figures.clear()
+        with figures:
+            figure(str(f.specimens), mark("MaterialEntity", "Specimens"))
+            figure(str(f.species), "Species")
+            figure(percent(named, f.specimens), "Identified to species", bar=(named, f.specimens),
+                   below=f"{named} of {f.specimens} specimens", show=f.not_to_species, label="Not identified to species")
+            figure(f"{percent(placed, f.specimens)} <small>{specimens}</small>"
+                   f"{percent(f.events_with_coordinates, f.events)} <small>{events}</small>",
+                   "With coordinates", bar=(placed, f.specimens),
+                   below=f"{placed} of {f.specimens} specimens, "
+                         f"{f.events_with_coordinates} of {f.events} collecting events",
+                   show=f.no_coordinates, label="Without coordinates")
+
     def render() -> None:
         state["stale"] = False
         d = state["data"] = load()
+        render_figures(d["figures"])
         if use_tw:
             if d["last"]:
                 stamp, count = d["last"]
@@ -261,9 +310,12 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
 
     def explore_button(co_ids: list[int], label: str) -> None:
         n = len(co_ids)
-        boxed_button(f"Show {n} specimen{'s' * (n != 1)}", "travel_explore", lambda: on_open_explore(
-            [{"op": "and", "facets": [{"kind": "co_ids", "key": tuple(co_ids), "tag": "Overview",
-                                          "label": label}]}]))
+        boxed_button(f"Show {n} specimen{'s' * (n != 1)}", "travel_explore",
+                     lambda: open_in_explore(co_ids, label))
+
+    def open_in_explore(co_ids: list[int], label: str) -> None:
+        on_open_explore([{"op": "and", "facets": [
+            {"kind": "co_ids", "key": tuple(co_ids), "tag": "Overview", "label": label}]}])
 
     def list_issues() -> None:
         issues = state["data"]["issues"]

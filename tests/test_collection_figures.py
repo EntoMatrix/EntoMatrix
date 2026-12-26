@@ -1,0 +1,50 @@
+"""The figures at the top of the Overview page."""
+from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
+from app.services.collection_figures import collection_figures, percent
+from tests.helpers import ensure_repo
+
+NOW = "2026-01-01T00:00:00"
+
+
+def test_percent_says_all_and_none_only_when_true():
+    assert [percent(*x) for x in ((0, 0), (0, 5), (1, 1000), (112, 125), (999, 1000), (5, 5))] == \
+        ["–", "0 %", "1 %", "90 %", "99 %", "100 %"]
+
+
+def test_what_is_counted(session):
+    before = collection_figures(session)
+    assert before.specimens == before.species == 0
+
+    def taxon(name, rank, parent=None, valid=None):
+        t = Taxon(scientific_name=name, name_element=name.split()[-1], taxon_rank=rank, nomenclatural_code="ICZN",
+                  parent_name_usage_id=parent and parent.id, accepted_name_usage_id=valid and valid.id,
+                  created_at=NOW, updated_at=NOW)
+        session.add(t)
+        session.flush()
+        return t
+    genus = taxon("Aus", "genus")
+    bus, cus = taxon("Aus bus", "species", genus), taxon("Aus cus", "species", genus)
+    sub = taxon("Aus bus bus", "subspecies", bus)
+    old = taxon("Aus dus", "species", genus, valid=cus)
+    here = CollectingEvent(decimal_latitude="48.1", decimal_longitude="11.5", created_at=NOW, updated_at=NOW)
+    nowhere = CollectingEvent(created_at=NOW, updated_at=NOW)
+    session.add_all([here, nowhere])
+    session.flush()
+    repo, ids = ensure_repo(session, "Doe"), []
+    for i, (t, qualifier, ev) in enumerate((
+            (bus, None, here), (sub, None, here), (old, None, here), (cus, None, nowhere),
+            (genus, None, here), (bus, "cf.", here), (None, None, None))):
+        co = CollectionObject(catalog_number=f"D-{i}", repository_id=repo, individual_count=3,
+                              collecting_event_id=ev and ev.id, created_at=NOW, updated_at=NOW)
+        session.add(co)
+        session.flush()
+        ids.append(co.id)
+        if t:
+            session.add(TaxonDetermination(collection_object_id=co.id, taxon_id=t.id, is_current=1,
+                                           identification_qualifier=qualifier, created_at=NOW, updated_at=NOW))
+    session.flush()
+    f = collection_figures(session)
+    assert (f.specimens, f.species) == (7, 2)
+    assert f.not_to_species == ids[4:]
+    assert f.no_coordinates == [ids[3], ids[6]]
+    assert (f.events - before.events, f.events_with_coordinates - before.events_with_coordinates) == (2, 1)
