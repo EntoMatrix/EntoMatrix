@@ -10,7 +10,7 @@ HEAD_HTML = """<script>
 (function(){
   // chose: since the last typing, the user went to a row by key or mouse. A highlight alone does
   // not say so: Quasar goes to the row of the old value by itself, sometimes late.
-  var chose = false, typed = 0, wheeled = 0;
+  var chose = false, typed = 0, wheeled = 0, scrolled = false;      // scrolled: by hand, so we do not
   function list(el){
     var qs = el && el.closest && el.closest('.q-select--with-input');
     // Quasar gives the element no id, so the component is found by its element.
@@ -28,7 +28,10 @@ HEAD_HTML = """<script>
     return Math.max(0, options.findIndex(function(o){
       return (String(o.label).trim().toLowerCase() + ' ').startsWith(text + ' '); }));
   }
-  function light(l){ l.q.setOptionIndex(0); l.q.scrollTo(0); }       // Quasar shows the old value's row
+  function light(l){
+    l.q.setOptionIndex(0);
+    if (!scrolled) l.q.scrollTo(0);     // Quasar shows the old value's row
+  }
   // Quasar drops a scroll that meets another one, so later looks ask again.
   function inSight(l){
     var row = document.getElementById(l.qs.getAttribute('for') + '_0'), menu = row && row.closest('.q-menu');
@@ -43,13 +46,13 @@ HEAD_HTML = """<script>
     if (row) {                          // the very name goes to the top, however long the list
       l.comp.filteredOptions = [options[row]].concat(options.filter(function(o, i){ return i !== row; }));
       l.comp.$nextTick(function(){ if (!chose && isOpen(l)) light(l); });
-    } else if (now !== 0 || !inSight(l)) light(l);
+    } else if (now !== 0 || !(scrolled || inSight(l))) light(l);
   }
   // Highlight the row Enter will take. The list may be drawn, or drawn again, later than the
   // first look, which takes the highlight away: looked at for a second.
   document.addEventListener('input', function(e){
     var l = list(e.target); if (!l) return;
-    chose = false; clearTimeout(wheeled);
+    chose = scrolled = false; clearTimeout(wheeled);
     var mine = ++typed;
     [60, 150, 300, 600, 1000].forEach(function(ms){ setTimeout(function(){
       if (mine === typed && l.qs.contains(document.activeElement) && isOpen(l)) mark(l);
@@ -68,7 +71,7 @@ HEAD_HTML = """<script>
   // Not every browser sends a mousemove for it.
   document.addEventListener('wheel', function(e){
     if (!e.target.closest || !e.target.closest('.q-menu')) return;
-    typed++;                            // the user scrolls: no more looks
+    scrolled = true;
     clearTimeout(wheeled);
     var look = function(again){
       var l = list(document.activeElement), row = document.elementFromPoint(e.clientX, e.clientY);
@@ -82,11 +85,11 @@ HEAD_HTML = """<script>
     wheeled = setTimeout(look, 30, 8);
   }, {capture: true, passive: true});
   document.addEventListener('touchmove', function(e){
-    if (e.target.closest && e.target.closest('.q-menu')) typed++;
+    if (e.target.closest && e.target.closest('.q-menu')) scrolled = true;
   }, {capture: true, passive: true});
   document.addEventListener('mousedown', function(e){
     clearTimeout(wheeled);
-    if (e.target.closest && e.target.closest('.q-menu')) typed++;       // the scroll bar: no more looks
+    if (e.target.closest && e.target.closest('.q-menu')) scrolled = true;       // the scroll bar
   }, true);
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
     if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;

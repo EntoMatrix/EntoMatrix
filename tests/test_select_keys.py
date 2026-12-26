@@ -151,6 +151,19 @@ def test_the_users_own_scrolling_is_left_alone(page):
     assert page.locator(".q-menu:visible").evaluate("m => m.scrollTop") > 300
 
 
+def test_scrolling_stops_neither_the_highlight_nor_the_cursor(page):
+    wheel = """() => { const m = [...document.querySelectorAll('.q-menu')].pop();
+        if (m) m.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: 1})); }"""
+    page.get_by_label("Exact").fill("Big")
+    page.locator(".q-menu").wait_for()
+    page.evaluate(wheel)                                 # before the later looks
+    expect(_lit(page)).to_have_text("Big 0899")
+    page.evaluate("(w) => { window.glide = setInterval(eval(w), 5); }", wheel)      # gliding on
+    page.keyboard.press("Enter")
+    _taken(page, 899)
+    expect(page.get_by_label("Next")).to_be_focused()
+
+
 def test_a_list_opening_under_a_resting_mouse(page):
     _type(page, "Plain", "Name 08", "Name 0800")
     page.locator(".q-menu .q-item").nth(3).evaluate(
