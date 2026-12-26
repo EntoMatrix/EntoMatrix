@@ -154,14 +154,36 @@ def test_the_users_own_scrolling_is_left_alone(page):
 def test_scrolling_stops_neither_the_highlight_nor_the_cursor(page):
     wheel = """() => { const m = [...document.querySelectorAll('.q-menu')].pop();
         if (m) m.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: 1})); }"""
-    page.get_by_label("Exact").fill("Big")
+    page.get_by_label("Exact").fill("Bigidae 0")
     page.locator(".q-menu").wait_for()
     page.evaluate(wheel)                                 # before the later looks
-    expect(_lit(page)).to_have_text("Big 0899")
+    expect(_lit(page)).to_have_text("Bigidae 0000")
     page.evaluate("(w) => { window.glide = setInterval(eval(w), 5); }", wheel)      # gliding on
     page.keyboard.press("Enter")
-    _taken(page, 899)
+    _taken(page, 0)
     expect(page.get_by_label("Next")).to_be_focused()
+
+
+def test_no_row_moves_away_under_the_hand(page):
+    page.get_by_label("Exact").fill("Big")
+    page.evaluate("""() => new Promise(done => { const look = () => {          // before the first look
+        const m = document.querySelector('.q-menu');
+        if (!m) return setTimeout(look, 1);
+        m.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); done(); }; look(); })""")
+    page.wait_for_timeout(1300)
+    expect(page.locator(".q-menu .q-item").first).to_have_text("Bigidae 0000")
+    page.keyboard.press("Enter")
+    _taken(page, 899)
+
+
+def test_a_pressed_row_stays_where_it_is(page):
+    _type(page, "Exact", "Bigidae 0", "Bigidae 0000")
+    page.evaluate("""() => {           // drawn again in the usual order, then pressed before the next look
+        const c = Object.values(mounted_app.$refs).find(c => c && c.$el === document.querySelector('.exact-first'));
+        const i = c.$el.querySelector('input'); i.value = 'Big'; c.filteredOptions = c.initialOptions;
+        document.querySelector('.q-menu .q-item').dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); }""")
+    page.wait_for_timeout(1300)
+    expect(page.locator(".q-menu .q-item").first).to_have_text("Bigidae 0000")
 
 
 def test_a_list_opening_under_a_resting_mouse(page):

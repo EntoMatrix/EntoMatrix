@@ -43,9 +43,11 @@ HEAD_HTML = """<script>
     var options = l.comp.filteredOptions, now = l.q.getOptionIndex();
     if (!options.length || chose || (now >= 0 && !(l.exact && textOf(l)))) return;
     var row = best(l, options);
-    if (row) {                          // the very name goes to the top, however long the list
+    if (row && scrolled) {              // no row moves away under the hand
+      if (now !== row) l.q.setOptionIndex(row);
+    } else if (row) {                   // the very name goes to the top, however long the list
       l.comp.filteredOptions = [options[row]].concat(options.filter(function(o, i){ return i !== row; }));
-      l.comp.$nextTick(function(){ if (!chose && isOpen(l)) light(l); });
+      l.comp.$nextTick(function(){ if (!chose && !scrolled && isOpen(l)) light(l); });
     } else if (now !== 0 || !(scrolled || inSight(l))) light(l);
   }
   // Highlight the row Enter will take. The list may be drawn, or drawn again, later than the
@@ -89,7 +91,9 @@ HEAD_HTML = """<script>
   }, {capture: true, passive: true});
   document.addEventListener('mousedown', function(e){
     clearTimeout(wheeled);
-    if (e.target.closest && e.target.closest('.q-menu')) scrolled = true;       // the scroll bar
+    if (!e.target.closest || !e.target.closest('.q-menu')) return;
+    scrolled = true;                    // the scroll bar
+    if (e.target.closest('.q-item')) chose = true;
   }, true);
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
     if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;
