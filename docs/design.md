@@ -74,8 +74,14 @@ built from one source:
   Even when the server is already running the window opens on the splash, because a
   Chromium app window keeps the taskbar identity of the address it opened with, and the
   app-menu entry's `StartupWMClass` names the splash's (`launcher.app_window_id`, measured).
+  A second, hidden entry has that id as its file name: KWin takes the icon in the frame from there.
   If the splash cannot be written, or a local file might open in a text editor instead of a
   browser (`launcher.opens_local_files`), `run.py` waits for the port and opens the app directly.
+- **KDE Plasma 6.8 with a Chromium whose own menu entry has `StartupWMClass=chromium`** (Arch, Manjaro): the
+  taskbar shows the window as Chromium. It compares that line with the program's name before it looks
+  at our entry (plasma-workspace v6.8.2 libtaskmanager/tasktools.cpp `serviceFromMetadata`; bugs.kde.org 527440).
+  Only a copy of `chromium.desktop` in `~/.local/share/applications` without the line helps. It is
+  another program's entry, so the app does not write it.
 - **Start page** (`/start`, `start_document`) — small, and there almost at once: while the app
   loads, `app/services/early_server.py` (standard library only) serves it on the app's port and
   answers everything else with 503; `run.py` stops it just before `ui.run`. The page rains on,

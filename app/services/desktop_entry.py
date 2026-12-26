@@ -84,20 +84,43 @@ def _render(repo: Path) -> str:
     )
 
 
+def _render_window_icon(repo: Path) -> str:
+    """The hidden second entry, for the icon in the window's frame. KWin looks for a file
+    NAMED like the window's id and does not read StartupWMClass (kwin v6.8.2 src/window.cpp
+    findDesktopFile); without one it draws its yellow "W". It names no StartupWMClass, so the
+    taskbar still takes the window for the entry above, the one the user can pin."""
+    return ("[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Collection Database\n"
+            f"Exec={_quote(sys.executable)} {_quote(str(repo / 'run.py'))} --auto-shutdown\n"
+            f"Icon={repo / 'app' / 'static' / 'collection_icon.png'}\n"
+            "NoDisplay=true\n")
+
+
+def _entries(repo: Path) -> dict[str, str]:
+    """{file name: content}"""
+    return {_ENTRY_NAME: _render(repo),
+            f"{app_window_id(splash_path().as_uri())}.desktop": _render_window_icon(repo)}
+
+
 def ensure_desktop_entry() -> str | None:
-    """Create/refresh the app-menu entry. Returns the path if written, else None."""
+    """Create/refresh the app-menu entries. Returns the folder's path if written, else None."""
     if not sys.platform.startswith("linux"):
         return None
     repo = Path(__file__).resolve().parents[2]
-    target = Path.home() / ".local" / "share" / "applications" / _ENTRY_NAME
-    content = _render(repo)
-    try:
-        if target.exists() and target.read_text(encoding="utf-8") == content:
-            return None                      # already current — nothing to do
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        _refresh_menu_cache(target.parent)   # so the DE picks up the new Exec now
-        return str(target)
-    except OSError as exc:
-        _log.warning("Could not write desktop entry %s (%s)", target, exc)
+    folder = Path.home() / ".local" / "share" / "applications"
+    written = False
+    for name, content in _entries(repo).items():
+        target = folder / name
+        try:
+            if target.exists() and target.read_text(encoding="utf-8") == content:
+                continue                     # already current — nothing to do
+            folder.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            written = True
+        except OSError as exc:
+            _log.warning("Could not write desktop entry %s (%s)", target, exc)
+    if not written:
         return None
+    _refresh_menu_cache(folder)              # so the DE picks up the new Exec now
+    return str(folder)

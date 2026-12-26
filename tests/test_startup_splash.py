@@ -94,6 +94,20 @@ def test_desktop_entry_names_the_splash_window():
     assert expected.endswith("_data_splash.html-Default")
 
 
+def test_menu_entries_are_written_once(tmp_path, monkeypatch):
+    refreshed = []
+    monkeypatch.setattr(desktop_entry.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(desktop_entry.sys, "platform", "linux")
+    monkeypatch.setattr(desktop_entry, "_refresh_menu_cache", refreshed.append)
+    folder = tmp_path / ".local/share/applications"
+    assert desktop_entry.ensure_desktop_entry() == str(folder)
+    window = f"{app_window_id(splash_path().as_uri())}.desktop"     # KWin: the frame's icon
+    assert {f.name for f in folder.iterdir()} == {"collection-database.desktop", window}
+    hidden = (folder / window).read_text()
+    assert "NoDisplay=true" in hidden and "StartupWMClass" not in hidden and "collection_icon.png" in hidden
+    assert desktop_entry.ensure_desktop_entry() is None and refreshed == [folder]
+
+
 def test_launcher_imports_are_light():
     """run.py opens the splash before loading NiceGUI or the service layer."""
     code = ("import sys, app.services.launcher, app.config, app.ui.boot_screen;"
