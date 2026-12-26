@@ -1,7 +1,7 @@
 """Error messages stay until they are read.
 
-A red message at the bottom edge was gone before it could be read, and nothing kept its text.
-Every ``ui.notify(…, type="negative")`` is therefore shown at the top, stays until it is
+A red message was gone before it could be read, and nothing kept its text. Every
+``ui.notify(…, type="negative")`` therefore stays, at the bottom like all messages, until it is
 closed, and is written to the log.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ _TOKEN = re.compile(r"(token=)[^&\s'\"]+", re.I)
 def notify(message, **options) -> None:
     if options.get("type") == "negative":
         _log.error("Shown to the user: %s", _TOKEN.sub(r"\1…", str(message)))
-        options.update(position="top", timeout=0, close_button="Close")
+        options.update(timeout=0, close_button="Close")
     _notify(message, **options)
 
 

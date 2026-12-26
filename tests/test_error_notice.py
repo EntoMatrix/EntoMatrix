@@ -1,4 +1,4 @@
-"""Error messages stay, at the top, and are logged; the others are left alone."""
+"""Error messages stay and are logged; the others are left alone."""
 import logging
 
 import pytest
@@ -13,10 +13,9 @@ def shown(monkeypatch):
     return out
 
 
-def test_an_error_stays_at_the_top_until_closed(shown):
+def test_an_error_stays_until_closed(shown):
     error_notice.notify("Not saved: x", type="negative", timeout=8000)
-    assert shown == [("Not saved: x", {"type": "negative", "position": "top", "timeout": 0,
-                                       "close_button": "Close"})]
+    assert shown == [("Not saved: x", {"type": "negative", "timeout": 0, "close_button": "Close"})]
 
 
 def test_other_messages_are_unchanged(shown):
