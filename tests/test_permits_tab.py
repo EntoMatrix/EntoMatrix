@@ -79,7 +79,8 @@ def records():
 @ui.page('/batch')
 def batch():
     from app.ui.batch_tab import build_batch_tab
-    build_batch_tab(factory)
+    told = ui.label().props('id=told')
+    build_batch_tab(factory, {'twsync': lambda: told.set_text('export plan dropped')})
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -397,6 +398,34 @@ def test_batch_tools_confidential_events(world):
     expect(page.get_by_text("Marked 2 collecting event(s) as confidential.")).to_be_visible()
     assert flags() == [(0, 1), (0, 1), (0, 1), (0, 0)]
     expect(page.get_by_role("cell", name="event", exact=True)).to_have_count(2)
+    expect(page.locator("#told")).to_have_text("export plan dropped")    # a prepared file is outdated
+
+
+def test_records_keeps_a_mark_set_elsewhere_while_the_form_was_open(world):
+    """The open form still shows the old value; saving another field must not write it back."""
+    page, engine, _ = world
+
+    def flags():
+        with Session(engine) as s:
+            co = s.get(CollectionObject, 5)
+            return co.confidential, co.collecting_event.confidential, co.individual_count
+
+    page.goto(page.url + "records")
+    page.get_by_role("button", name="open 5").click()
+    page.get_by_role("button", name="Edit").click()
+    page.set_default_timeout(5000)
+    page.get_by_role("spinbutton", name="specimens").fill("7")
+    with Session(engine) as s, s.begin():
+        co = s.get(CollectionObject, 5)
+        co.confidential = co.collecting_event.confidential = 1
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_role("button", name="Edit").first).to_be_visible()
+    assert flags() == (1, 1, 7)
+    page.get_by_role("button", name="Edit").click()                      # changed here: written
+    page.get_by_role("checkbox", name="Confidential").last.click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_role("button", name="Edit").first).to_be_visible()
+    assert sum(flags()[:2]) == 1
 
 
 def test_permits_and_projects_are_told_apart(world):

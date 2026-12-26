@@ -282,14 +282,10 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 _sync_op()
 
         def _after_apply() -> None:
-            # Refresh cross-tab views that show membership / disposition.
-            for key in ("explore", "records", "taxonomy_tree"):
-                fn = refreshers.get(key)
-                if fn:
-                    try:
-                        fn()
-                    except Exception:
-                        pass
+            # Every tab, as after a save in Records: TaxonWorks too, whose prepared export
+            # may hold a specimen that has just been marked as confidential.
+            for fn in list(refreshers.values()):
+                fn()
 
         def _apply_disposition(disp_field) -> None:
             if not st["matched"]:

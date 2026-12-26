@@ -43,6 +43,15 @@ _FLOAT_ATTRS = frozenset({
 })
 
 
+def _unless_unchanged(fields: dict, loaded) -> dict:
+    """``fields`` without ``confidential`` where the form still shows the loaded value. The mark
+    may have been set elsewhere (Batch tools) while the form was open, and saving another field
+    must not take it away: the record could then be exported."""
+    if fields.get("confidential") == loaded:
+        return {k: v for k, v in fields.items() if k != "confidential"}
+    return fields
+
+
 def _norm(v):
     """Normalise a field value for unsaved-changes comparison (#47): None and an
     empty/whitespace string are the same 'empty', strings are stripped, so a field
@@ -879,7 +888,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             try:
                 with session_factory() as s:
                     with s.begin():
-                        sp_svc.update_collection_object(s, co_id, **_collect_co_fields(s))
+                        sp_svc.update_collection_object(s, co_id, **_unless_unchanged(
+                            _collect_co_fields(s), _baseline["co"]["confidential"]))
                         # Staged identifications (add / edit / delete / set-current, and any
                         # new determiner name) are applied in the SAME transaction, so the
                         # card saves atomically or not at all.
@@ -900,7 +910,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                             ev_svc.update_collecting_event(
                                 s, ev_id,
                                 **event_ids,
-                                **ev_fields,
+                                **_unless_unchanged(
+                                    ev_fields, _baseline["ev"].get("confidential")),
                             )
                             if _ev_ann["h"] is not None:
                                 _ev_ann["h"]["commit"](s, ev_id)
@@ -1038,7 +1049,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         ev_svc.update_collecting_event(
                             s, ev_id,
                             **event_ids,
-                            **ev_ce["collect_fields"](),
+                            **_unless_unchanged(ev_ce["collect_fields"](),
+                                                _ev_baseline["v"]["confidential"]),
                         )
                         _ev_ann["h"]["commit"](s, ev_id)
             except Exception as exc:
