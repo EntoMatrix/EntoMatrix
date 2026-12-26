@@ -1995,14 +1995,14 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     paths and by Settings. Re-renders the Collections report (the consent
                     policy decides eligibility) and drops any stored export plan, so the
                     Export button can never write a file from before the change."""
-                    _render_report()
+                    # The plans go first: if drawing the report fails, an outdated file must
+                    # not stay writable (it may hold a record just marked as confidential).
                     state["generation"] += 1      # a running Check stores no plan
-                    if state["checking_repo"] is not None:
-                        return
-                    dropped = [d.pop("export") for d in state["compare"].values()
-                               if "export" in d]
+                    dropped = state["checking_repo"] is None and [
+                        d.pop("export") for d in state["compare"].values() if "export" in d]
                     if dropped:
                         _clear_export("Records or settings changed since the Check —")
+                    _render_report()
 
                 refreshers["twsync"] = _on_data_changed
                 rerun_link.on("click", _start_export_check)
