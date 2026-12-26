@@ -1516,6 +1516,26 @@ def expand_taxon_scope(
     return out
 
 
+def counted_taxon_scope(
+    taxon_id: int,
+    children: dict[int, list[int]],
+    accepted_of: dict[int, int],
+    syn_map: dict[int, list[int]],
+) -> set[int]:
+    """The names whose specimens the Taxonomy list counts in the row of ``taxon_id``: every specimen
+    in one place, under its valid name. So the valid names below it with their synonyms, but not
+    where a synonym below it is valid elsewhere. A synonym's own row counts that very name only."""
+    if accepted_of.get(taxon_id):
+        return {taxon_id}
+    out, stack = set(), [taxon_id]
+    while stack:
+        cur = stack.pop()
+        if cur not in out:
+            out |= {cur, *syn_map.get(cur, ())}
+            stack.extend(c for c in children.get(cur, ()) if not accepted_of.get(c))
+    return out
+
+
 def taxon_links(session: Session) -> tuple[dict, dict, dict]:
     """(children, accepted_of, syn_map) for `expand_taxon_scope`, from the whole table."""
     children: dict[int, list[int]] = {}

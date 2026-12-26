@@ -45,9 +45,15 @@ HEAD_HTML = """<script>
   }, true);
   document.addEventListener('keydown', function(e){
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) chose = true;
+    // Quasar's Tab takes the highlighted row. Ours is no choice: Tab only completes when one row is
+    // left (main.py).
+    var l = e.key === 'Tab' && !chose && list(document.activeElement);
+    if (l) l.q.setOptionIndex(-1);
   }, true);
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
-    if ((e.movementX || e.movementY) && e.target.closest && e.target.closest('.q-menu .q-item')) chose = true;
+    if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;
+    if (e.movementX || e.movementY) chose = true;
+    else if (list(document.activeElement)) e.stopPropagation();       // else Quasar goes to that row
   }, true);
   // Enter: take the highlighted row (else the best), then go on to the next field, the same
   // "type → Enter → next" as in the custom dropdowns.

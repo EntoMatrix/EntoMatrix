@@ -47,6 +47,10 @@ searching, or counting by *either* name must retrieve/count specimens determined
 **both** — a search is not a determination, and hiding one name's material behind the other
 is a silent wrong value (§2) by omission.
 
+The specimen count in the Taxonomy list is narrower: every specimen in one place, under its valid name
+(`taxa.counted_taxon_scope`). A click on it opens Explore with the same scope (`taxonomy.specimens_facet`, facet flag
+`counted`), a live filter that can be saved as a favorite.
+
 - **The single shared primitive: `taxa.expand_taxon_scope(taxon_id, children, accepted_of,
   syn_map)`.** `taxon_id` plus every descendant in the parent/child tree, **plus the synonym
   group of every taxon reached** (`taxa.synonym_group_ids` — the accepted name + all its

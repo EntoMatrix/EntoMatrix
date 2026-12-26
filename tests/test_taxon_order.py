@@ -249,7 +249,17 @@ def test_the_count_and_what_it_opens_agree(session):
         if n["spec_count"]:
             facet = tax.specimens_facet(session, n["id"])
             assert len(explore.query_specimens(session, [{"op": "and", "facets": [facet]}])) == n["spec_count"], n["name"]
-            seen[n["name"]] = (n["spec_count"], facet["kind"])
-    assert seen["Curculio"] == (1, "co_ids") and seen["Curculionidae"] == (4, "taxon")
+            seen[n["name"]] = (n["spec_count"], facet["tag"])
+    assert seen["Curculio"] == (1, "Genus, valid names only") and seen["Curculionidae"] == (4, "Family")
+    # A live filter: it follows changes, and can be saved as a favorite.
+    from app.services import saved_searches
+    genus = [{"op": "and", "facets": [tax.specimens_facet(session, f"taxon-{here.id}")]}]
+    kept = saved_searches.resolve(session, saved_searches.create(session, "Mine", genus))
+    assert kept["stale"] == 0 and saved_searches.apply_groups(kept["groups"]) == genus
+    rest = [{"op": "not", "facets": genus[0]["facets"]}]
+    assert (len(explore.query_specimens(session, genus)), len(explore.query_specimens(session, rest))) == (1, 3)
+    session.query(TaxonDetermination).filter_by(taxon_id=old.id).first().taxon_id = own.id
+    session.flush()
+    assert len(explore.query_specimens(session, genus)) == 2
     many = tuple(range(1, 300_001))                 # beyond SQLite's limit of variables
     assert len(explore.query_specimens(session, [{"kind": "co_ids", "key": many}])) == 4

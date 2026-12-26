@@ -355,7 +355,7 @@ def test_the_count_opens_the_specimens_in_explore(world):
     page.get_by_role("button", name="show ICZN", exact=True).click()
     pills = _tree(page).get_by_role("button", name="2 specimens")
     expect(pills).to_have_count(4)              # family, genus, species and the synonym
-    for i, kind in ((0, "taxon"), (3, "co_ids")):
+    for i, kind in ((0, "Family"), (3, "Identified as")):
         pills.nth(i).click()
         expect(page.locator("#explored")).to_contain_text(kind)
         facet = json.loads(page.locator("#explored").inner_text())
@@ -428,6 +428,10 @@ def test_the_view_and_the_rank_are_remembered(world):
     _shown(page, "Curculio armadillo")
     field.fill("Curcul")
     lit = page.locator(".q-menu .q-manual-focusable--focused")
+    expect(lit).to_contain_text("Family")
+    page.keyboard.press("Tab")                                       # several match: no choice made
+    _shown(page, "Curculio armadillo")
+    field.fill("Curcul")
     expect(lit).to_contain_text("Family")
     page.keyboard.press("ArrowDown")                                 # or with the keys, from there on
     expect(lit).to_contain_text("Genus")

@@ -31,7 +31,7 @@ from app.services import dwc_export, repositories
 from app.services.taxa import (
     confidential_taxa,
     format_scientific_name, parse_scientific_name, rank_order, TAXON_RANKS,
-    expand_taxon_scope, synonym_group_ids,
+    counted_taxon_scope, expand_taxon_scope, synonym_group_ids,
 )
 from app.services.events import collected_by
 from app.services.taxonomy import order_key, top_key
@@ -218,6 +218,11 @@ def _taxon_index(session: Session) -> dict[int, Taxon]:
     return {t.id: t for t in session.query(Taxon).all()}
 
 
+def _taxon_ids(f: dict, *links) -> set[int]:
+    """The names a taxon filter finds; ``counted``: as the Taxonomy list counts them."""
+    return (counted_taxon_scope if f.get("counted") else expand_taxon_scope)(int(f["key"]), *links)
+
+
 def _descendant_ids(taxon_id: int, children: dict[int, list[int]],
                      accepted_of: dict[int, int], syn_map: dict[int, list[int]]) -> set[int]:
     """``taxon_id`` plus its descendants, plus the synonym group of every taxon reached
@@ -376,7 +381,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if (cond := _annotation_cond(f)) is not None:
             return _annotated(cond)
         if kind == "taxon":
-            ids = _descendant_ids(int(key), children, accepted_of, syn_map)
+            ids = _taxon_ids(f, children, accepted_of, syn_map)
             # Which determinations the taxon filter searches (#137): the CURRENT one
             # (default), ANY past determination, and/or the frozen verbatim text.
             conds = []
@@ -470,7 +475,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if (cond := _annotation_cond(f)) is not None:
             return ~_annotated(cond)               # NOT EXISTS in all three places
         if kind == "taxon":
-            ids = _descendant_ids(int(key), children, accepted_of, syn_map)
+            ids = _taxon_ids(f, children, accepted_of, syn_map)
             negs = []                              # NOT(current OR past OR verbatim)
             if "current" in id_scope:
                 col = TaxonDetermination.taxon_id

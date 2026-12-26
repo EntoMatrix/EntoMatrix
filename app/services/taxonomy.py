@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.services.taxa import (
-    TAXON_RANKS, expand_taxon_scope, format_scientific_name, rank_key, rank_order, taxon_links,
+    TAXON_RANKS, counted_taxon_scope, expand_taxon_scope, format_scientific_name, rank_key, rank_order, taxon_links,
 )
 from app.services.taxonworks import is_configured, taxonpages_url
 
@@ -246,33 +246,23 @@ def build_taxonomy_tree(
 
 def specimens_facet(session: Session, node_id: str) -> dict | None:
     """Explore's filter for the specimens a node of the tree counts; None = the name is gone.
-    Explore finds a taxon with all its synonyms, and the valid names of the synonyms below it. The
-    tree counts a specimen only under its valid name, and in a synonym's own row only what is
-    identified under that very name. Where the two differ, the specimens are named one by one:
-    a fixed list, and it says so, because it does not follow later changes."""
-    kind, _, taxon_id = node_id.rpartition("-")
-    taxon = session.get(Taxon, int(taxon_id))
+    Explore's usual taxon filter also finds specimens under the valid names of synonyms below the
+    taxon. The tree does not count those there, so where that makes a difference the filter says
+    ``counted``: evaluated like any other, but over `taxa.counted_taxon_scope`."""
+    taxon = session.get(Taxon, int(node_id.rpartition("-")[2]))
     if taxon is None:
         return None
-    label = format_scientific_name(taxon)
-    counted = {taxon.id}
+    facet = {"kind": "taxon", "key": taxon.id, "label": format_scientific_name(taxon),
+             "tag": (taxon.taxon_rank or "taxon").capitalize()}
     links = taxon_links(session)
-    used: dict[int, list[int]] = defaultdict(list)
-    for name, co_id in session.query(TaxonDetermination.taxon_id, TaxonDetermination.collection_object_id).filter(
-            TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None)):
-        used[name].append(co_id)
-    if kind != "syn":
-        children, accepted_of, syn_map = links
-        stack = [taxon.id]
-        while stack:
-            here = stack.pop()
-            counted |= {here, *syn_map.get(here, ())}
-            stack.extend(c for c in children.get(here, ()) if not accepted_of.get(c))
-        if not any(used.get(i) for i in expand_taxon_scope(taxon.id, *links) - counted):
-            return {"kind": "taxon", "key": taxon.id, "label": label,
-                    "tag": (taxon.taxon_rank or "taxon").capitalize()}
-    ids = {co_id for i in counted for co_id in used.get(i, ())}
-    return {"kind": "co_ids", "key": tuple(sorted(ids)), "label": label, "tag": "Fixed list"}
+    wider = expand_taxon_scope(taxon.id, *links) - counted_taxon_scope(taxon.id, *links)
+    used = {i for (i,) in session.query(TaxonDetermination.taxon_id).filter(
+        TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None))}
+    if taxon.accepted_name_usage_id:
+        facet |= {"tag": "Identified as", "counted": True}
+    elif wider & used:
+        facet |= {"tag": f"{facet['tag']}, valid names only", "counted": True}
+    return facet
 
 
 def _build_node(
