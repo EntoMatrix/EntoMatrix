@@ -435,6 +435,30 @@ def _locked(page):
     return page.locator(".field-locked:visible")
 
 
+def test_the_event_search_opens_its_list_and_takes_the_cursor_from_nobody(open_page):
+    """While the button's tooltip fades in, Quasar puts off its own focus(): the list stayed shut,
+    and the late cursor left the field the user had gone on to."""
+    page = open_page("normal")
+    button = page.get_by_role("button", name="Reuse existing event")
+    box = page.get_by_label("Search events to reuse")
+    button.click()
+    expect(page.locator(".q-menu .q-item").filter(has_text="Reused place")).to_be_visible()
+    expect(box).to_be_focused()
+    button.click()                                                   # closes the search
+    expect(box).to_be_hidden()
+
+    page.mouse.move(0, 0)
+    expect(page.locator(".q-tooltip")).to_have_count(0)
+    # On to another field as soon as the search box has been given the cursor.
+    page.evaluate("""() => { const run = window.requestAnimationFrame, field = [...document.querySelectorAll(
+            'input[aria-label="locality"]')].find(f => f.offsetParent);
+        (function look() { const box = document.querySelector('input[aria-label^="Search events to reuse"]');
+            box?.offsetParent ? setTimeout(() => field.focus(), 60) : run(look); })(); }""")
+    button.click()
+    page.wait_for_timeout(900)
+    expect(page.get_by_label("locality", exact=True)).to_be_focused()
+
+
 def test_nothing_is_carried_over_and_an_event_can_be_reused(open_page, server):
     page = open_page("normal")
     page.get_by_role("button", name="To visiting").click()
