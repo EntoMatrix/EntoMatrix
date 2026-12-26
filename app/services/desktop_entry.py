@@ -62,7 +62,7 @@ def _quote(path: str) -> str:
 def _render(repo: Path) -> str:
     python = _quote(sys.executable)
     entry = _quote(str(repo / "run.py"))
-    icon = repo / "app" / "static" / "collection_icon.png"
+    icon = repo / "app" / "static" / "collection_icon_green.png"
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
@@ -93,7 +93,7 @@ def _render_window_icon(repo: Path) -> str:
             "Type=Application\n"
             "Name=Collection Database\n"
             f"Exec={_quote(sys.executable)} {_quote(str(repo / 'run.py'))} --auto-shutdown\n"
-            f"Icon={repo / 'app' / 'static' / 'collection_icon.png'}\n"
+            f"Icon={repo / 'app' / 'static' / 'collection_icon_green.png'}\n"
             "NoDisplay=true\n")
 
 

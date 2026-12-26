@@ -16,7 +16,7 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 
-_ICON = Path(__file__).resolve().parents[2] / "app" / "static" / "collection_icon.png"
+_ICON = Path(__file__).resolve().parents[2] / "app" / "static" / "collection_icon_green.png"
 _CREATE_NO_WINDOW = 0x08000000   # Windows: no console flash for the helper
 
 

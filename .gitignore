@@ -33,4 +33,5 @@ __pycache__/
 *.png
 !app/static/beetle_white.png
 !app/static/collection_icon.png
+!app/static/collection_icon_green.png
 !app/static/vendor/**/*.png

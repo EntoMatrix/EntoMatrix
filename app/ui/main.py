@@ -318,16 +318,16 @@ def index(raining: bool = False):
     # window / taskbar icon. The SVG favicon was dropped deliberately: Chromium
     # prefers it when setting the Wayland window icon, and our vector silhouette
     # (beetle_blue.svg) sits ~41px left of centre, so the taskbar showed an
-    # off-centre beetle. The PNG (the loading screen's badge: white woodcut weevil on a
-    # black rounded square with a blue rim) is centred — it is the icon we want
+    # off-centre beetle. The PNG (the weevil of the loading screen: green woodcut weevil on a
+    # black rounded square with a dark green rim) is centred — it is the icon we want
     # everywhere — and a sized PNG at a stable /static URL also gives Chromium
     # an unambiguous raster, so the app-window icon is deterministic (no monogram
     # placeholder while an SVG is rasterised). Cold-start icon determinism on
     # Wayland is additionally pinned via the window class → .desktop match; see
     # launcher.open_ui and desktop_entry.
     ui.add_head_html(
-        '<link rel="icon" type="image/png" sizes="256x256" href="/static/collection_icon.png">'
-        '<link rel="apple-touch-icon" href="/static/collection_icon.png">'
+        '<link rel="icon" type="image/png" sizes="256x256" href="/static/collection_icon_green.png">'
+        '<link rel="apple-touch-icon" href="/static/collection_icon_green.png">'
     )
 
     # ── Print-queue sheet preview (#37): styling + hover-highlight ───────

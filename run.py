@@ -201,5 +201,5 @@ ui.run(
     port=8080,
     reload=False,
     show=False,
-    favicon=Path(__file__).parent / "app" / "static" / "collection_icon.png",
+    favicon=Path(__file__).parent / "app" / "static" / "collection_icon_green.png",
 )

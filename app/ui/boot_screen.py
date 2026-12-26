@@ -450,7 +450,7 @@ def remember_time(path: Path, took_ms: int) -> None:
 def start_document(genera: Sequence[str] = ()) -> str:
     """The page the splash switches to: small, so it draws at once. It carries on the rain,
     fetches the app's page without the overlay (`APP_PATH`) and puts it under the rain."""
-    icon = '<link rel="icon" type="image/png" href="/static/collection_icon.png">'
+    icon = '<link rel="icon" type="image/png" href="/static/collection_icon_green.png">'
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -489,7 +489,7 @@ def splash_document(theme: str, genera: Sequence[str] = (),
         "<script>if (matchMedia('(prefers-color-scheme: dark)').matches)"
         " document.documentElement.classList.add('dark');</script>"
         if theme == "auto" else "")
-    icon = html.escape(static + "/collection_icon.png", quote=True)
+    icon = html.escape(static + "/collection_icon_green.png", quote=True)
     return (
         "<!doctype html>\n"
         f"<html lang=\"en\"{html_class}>\n<head>\n<meta charset=\"utf-8\">\n"
