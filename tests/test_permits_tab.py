@@ -101,8 +101,13 @@ def batch():
     import logging
     logging.getLogger('app.ui.refresh_all').disabled = True     # 'broken' fails on purpose
     told = ui.label().props('id=told')
-    build_batch_tab(factory, {'broken': lambda: 1 / 0,
-                              'twsync': lambda: told.set_text('export plan dropped')})
+    handle = build_batch_tab(factory, {'broken': lambda: 1 / 0,
+                                       'twsync': lambda: told.set_text('export plan dropped')},
+                             open_explore=lambda: told.set_text('Explore'))
+    ui.button('shown', on_click=lambda: handle['on_shown']())
+    ui.button('send 4 5', on_click=lambda: handle['set_specimens']([4, 5]))
+    ui.button('send 1 2', on_click=lambda: handle['set_specimens']([1, 2]))
+    ui.button('send all', on_click=lambda: handle['set_specimens']([1, 2, 3, 99]))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -390,9 +395,7 @@ def test_records_shows_and_changes_permits(world):
 def test_batch_tools_add_to_a_permit(world):
     page, engine, _ = world
     page.goto(page.url + "batch")
-    page.get_by_text("Paste catalog numbers", exact=True).click()
-    page.get_by_label("Catalog numbers").fill("TST-1 TST-2")
-    page.get_by_role("button", name="Match").click()
+    page.get_by_role("button", name="send 1 2").click()
     page.get_by_text("Add to permit / project").click()
     page.get_by_label("Permit or project").click()
     page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
@@ -401,14 +404,77 @@ def test_batch_tools_add_to_a_permit(world):
     _expect_decisions(engine, [(1, "added"), (2, "added")])
 
 
+def test_batch_tools_works_on_one_collection_of_the_set(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
+        s.add(museum)
+        s.flush()
+        s.get(CollectionObject, 3).repository_id = museum.id
+    page.goto(page.url + "batch")
+    expect(page.get_by_text("No specimens in the set yet.")).to_be_visible()
+    page.get_by_role("button", name="Open Explore").click()
+    expect(page.locator("#told")).to_have_text("Explore")
+    page.get_by_role("button", name="send all").click()
+    expect(page.get_by_text("1 specimen of the set no longer exists.")).to_be_visible()
+    expect(page.get_by_text("1 specimen in Museum: left out.")).to_be_visible()
+    expect(page.locator("tbody tr")).to_have_count(2)
+    page.get_by_role("button", name="Work on these instead").click()
+    expect(page.locator("tbody tr")).to_have_count(1)
+    expect(page.locator("tbody")).to_contain_text("TST-3")
+
+    page.get_by_text("Reassign collection").click()
+    page.get_by_label("Move to collection").click()
+    page.locator(".q-menu .q-item").filter(has_text="Test").click()
+    page.get_by_role("button", name="Reassign", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Move 1 specimen to")
+    with Session(engine) as s:
+        assert s.get(CollectionObject, 3).repository_id != s.get(CollectionObject, 1).repository_id
+    dialog.get_by_role("button", name="Reassign").click()
+    expect(page.get_by_text("Moved 1 specimen(s)")).to_be_visible()
+    expect(page.get_by_text("2 specimens in TST — Test: left out.")).to_be_visible()  # still to do
+    with Session(engine) as s:
+        assert s.get(CollectionObject, 3).repository_id == s.get(CollectionObject, 1).repository_id
+
+
+def test_batch_tools_follow_changes_on_other_pages(world):
+    page, engine, _ = world
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send 1 2").click()
+    expect(page.locator("tbody tr")).to_have_count(2)
+    page.get_by_text("Reassign collection").click()
+    page.get_by_role("button", name="shown").click()                 # nothing new: the choice stays
+    page.wait_for_timeout(400)
+    expect(page.get_by_label("Move to collection")).to_be_visible()
+    with Session(engine) as s, s.begin():
+        museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
+        s.add(museum)
+        s.flush()
+        s.get(CollectionObject, 2).repository_id = museum.id
+    page.get_by_role("button", name="shown").click()
+    expect(page.locator("tbody tr")).to_have_count(1)
+    expect(page.get_by_text("1 specimen in Museum: left out.")).to_be_visible()
+
+    with Session(engine) as s, s.begin():                            # to choose from, not in the set
+        s.add(Repository(collection_full_name="Zoo", is_default=0, created_at=NOW, updated_at=NOW))
+        permits.save_permit(s, None, PermitInput(title="Second project", kind="project", mode="manual"))
+    page.get_by_role("button", name="shown").click()
+    for part, field, option in (("Reassign collection", "Move to collection", "Zoo"),
+                                ("Add to permit / project", "Permit or project", "Second project")):
+        page.wait_for_timeout(300)
+        page.get_by_text(part).click()
+        page.get_by_label(field).click()
+        expect(page.locator(".q-menu .q-item").filter(has_text=option)).to_be_visible()
+        page.keyboard.press("Escape")
+
+
 def test_batch_tools_confidential_events(world):
     page, engine, _ = world
     with Session(engine) as s, s.begin():                # TST-3 was collected with TST-1
         s.get(CollectionObject, 3).collecting_event_id = s.get(CollectionObject, 1).collecting_event_id
     page.goto(page.url + "batch")
-    page.get_by_text("Paste catalog numbers", exact=True).click()
-    page.get_by_label("Catalog numbers").fill("TST-1 TST-2")
-    page.get_by_role("button", name="Match").click()
+    page.get_by_role("button", name="send 1 2").click()
     page.get_by_role("button", name="Confidential", exact=True).click()
     page.get_by_role("button", name="Collecting events").click()
 

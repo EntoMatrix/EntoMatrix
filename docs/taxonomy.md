@@ -61,7 +61,7 @@ The specimen count in the Taxonomy list is narrower: every specimen in one place
   node's OTU partners are pulled in explicitly as the walk proceeds, so a genus-level filter
   also reaches a synonym filed in an unrelated genus.
 - **Three call sites, one primitive, no drift:** `explore.py::_descendant_ids` (the taxon facet behind `query_specimens` / `checklist` /
-  `events` / `counts`), `batch_ops.py::descendant_taxon_ids` (Batch tools' "every specimen of
+  `events` / `counts`), `batch_ops.py::descendant_taxon_ids` (used by the TaxonWorks page: "every specimen of
   a taxon"), and — for free, since it calls the same function — the TaxonWorks sync tab's
   taxonomy-scope picker (`tw_sync_tab.py`, "Curculioidea only"). The **verbatim** id-scope
   (`id_scope=("verbatim",)`, matching the frozen `verbatimIdentification` text) is extended

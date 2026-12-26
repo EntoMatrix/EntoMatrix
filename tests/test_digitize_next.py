@@ -592,6 +592,96 @@ def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, serve
     assert saved == [None, "EXM-77"]
 
 
+def _slow_answers(page, ms):
+    """What the server sends arrives ``ms`` later, in its order, as when the computer is busy."""
+    page.evaluate("""ms => { const s = window.socket, now = s.onevent;
+        s.onevent = function (p) { setTimeout(() => now.call(this, p), ms); }; }""", ms)
+
+
+@pytest.mark.parametrize("ms", [60, 400])
+@pytest.mark.parametrize("how", ["enter", "mouse"])
+def test_a_number_typed_before_the_server_answers_is_kept(open_page, server, how, ms):
+    """The prefix came from the server and replaced what was typed until then (#187)."""
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    page.get_by_label("Collection *").click()
+    page.keyboard.type("Example")
+    row = page.locator(".pf-item:visible")
+    # The list for the whole word: the one for "Exampl" has two rows as well.
+    expect(page.locator(".pf-dropdown:visible")).to_have_attribute("data-term", "Example")
+    expect(row).to_have_count(2)
+    _slow_answers(page, ms)
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        row.first.click()
+        number.click()
+    expect(number).to_be_focused()
+    digits = f"{'4' if how == 'enter' else '5'}{ms}12"
+    page.keyboard.type(digits, delay=15)
+    expect(number).to_have_value(f"EXM-{digits}")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(2 * ms + 300)                              # all answers are there
+    expect(number).to_have_value(f"EXM-{digits}")
+    _save_with_name(page)
+    expect(number).to_have_value("")                                 # the collection is not locked
+    assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object ORDER BY id DESC LIMIT 1')[0][0] \
+        == f"EXM-{digits}"
+
+
+def test_a_number_that_was_there_first_gets_no_prefix(open_page):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    number.fill("alt 7")
+    _choose_collection(page)
+    page.wait_for_timeout(400)
+    expect(number).to_have_value("alt 7")
+    number.fill("")
+    page.locator(".pf-clear-btn:visible").first.click()
+    _choose_collection(page)
+    expect(number).to_have_value("EXM-")                             # the prefix goes with the collection
+    page.locator(".pf-clear-btn:visible").first.click()
+    expect(number).to_have_value("")
+
+
+def test_a_click_on_an_outdated_list_fills_in_no_prefix(open_page):
+    """The server drops a click on a row it has replaced: no collection, so no prefix either."""
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    page.get_by_label("Collection *").click()
+    page.keyboard.type("Exam")
+    row = page.locator(".pf-item:visible").filter(has_text="Example Museum")
+    expect(row).to_have_count(1)
+    expect(page.locator(".pf-item--new:visible")).to_contain_text("Exam")
+    _slow_answers(page, 1500)
+    page.keyboard.type("p")
+    row.click()
+    page.wait_for_timeout(300)
+    expect(number).to_have_value("")
+
+
+def test_a_prefix_changed_meanwhile_is_not_taken_for_a_number(open_page, server):
+    """The browser fills in the prefix the row came with; the database has the last word."""
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    page.get_by_label("Collection *").click()
+    row = page.locator(".pf-item:visible").filter(has_text="Example Museum")
+    expect(row).to_have_count(1)
+    change = "UPDATE repository SET catalog_number_prefix = :p WHERE collection_full_name = 'Example Museum'"
+    with server[1].begin() as c:
+        c.execute(text(change), {"p": "NEW-"})
+    try:
+        row.click()
+        expect(number).to_have_value("NEW-")
+    finally:
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "EXM-"})
+
+
 def _save_with_name(page):
     _pick_taxon(page, "Enter genus")
     _button(page, "Save specimen").click()

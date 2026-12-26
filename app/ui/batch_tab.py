@@ -1,17 +1,19 @@
 """Batch tools tab (#78, parent #72).
 
-Build a **collection-scoped** specimen set — by taxon (all specimens of a taxon and its
-descendants in the working collection) or by a pasted catalog-number list — then bulk-apply
-one operation: set disposition, mark as confidential (the specimens or their collecting
-events), or reassign the specimens to another collection (give them away).
-``catalog_number`` is never changed.
+Takes a set of specimens from Explore, the only place where one is built (#192), and
+bulk-applies one operation: set disposition, mark as confidential (the specimens or their
+collecting events), add to a permit / project or a loan, or reassign the specimens to another
+collection (give them away). ``catalog_number`` is never changed.
 
-Everything is scoped to one *working collection*, defaulting to the home collection
-(``is_default``); switching to another collection is behind an extra click (progressive
-disclosure). Cross-collection specimens can never be listed or modified — the guarantee
-lives in ``app/services/batch_ops.py`` (``_load_in_scope`` re-asserts it before any write).
+Everything is scoped to one *working collection*: the home collection (``is_default``) for
+every new set. Specimens of the set in other collections are left out, and that is said, with
+a button to work on that collection instead. Cross-collection specimens can never be listed or
+modified — the guarantee lives in ``app/services/batch_ops.py`` (``_load_in_scope`` re-asserts
+it before any write).
 """
 from __future__ import annotations
+
+from typing import Callable
 
 from nicegui import ui
 
@@ -25,146 +27,66 @@ from app.ui.confirm_dialog import confirm
 from app.ui.loan_field import DIRECTIONS
 from app.ui.permit_field import PermitSelect
 from app.ui.refresh_all import build_refresh_all
-from app.ui.taxon_search import build_taxon_search
 from app.ui.vocab_field import build_vocab_field
 
+SEND = "Send to Batch tools"
 
 
-def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
+def _n(n: int) -> str:
+    return f"{n} specimen{'s' * (n != 1)}"
+
+
+def build_batch_tab(session_factory, refreshers: dict | None = None, *,
+                    open_explore: Callable[[], None]) -> dict:
+    """Returns ``set_specimens(co_ids)``, which replaces the set, and ``on_shown``."""
     refreshers = refreshers or {}
-    st: dict = {"repo_id": None, "repo_code": "", "matched": [],
-                "not_found": [], "foreign": []}
+    # "ids": the set as it was sent; "matched": those of it in the working collection.
+    st: dict = {"ids": [], "repo_id": None, "repo_name": "", "matched": [], "others": []}
 
-    def _load_default() -> None:
+    def _load(repo_id: int | None) -> None:
+        """Read the set anew, for the working collection ``repo_id`` (None: the home one)."""
         with session_factory() as s:
-            d = repo_svc.get_default(s)
-        st["repo_id"] = d.id if d else None
-        st["repo_code"] = repo_svc.display_label(d) if d else ""
+            repo = s.get(repo_svc.Repository, repo_id) if repo_id else repo_svc.get_default(s)
+            st["repo_id"] = repo.id if repo else None
+            st["repo_name"] = repo_svc.display_label(repo) if repo else ""
+            found = batch.by_collection(s, st["ids"])
+            st["gone"] = len(st["ids"]) - sum(found.values())
+            st["others"] = [(r.id, repo_svc.display_label(r), found[r.id])
+                            for r in repo_svc.list_repositories(s)
+                            if r.id in found and r.id != st["repo_id"]]
+            st["matched"] = batch.fetch_by_ids(
+                s, repository_id=st["repo_id"], co_ids=st["ids"]) if repo else []
+            # What there is to add them to.
+            st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
+            st["targets"] = {r.id: repo_svc.display_label(r)
+                             for r in repo_svc.list_repositories(s) if r.id != st["repo_id"]}
+            found_loans = [
+                v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
+                and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
+            names = loans_svc.option_names(found_loans)
+            st["loans"] = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found_loans}
 
-    def _repo_options(exclude: int | None = None) -> dict:
-        with session_factory() as s:
-            return {r.id: repo_svc.display_label(r)
-                    for r in repo_svc.list_repositories(s) if r.id != exclude}
-
-    _load_default()
+    def set_specimens(co_ids: list[int]) -> None:
+        st["ids"] = list(dict.fromkeys(co_ids))
+        _load(None)
+        _render_results()
 
     with ui.card().classes("w-full max-w-5xl mx-auto shadow-sm"):
         ui.label("Batch tools").classes("text-lg font-semibold")
-        ui.label("Build a set of specimens from your collection, then set a disposition, "
-                 "mark them as confidential or move them to another collection in one go.") \
+        ui.label("Change many specimens in one go: set a disposition, mark them as confidential, "
+                 "move them to another collection, or add them to a permit, project or loan.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
-
-        # ── Working collection (progressive disclosure) ──────────────────────
-        with ui.row().classes("items-center gap-2 mt-2"):
-            wc_label = ui.label().classes("text-sm font-medium")
-            change_btn = ui.button("Change", icon="swap_horiz") \
-                .props("flat dense no-caps size=sm")
-        wc_select = ui.select(
-            options=_repo_options(), label="Working collection", with_input=True,
-        ).classes("w-full").style("display:none")
-
-        def _sync_wc_label() -> None:
-            if st["repo_id"] is None:
-                wc_label.set_text("⚠ No default collection set — choose one in Settings, "
-                                  "or pick a working collection here.")
-                change_btn.set_visibility(True)
-                wc_select.style("display:block")
-            else:
-                wc_label.set_text(f"Working collection: {st['repo_code']} (your collection)")
-
-        def _toggle_change() -> None:
-            st["wc_open"] = not st.get("wc_open", False)
-            wc_select.style("display:block" if st["wc_open"] else "display:none")
-            if st["wc_open"]:
-                wc_select.set_options(_repo_options())
-
-        change_btn.on_click(_toggle_change)
-
-        def _on_wc_change(e) -> None:
-            if not e.value:
-                return
-            with session_factory() as s:
-                r = s.get(repo_svc.Repository, e.value)
-            if r is not None:
-                st["repo_id"] = r.id
-                st["repo_code"] = repo_svc.display_label(r)
-                st["matched"] = []; st["not_found"] = []; st["foreign"] = []
-                _sync_wc_label()
-                _render_results()
-        wc_select.on_value_change(_on_wc_change)
-
-        ui.separator().classes("my-3")
-
-        # ── Build the specimen set ───────────────────────────────────────────
-        ui.label("1 · Build the set").classes("text-sm font-semibold")
-        mode = ui.toggle({"taxon": "By taxon", "paste": "Paste catalog numbers"},
-                         value="taxon").props("no-caps").classes("mt-1")
-
-        with ui.column().classes("w-full mt-2") as taxon_box:
-            ui.label("Fetch every specimen of a taxon (and its subordinate taxa) that is "
-                     "in the working collection.").classes("text-xs") \
-                .style("color:var(--tp-base-soft)")
-            with ui.row().classes("w-full items-end gap-2"):
-                taxon_state = build_taxon_search(
-                    session_factory, sources=("local",),
-                    placeholder="Genus or species already in your collection…")
-                ui.button("Fetch", icon="search", on_click=lambda: _fetch_by_taxon()) \
-                    .props("no-caps color=secondary")
-
-        with ui.column().classes("w-full mt-2") as paste_box:
-            paste_in = ui.textarea(
-                "Catalog numbers",
-                placeholder="Paste catalog numbers — separated by spaces, commas, or new lines. "
-                            "Specimens without a catalog number can only be found by taxon.",
-            ).props("outlined autogrow").classes("w-full")
-            ui.button("Match", icon="playlist_add_check",
-                      on_click=lambda: _match_pasted()).props("no-caps color=secondary")
-
-        def _sync_mode() -> None:
-            taxon_box.set_visibility(mode.value == "taxon")
-            paste_box.set_visibility(mode.value == "paste")
-        mode.on_value_change(lambda _: _sync_mode())
-
+        with ui.row().classes("w-full items-center gap-3 mt-1"):
+            ui.label(f"The set of specimens is built in Explore: search there, also for a list of catalog "
+                     f"numbers, then press “{SEND}”.") \
+                .classes("text-sm")
+            ui.button("Open Explore", icon="travel_explore", on_click=lambda: open_explore()) \
+                .props("flat dense no-caps")
         ui.separator().classes("my-3")
 
         # ── Results + apply ──────────────────────────────────────────────────
         results = ui.column().classes("w-full")
         _after_apply = build_refresh_all(refreshers)
-
-        def _guard_repo() -> bool:
-            if st["repo_id"] is None:
-                ui.notify("Pick a working collection first.", type="warning")
-                return False
-            return True
-
-        def _fetch_by_taxon() -> None:
-            if not _guard_repo():
-                return
-            tid = taxon_state.get("taxon_id")
-            if not tid:
-                ui.notify("Choose a taxon first.", type="warning")
-                return
-            with session_factory() as s:
-                st["matched"] = batch.fetch_by_taxon(
-                    s, repository_id=st["repo_id"], taxon_id=tid)
-            st["not_found"] = []; st["foreign"] = []
-            _render_results()
-
-        def _match_pasted() -> None:
-            if not _guard_repo():
-                return
-            with session_factory() as s:
-                numbers = batch.split_catalog_numbers(s, paste_in.value or "")
-            if not numbers:
-                ui.notify("Paste at least one catalog number.", type="warning")
-                return
-            with session_factory() as s:
-                res = batch.match_catalog_numbers(
-                    s, repository_id=st["repo_id"], numbers=numbers)
-            st["matched"] = res.matched
-            st["not_found"] = res.not_found
-            st["foreign"] = res.foreign
-            _render_results()
 
         def _copy_catalogs() -> None:
             text = "\n".join(m.catalog for m in st["matched"] if m.catalog)
@@ -183,23 +105,32 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
         def _render_results() -> None:
             results.clear()
             with results:
-                # Problems first — loud, never silently dropped.
-                for cat in st["not_found"]:
-                    ui.label(f"✗ {cat} — no specimen with this catalog number").classes(
-                        "text-xs text-red-600")
-                for f in st["foreign"]:
-                    ui.label(f"⚠ {f.catalog} — belongs to {f.collection}, "
-                             f"not your working collection → excluded").classes(
-                        "text-xs text-amber-700")
-
                 rows = st["matched"]
-                if not rows:
+                if not st["ids"]:
                     ui.label("No specimens in the set yet.").classes("text-sm") \
                         .style("color:var(--tp-base-faint)")
                     return
+                # What is left out first — loud, never silently dropped.
+                if st["gone"]:
+                    ui.label(f"⚠ {_n(st['gone'])} of the set no longer exist{'s' * (st['gone'] == 1)}.") \
+                        .classes("text-sm text-amber-700")
+                if st["repo_id"] is None:
+                    ui.label("⚠ No default collection is set. Choose one in Settings, or work on one "
+                             "of these.").classes("text-sm text-amber-700")
+                for repo_id, name, n in st["others"]:
+                    with ui.row().classes("items-center gap-2"):
+                        ui.label(f"⚠ {_n(n)} in {name}: left out. Only one collection is changed at a time.") \
+                            .classes("text-sm text-amber-700")
+                        ui.button("Work on these instead", icon="swap_horiz",
+                                  on_click=lambda _, r=repo_id: (_load(r), _render_results())) \
+                            .props("flat dense no-caps size=sm")
+                if not rows:
+                    if st["repo_id"] is not None:
+                        ui.label(f"No specimen of the set is in {st['repo_name']}.").classes("text-sm")
+                    return
 
                 with ui.row().classes("items-center gap-2 mt-1"):
-                    ui.label(f"{len(rows)} specimen(s) in the working collection") \
+                    ui.label(f"{_n(len(rows))} in {st['repo_name']}") \
                         .classes("text-sm font-medium")
                     ui.button("Copy catalog numbers", icon="content_copy",
                               on_click=_copy_catalogs).props("flat dense no-caps size=sm")
@@ -223,14 +154,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
 
                 # ── Apply ──
                 ui.separator().classes("my-3")
-                ui.label("2 · Apply to these specimens").classes("text-sm font-semibold")
-                with session_factory() as s:
-                    any_permit = bool(permits_svc.list_permits(s))
-                    found = [
-                        v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
-                        and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
-                    names = loans_svc.option_names(found)
-                    open_loans = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found}
+                ui.label("Apply to these specimens").classes("text-sm font-semibold")
+                any_permit, open_loans = bool(st["permits"]), st["loans"]
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
                                 "conf": "Confidential",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
@@ -246,7 +171,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as move_row:
                     target_sel = ui.select(
-                        options=_repo_options(exclude=st["repo_id"]),
+                        options=st["targets"],
                         label="Move to collection", with_input=True,
                     ).classes("flex-1")
                     ui.button("Reassign", icon="drive_file_move",
@@ -384,11 +309,17 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 ui.notify(f"Added {added} specimen(s) to {loan_sel.options[loan_sel.value]}.",
                           type="positive")
 
-        def _apply_move(target_sel) -> None:
+        async def _apply_move(target_sel) -> None:
             if not st["matched"]:
                 return
             if not target_sel.value:
                 ui.notify("Choose a target collection.", type="warning")
+                return
+            where = target_sel.options[target_sel.value]
+            if not await confirm(
+                    title=f"Move {_n(len(st['matched']))} to {where}?",
+                    body=f"They then no longer belong to {st['repo_name']}. Their catalog numbers stay as they are.",
+                    action_label="Reassign", action_color="negative"):
                 return
             co_ids = [m.co_id for m in st["matched"]]
             try:
@@ -402,29 +333,24 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 return
             ui.notify(f"Moved {n} specimen(s) to the target collection.", type="positive")
             _after_apply()
-            # The moved specimens have left the working collection — clear the set.
-            st["matched"] = []; st["not_found"] = []; st["foreign"] = []
-            _render_results()
+            # They have left the working collection; what was left out is still to do.
+            st["ids"] = [i for i in st["ids"] if i not in co_ids]
+            _refetch()
 
         def _refetch() -> None:
-            """Re-pull the current set so the table reflects the applied change."""
-            if not st["matched"]:
-                return
-            co_ids = [m.co_id for m in st["matched"]]
-            with session_factory() as s:
-                st["matched"] = batch.fetch_by_ids(
-                    s, repository_id=st["repo_id"], co_ids=co_ids)
+            """Re-read the set so the table reflects the applied change."""
+            _load(st["repo_id"])
             _render_results()
 
-        # initial paint
-        _sync_wc_label()
-        _sync_mode()
-        _render_results()
+        def on_shown() -> None:
+            """Specimens, loans and permits may have been changed on other pages. Drawn anew
+            only then, or a choice made here would be lost."""
+            if not st["ids"]:
+                return
+            before = {k: v for k, v in st.items() if k != "ids"}
+            _load(st["repo_id"])
+            if before != {k: v for k, v in st.items() if k != "ids"}:
+                _render_results()
 
-        # If no default was set at build time, pick it up once configured.
-        def _poll_default() -> None:
-            if st["repo_id"] is None:
-                _load_default()
-                if st["repo_id"] is not None:
-                    _sync_wc_label()
-        ui.timer(2.0, _poll_default)
+        _render_results()
+    return {"set_specimens": set_specimens, "on_shown": on_shown}

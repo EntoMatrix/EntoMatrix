@@ -47,11 +47,14 @@ def build_vocab_field(
     initial_value: str | None = None,
     on_change=None,
     classes: str = "flex-1",
+    row_props=None,
 ) -> dict:
     """Render a controlled-vocabulary dropdown field into the current context.
 
     Parameters mirror build_person_field; ``vocab`` is a ``Vocabulary`` instance
-    (provides .options(session) and .get_or_create(session, name))."""
+    (provides .options(session) and .get_or_create(session, name)). ``row_props(session)`` →
+    {name: {attribute: value}} puts HTML attributes on the rows, for a script that needs to
+    know more about a row than its name."""
     ui.add_head_html(_CSS)
     ui.add_head_html(_NAV_SCRIPT)
     ui.add_head_html(_CODE_CSS)
@@ -171,9 +174,14 @@ def build_vocab_field(
             else:
                 with session_factory() as s:
                     entries = vocab.recent_entries(s)
+            extra = {}
+            if row_props:
+                with session_factory() as s:
+                    extra = row_props(s)
             for name, code in entries:
                 if not f or f in name.lower():
                     item = ui.element("div").classes("pf-item")
+                    item._props.update(extra.get(name, {}))
                     with item:
                         ui.html(_sel_html(name, code))
                     item.on("click", lambda _, n=name, c=code:

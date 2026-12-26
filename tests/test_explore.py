@@ -704,3 +704,16 @@ def test_only_events_with_coordinates_are_georeferenced(session):
     there = {r.event_id for r in rows if r.lat is not None and r.lon is not None}
     c = ex.counts(session)
     assert c["georeferenced_events"] == len(there) <= c["events"]
+
+
+def test_not_these_catalog_numbers_keeps_a_specimen_without_one(session):
+    f = _fixture(session)
+    from app.models import Repository
+    museum = Repository(collection_full_name="Museum", is_default=0, created_at=_utcnow(), updated_at=_utcnow())
+    session.add(museum)
+    session.flush()
+    session.add(CollectionObject(repository_id=museum.id, individual_count=1, collecting_event_id=f["de"].id,
+                                 created_at=_utcnow(), updated_at=_utcnow()))
+    session.flush()
+    found = ex.query_specimens(session, [{"op": "not", "facets": [ex.catalog_number_chip(["A1", "A2"])]}])
+    assert {r.catalog for r in found} == {"A3", None}

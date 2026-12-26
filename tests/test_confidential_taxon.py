@@ -95,8 +95,7 @@ def test_rows_reports_and_batch_tools_say_so(session, ids, co):
     rows = {r.co_id: r for r in explore.query_specimens(session)}
     assert rows[co.id].confidential_taxon == "Curculio"
     assert permit_report.is_confidential(co, taxa.confidential_taxa(session))
-    (match, _other) = batch_ops.fetch_by_taxon(
-        session, repository_id=co.repository_id, taxon_id=ids["Curculio armadillo"])
+    (match,) = batch_ops.fetch_by_ids(session, repository_id=co.repository_id, co_ids=[co.id])
     assert match.confidential == "taxon"
     assert taxa.specimens_under(session, ids["Curculio"]) == 2
 
