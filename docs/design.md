@@ -1455,6 +1455,7 @@ sheet** (`labels.py::grouped_sheet`, fed by `print_queue.py::queued_groups`):
   `collection_object_id`; an identifier row joins by its label code's `collection_object_id`
   (set at assign time), or stands alone if the code is reserved-but-unassigned (a pre-print
   identifier batch → an identifier-only group).
+- **Earlier prints:** "Open folder with previous prints", top right, opens that folder with the newest sheet selected.
 - **Timestamp + archival:** the sheet prints a small "Printed: …" timestamp; on print, the
   PDF is saved to `config.printed_pdf_dir` (default `data/printed_labels/`,
   `config.printed_pdf_dir()` resolves + creates it) as `labels_<YYYYMMDD-HHMMSS>.pdf` before

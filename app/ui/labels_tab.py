@@ -8,6 +8,7 @@ talks to this code by event name only.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from app.ui import dialog_keys
@@ -17,8 +18,16 @@ import app.services.labels as lbl_svc
 import app.services.repositories as repo_svc
 import app.services.print_queue as pq_svc
 from app.config import get_config, printed_pdf_dir
+from app.services import file_manager
+from app.ui.form_section import boxed_button
 from app.ui.plain_det_labels import build_plain_det_labels_card
 from app.ui.event_locality_labels import build_event_locality_labels_card
+
+
+def _show_earlier_prints():
+    """The folder of the printed sheets, the newest one selected; without any, the folder itself."""
+    folder = printed_pdf_dir()
+    file_manager.reveal(max(folder.glob("labels_*.pdf"), default=folder))      # named by time
 
 
 def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
@@ -35,9 +44,8 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
 
         # ── Print queue ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
-            with ui.row().classes("items-center gap-2 mb-2"):
+            with ui.row().classes("w-full items-center gap-2 mb-2"):
                 ui.label("Print queue").classes("section-label")
-                ui.space()
                 queue_count_lbl = ui.label("").classes("text-sm") \
                     .style("color:var(--tp-base-soft)")
                 # Zoom: transform:scale on the sheet (post-layout, never re-wraps).
@@ -56,6 +64,9 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     undo_tip = ui.tooltip("")
                 clear_btn  = ui.button("Clear", icon="delete_sweep").props("flat dense")
                 print_btn  = ui.button("Print all", icon="print").props("color=secondary")
+                ui.space()
+                boxed_button("Open folder with previous prints", "folder_open",
+                             lambda: asyncio.to_thread(_show_earlier_prints))
 
             # WYSIWYG sheet preview (#37): the REAL label markup + the scoped label
             # CSS (injected below), so what is shown is EXACTLY what prints — same
