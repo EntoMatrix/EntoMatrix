@@ -792,8 +792,8 @@ class UndoLog:
         fresh = max((g or 0 for g in [*now, *(r["print_group_id"] for r in step.removed)]), default=0)
         group: dict[int | None, int | None] = {}
         for row in step.removed:
-            if row["label_code_id"] in codes:
-                continue                    # queued again meanwhile
+            if row["label_code_id"] in codes or there.get(row["id"]) == row:
+                continue                    # queued again meanwhile, or never really gone
             values = dict(row)
             g = row["print_group_id"]
             if g not in group:

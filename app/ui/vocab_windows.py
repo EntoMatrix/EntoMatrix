@@ -128,7 +128,7 @@ def build_entry_window(session_factory, noun: str, *, build: Callable[[], dict],
         check()
         dialog.open()
         if not row:
-            ui.timer(0.25, lambda: focus_field(required), once=True)
+            ui.timer(0.25, lambda: focus_field(required, opening=True), once=True)
 
     return open_window
 

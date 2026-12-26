@@ -29,15 +29,18 @@ CSS = """<style>
 </style>"""
 
 _FOCUS_JS = """setTimeout(() => {
+  const now = document.activeElement;
+  if (%s && now && now.closest('.q-dialog') && now.matches('input, textarea')) return;
   const f = [...document.querySelectorAll('input')].find(e => e.getClientRects().length &&
     !e.readOnly && [e.getAttribute('aria-label'), e.placeholder].some(t => t && t.startsWith(%s)));
   if (f) { f.focus(); f.closest('.q-field').scrollIntoView({block: 'nearest'}); }
 }, 150);"""
 
 
-def focus_field(label: str) -> None:
-    """Put the cursor in the visible field whose label or placeholder starts with ``label``."""
-    ui.run_javascript(_FOCUS_JS % json.dumps(label))
+def focus_field(label: str, *, opening: bool = False) -> None:
+    """Put the cursor in the visible field whose label or placeholder starts with ``label``.
+    ``opening``: a window that just opened; not if the user is in one of its fields already."""
+    ui.run_javascript(_FOCUS_JS % (json.dumps(opening), json.dumps(label)))
 
 
 def summary(blockers: list[dict], recommended: list[str], *,

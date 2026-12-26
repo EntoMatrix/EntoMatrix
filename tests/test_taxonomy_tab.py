@@ -152,6 +152,7 @@ def test_new_taxon_says_what_is_missing_and_takes_the_code_of_the_parent(world):
     page.get_by_role("button", name="New taxon").click()
     window = page.locator(".taxon-window")
     expect(window).to_contain_text("Missing: name · parent")
+    expect(window.get_by_label("name element *")).to_be_focused()      # on opening
     window.get_by_label("authorship").focus()
     window.get_by_role("button", name="Save").click()
     expect(window.get_by_label("name element *")).to_be_focused()
@@ -170,6 +171,15 @@ def test_new_taxon_says_what_is_missing_and_takes_the_code_of_the_parent(world):
     assert (new.nomenclatural_code, new.taxon_rank, new.parent_name_usage_id) == (
         "ICZN", "species", ids["Otiorhynchus"])
     expect(page.locator("#told")).to_have_text("1")
+
+
+def test_the_opening_window_leaves_the_cursor_where_the_user_put_it(world):
+    page, _, _ = world
+    page.get_by_role("button", name="New taxon").click()
+    author = page.locator(".taxon-window").get_by_label("authorship")
+    author.focus()
+    page.wait_for_timeout(1000)
+    expect(author).to_be_focused()
 
 
 def test_a_name_becomes_a_synonym_and_valid_again(world):

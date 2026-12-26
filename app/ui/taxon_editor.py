@@ -79,6 +79,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
             own_name = t.scientific_name if t.confidential else None
         # The names withheld through another one than this.
         hidden = {i: n for i, n in taxa_svc.confidential_taxa(s).items() if n != own_name}
+        flagged_ranks = dict(s.query(Taxon.scientific_name, Taxon.taxon_rank).filter(Taxon.confidential == 1))
 
         def label_of(tid: int | None) -> str:
             row = s.get(Taxon, tid) if tid else None
@@ -208,7 +209,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
         through = next((hidden[i] for i in related if i in hidden), None)
         fields["conf"].set_visibility(not through or fields["conf"].value)
         if through:
-            conf_note.set_content(f"Confidential through {taxa_svc.scientific_name_html(through)}")
+            conf_note.set_content(f"Confidential through {taxa_svc.scientific_name_html(through, flagged_ranks.get(through))}")
         elif fields["conf"].value:
             n = f"{covered} specimen{'s' * (covered != 1)} now" if taxon_id else "specimens"
             conf_note.set_content(
@@ -299,7 +300,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
     dialog.on_value_change(lambda e: dialog.delete() if not e.value else None)
     dialog.open()
     if not taxon_id:
-        ui.timer(0.25, lambda: focus_field(_NAME), once=True)
+        ui.timer(0.25, lambda: focus_field(_NAME, opening=True), once=True)
 
 
 def _word(code: str | None) -> str:

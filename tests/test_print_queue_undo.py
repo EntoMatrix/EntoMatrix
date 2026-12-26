@@ -119,3 +119,13 @@ def test_a_code_queued_again_is_not_doubled(session):
     session.flush()
     log.undo(session)
     assert session.query(PrintQueue).count() == 1
+
+
+def test_a_removal_the_database_took_back_is_not_doubled(session, queued):
+    log, start = pq.UndoLog(), _state(session)
+    nested = session.begin_nested()
+    with log.step(session, "removed"):
+        pq.clear_queue(session)
+    nested.rollback()
+    log.undo(session)
+    assert _state(session) == start
