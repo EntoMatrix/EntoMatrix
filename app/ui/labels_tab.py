@@ -51,6 +51,9 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                         .on_click(lambda: ui.run_javascript("window._pqFit && window._pqFit()"))
                     ui.icon("zoom_in").classes("text-base") \
                         .style("color:var(--tp-base-soft)")
+                undo_btn = ui.button("Undo", icon="undo", on_click=lambda: _undo()).props("flat dense")
+                with undo_btn:
+                    undo_tip = ui.tooltip("")
                 clear_btn  = ui.button("Clear", icon="delete_sweep").props("flat dense")
                 print_btn  = ui.button("Print all", icon="print").props("color=secondary")
 
@@ -78,6 +81,19 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
             zoom_slider.on_value_change(
                 lambda e: ui.run_javascript(f"window._pqZoom && window._pqZoom({e.value})"))
 
+            undo_log = pq_svc.UndoLog()
+
+            def _undo():
+                if undo_log.last is None:
+                    return
+                with _sf() as session:
+                    with session.begin():
+                        what, lost = undo_log.undo(session)
+                _refresh_queue()
+                ui.notify(f"Undone: {what}." + (
+                    f" {lost} could not come back: what they were for was deleted." if lost else ""),
+                    type="warning" if lost else "info")
+
             def _open_in_records(co_id):
                 if _records_handle and co_id:
                     _records_handle["open_specimen"](co_id)
@@ -88,8 +104,9 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 # print_queue.edit_label says whether anything changed.
                 with _sf() as session:
                     with session.begin():
-                        what, n = pq_svc.edit_label(session, qid, raw_html,
-                                                    apply_to_all=apply_to_all)
+                        with undo_log.step(session, "edited"):
+                            what, n = pq_svc.edit_label(session, qid, raw_html,
+                                                        apply_to_all=apply_to_all)
                         current = pq_svc.row_current_html(session, qid)
                 if what == "unchanged":
                     # Emptied, or only what never prints was added (a blank line): the box
@@ -145,13 +162,13 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     # Remove just this one label (row), leaving the specimen's
                     # other labels queued.
                     with _sf() as session:
-                        with session.begin():
+                        with session.begin(), undo_log.step(session, "removed"):
                             pq_svc.remove_item(session, int(qid))
                     _schedule_refresh()
                 elif action == "remove_co" and co:
                     # Remove every label for this specimen.
                     with _sf() as session:
-                        with session.begin():
+                        with session.begin(), undo_log.step(session, "removed"):
                             pq_svc.remove_specimen(session, int(co))
                     _schedule_refresh()
             ui.on("pq_tool", _on_pq_tool)
@@ -241,6 +258,9 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     f"{summary.n_identifier} id)"
                     if summary.total else "empty"
                 )
+                undo_btn.set_enabled(undo_log.last is not None)
+                undo_tip.set_text(f"Take back: {undo_log.last}" if undo_log.last
+                                  else "Nothing to undo since this page was opened")
                 refusal_lbl.set_visibility(False)
                 if not summary.total:
                     preview_box.set_content(
@@ -285,7 +305,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 ui.download(pdf, filename=archive.name,
                             media_type="application/pdf")
                 with _sf() as session:
-                    with session.begin():
+                    with session.begin(), undo_log.step(session, "printed"):
                         pq_svc.clear_queue(session)
                 _refresh_queue()
                 ui.notify(f"Labels downloaded — queue cleared. Saved {archive.name}",
@@ -293,7 +313,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
 
             def _do_clear_queue():
                 with _sf() as session:
-                    with session.begin():
+                    with session.begin(), undo_log.step(session, "removed"):
                         pq_svc.clear_queue(session)
                 _refresh_queue()
 

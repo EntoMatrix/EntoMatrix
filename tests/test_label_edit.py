@@ -173,3 +173,31 @@ def test_the_preview_says_only_what_happened(server):
         expect(label).to_contain_text("Berchtesgaden")
         assert stored() == {None}
         browser.close()
+
+
+def test_undo_in_the_print_queue(server):
+    url, engine = server
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 1300, "height": 1000})
+        page.goto(url)
+        page.wait_for_function("window.did_handshake")
+        undo = page.get_by_role("button", name="Undo")
+        labels = page.locator(".pq-edit[data-qid]")
+        n = labels.count()
+        expect(undo).to_be_disabled()
+        labels.first.fill("Short")
+        labels.first.evaluate("el => el.blur()")
+        expect(page.locator(".pq-edit", has_text="Short")).to_have_count(2)
+        page.get_by_role("button", name="Clear").click()
+        page.get_by_role("button", name="Clear without printing").click()
+        expect(labels).to_have_count(0)
+        undo.click()
+        expect(labels).to_have_count(n)
+        expect(page.locator(".pq-edit", has_text="Short")).to_have_count(2)
+        undo.click()
+        expect(page.locator(".pq-edit", has_text="Short")).to_have_count(0)
+        expect(undo).to_be_disabled()
+        with Session(engine) as s:
+            assert _stored(s) == {None}
+        browser.close()

@@ -15,11 +15,13 @@ Three label types:
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from app.models import (PrintQueue, CollectionObject, CollectingEvent, Taxon,
                         TaxonDetermination, LabelCode)
@@ -729,3 +731,92 @@ def clear_queue(session: Session) -> int:
 def remove_item(session: Session, queue_id: int) -> None:
     session.query(PrintQueue).filter(PrintQueue.id == queue_id).delete()
     session.flush()
+
+
+# ── undo (#146) ───────────────────────────────────────────────────────────────
+
+@dataclass
+class _Step:
+    what: str                               # "2 labels removed", for the button
+    removed: list[dict]                     # whole rows
+    edited: dict[int, tuple[str, str | None]]   # row id → (created_at, its text before)
+    left: set[tuple]                        # (group, id, created_at) of what stayed queued
+
+
+class UndoLog:
+    """What was done to the queue on this page, newest last. Step by step: ``undo`` takes back
+    the last one and leaves alone what was queued meanwhile. Kept in memory, so it ends with the
+    page; the archived PDF is what stays of a print."""
+    LIMIT = 50
+
+    def __init__(self) -> None:
+        self._steps: list[_Step] = []
+
+    @property
+    def last(self) -> str | None:
+        return self._steps[-1].what if self._steps else None
+
+    @staticmethod
+    def _rows(session: Session) -> dict[int, dict]:
+        return {r.id: dict(r._mapping) for r in session.execute(select(PrintQueue.__table__))}
+
+    @contextmanager
+    def step(self, session: Session, what: str):
+        """Note what the block changes. ``what``: "removed", "edited" or "printed"."""
+        session.flush()
+        before = self._rows(session)
+        yield
+        session.flush()
+        after = self._rows(session)
+        removed = [row for i, row in before.items() if i not in after]
+        edited = {i: (row["created_at"], row["text_override"]) for i, row in before.items()
+                  if i in after and after[i]["text_override"] != row["text_override"]}
+        n = len(removed) or len(edited)
+        if n:
+            left = {(r["print_group_id"], i, r["created_at"]) for i, r in after.items()}
+            self._steps.append(_Step(f"{n} label{'s' * (n != 1)} {what}", removed, edited, left))
+            del self._steps[:-self.LIMIT]
+
+    def undo(self, session: Session) -> tuple[str, int]:
+        """Take the last step back. Returns what it was and how many labels could not come back
+        (their specimen, code or name was deleted meanwhile)."""
+        step = self._steps[-1]
+        there = self._rows(session)
+        table, lost, moved = PrintQueue.__table__, 0, {}
+        codes = {r["label_code_id"] for r in there.values()} - {None}
+        # The next group on an empty queue is number 1 again. What was queued meanwhile must not
+        # be printed under the header of what comes back.
+        now: dict[int | None, set] = {}
+        for i, r in there.items():
+            now.setdefault(r["print_group_id"], set()).add((r["print_group_id"], i, r["created_at"]))
+        fresh = max((g or 0 for g in [*now, *(r["print_group_id"] for r in step.removed)]), default=0)
+        group: dict[int | None, int | None] = {}
+        for row in step.removed:
+            if row["label_code_id"] in codes:
+                continue                    # queued again meanwhile
+            values = dict(row)
+            g = row["print_group_id"]
+            if g not in group:
+                group[g] = g
+                if g is not None and g in now and not now[g] & step.left:
+                    fresh += 1
+                    group[g] = fresh
+            values["print_group_id"] = group[g]
+            if values["id"] in there:       # SQLite gives a freed id to the next new row
+                del values["id"]
+            try:
+                with session.begin_nested():
+                    new_id = session.execute(table.insert().values(**values)).inserted_primary_key[0]
+            except IntegrityError:
+                lost += 1
+                continue
+            there[new_id] = row
+            moved[row["id"]] = new_id
+        for i, (created, text_before) in step.edited.items():
+            session.execute(table.update().where(table.c.id == i, table.c.created_at == created).values(
+                text_override=text_before, updated_at=_utcnow()))
+        session.expire_all()
+        self._steps.pop()
+        for older in self._steps:           # they know the labels by their former id
+            older.edited = {moved.get(i, i): t for i, t in older.edited.items()}
+        return step.what, lost
