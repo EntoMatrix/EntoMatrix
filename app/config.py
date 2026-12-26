@@ -357,21 +357,26 @@ def _keep_unreadable() -> None:
         logging.getLogger(__name__).warning("Unreadable config.json kept as %s", kept)
 
 
-def save_theme(theme: str) -> None:
-    """Write only the theme, leaving every other value in the file as it is: this runs on
-    page load, so it must not write back cached values or defaults. An unreadable file is
-    not touched. OSError when it cannot be written."""
-    get_config().theme = theme
+def save_value(name: str, value) -> None:
+    """Write one value, leaving every other one in the file as it is: for what the app remembers
+    by itself, which must not write back cached values or defaults. An unreadable file is not
+    touched. OSError when it cannot be written."""
+    setattr(get_config(), name, value)
+    default = getattr(AppConfig(), name)
     try:
         data = _read_file()
     except ValueError:
         return
     if data is None:
-        if theme != "auto":
+        if value != default:
             save_config(get_config())
-    elif data.get("theme", "auto") != theme:
-        data["theme"] = theme
+    elif data.get(name, default) != value:
+        data[name] = value
         _CONFIG_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def save_theme(theme: str) -> None:
+    save_value("theme", theme)
 
 
 def save_config(cfg: AppConfig) -> None:

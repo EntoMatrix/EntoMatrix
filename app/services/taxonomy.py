@@ -44,11 +44,10 @@ def order_key(t: Taxon):
             t.scientific_name or "")
 
 
-def _top_key(t: Taxon, kingdoms: dict[int, Taxon]):
-    """`order_key` for the top of the list, where the groups of several kingdoms meet: each
+def top_key(t: Taxon, kingdom: Taxon | None):
+    """Goes before `order_key` at the top of a list, where the groups of several kingdoms meet: each
     kingdom's stay together, because only they can change places with each other."""
-    kingdom = kingdoms.get(t.parent_name_usage_id)
-    return (kingdom is None, kingdom.scientific_name if kingdom else "", *order_key(t))
+    return (kingdom is None, (kingdom.scientific_name if kingdom else t.nomenclatural_code) or "")
 
 
 def move_taxa(session: Session, taxon_ids: Iterable[int], direction: int) -> bool:
@@ -57,11 +56,13 @@ def move_taxa(session: Session, taxon_ids: Iterable[int], direction: int) -> boo
     writes down the siblings' current (alphabetical) order, so that later ones are stable.
     Returns whether anything moved; other ranks are ignored."""
     ids = set(taxon_ids)
-    parents = {p for (p,) in session.query(Taxon.parent_name_usage_id).filter(Taxon.id.in_(ids))}
+    # The code too: without a parent, families of several codes would be siblings.
+    places = set(session.query(Taxon.parent_name_usage_id, Taxon.nomenclatural_code).filter(Taxon.id.in_(ids)))
     moved = False
-    for parent in parents:
+    for parent, code in places:
         under = session.query(Taxon).filter(
-            Taxon.parent_name_usage_id == parent, Taxon.accepted_name_usage_id.is_(None),
+            Taxon.parent_name_usage_id == parent, Taxon.nomenclatural_code == code,
+            Taxon.accepted_name_usage_id.is_(None),
             Taxon.taxon_rank != "kingdom").all()
         siblings = sorted((t for t in under if t.taxon_rank in ORDERABLE_RANKS), key=order_key)
         row = siblings[::-1] if direction > 0 else siblings[:]      # always towards the front
@@ -151,7 +152,8 @@ def checklist_options(session: Session, nomenclatural_code: str | None = None) -
     routes to build_taxonomy_tree(filter_id=id).
     Labels: '{scientificName + authorship}  — {Rank}'.
     """
-    query = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None))
+    query = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None),
+                                        Taxon.taxon_rank != "kingdom")       # the tree shows none
     if nomenclatural_code:
         query = query.filter(Taxon.nomenclatural_code == nomenclatural_code)
     taxa = query.order_by(*rank_order(), Taxon.scientific_name).all()
@@ -229,12 +231,13 @@ def build_taxonomy_tree(
         roots = children_map.get(None, [])
 
     # Who has a neighbour to change places with, for "Reorder".
-    siblings = Counter(t.parent_name_usage_id for t in display_taxa if t.taxon_rank in ORDERABLE_RANKS)
-    movable = {parent for parent, n in siblings.items() if n > 1}
+    siblings = Counter((t.parent_name_usage_id, t.nomenclatural_code) for t in display_taxa if t.taxon_rank in ORDERABLE_RANKS)
+    movable = {place for place, n in siblings.items() if n > 1}
 
     return [
         _build_node(t, children_map, spec_counts, syn_map, movable)
-        for t in sorted(roots, key=lambda t: _top_key(t, {i: taxa_by_id[i] for i in kingdom_ids}))
+        for t in sorted(roots, key=lambda t: (*top_key(
+            t, taxa_by_id[t.parent_name_usage_id] if t.parent_name_usage_id in kingdom_ids else None), *order_key(t)))
     ]
 
 
@@ -263,7 +266,7 @@ def _build_node(
             "rank":  "synonym",
             "synonym": True,
             "depth": depth + 1,
-            "noTick": True,
+            "box": None,
             "spec_count": syn_spec_counts[s.id],
             "lock": "Confidential: withheld from export, with its valid name" if s.confidential else "",
         }
@@ -287,9 +290,9 @@ def _build_node(
         "auth":       taxon.scientific_name_authorship or "",
         "rank":       taxon.taxon_rank or "unknown",
         "depth":      depth,
-        # Quasar's names: no box at all, or a grey one.
-        "noTick":     taxon.taxon_rank not in ORDERABLE_RANKS,
-        "tickable":   taxon.parent_name_usage_id in movable,
+        # Its box for "Reorder": None = has none, False = a grey one.
+        "box":        ((taxon.parent_name_usage_id, taxon.nomenclatural_code) in movable
+                       if taxon.taxon_rank in ORDERABLE_RANKS else None),
         "spec_count": total_spec,
         "spp_count":  total_spp,
     }

@@ -33,6 +33,7 @@ from app.services.taxa import (
     expand_taxon_scope, synonym_group_ids,
 )
 from app.services.events import collected_by
+from app.services.taxonomy import top_key
 from app.services.label_text import format_locality_label, format_place
 from app.services.biological import association_host as _assoc_host
 
@@ -740,6 +741,9 @@ def checklist(session: Session, filters: list[dict] | None = None,
         # arranged taxonomic sequence at family-and-above), then alphabetically.
         names = [(c.sort_order if c.sort_order is not None else 10 ** 9,
                   c.scientific_name or "") for c in chain]
+        if chain:
+            above = idx.get(chain[0].parent_name_usage_id)
+            names.insert(0, top_key(chain[0], above if above and above.taxon_rank == "kingdom" else None))
         # header path = the drawer-divider ranks above this taxon (family … genus);
         # subgenus is excluded so all of a genus's species stay in one group.
         # When the determination is at a header rank itself (genus/family/super…/),

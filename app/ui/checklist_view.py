@@ -7,7 +7,7 @@ import json
 from nicegui import ui
 
 import app.services.taxonomy as tax_svc
-from app.config import get_config, save_config
+from app.config import get_config, save_value
 from app.ui.mode_row import build_segments
 
 HEAD_HTML = """<style>
@@ -31,12 +31,8 @@ def _remembered(name: str, allowed) -> str:
 
 
 def _remember(name: str, value: str) -> None:
-    cfg = get_config()
-    if getattr(cfg, name) == value:
-        return
-    setattr(cfg, name, value)
     try:
-        save_config(cfg)
+        save_value(name, value)
     except OSError as exc:
         ui.notify(f"The view could not be remembered: {exc}", type="negative")
 

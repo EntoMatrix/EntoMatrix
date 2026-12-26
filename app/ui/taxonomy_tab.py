@@ -11,7 +11,7 @@ import json
 from app.ui import dialog_keys
 from nicegui import ui
 import app.services.taxonomy as tax_svc
-from app.ui.drawer_order import HELP as DRAWER_ORDER_HELP, build_order_buttons
+from app.ui.drawer_order import BOX_HTML, HELP as DRAWER_ORDER_HELP, build_order_buttons
 from app.ui.checklist_view import build_checklist_view
 from app.ui.dwc_help import explain
 from app.ui.taxon_search import build_taxon_search
@@ -43,14 +43,13 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
         def _show_order(on: bool) -> None:
             """Boxes and move buttons, or the usual checklist."""
-            tax_tree.untick()
-            tax_tree._props["tick-strategy"] = "strict" if on else "none"
+            filter_sel.value = None         # a filter would hide the neighbours to move past
+            filter_sel.set_visibility(not on)
             tax_tree.classes(add="ordering") if on else tax_tree.classes(remove="ordering")
-            tax_tree.update()
             order["box"].set_visibility(on)
             usual.set_visibility(not on)
             title.set_text("Drawer order" if on else "Checklist")
-            order["sync"]()
+            order["start"]()
 
         def _order_moved() -> None:
             _refresh_tree()
@@ -63,7 +62,6 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 ui.space()
                 order = build_order_buttons(
                     _sf, code=lambda: _nomen_filter["code"], on_moved=_order_moved,
-                    ticked=lambda: [int(k.rpartition("-")[2]) for k in tax_tree._props["ticked"]],
                     on_done=lambda: _show_order(False))
                 order["box"].set_visibility(False)
                 with ui.row().classes("items-center gap-2") as usual:
@@ -199,7 +197,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                     label="Filter by taxon…",
                 )
                 .props("outlined dense")
-                .classes("w-full")
+                .classes("w-full exact-first")
                 .tooltip("Type a name at any rank to filter the checklist")
             )
 
@@ -209,7 +207,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
             _NODE_SLOT = r"""
                         <div style="display:flex; align-items:baseline; gap:7px; padding:2px 0 1px; cursor:pointer; flex:1;">
-                          <span v-if="props.node.noTick" class="tax-no-box"></span>
+                          __BOX__
                           <span class="tax-indent" :style="{width: props.node.depth * 22 + 'px'}"></span>
                           <span class="tax-rank">{{ __RANK_LABELS__.includes(props.node.rank) ? props.node.rank : '' }}</span>
                           <span :class="'rank-' + props.node.rank"><span
@@ -240,15 +238,14 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                             <q-tooltip>Edit this taxon</q-tooltip>
                           </q-icon>
                         </div>
-                    """.replace("__RANK_LABELS__", json.dumps(_TREE_RANK_LABELS))
+                    """.replace("__RANK_LABELS__", json.dumps(_TREE_RANK_LABELS)).replace("__BOX__", BOX_HTML)
 
             # Always create the tree widget so it can be updated after saves.
             tax_tree = ui.tree(
                 nodes=tree_data,
                 label_key="label",
                 children_key="children",
-                on_tick=lambda _e: order["sync"](),
-            ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more tick-strategy=none")
+            ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more")
             tax_tree.add_slot("default-header", _NODE_SLOT)
             view = build_checklist_view(tax_tree)
             tax_tree.move(target_index=-1)       # below its bar
@@ -290,8 +287,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 _nomen_filter["code"] = None if tab == "ALL" else tab
                 filter_sel.value = None
                 _refresh_tree()
-                tax_tree.untick()
-                order["sync"]()
+                order["start"]()
                 view["unfold"](all_open=bool(filter_sel.value))
 
             def _refresh_tree():

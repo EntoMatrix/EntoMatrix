@@ -61,3 +61,16 @@ def test_a_missing_or_broken_file_does_not_reset_the_settings(tmp_path, monkeypa
     assert config.reload_config().tw_token == "t" and config.load_problem
     path.unlink()
     assert config.reload_config().tw_token == "t"
+
+
+def test_a_remembered_view_writes_only_itself(tmp_path, monkeypatch):
+    import json
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"tw_base": "edited by hand"}), encoding="utf-8")
+    monkeypatch.setattr(config, "_CONFIG_PATH", path)
+    monkeypatch.setattr(config, "_instance", config.AppConfig(tw_base="as read at the start"))
+    config.save_value("checklist_view", "indented")
+    assert json.loads(path.read_text("utf-8")) == {"tw_base": "edited by hand", "checklist_view": "indented"}
+    path.write_text("{broken", encoding="utf-8")
+    config.save_value("checklist_view", "flat")
+    assert path.read_text("utf-8") == "{broken" and config.get_config().checklist_view == "flat"

@@ -31,7 +31,7 @@ from sqlalchemy.orm import sessionmaker
 from app import config
 config._instance = config.AppConfig(tw_token='t')
 config._CONFIG_PATH = __import__('pathlib').Path(sys.argv[3])        # never the user's own
-from app.ui import dialog_keys, form_section, ready_button, record_summary, step_keys, theme_tokens
+from app.ui import dialog_keys, form_section, ready_button, record_summary, select_keys, step_keys, theme_tokens
 from app.ui.taxonomy_tab import build_taxonomy_tab
 factory = sessionmaker(create_engine(sys.argv[2]))
 
@@ -40,7 +40,7 @@ def page(dark: bool = False):
     ui.dark_mode(dark)
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
     for css in (form_section.CSS, ready_button.CSS, record_summary.CSS, step_keys.HEAD_HTML,
-                dialog_keys.HEAD_HTML):
+                dialog_keys.HEAD_HTML, select_keys.HEAD_HTML):
         ui.add_head_html(css)
     ui.add_head_html('<style>body{background:var(--tp-base-background)}.q-card{background:var(--tp-base-foreground)}'
                      '.section-label{font-size:.75rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}</style>'
@@ -340,6 +340,37 @@ def test_drawer_order_by_box_arrow_keys_and_buttons(world):
     expect(page.get_by_role("button", name="Back to alphabetical")).to_be_disabled()
 
 
+def test_only_ticked_groups_that_are_seen_move(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        order = Taxon(scientific_name="Coleoptera", name_element="Coleoptera", taxon_rank="order",
+                      nomenclatural_code="ICZN", parent_name_usage_id=ids["Animalia"], created_at=NOW, updated_at=NOW)
+        s.add(order)
+        s.flush()
+        s.get(Taxon, ids["Curculionidae"]).parent_name_usage_id = order.id
+        s.add(Taxon(scientific_name="Brentidae", name_element="Brentidae", taxon_rank="family",
+                    nomenclatural_code="ICZN", parent_name_usage_id=order.id, created_at=NOW, updated_at=NOW))
+    page.get_by_role("button", name="show ICZN", exact=True).click()
+    page.get_by_role("button", name="Family", exact=True).click()
+    _shown(page, "Coleoptera", "Brentidae", "Curculionidae")
+    page.get_by_role("button", name="Reorder").click()
+    expect(page.get_by_label("Filter by taxon")).to_be_hidden()
+    boxes = _tree(page).get_by_role("checkbox")
+    expect(boxes).to_have_count(2)                                   # the only order has a grey one
+    page.evaluate("document.querySelectorAll('[role=checkbox].tax-box').forEach(b => b.click())")
+    expect(_tree(page).get_by_role("checkbox", checked=True)).to_have_count(2)      # however fast
+    boxes.first.click()
+    page.get_by_role("button", name="Order", exact=True).click()     # folds the ticked family away
+    _shown(page, "Coleoptera")
+    page.keyboard.press("ArrowUp")
+    page.get_by_role("button", name="Move up").click()
+    expect(page.get_by_text("folded away")).to_be_visible()
+    with Session(engine) as s:
+        assert s.query(Taxon).filter(Taxon.sort_order.isnot(None)).count() == 0
+    page.get_by_role("button", name="show ICN", exact=True).click()
+    expect(page.get_by_role("button", name="Move up")).to_be_disabled()
+
+
 def test_the_view_and_the_rank_are_remembered(world):
     page = world[0]
     everything = ["Curculionidae", "Curculio", "Curculio armadillo", "Otiorhynchus", "Otiorhynchus armadillo"]
@@ -358,6 +389,11 @@ def test_the_view_and_the_rank_are_remembered(world):
     page.get_by_label("Filter by taxon").fill("Otiorhynchus")
     page.locator(".q-menu .q-item").first.click()
     _shown(page, "Otiorhynchus", "Otiorhynchus armadillo")           # what was looked for is open
+    field = page.get_by_label("Filter by taxon")
+    field.fill("Curculio")                                           # below Curculionidae in the list
+    expect(page.locator(".q-menu .q-manual-focusable--focused")).to_contain_text("Genus")
+    page.keyboard.press("Enter")
+    _shown(page, "Curculio", "Curculio armadillo")
     page.get_by_role("button", name="Flat").click()
     expect(_tree(page)).not_to_have_class(re.compile("indented"))
 

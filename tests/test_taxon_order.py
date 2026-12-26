@@ -100,9 +100,9 @@ def test_boxes_and_back_to_alphabetical(session):
     assert not tax.is_arranged(session)
     tax.move_taxa(session, [c.id], -1)
     rows = list(_rows(tax.build_taxonomy_tree(session, nomenclatural_code="ICZN")))
-    assert [(r["name"], r["depth"], r["noTick"], r["tickable"]) for r in rows] == [
-        ("Curculionoidea", 0, False, False), ("Anthribidae", 1, False, True), ("Curculionidae", 1, False, True),
-        ("Brentidae", 1, False, True), ("Apion", 2, True, False)]
+    assert [(r["name"], r["depth"], r["box"]) for r in rows] == [
+        ("Curculionoidea", 0, False), ("Anthribidae", 1, True), ("Curculionidae", 1, True),
+        ("Brentidae", 1, True), ("Apion", 2, None)]
     tax.reset_order(session, "ICN")
     assert tax.is_arranged(session, "ICZN") and not tax.is_arranged(session, "ICN")
     tax.reset_order(session, "ICZN")
@@ -172,10 +172,39 @@ def test_the_groups_of_two_kingdoms_never_mix(session):
 
 def test_families_without_a_parent_and_a_genus_beside_families(session):
     x, y = _t(session, "Xidae", "family"), _t(session, "Yidae", "family")
-    assert all(n["tickable"] for n in tax.build_taxonomy_tree(session) if n["name"] in ("Xidae", "Yidae"))
+    assert all(n["box"] for n in tax.build_taxonomy_tree(session) if n["name"] in ("Xidae", "Yidae"))
+    plant = _t(session, "Xzaceae", "family")                    # between them, but of another code
+    plant.nomenclatural_code = "ICN"
+    session.flush()
     assert tax.move_taxa(session, [y.id], -1) and _names(x, y) == ["Yidae", "Xidae"]
+    assert plant.sort_order is None
+    kingdom = _t(session, "Animalia x", "kingdom")
+    assert f"taxon:{kingdom.id}" not in tax.checklist_options(session)
     sf, a, b, c = _fams(session)
     genus = _t(session, "Incertus", "genus", sf)
     genus.sort_order = 1
     tax.move_taxa(session, [c.id], -1)
     assert genus.sort_order is None and _names(a, b, c, genus)[-1] == "Incertus"
+
+
+def test_explore_keeps_the_kingdoms_apart_too(session):
+    from app.models import CollectionObject, TaxonDetermination
+    from app.services import explore
+    from tests.helpers import ensure_repo
+    repo = ensure_repo(session, "Doe")
+    taxa = []
+    for kingdom, names in (("Aafungi", ("Aamyces", "Zzmyces")), ("Zzplantae", ("Aaphyta", "Zzphyta"))):
+        k = _t(session, kingdom, "kingdom")
+        taxa += [_t(session, n, "phylum", k) for n in names]
+    for pair in (taxa[:2], taxa[2:]):
+        tax.move_taxa(session, [pair[1].id], -1)
+    for i, t in enumerate(taxa):
+        co = CollectionObject(catalog_number=f"K-{i}", repository_id=repo, individual_count=1,
+                              created_at=_utcnow(), updated_at=_utcnow())
+        session.add(co)
+        session.flush()
+        session.add(TaxonDetermination(collection_object_id=co.id, taxon_id=t.id, is_current=1,
+                                       created_at=_utcnow(), updated_at=_utcnow()))
+    session.flush()
+    assert [sp.label for g in explore.checklist(session) for sp in g.species] == \
+        ["Zzmyces", "Aamyces", "Zzphyta", "Aaphyta"]
