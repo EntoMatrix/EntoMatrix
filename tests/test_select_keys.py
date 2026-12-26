@@ -176,14 +176,19 @@ def test_no_row_moves_away_under_the_hand(page):
     _taken(page, 899)
 
 
-def test_a_pressed_row_stays_where_it_is(page):
-    _type(page, "Exact", "Bigidae 0", "Bigidae 0000")
-    page.evaluate("""() => {           // drawn again in the usual order, then pressed before the next look
-        const c = Object.values(mounted_app.$refs).find(c => c && c.$el === document.querySelector('.exact-first'));
-        const i = c.$el.querySelector('input'); i.value = 'Big'; c.filteredOptions = c.initialOptions;
-        document.querySelector('.q-menu .q-item').dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); }""")
-    page.wait_for_timeout(1300)
-    expect(page.locator(".q-menu .q-item").first).to_have_text("Bigidae 0000")
+def test_a_press_without_a_click_chooses_nothing(page):
+    _type(page, "Exact", "Bigidae 0555", "Bigidae 0555")
+    page.keyboard.press("Enter")
+    _taken(page, 555)
+    page.wait_for_timeout(300)
+    page.get_by_label("Exact").fill("Big")
+    page.evaluate("""() => new Promise(done => { const look = () => {          // before the first look
+        const m = document.querySelector('.q-menu');
+        if (!m) return setTimeout(look, 1);
+        const row = document.createElement('div'); row.className = 'q-item'; m.append(row);
+        row.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); row.remove(); done(); }; look(); })""")
+    page.keyboard.press("Enter")
+    _taken(page, 899)
 
 
 def test_a_list_opening_under_a_resting_mouse(page):

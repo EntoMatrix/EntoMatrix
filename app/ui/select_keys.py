@@ -10,7 +10,7 @@ HEAD_HTML = """<script>
 (function(){
   // chose: since the last typing, the user went to a row by key or mouse. A highlight alone does
   // not say so: Quasar goes to the row of the old value by itself, sometimes late.
-  var chose = false, typed = 0, wheeled = 0, scrolled = false;      // scrolled: by hand, so we do not
+  var chose = false, typed = 0, wheeled = 0, scrolled = false;      // scrolled: the list was touched, so it stays as it is
   function list(el){
     var qs = el && el.closest && el.closest('.q-select--with-input');
     // Quasar gives the element no id, so the component is found by its element.
@@ -91,9 +91,7 @@ HEAD_HTML = """<script>
   }, {capture: true, passive: true});
   document.addEventListener('mousedown', function(e){
     clearTimeout(wheeled);
-    if (!e.target.closest || !e.target.closest('.q-menu')) return;
-    scrolled = true;                    // the scroll bar
-    if (e.target.closest('.q-item')) chose = true;
+    if (e.target.closest && e.target.closest('.q-menu')) scrolled = true;       // a row or the scroll bar
   }, true);
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
     if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;
