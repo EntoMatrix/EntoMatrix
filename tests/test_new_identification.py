@@ -3,15 +3,17 @@ import pytest
 
 import app.services.explore as explore
 import app.services.print_queue as pq
-from app.models import CollectionObject, PrintQueue, TaxonDetermination
-from app.services import dwc_export, permit_report
+from app.models import CollectionObject, PrintQueue, Taxon, TaxonDetermination
+import app.config as config
+from app.services import dwc_export, permit_report, taxa, tw_sync
 from app.services.new_identification import identify
 from app.services.type_status import type_status_text
 from tests.test_taxonomy_tab import _fill
 
 
 @pytest.fixture
-def world(session):
+def world(session, monkeypatch):
+    monkeypatch.setattr(config, "_instance", config.AppConfig())        # not the user's settings
     ids = _fill(session)
     cos = [i for (i,) in session.query(CollectionObject.id).filter(
         CollectionObject.catalog_number.in_(("OWN-1", "OWN-2"))).order_by(CollectionObject.catalog_number)]
@@ -89,3 +91,27 @@ def test_the_same_name_again_and_two_types(world):
         "Holotype of Curculio armadillo | Paratype of Curculio armadillo"
     out = dwc_export.occurrence_row(s, co)
     assert [p.column for p in dwc_export._validate_row(out) if p.column == "typeStatus"] == ["typeStatus"]
+
+
+def test_the_old_name_of_a_type_is_protected_and_checked(world):
+    """"Holotype of <old name>" tells that name: it may be confidential, or not on TaxonWorks."""
+    s, ids, cos = world
+    identify(s, cos, taxon_id=ids["Otiorhynchus armadillo"])
+    s.expire_all()
+    a, b = (s.get(CollectionObject, i) for i in cos)
+    old, new = ids["Curculio armadillo"], ids["Otiorhynchus armadillo"]
+    assert tw_sync.eligible_taxon_ids([a, b]) == {"OWN-1": (new, old), "OWN-2": (new,)}
+    assert {t.id for t in tw_sync.taxa_to_export(s, [a, b])} == {old, new}
+
+    s.get(Taxon, old).confidential = 1
+    s.flush()
+    s.expire_all()
+    d = dwc_export.export_decision(a)
+    assert (d.eligible, d.confidential_taxon) == (False, "Curculio armadillo")
+    assert dwc_export.export_decision(b).eligible               # was only identified as it, no type
+    rows = explore.specimen_rows_by_id(s, cos)
+    assert [rows[i].confidential_taxon for i in cos] == ["Curculio armadillo", ""]
+    hidden = taxa.confidential_taxa(s)
+    assert [permit_report.is_confidential(co, hidden) for co in (a, b)] == [True, False]
+    result = dwc_export.export_occurrences(s, [a, b])
+    assert "Curculio" not in result.tsv and [cn for cn, _ in result.withheld] == ["OWN-1"]

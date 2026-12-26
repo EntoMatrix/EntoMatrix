@@ -537,19 +537,14 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
 def specimen_rows_by_id(session: Session, co_ids) -> dict[int, SpecimenRow]:
     """The full Explore row of each given specimen, keyed by ``co_id``.
 
-    One batched ``query_specimens`` call over the ids' catalog numbers, then filtered to
-    ``co_ids``: catalog numbers repeat across collections, so a same-numbered specimen of
-    another collection is dropped. A specimen without a catalog number is absent."""
+    By id, not by catalog number: numbers repeat across collections, and a specimen of a foreign
+    collection may have none."""
     ids = set(co_ids)
     if not ids:
         return {}
-    numbers = {n for (n,) in session.query(CollectionObject.catalog_number)
-               .filter(CollectionObject.id.in_(ids)) if n is not None}
-    if not numbers:
-        return {}
     rows = query_specimens(session, [{"op": "and", "facets": [
-        {"kind": "catalog_numbers", "key": tuple(sorted(numbers))}]}])
-    return {r.co_id: r for r in rows if r.co_id in ids}
+        {"kind": "co_ids", "key": tuple(sorted(ids))}]}])
+    return {r.co_id: r for r in rows}
 
 
 def query_specimens(session: Session, filters: list[dict] | None = None,
@@ -625,7 +620,8 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
         # query already outer-joined — without it, `export_decision` re-derived it via
         # a lazy load of `co.determinations` on every single row (confirmed N+1: 20
         # specimens cost 21 extra queries).
-        decision = dwc_export.export_decision(co, event=ev, determination=td, confidential_taxa=hidden)
+        decision = dwc_export.export_decision(co, event=ev, determination=td, confidential_taxa=hidden,
+                                               typed=typed.get(co.id, ()))
         rows.append(SpecimenRow(
             co_id=co.id,
             catalog=co.catalog_number,

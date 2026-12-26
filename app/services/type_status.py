@@ -28,6 +28,20 @@ def typed_determinations(session: Session, co_ids: Iterable[int] | None = None) 
     return out
 
 
+def _earlier(determinations: Iterable, current) -> list:
+    """The identifications whose type status is told: none if the current one has its own."""
+    if current is not None and current.type_status:
+        return []
+    return sorted((d for d in determinations if d.type_status and not d.is_current), key=lambda d: d.id)
+
+
+def named_taxa(determinations: Iterable, current=None) -> list:
+    """The taxa `type_status_text` names beside the current one ("Holotype of <taxon>"). Whoever
+    lets a type status out of the house has to ask about these names as well."""
+    return list({d.taxon_id: d.taxon for d in _earlier(determinations, current)
+                 if current is None or d.taxon_id != current.taxon_id}.values())
+
+
 def type_status_text(determinations: Iterable, current=None, *, authorship: bool = True) -> str | None:
     """"Holotype" if it is the type of the name it has now, else "Holotype of <that name>".
 
@@ -36,8 +50,7 @@ def type_status_text(determinations: Iterable, current=None, *, authorship: bool
     if current is not None and current.type_status:
         return current.type_status
     out: list[str] = []
-    for det in sorted((d for d in determinations if d.type_status and not d.is_current),
-                      key=lambda d: d.id):
+    for det in _earlier(determinations, current):
         text = det.type_status
         if current is None or det.taxon_id != current.taxon_id:
             t = det.taxon

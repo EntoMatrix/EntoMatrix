@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Permit, Taxon
 from app.services import biological, permits, taxa
-from app.services.type_status import type_status_text
+from app.services.type_status import named_taxa, type_status_text
 
 INSTALL_HINT = ("The Excel report needs the package openpyxl. Install it in the program's "
                 "environment: pip install \"openpyxl==3.*\"")
@@ -63,6 +63,9 @@ COLUMNS = (
 _LOCAL = {"collection", "administrative region"}
 
 
+UNNAMED = "(a confidential taxon, not named)"
+
+
 def _heading(column: str) -> str:
     return column if column in _LOCAL else f"dwc:{column}"
 
@@ -71,8 +74,9 @@ def is_confidential(co: CollectionObject, hidden_taxa: dict[int, str]) -> bool:
     """The specimen, its event, one of its collectors or its taxon is confidential.
     ``hidden_taxa``: `taxa.confidential_taxa`."""
     ev = co.collecting_event
-    taxon_id = next((d.taxon_id for d in co.determinations if d.is_current), None)
-    return bool(co.confidential or taxon_id in hidden_taxa or (ev is not None and (
+    det = next((d for d in co.determinations if d.is_current), None)
+    named = {det.taxon_id, *(t.id for t in named_taxa(co.determinations, det))} if det else set()
+    return bool(co.confidential or named & hidden_taxa.keys() or (ev is not None and (
         ev.confidential or any(p.confidential for p in ev.collectors))))
 
 
@@ -85,7 +89,7 @@ def _lineage(taxon: Taxon | None, index: dict[int, Taxon]) -> dict[str, str]:
     return out
 
 
-def _associated(session: Session, co: CollectionObject) -> str | None:
+def _associated(session: Session, co: CollectionObject, unnamed) -> str | None:
     """"feeds on: Quercus robur | …" (dwc:associatedTaxa)."""
     texts = []
     for a in co.subject_associations:
@@ -93,11 +97,15 @@ def _associated(session: Session, co: CollectionObject) -> str | None:
         if host:
             relation, name, *rest = host
             qualifier = rest[1] if len(rest) > 1 else None
+            if biological.host_taxon(session, a)[0].id in unnamed:
+                name, qualifier = UNNAMED, None
             texts.append(f"{relation}: {taxa.compose_name_with_qualifier(name, qualifier)}")
     return " | ".join(texts) or None
 
 
-def _row(session: Session, co: CollectionObject, index: dict[int, Taxon]) -> dict:
+def _row(session: Session, co: CollectionObject, index: dict[int, Taxon],
+         unnamed=frozenset()) -> dict:
+    """``unnamed``: taxa whose name must not be told."""
     name = lambda obj: obj.name if obj is not None else None        # noqa: E731
     row: dict = {
         "catalogNumber": co.catalog_number, "otherCatalogNumbers": co.other_catalog_numbers,
@@ -106,7 +114,7 @@ def _row(session: Session, co: CollectionObject, index: dict[int, Taxon]) -> dic
         "collection": co.repository.collection_full_name, "basisOfRecord": co.basis_of_record,
         "individualCount": co.individual_count, "lifeStage": co.life_stage,
         "preparations": name(co.preparation), "disposition": name(co.disposition),
-        "materialEntityRemarks": co.occurrence_remarks, "associatedTaxa": _associated(session, co),
+        "materialEntityRemarks": co.occurrence_remarks, "associatedTaxa": _associated(session, co, unnamed),
     }
     det = next((d for d in co.determinations if d.is_current), None)
     if det is not None:
@@ -153,16 +161,23 @@ def confidential_people(session: Session, permit_id: int) -> int:
     return sum(bool(p.person.confidential) for p in permit.people) if permit else 0
 
 
-def _load(session: Session, permit_id: int):
+def _load(session: Session, permit_id: int, unnamed=frozenset()):
     permit = session.get(Permit, permit_id)
     if permit is None:
         raise ValueError("This permit no longer exists.")
-    tree = permits.TaxonTree(session)
+    tree = _tree(session, unnamed)
     view = permits.view(permits.conditions(permit), permits._decisions(session, permit_id),
                         permits.load_facts(session), tree)
     wanted = {e.facts.co_id for e in view.entries}
     cos = {co.id: co for co in session.query(CollectionObject) if co.id in wanted} if wanted else {}
     return view, cos
+
+
+def _tree(session: Session, unnamed) -> permits.TaxonTree:
+    """Its names end up in the limits and in the reasons to check."""
+    tree = permits.TaxonTree(session)
+    tree.name.update({i: UNNAMED for i in unnamed if i in tree.name})
+    return tree
 
 
 def build(session: Session, permit_id: int, *, specimens: bool = True, totals: bool = True,
@@ -174,15 +189,16 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
         raise RuntimeError(INSTALL_HINT) from exc
 
     permit = session.get(Permit, permit_id)
-    view, cos = _load(session, permit_id)
-    entries = [e for e in view.entries if e.group != permits.EXCLUDED]
     taxa_hidden = taxa.confidential_taxa(session)
+    unnamed = frozenset() if include_confidential else frozenset(taxa_hidden)
+    view, cos = _load(session, permit_id, unnamed)
+    entries = [e for e in view.entries if e.group != permits.EXCLUDED]
     hidden = [e for e in entries if is_confidential(cos[e.facts.co_id], taxa_hidden)]
     if not include_confidential:
         skip = {e.facts.co_id for e in hidden}
         entries = [e for e in entries if e.facts.co_id not in skip]
     # The limits as this report shows them, so that its rows add up to its totals.
-    limits = permits._limits(view.conditions, entries, permits.TaxonTree(session))
+    limits = permits._limits(view.conditions, entries, _tree(session, unnamed))
     index = {t.id: t for t in session.query(Taxon)}
     counted = [e for e in entries if e.group in (permits.COVERED, permits.ADDED)]
     unclear = [e for e in entries if e.group == permits.CHECK]
@@ -191,10 +207,10 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
     sheet = wb.active
     sheet.title = "Overview"
     _overview(sheet, session, permit, view.conditions, index, counted, unclear, hidden,
-              include_confidential, shows_unclear=to_check)
+              include_confidential, shows_unclear=to_check, unnamed=unnamed)
     if specimens:
         _table(wb.create_sheet("Specimens"), [*map(_heading, COLUMNS), "belongs because"],
-               [[*_values(session, cos, e, index),
+               [[*_values(session, cos, e, index, unnamed),
                  "added by hand" if e.group == permits.ADDED else "meets the conditions"]
                 for e in counted])
     if totals:
@@ -208,14 +224,14 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
                    [[lim.label, lim.maximum, lim.sure, lim.unsure, lim.over or None] for lim in limits])
     if to_check:
         _table(wb.create_sheet("To check"), ["to check because", *map(_heading, COLUMNS)],
-               [["; ".join(e.reasons), *_values(session, cos, e, index)] for e in unclear])
+               [["; ".join(e.reasons), *_values(session, cos, e, index, unnamed)] for e in unclear])
     out = BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
-def _values(session, cos, entry, index) -> list:
-    row = _row(session, cos[entry.facts.co_id], index)
+def _values(session, cos, entry, index, unnamed) -> list:
+    row = _row(session, cos[entry.facts.co_id], index, unnamed)
     return [row.get(c) for c in COLUMNS]
 
 
@@ -239,9 +255,9 @@ def _totals(counted, index) -> list[list]:
 
 
 def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_hidden, *,
-              shows_unclear) -> None:
+              shows_unclear, unnamed=frozenset()) -> None:
     def names(ids):
-        return ", ".join(index[i].scientific_name for i in ids) or None
+        return ", ".join(UNNAMED if i in unnamed else index[i].scientific_name for i in ids) or None
 
     people = [p.person.full_name for p in permit.people if with_hidden or not p.person.confidential]
     if kept_back := len(permit.people) - len(people):

@@ -630,7 +630,7 @@ def _current_taxon(co: CollectionObject) -> Taxon | None:
     """The taxon of `co`'s current determination, or None.
 
     Deliberately duplicates `dwc_export._current_determination`'s `is_current == 1` scan
-    and `tw_sync._current_taxon`'s identical duplication of it, rather than importing
+    and `tw_sync._current_determination`, much the same, rather than importing
     either — both are private to modules this file must not modify (module docstring);
     one dependency-free one-liner, copied three times, is the established convention here
     (see `tw_sync.py`'s own comment making the same call).

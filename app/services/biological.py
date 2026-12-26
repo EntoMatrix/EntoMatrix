@@ -87,6 +87,15 @@ def association_host(
     no determination). An object that is another specimen (or resolves to no taxon) returns
     None. One owner so every browse surface renders hosts the same way (Explore + the
     Records picker)."""
+    t, qualifier = host_taxon(session, a)
+    if t is None:
+        return None
+    rel = a.biological_relationship.name if a.biological_relationship else ""
+    return (rel, t.scientific_name or "", t.taxon_rank, qualifier)
+
+
+def host_taxon(session: Session, a: BiologicalAssociation):
+    """(taxon, qualifier) of an association's host as `association_host` tells it, or (None, None)."""
     from app.services import field_occurrence as fo_svc
     t = a.object_taxon
     qualifier: str | None = None
@@ -95,10 +104,7 @@ def association_host(
         if det is not None:
             t = det.taxon
             qualifier = det.identification_qualifier
-    if t is None:
-        return None
-    rel = a.biological_relationship.name if a.biological_relationship else ""
-    return (rel, t.scientific_name or "", t.taxon_rank, qualifier)
+    return t, qualifier
 
 
 def get_relationship_options(session: Session) -> list[RelationshipOption]:

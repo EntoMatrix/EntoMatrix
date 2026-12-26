@@ -6,7 +6,9 @@ import pytest
 from openpyxl import load_workbook
 from sqlalchemy import inspect
 
-from app.models import CollectingEvent, CollectionObject
+from app.models import (
+    BiologicalAssociation, BiologicalRelationship, CollectingEvent, CollectionObject, Taxon,
+)
 from app.services import permit_report, permits, persons
 from app.services.permits import ADDED, EXCLUDED, PermitInput, TaxonRow
 from tests.test_permits import AREA, names, world  # noqa: F401
@@ -106,3 +108,23 @@ def test_confidential_people_are_not_named(session, permit):
     assert people() == "Ann Holder | (1 confidential, not named)"
     assert permit_report.confidential_people(session, permit.id) == 1
     assert people(include_confidential=True) == "Ann Holder | Con Fidential"
+
+
+def test_confidential_taxa_are_not_named_anywhere(session, permit, names):  # noqa: F811
+    co = session.query(CollectionObject).filter_by(catalog_number="PTC-1").one()
+    rel = BiologicalRelationship(name="feeds on x", created_at="2026-01-01", updated_at="2026-01-01")
+    session.add(rel)
+    session.flush()
+    session.add(BiologicalAssociation(
+        subject_collection_object_id=co.id, object_taxon_id=names["Curculioa oldname"],
+        biological_relationship_id=rel.id, created_at="2026-01-01", updated_at="2026-01-01"))
+    session.get(Taxon, names["Curculionidaea"]).confidential = 1
+    session.flush()
+    session.expire_all()
+
+    def text(**kw):
+        return str(_sheets(session, permit, **kw)[1])
+    hidden = text()
+    assert "Curculio" not in hidden and "Otiora" not in hidden
+    assert "feeds on x: (a confidential taxon, not named)" in hidden
+    assert "feeds on x: Curculioa oldname" in text(include_confidential=True)

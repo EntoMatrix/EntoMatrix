@@ -325,6 +325,26 @@ def test_a_change_by_hand_settles_the_finding(world):
     assert C.open_findings(world.s) == []
 
 
+def test_moving_the_name_by_hand_settles_it_too(world):
+    world.add("genus", "Curculionidae", "Orchestes", "Illiger, 1798")
+    world.add("genus", "Curculionidae", "Curculio", "Linnaeus, 1758")
+    t = world.add("species", "Curculio", "testaceus", "Müller, 1776")
+    assert t.id in _saved(world)
+    taxa.reparent(world.s, taxon_id=t.id, new_parent_id=world.ids["Orchestes"])
+    assert t.id not in {f.taxon_id for f in C.open_findings(world.s)}
+
+
+def test_a_valid_name_is_never_put_below_a_synonym(world):
+    world.add("subgenus", "Otiorhynchus", "Otiorhynchus")
+    t = world.add("species", "Otiorhynchus (Otiorhynchus)", "hystrix", "Gyllenhal, 1834")
+    f = _saved(world)[t.id]
+    taxa.synonymize(world.s, name_id=world.ids["Otiorhynchus (Arammichnus)"],
+                    accepted_id=world.ids["Otiorhynchus (Otiorhynchus)"])
+    with pytest.raises(ValueError, match="is a synonym of"):
+        C.apply_classification(world.s, f, None, otu_ids_trusted=True)
+    assert t.scientific_name == "Otiorhynchus (Otiorhynchus) hystrix"
+
+
 def test_merging_names_with_a_finding_each(world):
     a = world.add("species", "Otiorhynchus", "mandibularis")
     b = world.add("species", "Otiorhynchus (Arammichnus)", "mandibularis")

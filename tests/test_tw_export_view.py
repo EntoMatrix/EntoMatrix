@@ -27,14 +27,14 @@ def _cand(author):
                        valid_taxon_name_id=None, nomenclatural_code="iczn")
 
 
-def _all(preview, result=None, taxon_of=None):
-    return problems(preview, result or _result(), taxon_of or {})
+def _all(preview, result=None, taxa_of=None):
+    return problems(preview, result or _result(), taxa_of or {})
 
 
 def test_names_say_what_is_wrong_and_how_many_specimens_wait():
     p = _preview(name_blocked=(("A", "x"), ("B", "x"), ("C", "x")),
                  blocking_names=(_check(1, "missing"), _check(2, "ambiguous", _cand("Marsham, 1802"), _cand("Fabricius, 1792"))))
-    one, two = _all(p, taxon_of={"A": 1, "B": 1, "C": 2})
+    one, two = _all(p, taxa_of={"A": (1,), "B": (1,), "C": (2,)})
     assert one.text == "<i>Curculio glandium</i> Marsham, 1802 is not on TaxonWorks"
     assert (one.sub, one.action) == ("2 specimens", "create")
     assert "has 2 matches" in two.text and "Fabricius, 1792" in two.sub

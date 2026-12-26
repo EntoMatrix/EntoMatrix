@@ -127,7 +127,8 @@ centred on the specimen, so it is right everywhere.
 
 An Excel file in `data/permit_reports/`: overview, one row per specimen with Darwin Core
 column names, totals per species, limits, and the specimens to check with their reason.
-**Confidential** specimens (own flag, event, or a collector) are left out unless asked for,
+**Confidential** specimens (own flag, event, a collector, or taxon) are left out unless asked for,
+and confidential taxa are not named (conditions, limits, hosts, reasons to check),
 and the report says how many. Names are given as determined; the totals add up synonyms
 under the accepted name. A field added to specimen or event must be added to
 `permit_report.COLUMNS`; a test reminds of it. Needs `openpyxl`; without it only the report

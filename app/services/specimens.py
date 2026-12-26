@@ -28,6 +28,7 @@ from app.services.print_queue import (
 )
 from app.services.taxa import confidential_taxa, format_scientific_name
 from app.services.label_text import format_place
+from app.services.type_status import typed_determinations
 
 
 @dataclass(frozen=True)
@@ -555,11 +556,13 @@ def recent_specimens(session: Session, limit: int = 200) -> list[RecentRow]:
     )
     out = []
     hidden = confidential_taxa(session)
+    typed = typed_determinations(session, [co.id for co, *_ in rows]) if hidden else {}
     for co, td, ce, t in rows:
         # Single source of truth (#170), same discipline as explore.py's query_specimens
         # — `determination=td` reuses the current determination this query already
         # outer-joined, so `export_decision` never lazily re-derives it per row.
-        decision = dwc_export.export_decision(co, event=ce, determination=td, confidential_taxa=hidden)
+        decision = dwc_export.export_decision(co, event=ce, determination=td, confidential_taxa=hidden,
+                                               typed=typed.get(co.id, ()))
         out.append(RecentRow(
             collection_object_id=co.id,
             catalog_number=co.catalog_number,

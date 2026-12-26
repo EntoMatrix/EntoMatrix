@@ -671,6 +671,13 @@ def test_specimen_rows_by_id_ignores_same_number_in_other_collection(session):
 
 def test_specimen_rows_by_id_empty_and_numberless(session):
     assert ex.specimen_rows_by_id(session, []) == {}
+    _fixture(session)
+    co = session.query(CollectionObject).filter_by(catalog_number="A1").one()
+    co.repository_id = ensure_repo(session, "Roe")          # a foreign collection
+    session.flush()
+    co.catalog_number = None
+    session.flush()
+    assert ex.specimen_rows_by_id(session, [co.id])[co.id].catalog is None
 
 
 def test_explore_row_html_matches_explore(session):

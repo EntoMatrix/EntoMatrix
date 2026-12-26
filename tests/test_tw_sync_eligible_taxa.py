@@ -38,5 +38,5 @@ def test_eligible_specimen_maps_to_taxon_and_confidential_is_absent(session):
     secret = _specimen(session, "JJPC-10002", sp)
     secret.confidential = 1
     session.flush()
-    assert eligible_taxon_ids([ok, secret]) == {"JJPC-10001": sp.id}
+    assert eligible_taxon_ids([ok, secret]) == {"JJPC-10001": (sp.id,)}
     assert [t.id for t in taxa_to_export(session, [ok, secret])] == [sp.id]

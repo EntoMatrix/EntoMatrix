@@ -382,6 +382,8 @@ def _still_open(session: Session, f: TaxonomyFinding, payload: dict) -> bool:
     if f.kind == "synonymy":
         if payload["valid"] is None:
             return t.accepted_name_usage_id is not None
+        if t.accepted_name_usage_id is None and _is_brief(t, payload["valid"]):
+            return False            # moved by hand: it has that name itself now
         ours = session.get(Taxon, t.accepted_name_usage_id) if t.accepted_name_usage_id else None
         return ours is None or not _spelled_as(ours, payload["valid"])
     if f.kind == "classification":
@@ -519,6 +521,11 @@ def apply_classification(session: Session, seen: OpenFinding, target: dict | Non
     parent = local_name_for(session, payload["parent"])
     if parent is None:
         parent = _add_name(session, payload["parent"], target, otu_ids_trusted=otu_ids_trusted)
+    if parent.accepted_name_usage_id is not None and t.accepted_name_usage_id is None:
+        accepted = session.get(Taxon, parent.accepted_name_usage_id)
+        raise ValueError(f"{parent.scientific_name} is a synonym of {accepted.scientific_name} in your "
+                         f"taxonomy, and a synonym cannot hold valid names. Make {parent.scientific_name} "
+                         "valid first, with the pencil beside it in Taxonomy.")
     taxa.reparent(session, taxon_id=t.id, new_parent_id=parent.id)
     session.delete(f)
     session.flush()

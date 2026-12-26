@@ -481,7 +481,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                              else "Check again to export.").classes("text-sm").style(_SOFT)
             return
         preview, result = entry["preview"], entry["result"]
-        fixes = tw_export_view.problems(preview, result, entry["taxon_of"])
+        fixes = tw_export_view.problems(preview, result, entry["taxa_of"])
         if entry["exported"] is not None:
             path, at, n = entry["exported"]
             right, under = _headline(tw_export_view.exported_line(at, n), icon="check_circle",
@@ -529,7 +529,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         with session_factory() as s:
             rows = specimen_rows_by_id(s, {by_number[cn] for cn in preview.ready if cn in by_number})
         ready = [(cn, rows.get(by_number.get(cn)), ()) for cn in preview.ready]
-        in_export = set(entry["taxon_of"].values())
+        in_export = {t for named in entry["taxa_of"].values() for t in named}
         advisory = [c for c in data["checks"] if c.status == "match" and c.notes and c.taxon_id in in_export]
         if fixes and ready:
             with ui.expansion(f"{tw_export_view.specimens(len(ready))} ready", icon="check_circle") \
@@ -813,7 +813,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                            if co.id in first_read_ids
                            and not index.has(co.catalog_number)]
                 export_result = dwc_export.export_occurrences(s, cos_new)
-                taxon_of = tw_sync.eligible_taxon_ids(cos_new)
+                taxa_of = tw_sync.eligible_taxon_ids(cos_new)
                 already_on_tw = len(catalog_numbers) - len(cos_new)
 
             # The term pre-flight (only when the plan emits annotation
@@ -846,7 +846,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                     ("data/taxonworks_exports/", str(arch_exc)),)
 
             export_preview = build_export_preview(
-                export_result, taxon_of=taxon_of, name_checks=checks,
+                export_result, taxa_of=taxa_of, name_checks=checks,
                 term_checks=term_checks, terms_error=terms_error,
                 already_on_tw=already_on_tw,
                 previously_exported={keys[k]: v for k, v in found.items()},
@@ -942,7 +942,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         }
         if plan_current:
             state["compare"][repo_id]["export"] = {
-                "result": export_result, "taxon_of": taxon_of,
+                "result": export_result, "taxa_of": taxa_of,
                 "term_checks": term_checks, "terms_error": terms_error,
                 "already_on_tw": already_on_tw, "local_ids": local_ids,
                 "preview": export_preview, "exported": None,

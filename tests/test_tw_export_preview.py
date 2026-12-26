@@ -19,7 +19,7 @@ def _nc(taxon_id, status):
 
 
 def test_clean_export_is_ready_and_enabled():
-    p = build_export_preview(_result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 2},
+    p = build_export_preview(_result(written=("A1", "A2")), taxa_of={"A1": (1,), "A2": (2,)},
                              name_checks=[_nc(1, "match"), _nc(2, "match")],
                              term_checks=[], terms_error=None, already_on_tw=3)
     assert p.ready == ("A1", "A2") and p.can_export and p.block_reasons == ()
@@ -27,7 +27,7 @@ def test_clean_export_is_ready_and_enabled():
 
 
 def test_name_block_lists_real_reason_and_blocks_all():
-    p = build_export_preview(_result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 2},
+    p = build_export_preview(_result(written=("A1", "A2")), taxa_of={"A1": (1,), "A2": (2,)},
                              name_checks=[_nc(1, "ambiguous"), _nc(2, "match")],
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert p.name_blocked == (("A1", "several matches on TaxonWorks"),)
@@ -36,7 +36,7 @@ def test_name_block_lists_real_reason_and_blocks_all():
 
 
 def test_error_status_is_never_called_missing():
-    p = build_export_preview(_result(written=("A1",)), taxon_of={"A1": 1},
+    p = build_export_preview(_result(written=("A1",)), taxa_of={"A1": (1,)},
                              name_checks=[_nc(1, "error")], term_checks=[],
                              terms_error=None, already_on_tw=0)
     assert p.name_blocked == (("A1", "lookup failed — re-run the Check"),)
@@ -44,7 +44,7 @@ def test_error_status_is_never_called_missing():
 
 def test_rejected_value_blocks_whole_export():
     r = _result(written=("A2",), refused=(RowProblem("A1", "eventDate", "bad date"),))
-    p = build_export_preview(r, taxon_of={"A1": 1, "A2": 2},
+    p = build_export_preview(r, taxa_of={"A1": (1,), "A2": (2,)},
                              name_checks=[_nc(1, "match"), _nc(2, "match")],
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert p.rejected == (("A1", ("eventDate: bad date",)),)
@@ -54,13 +54,13 @@ def test_rejected_value_blocks_whole_export():
 
 def test_specimen_with_both_problems_is_under_both():
     r = _result(written=(), refused=(RowProblem("A1", "eventDate", "bad date"),))
-    p = build_export_preview(r, taxon_of={"A1": 1}, name_checks=[_nc(1, "missing")],
+    p = build_export_preview(r, taxa_of={"A1": (1,)}, name_checks=[_nc(1, "missing")],
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert [c for c, _ in p.name_blocked] == ["A1"] and [c for c, _ in p.rejected] == ["A1"]
 
 
 def test_name_of_other_taxon_is_ignored():
-    p = build_export_preview(_result(written=("A1",)), taxon_of={"A1": 1},
+    p = build_export_preview(_result(written=("A1",)), taxa_of={"A1": (1,)},
                              name_checks=[_nc(1, "match"), _nc(9, "missing")],
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert p.blocking_names == () and p.can_export
@@ -68,7 +68,7 @@ def test_name_of_other_taxon_is_ignored():
 
 def test_terms_not_checked_blocks():
     p = build_export_preview(_result(written=("A1",), annotation_columns=(object(),)),
-                             taxon_of={"A1": 1}, name_checks=[_nc(1, "match")],
+                             taxa_of={"A1": (1,)}, name_checks=[_nc(1, "match")],
                              term_checks=None, terms_error="timeout", already_on_tw=0)
     assert not p.can_export
     assert p.block_reasons == (
@@ -76,7 +76,7 @@ def test_terms_not_checked_blocks():
 
 
 def test_failed_term_check_blocks():
-    p = build_export_preview(_result(written=("A1",)), taxon_of={"A1": 1},
+    p = build_export_preview(_result(written=("A1",)), taxa_of={"A1": (1,)},
                              name_checks=[_nc(1, "match")],
                              term_checks=[TermCheck("TW:Tag:x", "x", False, "renamed")],
                              terms_error=None, already_on_tw=0)
@@ -86,20 +86,20 @@ def test_failed_term_check_blocks():
 
 def test_blocked_annotation_terms_from_the_export_count():
     p = build_export_preview(_result(written=("A1",), annotation_blocked=(("t", "unlinked"),)),
-                             taxon_of={"A1": 1}, name_checks=[_nc(1, "match")],
+                             taxa_of={"A1": (1,)}, name_checks=[_nc(1, "match")],
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert p.block_reasons == ("1 annotation term(s) block the export",)
 
 
 def test_nothing_new_to_export():
-    p = build_export_preview(_result(written=()), taxon_of={}, name_checks=[],
+    p = build_export_preview(_result(written=()), taxa_of={}, name_checks=[],
                              term_checks=[], terms_error=None, already_on_tw=5)
     assert p.block_reasons == ("Nothing new to export",) and not p.can_export
 
 
 def test_plural_wording_and_withheld_count():
     p = build_export_preview(_result(written=("A1", "A2"), withheld=(("A3", ("x",)),)),
-                             taxon_of={"A1": 1, "A2": 2},
+                             taxa_of={"A1": (1,), "A2": (2,)},
                              name_checks=[_nc(1, "missing"), _nc(2, "missing")],
                              term_checks=[], terms_error=None, already_on_tw=0)
     assert p.block_reasons == ("2 names block the export",)
@@ -113,7 +113,7 @@ from datetime import datetime  # noqa: E402
 def test_taxon_without_a_name_check_is_name_blocked_never_ready():
     # A taxon the Check did not look up (e.g. a determination changed mid-Check) must
     # never reach Ready.
-    p = build_export_preview(_result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 7},
+    p = build_export_preview(_result(written=("A1", "A2")), taxa_of={"A1": (1,), "A2": (7,)},
                              name_checks=[_nc(1, "match")], term_checks=[],
                              terms_error=None, already_on_tw=0)
     assert p.name_blocked == (("A2", "not checked — re-run the Check"),)
@@ -124,7 +124,7 @@ def test_taxon_without_a_name_check_is_name_blocked_never_ready():
 
 
 def test_unchecked_and_blocking_names_count_together():
-    p = build_export_preview(_result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 7},
+    p = build_export_preview(_result(written=("A1", "A2")), taxa_of={"A1": (1,), "A2": (7,)},
                              name_checks=[_nc(1, "missing")], term_checks=[],
                              terms_error=None, already_on_tw=0)
     assert p.block_reasons == ("2 names block the export",)
@@ -133,7 +133,7 @@ def test_unchecked_and_blocking_names_count_together():
 def test_specimen_in_an_earlier_file_blocks_but_may_be_overridden():
     at = datetime(2026, 10, 23, 9, 5)
     p = build_export_preview(
-        _result(written=("A1", "A2")), taxon_of={"A1": 1, "A2": 1},
+        _result(written=("A1", "A2")), taxa_of={"A1": (1,), "A2": (1,)},
         name_checks=[_nc(1, "match")], term_checks=[], terms_error=None, already_on_tw=0,
         previously_exported={"A1": ("taxonworks_export_20261023_0905.tsv", at)})
     assert not p.can_export and p.can_export_anyway
@@ -147,7 +147,7 @@ def test_specimen_in_an_earlier_file_blocks_but_may_be_overridden():
 def test_earlier_files_name_the_newest_and_count_the_rest():
     old, new = datetime(2026, 10, 1, 8, 0), datetime(2026, 10, 23, 9, 5)
     p = build_export_preview(
-        _result(written=("A1", "A2", "A3")), taxon_of={"A1": 1, "A2": 1, "A3": 1},
+        _result(written=("A1", "A2", "A3")), taxa_of={"A1": (1,), "A2": (1,), "A3": (1,)},
         name_checks=[_nc(1, "match")], term_checks=[], terms_error=None, already_on_tw=0,
         previously_exported={"A1": ("old.tsv", old), "A2": ("new.tsv", new),
                              "A3": ("new.tsv", new)})
@@ -160,7 +160,7 @@ def test_earlier_files_name_the_newest_and_count_the_rest():
 def test_hard_block_wins_over_override():
     at = datetime(2026, 10, 23, 9, 5)
     p = build_export_preview(
-        _result(written=("A1",)), taxon_of={"A1": 1}, name_checks=[_nc(1, "missing")],
+        _result(written=("A1",)), taxa_of={"A1": (1,)}, name_checks=[_nc(1, "missing")],
         term_checks=[], terms_error=None, already_on_tw=0,
         previously_exported={"A1": ("f.tsv", at)})
     assert not p.can_export and not p.can_export_anyway
@@ -168,10 +168,17 @@ def test_hard_block_wins_over_override():
 
 def test_unreadable_earlier_file_blocks_loudly():
     p = build_export_preview(
-        _result(written=("A1",)), taxon_of={"A1": 1}, name_checks=[_nc(1, "match")],
+        _result(written=("A1",)), taxa_of={"A1": (1,)}, name_checks=[_nc(1, "match")],
         term_checks=[], terms_error=None, already_on_tw=0,
         archive_errors=(("bad.tsv", "no catalogNumber column"),))
     assert not p.can_export and p.can_export_anyway
     assert p.block_reasons == (
         "Could not read the earlier export bad.tsv: no catalogNumber column — it may "
         "already hold these specimens",)
+
+
+def test_a_type_is_blocked_by_the_name_it_is_the_type_of():
+    p = build_export_preview(_result(written=("A1", "A2")), taxa_of={"A1": (1, 7), "A2": (1,)},
+                             name_checks=[_nc(1, "match"), _nc(7, "missing")], term_checks=[],
+                             terms_error=None, already_on_tw=0)
+    assert p.ready == ("A2",) and [cn for cn, _ in p.name_blocked] == ["A1"] and not p.can_export

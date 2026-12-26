@@ -37,6 +37,7 @@ from app.models import CollectionObject, Taxon
 from app.services import taxa
 from app.services import taxonworks as tw
 from app.services.dwc_export import export_decision
+from app.services.type_status import named_taxa
 
 # A shared public server — bound concurrency so a check run never fires a burst of
 # requests at it (mirrors the Overpass/Photon discipline documented in CLAUDE.md).
@@ -485,8 +486,8 @@ def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> Reconcil
 
 # ── Public entry points (§6) ─────────────────────────────────────────────────────
 
-def _current_taxon(co: CollectionObject) -> Taxon | None:
-    """The taxon of `co`'s current determination, or None.
+def _current_determination(co: CollectionObject):
+    """`co`'s current determination, or None.
 
     Deliberately duplicates dwc_export._current_determination's `is_current == 1` scan
     rather than importing it: that helper is private to dwc_export, which this module
@@ -494,41 +495,43 @@ def _current_taxon(co: CollectionObject) -> Taxon | None:
     """
     for det in co.determinations:
         if det.is_current == 1:
-            return det.taxon
+            return det
     return None
 
 
-def _eligible_with_taxon(cos: Iterable[CollectionObject]) -> Iterable[tuple[CollectionObject, Taxon]]:
-    """Specimens `export_decision` says are eligible, with the taxon of their current
-    determination. A specimen with no current determination is skipped."""
+def _eligible_with_taxa(cos: Iterable[CollectionObject]) -> Iterable[tuple[CollectionObject, list[Taxon]]]:
+    """Specimens `export_decision` says are eligible, with the taxa their row names: that of the
+    current determination first, then those of a type status ("Holotype of <name>": a name
+    TaxonWorks does not have fails the row). Without a current determination it is skipped."""
     hidden: dict[int, str] | None = None
     for co in cos:
         if hidden is None:
             hidden = taxa.confidential_taxa(object_session(co))
         if not export_decision(co, confidential_taxa=hidden).eligible:
             continue
-        tx = _current_taxon(co)
-        if tx is not None:
-            yield co, tx
+        current = _current_determination(co)
+        if current is not None and current.taxon is not None:
+            yield co, [current.taxon, *named_taxa(co.determinations, current)]
 
 
-def eligible_taxon_ids(cos: Iterable[CollectionObject]) -> dict[str, int]:
-    """Catalog number -> taxon id of the current determination, for the eligible
+def eligible_taxon_ids(cos: Iterable[CollectionObject]) -> dict[str, tuple[int, ...]]:
+    """Catalog number -> ids of the taxa its row names, for the eligible
     specimens (the same walk as `taxa_to_export`). A numberless specimen is never
     exported (identity rule), so it is left out."""
-    return {co.catalog_number: tx.id for co, tx in _eligible_with_taxon(cos)
+    return {co.catalog_number: tuple(t.id for t in named) for co, named in _eligible_with_taxa(cos)
             if co.catalog_number}
 
 
 def taxa_to_export(session: Session, cos: Iterable[CollectionObject]) -> list[Taxon]:
-    """The distinct taxa of the current determinations of specimens `export_decision`
+    """The distinct taxa named by the rows of the specimens `export_decision`
     says are eligible — exactly the names the spreadsheet would carry, nothing more.
     A withheld specimen's name is never checked; a specimen with no current
     determination contributes nothing. Ordered by composed name for a stable report.
     """
     seen: dict[int, Taxon] = {}
-    for _co, tx in _eligible_with_taxon(cos):
-        seen.setdefault(tx.id, tx)
+    for _co, named in _eligible_with_taxa(cos):
+        for tx in named:
+            seen.setdefault(tx.id, tx)
     return sorted(seen.values(), key=lambda t: taxa.compose_scientific_name(session, t))
 
 

@@ -32,7 +32,7 @@ from app.config import get_config
 from app.models import CollectingEvent, CollectionObject, Person
 from app.services import annotation_export, taxa
 from app.services import taxonworks as tw_svc
-from app.services.type_status import SEPARATOR as TYPE_SEPARATOR, type_status_text
+from app.services.type_status import SEPARATOR as TYPE_SEPARATOR, named_taxa, type_status_text
 
 
 # ── Eligibility ──────────────────────────────────────────────────────────────────
@@ -171,6 +171,7 @@ def export_decision(
     event: CollectingEvent | None = None,
     determination=_UNSET,
     confidential_taxa: dict[int, str] | None = None,
+    typed=None,
 ) -> ExportDecision:
     """Decide whether `co` may be exported to TaxonWorks, and what must be blanked.
 
@@ -189,7 +190,8 @@ def export_decision(
     3b. the current identification is a confidential
        taxon: flagged itself, below a flagged one, or
        a synonym of either (`taxa.confidential_taxa`)  → withheld. Earlier identifications
-       do not count: a corrected mistake must not hide a specimen for good.
+       do not count: a corrected mistake must not hide a specimen for good. Except one the
+       record still names: "Holotype of <name>" (`type_status.named_taxa`).
     4. the recordedBy person is neither confidential
        nor consent_approved                           → recordedBy blanked, or withheld
        (`AppConfig.tw_export_nonconsent`)
@@ -211,7 +213,8 @@ def export_decision(
     `identifiedBy` is never blanked and never withholds a record.
 
     `confidential_taxa`: `taxa.confidential_taxa`'s answer, for a caller that decides about many
-    specimens. Without it it is read here, so no caller can forget the rule.
+    specimens. Without it it is read here, so no caller can forget the rule. `typed`: the
+    specimen's identifications with a type status, if the caller has them (saves a lazy load).
     """
     cfg = get_config()
     event = event if event is not None else co.collecting_event
@@ -255,6 +258,11 @@ def export_decision(
         confidential_taxon = confidential_taxa.get(det.taxon_id, "")
         if confidential_taxon:
             reasons.append(f"taxon {confidential_taxon} is flagged confidential")
+        elif confidential_taxa:
+            confidential_taxon = next((confidential_taxa[t.id] for t in named_taxa(
+                co.determinations if typed is None else typed, det) if t.id in confidential_taxa), "")
+            if confidential_taxon:
+                reasons.append(f"it is a type in taxon {confidential_taxon}, which is flagged confidential")
 
     # Everything above is privacy; everything below is curatorial. Captured before the
     # determination rules run so the two can be told apart in the report.
@@ -697,8 +705,9 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
     rows: list[dict[str, str]] = []
     written_cos: list[CollectionObject] = []
 
+    hidden = taxa.confidential_taxa(session)        # once, not for every specimen
     for co in cos:
-        decision = export_decision(co)
+        decision = export_decision(co, confidential_taxa=hidden)
         if not decision.eligible:
             withheld.append((co.catalog_number, decision.reasons))
             continue

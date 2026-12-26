@@ -20,6 +20,7 @@ import app.services.taxa as taxa_svc
 import app.ui.record_summary as rs
 from app.services.dwc_export import ExportResult
 from app.services.explore import SpecimenRow
+from app.services.identifiers import catalog_label
 from app.services.tw_export_preview import ExportPreview
 from app.services.tw_sync import NameCheck
 from app.ui.form_section import boxed_button
@@ -64,9 +65,9 @@ def _name_fix(c: NameCheck, n: int) -> Fix:
     }[c.status]
 
 
-def problems(preview: ExportPreview, result: ExportResult, taxon_of: Mapping[str, int]) -> list[Fix]:
+def problems(preview: ExportPreview, result: ExportResult, taxa_of: Mapping[str, tuple[int, ...]]) -> list[Fix]:
     """Everything that blocks the export, in the order to fix it. Empty = nothing does."""
-    per_taxon = Counter(taxon_of.get(cn) for cn, _ in preview.name_blocked)
+    per_taxon = Counter(t for cn, _ in preview.name_blocked for t in taxa_of.get(cn, ()))
     out = [_name_fix(c, per_taxon[c.taxon_id]) for c in preview.blocking_names]
     if n := len(preview.unchecked_taxa):
         out.append(Fix(f"{n} name{'s were' if n > 1 else ' was'} not looked up",
@@ -134,7 +135,7 @@ def render_rows(entries: list[tuple[str | None, SpecimenRow | None, tuple[str, .
         for cn, row, lines in some:
             with ui.element("div").classes("tw-row"):
                 if row is None:
-                    ui.label(f"{cn} — no longer in the local database")
+                    ui.label(f"{catalog_label(cn)} — no longer in the local database")
                 else:
                     el = ui.html(rs.explore_row_html(row))
                     if on_open_specimen:

@@ -57,7 +57,7 @@ def _count(n: int, one: str, many: str) -> str:
 def build_export_preview(
     result: ExportResult,
     *,
-    taxon_of: Mapping[str, int],
+    taxa_of: Mapping[str, tuple[int, ...]],
     name_checks: Sequence[NameCheck],
     term_checks: Sequence[TermCheck] | None,
     terms_error: str | None,
@@ -65,11 +65,12 @@ def build_export_preview(
     previously_exported: Mapping[str, tuple[str, datetime]] | None = None,
     archive_errors: Sequence[tuple[str, str]] = (),
 ) -> ExportPreview:
-    """`previously_exported`: catalog number -> (file name, time) of an earlier export file
+    """`taxa_of`: catalog number -> the taxa its row names (`tw_sync.eligible_taxon_ids`).
+    `previously_exported`: catalog number -> (file name, time) of an earlier export file
     holding that specimen (already matched on namespace by the caller); `archive_errors`:
     earlier files that could not be read."""
     # Only names of this export's specimens count; a check for any other taxon is ignored.
-    in_export = set(taxon_of.values())
+    in_export = {t for named in taxa_of.values() for t in named}
     blocking = tuple(c for c in name_checks if c.blocks_export and c.taxon_id in in_export)
     reason_of = {c.taxon_id: NAME_REASON[c.status] for c in blocking}
     checked = {c.taxon_id for c in name_checks}
@@ -82,8 +83,8 @@ def build_export_preview(
 
     eligible = list(result.written) + [cn for cn in refused if cn not in result.written]
     name_blocked = tuple(
-        (cn, reason_of[taxon_of[cn]])
-        for cn in eligible if cn in taxon_of and taxon_of[cn] in reason_of)
+        (cn, next(reason_of[t] for t in taxa_of[cn] if t in reason_of))
+        for cn in eligible if any(t in reason_of for t in taxa_of.get(cn, ())))
     blocked_cns = {cn for cn, _ in name_blocked}
     ready = tuple(cn for cn in result.written if cn not in blocked_cns)
 
