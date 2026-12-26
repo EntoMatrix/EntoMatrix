@@ -27,9 +27,9 @@ def test_splash_is_self_contained(theme):
     assert boot_screen.PROBE_URL in doc and boot_screen.APP_URL in doc
     assert '"mode": "splash"' in doc
     static = (REPO / "app" / "static").resolve().as_uri()
-    for name in ("beetle_white.png", "weevil_front.svg", "collection_icon_green.png"):
+    for name in ("beetle_white.png", "weevil_front.svg", "collection_icon_green_rim.png"):
         assert (REPO / "app" / "static" / name).is_file()
-    assert static + "/collection_icon_green.png" in doc
+    assert static + "/collection_icon_green_rim.png" in doc
 
 
 def test_splash_theme_is_written_in():
@@ -104,7 +104,7 @@ def test_menu_entries_are_written_once(tmp_path, monkeypatch):
     window = f"{app_window_id(splash_path().as_uri())}.desktop"     # KWin: the frame's icon
     assert {f.name for f in folder.iterdir()} == {"collection-database.desktop", window}
     hidden = (folder / window).read_text()
-    assert "NoDisplay=true" in hidden and "StartupWMClass" not in hidden and "collection_icon_green.png" in hidden
+    assert "NoDisplay=true" in hidden and "StartupWMClass" not in hidden and "collection_icon_green_rim.png" in hidden
     assert desktop_entry.ensure_desktop_entry() is None and refreshed == [folder]
 
 

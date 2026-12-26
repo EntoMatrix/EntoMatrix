@@ -20,7 +20,7 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 _STATIC = Path(__file__).resolve().parents[1] / "static"
-_IMAGES = ("beetle_white.png", "collection_icon_green.png")   # what splash and start page load
+_IMAGES = ("beetle_white.png", "collection_icon_green_rim.png")   # what splash and start page load
 _NAME = "collection-starting"
 
 

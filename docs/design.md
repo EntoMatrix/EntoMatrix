@@ -92,8 +92,8 @@ built from one source:
   If anything goes wrong it opens `/` the ordinary way.
 - **Overlay** — the same screen before NiceGUI's `#app` when `/` is opened without the start
   page (a reload); it starts its own rain.
-- **App icon** (menu, taskbar, window, browser tab, notifications): `collection_icon_green.png`, the weevil of
-  `weevil_front.svg` in `#22c55e` on black, rim `#14532d` (2026-12-26). A changed picture gets a new file name:
+- **App icon** (menu, taskbar, window, browser tab, notifications): `collection_icon_green_rim.png`, the weevil of
+  `weevil_front.svg` in white on black, rim `#22c55e`, like the start screen when loaded (2026-12-26). A changed picture gets a new file name:
   desktops and browsers keep the old one under the same name. `collection_icon.png` is the earlier, white and blue one.
 - **Timing:** the rain lasts as long as the loading, with no minimum. The badge is the app icon
   as a drawing (`weevil_front.svg`, traced from `collection_icon.png`) in the rain's green, and
