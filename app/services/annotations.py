@@ -176,7 +176,8 @@ def update_term(session: Session, term_id: int, *, name=_UNSET, kind=_UNSET,
                 allow_specimen=_UNSET, allow_event=_UNSET, allow_association=_UNSET,
                 css_color=_UNSET) -> AnnotationTerm:
     t = _term(session, term_id)
-    if kind is not _UNSET and kind != t.kind:
+    new_kind = t.kind if kind is _UNSET else kind
+    if new_kind != t.kind:
         if kind not in KINDS:
             raise ValueError(f"unknown term kind {kind!r}")
         if t.tw_id is not None:
@@ -188,12 +189,12 @@ def update_term(session: Session, term_id: int, *, name=_UNSET, kind=_UNSET,
         if name is _UNSET and name_taken(session, kind, t.name, exclude_id=t.id):
             raise ValueError(f"A {_KIND_NOUN[kind]} named '{t.name}' already exists — "
                              f"rename '{t.name}' before changing its kind.")
-        t.kind = kind
     if name is not _UNSET:
         clean = _clean_name(name)
-        if name_taken(session, t.kind, clean, exclude_id=t.id):
-            raise ValueError(f"A {_KIND_NOUN[t.kind]} named '{clean}' already exists.")
+        if name_taken(session, new_kind, clean, exclude_id=t.id):
+            raise ValueError(f"A {_KIND_NOUN[new_kind]} named '{clean}' already exists.")
         t.name = clean
+    t.kind = new_kind       # only now: a query before would write it with the old name
     for attr, val in (("allow_specimen", allow_specimen), ("allow_event", allow_event),
                       ("allow_association", allow_association)):
         if val is not _UNSET:

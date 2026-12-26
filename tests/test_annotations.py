@@ -223,3 +223,14 @@ def test_views_report_colour_and_link(session):
     ann.set_annotations(session, "specimen", co.id, [AnnotationItem(t.id)])
     (v,) = ann.views_for(session, "specimen", co.id)
     assert (v.css_color, v.linked) == ("#ff8800", True)
+
+
+def test_kind_and_name_change_together(session):
+    from app.services import annotations as svc
+    t = svc.create_term(session, kind="tag", name="Adventive")
+    svc.create_term(session, kind="data_attribute", name="Adventive")
+    with pytest.raises(ValueError, match="data attribute named 'Adventive' already exists"):
+        svc.update_term(session, t.id, name="Adventive", kind="data_attribute")
+    svc.update_term(session, t.id, name="Adventive status", kind="data_attribute")
+    session.expire_all()
+    assert (t.kind, t.name) == ("data_attribute", "Adventive status")
