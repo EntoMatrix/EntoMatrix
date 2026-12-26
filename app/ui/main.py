@@ -1073,7 +1073,7 @@ def index(raining: bool = False):
 
         def _pick_code(code: str):
             _mark_code(code)
-            return _taxonomy_handle["show_code"](code)      # returned, so that NiceGUI awaits it
+            _taxonomy_handle["show_code"](code)
 
         _code_row, _mark_code = build_mode_row([
             ("ICZN", "ICZN",      "pest_control", "var(--mode-standard)"),
@@ -1450,7 +1450,7 @@ def index(raining: bool = False):
         if e.value == "overview":
             _overview_handle["on_shown"]()
         elif e.value == "taxonomy":
-            await _taxonomy_handle["on_shown"]()
+            _taxonomy_handle["on_shown"]()
         elif e.value == "permits":
             _permits_handle["on_shown"]()
         elif e.value == "digitize":

@@ -76,7 +76,7 @@ def world(tmp_path, request):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     log = tmp_path / "log"
-    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url], cwd=REPO,
+    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path / "config.json")], cwd=REPO,
                             stdout=subprocess.DEVNULL, stderr=log.open("w"))
     try:
         for _ in range(150):

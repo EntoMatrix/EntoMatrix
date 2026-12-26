@@ -1,4 +1,5 @@
 """Taxonomy tab and taxon window in a real browser, on a small database made for the test."""
+import re
 import socket
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app import config
 config._instance = config.AppConfig(tw_token='t')
+config._CONFIG_PATH = __import__('pathlib').Path(sys.argv[3])        # never the user's own
 from app.ui import dialog_keys, form_section, ready_button, record_summary, step_keys, theme_tokens
 from app.ui.taxonomy_tab import build_taxonomy_tab
 factory = sessionmaker(create_engine(sys.argv[2]))
@@ -106,7 +108,7 @@ def world(tmp_path):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     log = tmp_path / "log"
-    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url], cwd=REPO,
+    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path / "config.json")], cwd=REPO,
                             stdout=subprocess.DEVNULL, stderr=log.open("w"))
     try:
         for _ in range(150):
@@ -289,45 +291,75 @@ def test_the_code_buttons_choose_the_names(world):
     expect(tree).to_contain_text("Otiorhynchus")
 
 
+def _tree(page):
+    return page.locator(".checklist-tree")
+
+
+def _shown(page, *names: str) -> None:
+    """These rows are seen, in this order, and no others."""
+    expect(_tree(page).locator(".q-tree__node-header:visible span[class^=rank]")).to_have_text(names)
+
+
 def test_drawer_order_by_box_arrow_keys_and_buttons(world):
     page, engine, ids = world
     with Session(engine) as s, s.begin():
         for name in ("Anthribidae", "Brentidae"):
             s.add(Taxon(scientific_name=name, name_element=name, taxon_rank="family", nomenclatural_code="ICZN",
                         parent_name_usage_id=ids["Animalia"], created_at=NOW, updated_at=NOW))
+    page.get_by_role("button", name="show ICZN", exact=True).click()        # reads the names again
+    page.get_by_role("button", name="Family", exact=True).click()
+    _shown(page, "Anthribidae", "Brentidae", "Curculionidae")
+    boxes = _tree(page).get_by_role("checkbox")
+    expect(boxes).to_have_count(0)
     page.get_by_role("button", name="Reorder").click()
-    rows, tree = page.locator(".order-row"), page.locator(".checklist-tree")
-
-    def order(*names: str) -> None:
-        expect(rows).to_have_count(len(names))
-        for i, name in enumerate(names):
-            expect(rows.nth(i)).to_contain_text(name)
-    order("Anthribidae", "Brentidae", "Curculionidae")               # no genera
-    expect(tree).to_be_hidden()
+    expect(boxes).to_have_count(3)                                   # families, no genera
     up = page.get_by_role("button", name="Move up")
     expect(up).to_be_disabled()
-    rows.nth(2).get_by_text("Curculionidae").click()
-    expect(rows.nth(2).get_by_role("checkbox")).to_be_checked()
+    boxes.nth(2).click()
+    expect(boxes.nth(2)).to_be_checked()
+    _shown(page, "Anthribidae", "Brentidae", "Curculionidae")        # a box does not fold
     page.keyboard.press("ArrowUp")
-    order("Anthribidae", "Curculionidae", "Brentidae")
+    _shown(page, "Anthribidae", "Curculionidae", "Brentidae")
     page.keyboard.press("ArrowUp")
-    order("Curculionidae", "Anthribidae", "Brentidae")
+    _shown(page, "Curculionidae", "Anthribidae", "Brentidae")
     page.get_by_role("button", name="Move down").click()             # still ticked
-    order("Anthribidae", "Curculionidae", "Brentidae")
+    _shown(page, "Anthribidae", "Curculionidae", "Brentidae")
     page.keyboard.press("ArrowDown")                                 # also with the focus on a button
-    order("Anthribidae", "Brentidae", "Curculionidae")
+    _shown(page, "Anthribidae", "Brentidae", "Curculionidae")
     up.click()
-    order("Anthribidae", "Curculionidae", "Brentidae")
+    _shown(page, "Anthribidae", "Curculionidae", "Brentidae")
     page.get_by_role("button", name="Done").click()
-    expect(tree).to_be_visible()
-    text = tree.inner_text()
-    assert text.index("Curculionidae") < text.index("Brentidae")
+    expect(boxes).to_have_count(0)
+    _shown(page, "Anthribidae", "Curculionidae", "Brentidae")
 
     page.get_by_role("button", name="Reorder").click()
+    expect(up).to_be_disabled()                                      # nothing ticked any more
     page.get_by_role("button", name="Back to alphabetical").click()
     page.locator(".q-dialog").get_by_role("button", name="Back to alphabetical").click()
-    order("Anthribidae", "Brentidae", "Curculionidae")
+    _shown(page, "Anthribidae", "Brentidae", "Curculionidae")
     expect(page.get_by_role("button", name="Back to alphabetical")).to_be_disabled()
+
+
+def test_the_view_and_the_rank_are_remembered(world):
+    page = world[0]
+    everything = ["Curculionidae", "Curculio", "Curculio armadillo", "Otiorhynchus", "Otiorhynchus armadillo"]
+    _shown(page, *everything)
+    left = lambda name: _tree(page).get_by_text(name, exact=True).bounding_box()["x"]      # noqa: E731
+    page.get_by_role("button", name="Indented").click()
+    expect(_tree(page)).to_have_class(re.compile("indented"))
+    assert left("Curculionidae") < left("Curculio") < left("Curculio armadillo")
+    page.get_by_role("button", name="Genus", exact=True).click()
+    _shown(page, "Curculionidae", "Curculio", "Otiorhynchus")
+
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    _shown(page, "Curculionidae", "Curculio", "Otiorhynchus")
+    expect(_tree(page)).to_have_class(re.compile("indented"))
+    page.get_by_label("Filter by taxon").fill("Otiorhynchus")
+    page.locator(".q-menu .q-item").first.click()
+    _shown(page, "Otiorhynchus", "Otiorhynchus armadillo")           # what was looked for is open
+    page.get_by_role("button", name="Flat").click()
+    expect(_tree(page)).not_to_have_class(re.compile("indented"))
 
 
 def test_a_click_on_a_row_folds_it(world):

@@ -24,7 +24,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Taxon, TaxonDetermination
-from app.services.taxa import format_scientific_name, rank_order
+from app.services.taxa import TAXON_RANKS, format_scientific_name, rank_key, rank_order
 from app.services.taxonworks import is_configured, taxonpages_url
 
 # Ranks the user may manually re-order (the collection's taxonomic sequence):
@@ -90,40 +90,35 @@ def reset_order(session: Session, nomenclatural_code: str | None = None) -> None
     session.flush()
 
 
-@dataclass(frozen=True)
-class OrderableGroup:
-    taxon_id: int
-    depth: int
-    name: str
-    authorship: str | None
-    rank: str
-    movable: bool           # has a sibling to change places with
-    arranged: bool
-
-
-def orderable_groups(session: Session, nomenclatural_code: str | None = None) -> list[OrderableGroup]:
-    """The families and everything above them, in checklist order, without the kingdoms."""
-    q = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None), Taxon.taxon_rank.in_(ORDERABLE_RANKS))
+def is_arranged(session: Session, nomenclatural_code: str | None = None) -> bool:
+    """Whether anything of the code, or at all, was moved out of the alphabetical order."""
+    q = session.query(Taxon.id).filter(Taxon.sort_order.isnot(None))
     if nomenclatural_code:
         q = q.filter(Taxon.nomenclatural_code == nomenclatural_code)
-    found = {t.id: t for t in q}
-    kingdoms = {i: t for i, t in found.items() if t.taxon_rank == "kingdom"}
-    children: dict[int | None, list[Taxon]] = defaultdict(list)
-    for t in found.values():
-        parent = found.get(t.parent_name_usage_id)
-        if t.taxon_rank != "kingdom":
-            children[None if parent is None or parent.taxon_rank == "kingdom" else parent.id].append(t)
-    siblings = Counter(t.parent_name_usage_id for t in found.values() if t.taxon_rank != "kingdom")
-    out: list[OrderableGroup] = []
+    return q.first() is not None
 
-    def walk(parent: int | None, depth: int) -> None:
-        for t in sorted(children[parent], key=order_key if parent else lambda t: _top_key(t, kingdoms)):
-            out.append(OrderableGroup(t.id, depth, t.scientific_name, t.scientific_name_authorship, t.taxon_rank,
-                                      siblings[t.parent_name_usage_id] > 1,
-                                      t.sort_order is not None))
-            walk(t.id, depth + 1)
-    walk(None, 0)
-    return out
+
+# Down to which rank the checklist can be opened; the first is everything, synonyms included.
+SHOW_DOWN_TO = ("species", "genus", "family", "order")
+
+
+def open_down_to(nodes: list[dict], rank: str) -> list[str] | None:
+    """The keys of the tree nodes to open so that every name down to ``rank`` is seen and as little
+    as possible below it. None = all of them."""
+    if rank == SHOW_DOWN_TO[0]:
+        return None
+    limit, keys = TAXON_RANKS.index(rank), []
+
+    def reaches(node: dict) -> bool:
+        """Is this node, or one below it, of the rank or higher? Opens it if one below is."""
+        below = [reaches(n) for n in node.get("children", ())]
+        if any(below):
+            keys.append(node["id"])
+            return True
+        return not node.get("synonym") and rank_key(None, node["rank"])[1] <= limit
+    for n in nodes:
+        reaches(n)
+    return keys
 
 
 @dataclass
@@ -233,8 +228,12 @@ def build_taxonomy_tree(
     else:
         roots = children_map.get(None, [])
 
+    # Who has a neighbour to change places with, for "Reorder".
+    siblings = Counter(t.parent_name_usage_id for t in display_taxa if t.taxon_rank in ORDERABLE_RANKS)
+    movable = {parent for parent, n in siblings.items() if n > 1}
+
     return [
-        _build_node(t, children_map, spec_counts, syn_map)
+        _build_node(t, children_map, spec_counts, syn_map, movable)
         for t in sorted(roots, key=lambda t: _top_key(t, {i: taxa_by_id[i] for i in kingdom_ids}))
     ]
 
@@ -244,11 +243,13 @@ def _build_node(
     children_map: dict,
     spec_counts: dict,
     syn_map: dict,
+    movable: set,
+    depth: int = 0,
 ) -> dict:
     """Recursively build a tree node dict for `taxon`."""
     child_taxa = sorted(children_map.get(taxon.id, []), key=order_key)
     child_nodes = [
-        _build_node(c, children_map, spec_counts, syn_map) for c in child_taxa
+        _build_node(c, children_map, spec_counts, syn_map, movable, depth + 1) for c in child_taxa
     ]
 
     syns = sorted(syn_map.get(taxon.id, []), key=format_scientific_name)
@@ -261,6 +262,8 @@ def _build_node(
             "auth":  s.scientific_name_authorship or "",
             "rank":  "synonym",
             "synonym": True,
+            "depth": depth + 1,
+            "noTick": True,
             "spec_count": syn_spec_counts[s.id],
             "lock": "Confidential: withheld from export, with its valid name" if s.confidential else "",
         }
@@ -283,6 +286,10 @@ def _build_node(
         "name":       taxon.scientific_name or f"taxon #{taxon.id}",
         "auth":       taxon.scientific_name_authorship or "",
         "rank":       taxon.taxon_rank or "unknown",
+        "depth":      depth,
+        # Quasar's names: no box at all, or a grey one.
+        "noTick":     taxon.taxon_rank not in ORDERABLE_RANKS,
+        "tickable":   taxon.parent_name_usage_id in movable,
         "spec_count": total_spec,
         "spp_count":  total_spp,
     }

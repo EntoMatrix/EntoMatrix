@@ -1,18 +1,18 @@
 """Taxonomy tab: the checklist tree (family → synonyms) with its rank / nomenclatural-code
 filters, the taxon editor entry points and "Merge names".
 
-Moved out of main.py. Returns a handle: ``on_shown()`` rebuilds and expands the tree,
+Moved out of main.py. Returns a handle: ``on_shown()`` rebuilds the tree,
 called by main.py's tab-change handler; ``show_code("ICZN" | "ICN" | "ALL")`` is behind the buttons
 in the header.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 from app.ui import dialog_keys
 from nicegui import ui
 import app.services.taxonomy as tax_svc
-from app.ui.drawer_order import HELP as DRAWER_ORDER_HELP, build_drawer_order
+from app.ui.drawer_order import HELP as DRAWER_ORDER_HELP, build_order_buttons
+from app.ui.checklist_view import build_checklist_view
 from app.ui.dwc_help import explain
 from app.ui.taxon_search import build_taxon_search
 from app.ui.refresh_all import build_refresh_all
@@ -42,162 +42,149 @@ def build_taxonomy_tab(session_factory, *, refreshers):
         _nomen_filter: dict = {"code": "ICZN"}
 
         def _show_order(on: bool) -> None:
-            if on:
-                order["refresh"]()
+            """Boxes and move buttons, or the usual checklist."""
+            tax_tree.untick()
+            tax_tree._props["tick-strategy"] = "strict" if on else "none"
+            tax_tree.classes(add="ordering") if on else tax_tree.classes(remove="ordering")
+            tax_tree.update()
             order["box"].set_visibility(on)
-            checklist.set_visibility(not on)
+            usual.set_visibility(not on)
+            title.set_text("Drawer order" if on else "Checklist")
+            order["sync"]()
 
         def _order_moved() -> None:
             _refresh_tree()
             if "explore" in _refreshers:
                 _refreshers["explore"]()
 
-        order = build_drawer_order(_sf, code=lambda: _nomen_filter["code"], on_moved=_order_moved,
-                                   on_done=lambda: _show_order(False))
-        order["box"].set_visibility(False)
-
-        with ui.card().classes("w-full shadow-sm gap-2") as checklist:
-            _collapsed = {"on": False}   # tree starts fully expanded
+        with ui.card().classes("w-full shadow-sm gap-2"):
             with ui.row().classes("items-center gap-2 w-full"):
-                ui.label("Checklist").classes("section-label")
+                title = explain(ui.label("Checklist").classes("section-label"), "Drawer order", *DRAWER_ORDER_HELP)
                 ui.space()
+                order = build_order_buttons(
+                    _sf, code=lambda: _nomen_filter["code"], on_moved=_order_moved,
+                    ticked=lambda: [int(k.rpartition("-")[2]) for k in tax_tree._props["ticked"]],
+                    on_done=lambda: _show_order(False))
+                order["box"].set_visibility(False)
+                with ui.row().classes("items-center gap-2") as usual:
+                    explain(ui.button("Reorder", icon="swap_vert", on_click=lambda: _show_order(True))
+                            .props("flat dense no-caps"), "Drawer order", *DRAWER_ORDER_HELP)
 
-                explain(ui.button("Reorder", icon="swap_vert", on_click=lambda: _show_order(True))
-                        .props("flat dense no-caps"), "Drawer order", *DRAWER_ORDER_HELP)
+                    refresh_all = build_refresh_all(_refreshers)
 
-                refresh_all = build_refresh_all(_refreshers)
+                    ui.button("New taxon", icon="add", on_click=lambda: open_taxon_window(
+                        _sf, on_saved=lambda _i: refresh_all())).props("flat dense no-caps")
 
-                ui.button("New taxon", icon="add", on_click=lambda: open_taxon_window(
-                    _sf, on_saved=lambda _i: refresh_all())).props("flat dense no-caps")
+                    # The tree's per-row pencil (see _NODE_SLOT) emits the node id —
+                    # 'taxon-<id>' for a name, 'syn-<id>' for a synonym row (itself a
+                    # taxon, so it is editable the same way).
+                    def _on_tax_edit(e):
+                        node_id = str(e.args or "")
+                        _, _, raw = node_id.rpartition("-")
+                        if not raw.isdigit():
+                            ui.notify(f"Cannot edit: unrecognised row {node_id!r}.",
+                                      type="warning")
+                            return
+                        open_taxon_window(_sf, taxon_id=int(raw), on_saved=lambda _i: refresh_all())
 
-                # The tree's per-row pencil (see _NODE_SLOT) emits the node id —
-                # 'taxon-<id>' for a name, 'syn-<id>' for a synonym row (itself a
-                # taxon, so it is editable the same way).
-                def _on_tax_edit(e):
-                    node_id = str(e.args or "")
-                    _, _, raw = node_id.rpartition("-")
-                    if not raw.isdigit():
-                        ui.notify(f"Cannot edit: unrecognised row {node_id!r}.",
-                                  type="warning")
-                        return
-                    open_taxon_window(_sf, taxon_id=int(raw), on_saved=lambda _i: refresh_all())
+                    ui.on("tax_edit", _on_tax_edit)
 
-                ui.on("tax_edit", _on_tax_edit)
+                    def _open_merge_dialog():
+                        """Merge two duplicate names into one (de-duplication, NOT
+                                synonymisation). Pick the row to keep + the row to delete; every
+                                reference moves to the kept row. Guarded by merge_taxa_preview so a
+                                synonym-shaped merge is refused with the reason shown."""
+                        from app.services.taxa import merge_taxa, merge_taxa_preview
+                        picks = {"keep": None, "absorb": None}
+                        dlg = ui.dialog()
+                        with dlg, ui.card().classes("min-w-[560px] max-w-[720px] gap-2"):
+                            ui.label("Merge duplicate names").classes("section-label")
+                            with ui.element("div").classes("w-full").style(
+                                    "background:rgba(217,119,6,.10); "
+                                    "border:1px solid rgba(217,119,6,.35); "
+                                    "border-radius:6px; padding:8px 10px;"):
+                                with ui.row().classes("items-start gap-2 no-wrap"):
+                                    ui.icon("warning").style(
+                                        "color:#d97706; margin-top:2px")
+                                    ui.label(
+                                        "Merge is for the SAME name written two ways — a "
+                                        "typo, or an exact / subgenus duplicate. It is NOT "
+                                        "synonymisation. It permanently DELETES one row and "
+                                        "moves its specimens, associations and children onto "
+                                        "the other. If one name is a synonym of the other, "
+                                        "cancel and record that with the pencil beside the name instead."
+                                    ).classes("text-xs").style("color:#b45309")
 
-                def _open_merge_dialog():
-                    """Merge two duplicate names into one (de-duplication, NOT
-                            synonymisation). Pick the row to keep + the row to delete; every
-                            reference moves to the kept row. Guarded by merge_taxa_preview so a
-                            synonym-shaped merge is refused with the reason shown."""
-                    from app.services.taxa import merge_taxa, merge_taxa_preview
-                    picks = {"keep": None, "absorb": None}
-                    dlg = ui.dialog()
-                    with dlg, ui.card().classes("min-w-[560px] max-w-[720px] gap-2"):
-                        ui.label("Merge duplicate names").classes("section-label")
-                        with ui.element("div").classes("w-full").style(
-                                "background:rgba(217,119,6,.10); "
-                                "border:1px solid rgba(217,119,6,.35); "
-                                "border-radius:6px; padding:8px 10px;"):
-                            with ui.row().classes("items-start gap-2 no-wrap"):
-                                ui.icon("warning").style(
-                                    "color:#d97706; margin-top:2px")
-                                ui.label(
-                                    "Merge is for the SAME name written two ways — a "
-                                    "typo, or an exact / subgenus duplicate. It is NOT "
-                                    "synonymisation. It permanently DELETES one row and "
-                                    "moves its specimens, associations and children onto "
-                                    "the other. If one name is a synonym of the other, "
-                                    "cancel and record that with the pencil beside the name instead."
-                                ).classes("text-xs").style("color:#b45309")
+                            ui.label("Keep this name").classes(
+                                "text-xs font-medium mt-1")
+                            build_taxon_search(
+                                _sf, on_select=lambda tid: _pick("keep", tid),
+                                sources=("local",),
+                                placeholder="Search the checklist…")
+                            ui.label("Merge & DELETE this one").classes(
+                                "text-xs font-medium mt-1")
+                            build_taxon_search(
+                                _sf, on_select=lambda tid: _pick("absorb", tid),
+                                sources=("local",),
+                                placeholder="Search the checklist…")
 
-                        ui.label("Keep this name").classes(
-                            "text-xs font-medium mt-1")
-                        build_taxon_search(
-                            _sf, on_select=lambda tid: _pick("keep", tid),
-                            sources=("local",),
-                            placeholder="Search the checklist…")
-                        ui.label("Merge & DELETE this one").classes(
-                            "text-xs font-medium mt-1")
-                        build_taxon_search(
-                            _sf, on_select=lambda tid: _pick("absorb", tid),
-                            sources=("local",),
-                            placeholder="Search the checklist…")
+                            preview_box = ui.column().classes("w-full gap-0 mt-1")
+                            with ui.row().classes("justify-end w-full mt-2 gap-2"):
+                                ui.button("Cancel", on_click=dlg.close).props("flat")
+                                merge_btn = ui.button("Merge", icon="merge_type") \
+                                    .props("color=negative")
+                                merge_btn.set_enabled(False)
 
-                        preview_box = ui.column().classes("w-full gap-0 mt-1")
-                        with ui.row().classes("justify-end w-full mt-2 gap-2"):
-                            ui.button("Cancel", on_click=dlg.close).props("flat")
-                            merge_btn = ui.button("Merge", icon="merge_type") \
-                                .props("color=negative")
+                        def _pick(which, tid):
+                            picks[which] = tid
+                            _refresh_preview()
+
+                        def _refresh_preview():
+                            preview_box.clear()
                             merge_btn.set_enabled(False)
-
-                    def _pick(which, tid):
-                        picks[which] = tid
-                        _refresh_preview()
-
-                    def _refresh_preview():
-                        preview_box.clear()
-                        merge_btn.set_enabled(False)
-                        if not (picks["keep"] and picks["absorb"]):
-                            return
-                        with _sf() as s:
-                            prev = merge_taxa_preview(
-                                s, picks["keep"], picks["absorb"])
-                        with preview_box:
-                            if prev.blocker:
-                                ui.label(f"⚠ {prev.blocker}").classes("text-sm") \
-                                  .style("color:#d97706")
+                            if not (picks["keep"] and picks["absorb"]):
                                 return
-                            ui.label(
-                                f"Move to “{prev.keep_label}”: "
-                                f"{prev.determinations} determination(s), "
-                                f"{prev.associations} association(s), "
-                                f"{prev.children} child taxon(s), "
-                                f"{prev.synonyms} synonym(s)."
-                            ).classes("text-sm")
-                            ui.label(f"Then delete “{prev.absorb_label}”.") \
-                              .classes("text-xs").style("color:var(--tp-base-soft)")
-                        merge_btn.set_enabled(True)
-
-                    def _do_merge():
-                        try:
                             with _sf() as s:
-                                with s.begin():
-                                    merge_taxa(s, picks["keep"], picks["absorb"])
-                        except Exception as exc:      # noqa: BLE001
-                            ui.notify(f"Merge failed: {exc}", type="negative")
-                            return
-                        ui.notify("Names merged.", type="positive")
-                        dlg.close()
-                        refresh_all()
+                                prev = merge_taxa_preview(
+                                    s, picks["keep"], picks["absorb"])
+                            with preview_box:
+                                if prev.blocker:
+                                    ui.label(f"⚠ {prev.blocker}").classes("text-sm") \
+                                      .style("color:#d97706")
+                                    return
+                                ui.label(
+                                    f"Move to “{prev.keep_label}”: "
+                                    f"{prev.determinations} determination(s), "
+                                    f"{prev.associations} association(s), "
+                                    f"{prev.children} child taxon(s), "
+                                    f"{prev.synonyms} synonym(s)."
+                                ).classes("text-sm")
+                                ui.label(f"Then delete “{prev.absorb_label}”.") \
+                                  .classes("text-xs").style("color:var(--tp-base-soft)")
+                            merge_btn.set_enabled(True)
 
-                    merge_btn.on_click(_do_merge)
-                    dlg.on_value_change(
-                        lambda e: dlg.delete() if not e.value else None)
-                    dlg.open()
+                        def _do_merge():
+                            try:
+                                with _sf() as s:
+                                    with s.begin():
+                                        merge_taxa(s, picks["keep"], picks["absorb"])
+                            except Exception as exc:      # noqa: BLE001
+                                ui.notify(f"Merge failed: {exc}", type="negative")
+                                return
+                            ui.notify("Names merged.", type="positive")
+                            dlg.close()
+                            refresh_all()
 
-                ui.button("Merge names", icon="merge_type") \
-                  .props("flat dense no-caps") \
-                  .tooltip("Merge two duplicate names (typos / exact duplicates) "
-                           "into one — not for synonymising") \
-                  .on_click(_open_merge_dialog)
+                        merge_btn.on_click(_do_merge)
+                        dlg.on_value_change(
+                            lambda e: dlg.delete() if not e.value else None)
+                        dlg.open()
 
-                _collapse_btn = (
-                    ui.button("Collapse all", icon="unfold_less")
-                    .props("flat dense no-caps")
-                )
-
-                async def _toggle_collapse():
-                    _collapsed["on"] = not _collapsed["on"]
-                    if _collapsed["on"]:
-                        await tax_tree.run_method("collapseAll")
-                        _collapse_btn.set_text("Expand all")
-                        _collapse_btn.props("icon=unfold_more")
-                    else:
-                        await tax_tree.run_method("expandAll")
-                        _collapse_btn.set_text("Collapse all")
-                        _collapse_btn.props("icon=unfold_less")
-
-                _collapse_btn.on_click(_toggle_collapse)
+                    ui.button("Merge names", icon="merge_type") \
+                      .props("flat dense no-caps") \
+                      .tooltip("Merge two duplicate names (typos / exact duplicates) "
+                               "into one — not for synonymising") \
+                      .on_click(_open_merge_dialog)
 
             # Filter select — searchable across all rank levels
             def _filter_options() -> dict[str, str]:
@@ -222,6 +209,8 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
             _NODE_SLOT = r"""
                         <div style="display:flex; align-items:baseline; gap:7px; padding:2px 0 1px; cursor:pointer; flex:1;">
+                          <span v-if="props.node.noTick" class="tax-no-box"></span>
+                          <span class="tax-indent" :style="{width: props.node.depth * 22 + 'px'}"></span>
                           <span class="tax-rank">{{ __RANK_LABELS__.includes(props.node.rank) ? props.node.rank : '' }}</span>
                           <span :class="'rank-' + props.node.rank"><span
                                 v-if="props.node.synonym"
@@ -258,16 +247,11 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 nodes=tree_data,
                 label_key="label",
                 children_key="children",
-            ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more")
+                on_tick=lambda _e: order["sync"](),
+            ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more tick-strategy=none")
             tax_tree.add_slot("default-header", _NODE_SLOT)
-
-            async def _expand():
-                await asyncio.sleep(0.15)
-                await tax_tree.run_method("expandAll")
-                # a re-expand (filter/tab change) resets the toggle state
-                _collapsed["on"] = False
-                _collapse_btn.set_text("Collapse all")
-                _collapse_btn.props("icon=unfold_less")
+            view = build_checklist_view(tax_tree)
+            tax_tree.move(target_index=-1)       # below its bar
 
             def _nodes_for(key: str | None) -> list:
                 """The tree for the active nomenclatural code and filter key — the one
@@ -294,21 +278,21 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                     )
                 )
 
-            async def _on_filter_change(e):
+            def _on_filter_change(e):
                 tax_tree._props['nodes'] = _nodes_for(e.value)
                 tax_tree.update()
-                await _expand()
+                view["unfold"](all_open=bool(filter_sel.value))
 
             filter_sel.on_value_change(_on_filter_change)
 
-            async def _show_code(tab: str):
+            def _show_code(tab: str):
                 """"ICZN", "ICN" or "ALL"."""
                 _nomen_filter["code"] = None if tab == "ALL" else tab
                 filter_sel.value = None
                 _refresh_tree()
-                if order["box"].visible:
-                    order["refresh"]()
-                await _expand()
+                tax_tree.untick()
+                order["sync"]()
+                view["unfold"](all_open=bool(filter_sel.value))
 
             def _refresh_tree():
                 opts = _filter_options()
@@ -325,10 +309,9 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
             _refreshers["taxonomy_tree"] = _refresh_tree
 
-            async def _on_shown():
-                """The tab became visible: rebuild and expand. Goes through _expand so
-                the Collapse/Expand toggle is reset along with the tree."""
+            def _on_shown():
+                """The tab became visible: rebuild and open the tree as it was left."""
                 _refresh_tree()
-                await _expand()
+                view["unfold"](all_open=bool(filter_sel.value))
 
     return {"on_shown": _on_shown, "show_code": _show_code}

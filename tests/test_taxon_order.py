@@ -85,21 +85,46 @@ def test_several_move_together_and_stop_at_the_end(session):
     assert _names(a, b, c) == ["Anthribidae", "Brentidae", "Curculionidae"]
 
 
-def test_groups_to_arrange_and_back_to_alphabetical(session):
+def _rows(nodes):
+    for n in nodes:
+        yield n
+        yield from _rows(n.get("children", []))
+
+
+def test_boxes_and_back_to_alphabetical(session):
     sf, a, b, c = _fams(session)
     _t(session, "Apion", "genus", b)
     plant = Taxon(scientific_name="Fagaceae", taxon_rank="family", nomenclatural_code="ICN",
                   created_at=_utcnow(), updated_at=_utcnow())
     session.add(plant)
+    assert not tax.is_arranged(session)
     tax.move_taxa(session, [c.id], -1)
-    groups = [g for g in tax.orderable_groups(session, "ICZN")]
-    assert [(g.name, g.depth, g.movable, g.arranged) for g in groups] == [
-        ("Curculionoidea", 0, False, False), ("Anthribidae", 1, True, True),
-        ("Curculionidae", 1, True, True), ("Brentidae", 1, True, True)]
+    rows = list(_rows(tax.build_taxonomy_tree(session, nomenclatural_code="ICZN")))
+    assert [(r["name"], r["depth"], r["noTick"], r["tickable"]) for r in rows] == [
+        ("Curculionoidea", 0, False, False), ("Anthribidae", 1, False, True), ("Curculionidae", 1, False, True),
+        ("Brentidae", 1, False, True), ("Apion", 2, True, False)]
     tax.reset_order(session, "ICN")
-    assert c.sort_order is not None
+    assert tax.is_arranged(session, "ICZN") and not tax.is_arranged(session, "ICN")
     tax.reset_order(session, "ICZN")
-    assert _names(a, b, c) == ["Anthribidae", "Brentidae", "Curculionidae"] and c.sort_order is None
+    assert _names(a, b, c) == ["Anthribidae", "Brentidae", "Curculionidae"] and not tax.is_arranged(session)
+
+
+def test_open_down_to_a_rank(session):
+    sf, a, b, c = _fams(session)
+    tribe = _t(session, "Apionini", "tribe", b)
+    species = _t(session, "Apion x", "species", _t(session, "Apion", "genus", tribe))
+    old = _t(session, "Apion y", "species", species)
+    old.accepted_name_usage_id = species.id
+    session.flush()
+    nodes = tax.build_taxonomy_tree(session)
+
+    def opened(rank):
+        keys = tax.open_down_to(nodes, rank)
+        return None if keys is None else {r["name"] for r in _rows(nodes) if r["id"] in keys}
+    assert opened("order") == set()
+    assert opened("family") == {"Curculionoidea"}
+    assert opened("genus") == {"Curculionoidea", "Brentidae", "Apionini"}
+    assert opened("species") is None                    # everything, synonyms included
 
 
 def test_every_list_of_names_starts_with_the_highest_rank(session):
@@ -137,9 +162,7 @@ def test_the_groups_of_two_kingdoms_never_mix(session):
 
     def shown():
         session.flush()
-        listed = [g.name for g in tax.orderable_groups(session) if g.name in made]
-        assert listed == [n["name"] for n in tax.build_taxonomy_tree(session) if n["name"] in made]
-        return listed
+        return [n["name"] for n in tax.build_taxonomy_tree(session) if n["name"] in made]
     assert shown() == ["Ascom", "Basid", "Bryo", "Trach"]
     tax.move_taxa(session, [made["Trach"].id], -1)
     assert shown() == ["Ascom", "Basid", "Trach", "Bryo"]
@@ -149,7 +172,7 @@ def test_the_groups_of_two_kingdoms_never_mix(session):
 
 def test_families_without_a_parent_and_a_genus_beside_families(session):
     x, y = _t(session, "Xidae", "family"), _t(session, "Yidae", "family")
-    assert all(g.movable for g in tax.orderable_groups(session) if g.taxon_id in (x.id, y.id))
+    assert all(n["tickable"] for n in tax.build_taxonomy_tree(session) if n["name"] in ("Xidae", "Yidae"))
     assert tax.move_taxa(session, [y.id], -1) and _names(x, y) == ["Yidae", "Xidae"]
     sf, a, b, c = _fams(session)
     genus = _t(session, "Incertus", "genus", sf)

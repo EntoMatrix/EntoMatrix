@@ -63,6 +63,11 @@ class AppConfig:
     # references a DB entity belongs in the DB, never as a flat string here (same rule as
     # person defaults; see CLAUDE.md "Why person defaults live in the DB").
 
+    # The checklist as it was left: "flat" | "indented", and down to which rank it is open
+    # (taxonomy.SHOW_DOWN_TO).
+    checklist_view: str = "flat"
+    checklist_rank: str = "species"
+
     # Nomenclatural codes shown in the biological-association object search by default.
     # DwC values: "ICN" (plants/fungi), "ICZN" (animals).
     bio_assoc_default_codes: list[str] = field(default_factory=lambda: ["ICN"])
