@@ -68,6 +68,7 @@ HEAD_HTML = """<script>
   // Not every browser sends a mousemove for it.
   document.addEventListener('wheel', function(e){
     if (!e.target.closest || !e.target.closest('.q-menu')) return;
+    typed++;                            // the user scrolls: no more looks
     clearTimeout(wheeled);
     var look = function(again){
       var l = list(document.activeElement), row = document.elementFromPoint(e.clientX, e.clientY);
@@ -79,6 +80,9 @@ HEAD_HTML = """<script>
       if (again) wheeled = setTimeout(look, 60, again - 1);      // it may glide on
     };
     wheeled = setTimeout(look, 30, 8);
+  }, {capture: true, passive: true});
+  document.addEventListener('touchmove', function(e){
+    if (e.target.closest && e.target.closest('.q-menu')) typed++;
   }, {capture: true, passive: true});
   document.addEventListener('mousedown', function(e){
     clearTimeout(wheeled);

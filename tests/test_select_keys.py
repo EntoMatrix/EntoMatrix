@@ -142,6 +142,15 @@ def test_a_lost_scroll_is_asked_for_again(page):
         return a.top >= m.top - 1 && a.bottom <= m.bottom + 1; }""")
 
 
+def test_the_users_own_scrolling_is_left_alone(page):
+    _type(page, "Exact", "Bigidae 0", "Bigidae 0000")
+    page.locator(".q-menu:visible").evaluate("""m => {
+        m.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: 600}));      // over the scroll bar
+        m.scrollTop = 600; }""")
+    page.wait_for_timeout(1300)
+    assert page.locator(".q-menu:visible").evaluate("m => m.scrollTop") > 300
+
+
 def test_a_list_opening_under_a_resting_mouse(page):
     _type(page, "Plain", "Name 08", "Name 0800")
     page.locator(".q-menu .q-item").nth(3).evaluate(
