@@ -99,8 +99,8 @@ def test_query_specimens_does_not_reload_the_determination_per_row(session):
     every single row.
 
     Measured directly against this fixture (3 specimens, all with a current
-    determination): 9 SQL statements with the fix, 12 (exactly 3 extra — one per
-    specimen) with it reverted. The bound below sits between the two, so this test
+    determination): 10 SQL statements with the fix (one of them asks once which taxa are
+    confidential), 13 with it reverted. The bound below sits between the two, so this test
     fails on the regression and would need updating only if the query shape itself
     legitimately changes — not merely if the specimen count in the fixture does."""
     from sqlalchemy import event as sa_event
@@ -115,7 +115,7 @@ def test_query_specimens_does_not_reload_the_determination_per_row(session):
     try:
         rows = ex.query_specimens(session)
         assert len(rows) == 3
-        assert counts["n"] <= 10
+        assert counts["n"] <= 11
     finally:
         sa_event.remove(session.bind, "before_cursor_execute", _count)
 

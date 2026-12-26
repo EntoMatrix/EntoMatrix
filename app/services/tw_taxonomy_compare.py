@@ -95,7 +95,21 @@ def _chunks(items: Iterable, size: int = _BATCH):
 def _spelling(name: str | None, rank: str) -> str:
     """A name for comparing: without the subgenus for a species, but a subgenus is itself."""
     name = " ".join((name or "").split())
-    return (taxa.binomial_key(name) if rank in _BELOW_GENUS_GROUP else name).casefold()
+    if rank in _BELOW_GENUS_GROUP:
+        return " ".join(w for w in taxa.binomial_key(name).casefold().split() if not w.endswith("."))
+    # A botanical subgenus: ours is "Genus subg. X", TaxonWorks writes "Genus (X)"
+    # (lib/utilities/nomenclature.rb full_name @ 897f385).
+    return re.sub(r" subg\. (\S+)", r" (\1)", name.casefold())
+
+
+def _same_spelling(name: str, element: str | None, rank: str, theirs: str | None,
+                   their_element: str | None) -> bool:
+    """TaxonWorks adapts the ending to the genus in `cached` but not in `name`
+    (protonym/format.rb genderized_name @ 897f385): "Aba testacea", element "testaceus". Ours is
+    made of the element, so behind the same genus the same element is the same name."""
+    a, b = _spelling(name, rank), _spelling(theirs, rank)
+    return a == b or bool(rank in _BELOW_GENUS_GROUP and b and element and element == their_element
+                          and a.split()[:-1] == b.split()[:-1])
 
 
 def _author(authorship: str | None) -> str:
@@ -110,9 +124,11 @@ def _other_author(ours: str | None, theirs: str | None) -> bool:
 
     def parts(authorship: str) -> set[str]:
         plain = "".join(c for c in unicodedata.normalize("NFKD", authorship) if not unicodedata.combining(c))
-        return {w.casefold() for w in re.findall(r"\d{4}|[^\W\d_]{3,}", plain)}
-    a, b = parts(ours), parts(theirs)
-    return bool(a and b) and not a & b          # "L." says too little to tell
+        plain = re.sub("([aou])e", r"\1", plain.casefold())      # Schoenherr is Schönherr
+        return set(re.findall(r"\d{4}|[^\W\d_]{3,}", plain))
+    a, b = parts(ours), parts(theirs)           # "L." says too little to tell
+    return bool(a and b) and not any(           # "Mill." is Miller, "Schönh." Schönherr
+        x.startswith(y) or y.startswith(x) for x in a for y in b)
 
 
 def _is_name(local: LocalName, row: dict) -> bool:
@@ -121,9 +137,8 @@ def _is_name(local: LocalName, row: dict) -> bool:
     return (not _other_author(local.authorship, row.get("cached_author_year"))
             and (row.get("nomenclatural_code") or "").casefold() == local.code.casefold()
             and (row.get("rank") or "").casefold() == local.rank
-            and _spelling(local.name, local.rank) in (
-                _spelling(row.get("cached"), local.rank),
-                _spelling(row.get("cached_original_combination"), local.rank)))
+            and any(_same_spelling(local.name, local.element, local.rank, theirs, row.get("name"))
+                    for theirs in (row.get("cached"), row.get("cached_original_combination"))))
 
 
 def _choose(local: LocalName, rows: Iterable[dict]) -> dict | list:
@@ -233,7 +248,7 @@ async def _add_relationships(ask, out: Fetched) -> None:
 # ── comparing ─────────────────────────────────────────────────────────────────
 
 def _brief(row: dict) -> dict:
-    return {"tw_id": row["id"], "name": row.get("cached") or row.get("name"),
+    return {"tw_id": row["id"], "name": row.get("cached") or row.get("name"), "element": row.get("name"),
             "authorship": row.get("cached_author_year"), "rank": (row.get("rank") or "").lower(),
             "code": (row.get("nomenclatural_code") or "").upper()}
 
@@ -347,6 +362,20 @@ class OpenFinding:
     kept: bool
 
 
+def _payload(f: TaxonomyFinding) -> dict:
+    payload = json.loads(f.payload)
+    for brief in (payload.get("valid"), payload.get("parent")):
+        if brief:       # not in what the first version stored; both names share one code
+            brief.setdefault("code", f.taxon.nomenclatural_code)
+            brief.setdefault("element", None)
+    return payload
+
+
+def _spelled_as(t: Taxon, brief: dict) -> bool:
+    return t.taxon_rank == brief["rank"] and _same_spelling(
+        t.scientific_name, t.name_element, t.taxon_rank, brief["name"], brief["element"])
+
+
 def _still_open(session: Session, f: TaxonomyFinding, payload: dict) -> bool:
     """False once the taxonomy says the same, also when it was changed by hand."""
     t = f.taxon
@@ -354,14 +383,12 @@ def _still_open(session: Session, f: TaxonomyFinding, payload: dict) -> bool:
         if payload["valid"] is None:
             return t.accepted_name_usage_id is not None
         ours = session.get(Taxon, t.accepted_name_usage_id) if t.accepted_name_usage_id else None
-        return ours is None or _spelling(ours.scientific_name, ours.taxon_rank) != _spelling(
-            payload["valid"]["name"], payload["valid"]["rank"])
+        return ours is None or not _spelled_as(ours, payload["valid"])
     if f.kind == "classification":
         parent = session.get(Taxon, t.parent_name_usage_id) if t.parent_name_usage_id else None
         return t.accepted_name_usage_id is None and (
             parent is None or (parent.taxon_rank == payload["parent"]["rank"]
-                               and _spelling(parent.scientific_name, parent.taxon_rank)
-                               != _spelling(payload["parent"]["name"], parent.taxon_rank)))
+                               and not _spelled_as(parent, payload["parent"])))
     return True
 
 
@@ -369,7 +396,7 @@ def open_findings(session: Session, *, kept: bool = False) -> list[OpenFinding]:
     out = []
     for f in session.query(TaxonomyFinding).join(Taxon).filter(
             TaxonomyFinding.kept == int(kept)).order_by(Taxon.scientific_name):
-        payload = json.loads(f.payload)
+        payload = _payload(f)
         if _still_open(session, f, payload):
             out.append(OpenFinding(f.id, f.taxon_id, f.kind, payload, f.signature, bool(f.kept)))
     return out
@@ -397,8 +424,7 @@ def keep_mine(session: Session, seen: OpenFinding) -> None:
 
 def _is_brief(t: Taxon, brief: dict) -> bool:
     """Is our row this name of TaxonWorks? Not a homonym, and not one of another code."""
-    return (t.taxon_rank == brief["rank"] and t.nomenclatural_code == brief["code"]
-            and _spelling(t.scientific_name, t.taxon_rank) == _spelling(brief["name"], t.taxon_rank)
+    return (_spelled_as(t, brief) and t.nomenclatural_code == brief["code"]
             and not _other_author(t.scientific_name_authorship, brief["authorship"]))
 
 
@@ -412,7 +438,8 @@ def valid_names_below(session: Session, taxon_id: int) -> list[Taxon]:
 def local_name_for(session: Session, brief: dict) -> Taxon | None:
     """Our row for a name of TaxonWorks, or None. Several rows are refused, not guessed."""
     rows = [t for t in session.query(Taxon).filter(
-        Taxon.taxon_rank == brief["rank"], Taxon.name_element == brief["name"].split()[-1].strip("()"))
+        Taxon.taxon_rank == brief["rank"], Taxon.name_element.in_(
+            [brief["name"].split()[-1].strip("()"), brief["element"]]))
         if _is_brief(t, brief)]
     rows = [t for t in rows if t.scientific_name == brief["name"]] or rows
     if len(rows) > 1:
@@ -435,12 +462,15 @@ async def fetch_target(brief: dict) -> dict:
     return data
 
 
-def _add_name(session: Session, brief: dict, target: dict | None, *, otu_ids_trusted: bool) -> Taxon:
-    """Add the name TaxonWorks gave, and make sure it is that name we get back."""
+def _add_name(session: Session, brief: dict, target: dict | None, *, otu_ids_trusted: bool,
+              own_otu_id: int | None = None) -> Taxon:
+    """Add the name TaxonWorks gave, and make sure it is that name we get back.
+    ``own_otu_id``: taken from our own row of the same name, so it is right in any case."""
     if target is None:
         raise ValueError(f"{brief['name']} has to be fetched from TaxonWorks first.")
     if not otu_ids_trusted:         # ours are from another server: the same number, another name
         target = {k: v for k, v in target.items() if not k.endswith("_otu_id")}
+        target["_otu_id"] = own_otu_id
     t = taxa.get_or_create_from_tw_data(session, target, otu_id=target.get("_otu_id"))
     if not _is_brief(t, brief):
         author = f" {t.scientific_name_authorship}" if t.scientific_name_authorship else ""
@@ -456,16 +486,22 @@ def apply_synonymy(session: Session, seen: OpenFinding, target: dict | None, *,
 
     The names on identifications do not change (docs/taxonomy.md)."""
     f = _as_reviewed(session, seen)
-    payload, t = json.loads(f.payload), f.taxon
+    payload, t = _payload(f), f.taxon
     if payload["valid"] is None:
         taxa.make_accepted(session, t.id)
     else:
         valid = local_name_for(session, payload["valid"])
         if valid is None:
-            if otu_ids_trusted and target and target.get("_otu_id") == t.taxonworks_otu_id:
-                t.taxonworks_otu_id = None      # the same name moved: the id goes with it
+            own = None
+            if target and target.get("_otu_id") and target["_otu_id"] == t.taxonworks_otu_id and (
+                    otu_ids_trusted or payload.get("same_name")):
+                # The same name moved: the id goes with it. Left behind, a later import would
+                # find the old name by it. The same name with the same id is no coincidence, so
+                # this holds without knowing which server our ids are from.
+                own, t.taxonworks_otu_id = t.taxonworks_otu_id, None
                 session.flush()
-            valid = _add_name(session, payload["valid"], target, otu_ids_trusted=otu_ids_trusted)
+            valid = _add_name(session, payload["valid"], target, otu_ids_trusted=otu_ids_trusted,
+                              own_otu_id=own)
         if valid.id == t.id:
             raise ValueError("TaxonWorks' valid name and yours are the same entry here. Compare again.")
         if valid.accepted_name_usage_id is not None:
@@ -479,7 +515,7 @@ def apply_synonymy(session: Session, seen: OpenFinding, target: dict | None, *,
 def apply_classification(session: Session, seen: OpenFinding, target: dict | None, *,
                          otu_ids_trusted: bool) -> Taxon:
     f = _as_reviewed(session, seen)
-    payload, t = json.loads(f.payload), f.taxon
+    payload, t = _payload(f), f.taxon
     parent = local_name_for(session, payload["parent"])
     if parent is None:
         parent = _add_name(session, payload["parent"], target, otu_ids_trusted=otu_ids_trusted)

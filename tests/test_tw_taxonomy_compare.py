@@ -136,7 +136,8 @@ def test_a_homonym_by_another_author_is_not_our_name(world):
 
 @pytest.mark.parametrize("ours, theirs, other", [
     ("Müller, 1776", "(O.F. Müller, 1776)", False), ("Duméril, 1805", "Dumeril, 1806", False),
-    ("Fabricius, 1792", "Schönherr, 1835", True), (None, "Schönherr, 1835", False), ("L.", "L.", False), ("L.", "Linnaeus", False)])
+    ("Fabricius, 1792", "Schönherr, 1835", True), (None, "Schönherr, 1835", False), ("L.", "L.", False), ("L.", "Linnaeus", False),
+    ("Mill.", "Miller", False), ("Schönh., 1826", "Schoenherr, 1834", False), ("Mill.", "Linnaeus", True)])
 def test_other_author(ours, theirs, other):
     assert C._other_author(ours, theirs) is other
 
@@ -162,13 +163,14 @@ def test_a_missing_valid_name_is_never_invented(world):
         C.apply_synonymy(world.s, f, None, otu_ids_trusted=True)
 
 
-def test_the_moved_name_takes_the_otu_id_along(world):
+@pytest.mark.parametrize("trusted", [True, False])
+def test_the_moved_name_takes_the_otu_id_along(world, trusted):
     world.add("genus", "Curculionidae", "Curculio", "Linnaeus, 1758")
     old = world.add("species", "Curculio", "testaceus", "Müller, 1776", otu=77)
     f = _saved(world)[old.id]
     C.apply_synonymy(world.s, f, {
         "id": 9, "name": "testaceus", "rank": "species", "cached_author_year": "(Müller, 1776)",
-        "nomenclatural_code": "iczn", "family": "Curculionidae", "genus": "Orchestes", "_otu_id": 77}, otu_ids_trusted=True)
+        "nomenclatural_code": "iczn", "family": "Curculionidae", "genus": "Orchestes", "_otu_id": 77}, otu_ids_trusted=trusted)
     new = world.s.get(Taxon, old.accepted_name_usage_id)
     assert (new.scientific_name, new.taxonworks_otu_id, old.taxonworks_otu_id) == ("Orchestes testaceus", 77, None)
     assert old.scientific_name == "Curculio testaceus"
@@ -211,6 +213,50 @@ def test_an_otu_id_of_another_server_links_nothing(world, trusted):
     new = world.s.get(Taxon, t.accepted_name_usage_id)
     assert (new.scientific_name, new.taxonworks_otu_id, other.taxonworks_otu_id) == (
         "Otiorhynchus (Arammichnus) hystrix", None, 512)
+
+
+def test_an_ending_adapted_to_the_genus_is_the_same_name(world):
+    """TaxonWorks: element "testaceus", shown as "Aba testacea"."""
+    row = _row(20, "Aba testacea", "species", 1, "(Müller, 1776)", original="Curculio testaceus") | {
+        "name": "testaceus"}
+    world.add("genus", "Curculionidae", "Curculio", "Linnaeus, 1758")
+    old = world.add("species", "Curculio", "testaceus", "Müller, 1776")
+    names = world.names()
+    found = C.compare(names, C.Fetched({old.id: row}, {**TW, 20: row}))
+    C.save_result(world.s, [f for f in found if f.kind == "synonymy"], host=tw.configured_host(), name_count=1)
+    (seen,) = C.open_findings(world.s)
+    C.apply_synonymy(world.s, seen, {
+        "id": 20, "name": "testaceus", "rank": "species", "cached_author_year": "(Müller, 1776)",
+        "nomenclatural_code": "iczn", "family": "Curculionidae", "genus": "Aba"}, otu_ids_trusted=True)
+    new = world.s.get(Taxon, old.accepted_name_usage_id)
+    assert new.scientific_name == "Aba testaceus"
+    world.ids["Aba testaceus"] = new.id
+    names = world.names()
+    assert C._choose(names[new.id], [row]) == row           # found again, and nothing left to say
+    assert not [f for f in C.compare(names, C.Fetched({old.id: row, new.id: row}, {**TW, 20: row}))
+                if f.taxon_id in (old.id, new.id) and f.kind == "synonymy"]
+
+
+def test_a_botanical_subgenus_and_its_brackets():
+    assert C._same_spelling("Taraxacum subg. Palustria", "Palustria", "subgenus",
+                            "Taraxacum (Palustria)", "Palustria")
+    assert not C._same_spelling("Taraxacum subg. Palustria", "Palustria", "subgenus",
+                                "Taraxacum (Ruderalia)", "Ruderalia")
+    assert C._same_spelling("Quercus robur subsp. robur", "robur", "subspecies", "Quercus robur robur", "robur")
+
+
+def test_an_entry_stored_by_the_first_version_can_be_reviewed(world):
+    import json
+    world.add("species", "Otiorhynchus", "hystrix")
+    t = world.add("species", "Otiorhynchus", "mandibularis")
+    _saved(world)
+    f = world.s.query(TaxonomyFinding).filter_by(taxon_id=t.id).one()
+    payload = json.loads(f.payload)
+    del payload["valid"]["code"], payload["valid"]["element"]
+    f.payload = json.dumps(payload)
+    world.s.flush()
+    (seen,) = C.open_findings(world.s)
+    assert C.local_name_for(world.s, seen.payload["valid"]).scientific_name == "Otiorhynchus hystrix"
 
 
 def test_a_local_homonym_is_not_the_name(world):
