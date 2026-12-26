@@ -12,6 +12,8 @@ import json
 from app.ui import dialog_keys
 from nicegui import ui
 import app.services.taxonomy as tax_svc
+from app.ui.drawer_order import HELP as DRAWER_ORDER_HELP, build_drawer_order
+from app.ui.dwc_help import explain
 from app.ui.taxon_search import build_taxon_search
 from app.ui.refresh_all import build_refresh_all
 from app.ui.taxon_editor import open_taxon_window
@@ -39,44 +41,29 @@ def build_taxonomy_tab(session_factory, *, refreshers):
         # Current code filter: None = all, "ICZN", "ICN". Its buttons are in the page's header.
         _nomen_filter: dict = {"code": "ICZN"}
 
-        with ui.card().classes("w-full shadow-sm gap-2"):
+        def _show_order(on: bool) -> None:
+            if on:
+                order["refresh"]()
+            order["box"].set_visibility(on)
+            checklist.set_visibility(not on)
+
+        def _order_moved() -> None:
+            _refresh_tree()
+            if "explore" in _refreshers:
+                _refreshers["explore"]()
+
+        order = build_drawer_order(_sf, code=lambda: _nomen_filter["code"], on_moved=_order_moved,
+                                   on_done=lambda: _show_order(False))
+        order["box"].set_visibility(False)
+
+        with ui.card().classes("w-full shadow-sm gap-2") as checklist:
             _collapsed = {"on": False}   # tree starts fully expanded
             with ui.row().classes("items-center gap-2 w-full"):
                 ui.label("Checklist").classes("section-label")
                 ui.space()
 
-                # Reorder mode — arranging the taxonomic sequence is an
-                # occasional curatorial action, so it stays behind this
-                # toggle (progressive disclosure). When on, the reorder
-                # toolbar below appears and orderable rows become
-                # selectable to move; off restores plain browsing.
-                _reorder_mode = {"on": False}
-
-                def _toggle_reorder():
-                    on = not _reorder_mode["on"]
-                    _reorder_mode["on"] = on
-                    _reorder_bar.set_visibility(on)
-                    if on:
-                        _reorder_btn.props("color=secondary")
-                        tax_tree.classes(add="reorder-on")
-                    else:
-                        _reorder_btn.props(remove="color=secondary")
-                        tax_tree.classes(remove="reorder-on")
-                        _sel_taxon["tid"] = None
-                        _btn_up.set_enabled(False)
-                        _btn_dn.set_enabled(False)
-                        _reorder_lbl.set_text(
-                            "Select a family or higher rank to reorder")
-                        tax_tree._props["selected"] = None
-                        tax_tree.update()
-
-                _reorder_btn = (
-                    ui.button("Reorder", icon="swap_vert")
-                    .props("flat dense no-caps")
-                    .tooltip("Arrange family-and-above ranks into the "
-                             "collection's taxonomic sequence")
-                )
-                _reorder_btn.on_click(_toggle_reorder)
+                explain(ui.button("Reorder", icon="swap_vert", on_click=lambda: _show_order(True))
+                        .props("flat dense no-caps"), "Drawer order", *DRAWER_ORDER_HELP)
 
                 refresh_all = build_refresh_all(_refreshers)
 
@@ -229,83 +216,12 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 .tooltip("Type a name at any rank to filter the checklist")
             )
 
-            # Reorder toolbar — display-only taxonomic sequence for
-            # family-and-above ranks (#40). Selecting an orderable row
-            # (native q-tree selection, Python-side on_select) enables
-            # the ↑/↓ buttons; below family stays alphabetical.
-            _sel_taxon: dict[str, int | None] = {"tid": None}
-            _reorder_bar = ui.row().classes("items-center gap-1")
-            with _reorder_bar:
-                ui.icon("swap_vert").classes("text-base") \
-                  .style("color:var(--tp-base-soft)")
-                _reorder_lbl = (
-                    ui.label("Select a family or higher rank to reorder")
-                    .classes("text-xs").style("color:var(--tp-base-soft)")
-                )
-                _btn_up = (
-                    ui.button(icon="keyboard_arrow_up")
-                    .props("flat dense round size=sm")
-                    .tooltip("Move up (taxonomic sequence)")
-                )
-                _btn_dn = (
-                    ui.button(icon="keyboard_arrow_down")
-                    .props("flat dense round size=sm")
-                    .tooltip("Move down (taxonomic sequence)")
-                )
-            _btn_up.set_enabled(False)
-            _btn_dn.set_enabled(False)
-            _reorder_bar.set_visibility(False)   # revealed by the Reorder toggle
-
-            def _on_node_select(e):
-                from app.models import Taxon
-                if not _reorder_mode["on"]:
-                    return
-                nid = e.value or ""
-                tid = None
-                name = None
-                if isinstance(nid, str) and nid.startswith("taxon-"):
-                    try:
-                        cand = int(nid.split("-", 1)[1])
-                    except ValueError:
-                        cand = None
-                    if cand is not None:
-                        with _sf() as s:
-                            t = s.get(Taxon, cand)
-                            if t is not None and t.taxon_rank in tax_svc.ORDERABLE_RANKS:
-                                tid = t.id
-                                name = t.scientific_name
-                _sel_taxon["tid"] = tid
-                _btn_up.set_enabled(tid is not None)
-                _btn_dn.set_enabled(tid is not None)
-                _reorder_lbl.set_text(
-                    f"Reorder: {name}" if tid is not None
-                    else "Select a family or higher rank to reorder"
-                )
-
-            def _do_move(direction: int):
-                tid = _sel_taxon["tid"]
-                if tid is None:
-                    return
-                with _sf() as s:
-                    with s.begin():
-                        tax_svc.move_taxon(s, tid, direction)
-                _refresh_tree()
-                if "explore" in _refreshers:
-                    _refreshers["explore"]()
-                # keep the row selected after the rebuild
-                tax_tree._props["selected"] = f"taxon-{tid}"
-                tax_tree.update()
-
-            _btn_up.on_click(lambda: _do_move(-1))
-            _btn_dn.on_click(lambda: _do_move(1))
-
             tree_data = _with_session(
                 lambda s: tax_svc.build_taxonomy_tree(s, nomenclatural_code="ICZN")
             )
 
             _NODE_SLOT = r"""
-                        <div style="display:flex; align-items:baseline; gap:7px; padding:2px 0 1px; cursor:pointer; flex:1;"
-                             @click="props.node.children && props.node.children.length ? props.tree.setExpanded(props.key, !props.expanded) : null">
+                        <div style="display:flex; align-items:baseline; gap:7px; padding:2px 0 1px; cursor:pointer; flex:1;">
                           <span class="tax-rank">{{ __RANK_LABELS__.includes(props.node.rank) ? props.node.rank : '' }}</span>
                           <span :class="'rank-' + props.node.rank"><span
                                 v-if="props.node.synonym"
@@ -334,10 +250,6 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                                   @click.stop="_tpEmit('tax_edit', props.node.id)">
                             <q-tooltip>Edit this taxon</q-tooltip>
                           </q-icon>
-                          <q-icon v-if="props.node.orderable" name="swap_vert"
-                                  size="15px" class="tax-move-hint">
-                            <q-tooltip>Click the row, then use the ↑/↓ buttons above to set the taxonomic sequence</q-tooltip>
-                          </q-icon>
                         </div>
                     """.replace("__RANK_LABELS__", json.dumps(_TREE_RANK_LABELS))
 
@@ -346,7 +258,6 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 nodes=tree_data,
                 label_key="label",
                 children_key="children",
-                on_select=_on_node_select,
             ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more")
             tax_tree.add_slot("default-header", _NODE_SLOT)
 
@@ -395,6 +306,8 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 _nomen_filter["code"] = None if tab == "ALL" else tab
                 filter_sel.value = None
                 _refresh_tree()
+                if order["box"].visible:
+                    order["refresh"]()
                 await _expand()
 
             def _refresh_tree():

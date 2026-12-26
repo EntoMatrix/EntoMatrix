@@ -17,7 +17,8 @@ their accepted name, prefixed with '='.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -43,29 +44,74 @@ def order_key(t: Taxon):
             t.scientific_name or "")
 
 
-def move_taxon(session: Session, taxon_id: int, direction: int) -> None:
-    """Move a family-or-above taxon up (-1) / down (+1) among its siblings, by
-    swapping manual sort_order values. The first move materialises the siblings'
-    current (alphabetical) order into sort_order so subsequent moves are stable.
-    No-op for ranks below family."""
-    t = session.get(Taxon, taxon_id)
-    if t is None or t.taxon_rank not in ORDERABLE_RANKS:
-        return
-    sibs = (
-        session.query(Taxon)
-        .filter(Taxon.parent_name_usage_id == t.parent_name_usage_id,
-                Taxon.accepted_name_usage_id.is_(None))
-        .all()
-    )
-    sibs.sort(key=order_key)
-    if any(s.sort_order is None for s in sibs):       # materialise current order
-        for i, s in enumerate(sibs):
-            s.sort_order = i
-    idx = next(i for i, s in enumerate(sibs) if s.id == t.id)
-    j = idx + direction
-    if 0 <= j < len(sibs):
-        sibs[idx].sort_order, sibs[j].sort_order = sibs[j].sort_order, sibs[idx].sort_order
+def move_taxa(session: Session, taxon_ids: Iterable[int], direction: int) -> bool:
+    """Move family-or-above taxa one step up (-1) / down (+1) among their siblings of these ranks,
+    each with everything in it. Several move as they stand; one at the end stays. The first move
+    writes down the siblings' current (alphabetical) order, so that later ones are stable.
+    Returns whether anything moved; other ranks are ignored."""
+    ids = set(taxon_ids)
+    parents = {p for (p,) in session.query(Taxon.parent_name_usage_id).filter(Taxon.id.in_(ids))}
+    moved = False
+    for parent in parents:
+        siblings = sorted(session.query(Taxon).filter(
+            Taxon.parent_name_usage_id == parent, Taxon.accepted_name_usage_id.is_(None),
+            Taxon.taxon_rank.in_(ORDERABLE_RANKS)), key=order_key)
+        row = siblings[::-1] if direction > 0 else siblings[:]      # always towards the front
+        before = list(row)
+        for i in range(1, len(row)):
+            if row[i].id in ids and row[i - 1].id not in ids:
+                row[i - 1], row[i] = row[i], row[i - 1]
+        if row != before:
+            moved = True
+            for i, t in enumerate(row[::-1] if direction > 0 else row):
+                t.sort_order = i
     session.flush()
+    return moved
+
+
+def reset_order(session: Session, nomenclatural_code: str | None = None) -> None:
+    """Back to alphabetical: forget what `move_taxa` arranged, for the code or for all."""
+    q = session.query(Taxon).filter(Taxon.sort_order.isnot(None))
+    if nomenclatural_code:
+        q = q.filter(Taxon.nomenclatural_code == nomenclatural_code)
+    for t in q:
+        t.sort_order = None
+    session.flush()
+
+
+@dataclass(frozen=True)
+class OrderableGroup:
+    taxon_id: int
+    depth: int
+    name: str
+    authorship: str | None
+    rank: str
+    movable: bool           # has a sibling to change places with
+    arranged: bool
+
+
+def orderable_groups(session: Session, nomenclatural_code: str | None = None) -> list[OrderableGroup]:
+    """The families and everything above them, in checklist order, without the kingdoms."""
+    q = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None), Taxon.taxon_rank.in_(ORDERABLE_RANKS))
+    if nomenclatural_code:
+        q = q.filter(Taxon.nomenclatural_code == nomenclatural_code)
+    found = {t.id: t for t in q}
+    children: dict[int | None, list[Taxon]] = defaultdict(list)
+    for t in found.values():
+        parent = found.get(t.parent_name_usage_id)
+        if t.taxon_rank != "kingdom":
+            children[None if parent is None or parent.taxon_rank == "kingdom" else parent.id].append(t)
+    siblings = Counter(t.parent_name_usage_id for t in found.values() if t.taxon_rank != "kingdom")
+    out: list[OrderableGroup] = []
+
+    def walk(parent: int | None, depth: int) -> None:
+        for t in sorted(children[parent], key=order_key):
+            out.append(OrderableGroup(t.id, depth, t.scientific_name, t.scientific_name_authorship, t.taxon_rank,
+                                      t.parent_name_usage_id is not None and siblings[t.parent_name_usage_id] > 1,
+                                      t.sort_order is not None))
+            walk(t.id, depth + 1)
+    walk(None, 0)
+    return out
 
 
 @dataclass
@@ -221,12 +267,10 @@ def _build_node(
 
     node: dict = {
         "id":         f"taxon-{taxon.id}",
-        "tid":        taxon.id,            # raw id for the reorder controls
         "label":      format_scientific_name(taxon),
         "name":       taxon.scientific_name or f"taxon #{taxon.id}",
         "auth":       taxon.scientific_name_authorship or "",
         "rank":       taxon.taxon_rank or "unknown",
-        "orderable":  (taxon.taxon_rank in ORDERABLE_RANKS),
         "spec_count": total_spec,
         "spp_count":  total_spp,
     }

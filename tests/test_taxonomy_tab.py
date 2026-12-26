@@ -287,3 +287,55 @@ def test_the_code_buttons_choose_the_names(world):
     offered(0)
     page.get_by_role("button", name="show ALL", exact=True).click()
     expect(tree).to_contain_text("Otiorhynchus")
+
+
+def test_drawer_order_by_box_arrow_keys_and_buttons(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        for name in ("Anthribidae", "Brentidae"):
+            s.add(Taxon(scientific_name=name, name_element=name, taxon_rank="family", nomenclatural_code="ICZN",
+                        parent_name_usage_id=ids["Animalia"], created_at=NOW, updated_at=NOW))
+    page.get_by_role("button", name="Reorder").click()
+    rows, tree = page.locator(".order-row"), page.locator(".checklist-tree")
+
+    def order(*names: str) -> None:
+        expect(rows).to_have_count(len(names))
+        for i, name in enumerate(names):
+            expect(rows.nth(i)).to_contain_text(name)
+    order("Anthribidae", "Brentidae", "Curculionidae")               # no genera
+    expect(tree).to_be_hidden()
+    up = page.get_by_role("button", name="Move up")
+    expect(up).to_be_disabled()
+    rows.nth(2).get_by_text("Curculionidae").click()
+    expect(rows.nth(2).get_by_role("checkbox")).to_be_checked()
+    page.keyboard.press("ArrowUp")
+    order("Anthribidae", "Curculionidae", "Brentidae")
+    page.keyboard.press("ArrowUp")
+    order("Curculionidae", "Anthribidae", "Brentidae")
+    page.get_by_role("button", name="Move down").click()             # still ticked
+    order("Anthribidae", "Curculionidae", "Brentidae")
+    page.keyboard.press("ArrowDown")                                 # also with the focus on a button
+    order("Anthribidae", "Brentidae", "Curculionidae")
+    up.click()
+    order("Anthribidae", "Curculionidae", "Brentidae")
+    page.get_by_role("button", name="Done").click()
+    expect(tree).to_be_visible()
+    text = tree.inner_text()
+    assert text.index("Curculionidae") < text.index("Brentidae")
+
+    page.get_by_role("button", name="Reorder").click()
+    page.get_by_role("button", name="Back to alphabetical").click()
+    page.locator(".q-dialog").get_by_role("button", name="Back to alphabetical").click()
+    order("Anthribidae", "Brentidae", "Curculionidae")
+    expect(page.get_by_role("button", name="Back to alphabetical")).to_be_disabled()
+
+
+def test_a_click_on_a_row_folds_it(world):
+    page = world[0]
+    tree = page.locator(".checklist-tree")
+    expect(tree.get_by_text("Otiorhynchus", exact=True)).to_be_visible()
+    page.wait_for_timeout(500)                                       # the opening "expand all"
+    tree.get_by_text("Curculionidae", exact=True).click()
+    expect(tree.get_by_text("Otiorhynchus", exact=True)).to_be_hidden()
+    tree.get_by_text("Curculionidae", exact=True).click()
+    expect(tree.get_by_text("Otiorhynchus", exact=True)).to_be_visible()

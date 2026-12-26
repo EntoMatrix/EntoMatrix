@@ -28,7 +28,7 @@ def test_default_order_is_alphabetical(session):
 
 def test_move_family_reorders_and_materialises(session):
     sf, a, b, c = _fams(session)
-    tax.move_taxon(session, c.id, -1)        # Curculionidae up → swaps with Brentidae
+    tax.move_taxa(session, [c.id], -1)        # Curculionidae up → swaps with Brentidae
     session.flush()
     order = [t.scientific_name for t in sorted([a, b, c], key=tax.order_key)]
     assert order == ["Anthribidae", "Curculionidae", "Brentidae"]
@@ -38,7 +38,7 @@ def test_move_family_reorders_and_materialises(session):
 
 def test_move_is_stable_at_ends(session):
     sf, a, b, c = _fams(session)
-    tax.move_taxon(session, a.id, -1)        # already first → no-op
+    tax.move_taxa(session, [a.id], -1)        # already first → no-op
     session.flush()
     order = [t.scientific_name for t in sorted([a, b, c], key=tax.order_key)]
     assert order == ["Anthribidae", "Brentidae", "Curculionidae"]
@@ -48,14 +48,14 @@ def test_below_family_is_not_orderable(session):
     sf, a, b, c = _fams(session)
     g1 = _t(session, "Apion", "genus", c)
     g2 = _t(session, "Baris", "genus", c)
-    tax.move_taxon(session, g2.id, -1)       # genus → ignored
+    tax.move_taxa(session, [g2.id], -1)       # genus → ignored
     session.flush()
     assert g1.sort_order is None and g2.sort_order is None
 
 
 def test_tree_respects_manual_order(session):
     sf, a, b, c = _fams(session)
-    tax.move_taxon(session, c.id, -1)
+    tax.move_taxa(session, [c.id], -1)
     session.flush()
     tree = tax.build_taxonomy_tree(session)
     # find the superfamily node, read its family children order
@@ -70,3 +70,33 @@ def test_tree_respects_manual_order(session):
     sf_node = _find(tree, "Curculionoidea")
     fams = [c2["name"] for c2 in sf_node["children"]]
     assert fams == ["Anthribidae", "Curculionidae", "Brentidae"]
+
+
+def _names(*taxa):
+    return [t.scientific_name for t in sorted(taxa, key=tax.order_key)]
+
+
+def test_several_move_together_and_stop_at_the_end(session):
+    sf, a, b, c = _fams(session)
+    assert tax.move_taxa(session, [b.id, c.id], -1)
+    assert _names(a, b, c) == ["Brentidae", "Curculionidae", "Anthribidae"]
+    assert not tax.move_taxa(session, [b.id, c.id], -1)         # already first: keep their order
+    assert tax.move_taxa(session, [b.id, c.id], 1)
+    assert _names(a, b, c) == ["Anthribidae", "Brentidae", "Curculionidae"]
+
+
+def test_groups_to_arrange_and_back_to_alphabetical(session):
+    sf, a, b, c = _fams(session)
+    _t(session, "Apion", "genus", b)
+    plant = Taxon(scientific_name="Fagaceae", taxon_rank="family", nomenclatural_code="ICN",
+                  created_at=_utcnow(), updated_at=_utcnow())
+    session.add(plant)
+    tax.move_taxa(session, [c.id], -1)
+    groups = [g for g in tax.orderable_groups(session, "ICZN")]
+    assert [(g.name, g.depth, g.movable, g.arranged) for g in groups] == [
+        ("Curculionoidea", 0, False, False), ("Anthribidae", 1, True, True),
+        ("Curculionidae", 1, True, True), ("Brentidae", 1, True, True)]
+    tax.reset_order(session, "ICN")
+    assert c.sort_order is not None
+    tax.reset_order(session, "ICZN")
+    assert _names(a, b, c) == ["Anthribidae", "Brentidae", "Curculionidae"] and c.sort_order is None

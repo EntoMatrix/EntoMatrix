@@ -851,11 +851,6 @@ def index(raining: bool = False):
       .checklist-tree .q-tree__arrow { transition:none; transform:none; font-size:20px;
                                        color:var(--tp-secondary); }
       .checklist-tree .q-tree__arrow--rotate { opacity:0; }
-      /* reorderable hint (family-and-above): faint, brightens on row hover.
-         The actual reorder happens via row-select + the ↑/↓ toolbar buttons. */
-      .tax-move-hint { opacity:0; transition:opacity .12s; margin-left:4px;
-                       color:var(--tp-base-soft); cursor:default; }
-      .checklist-tree.reorder-on .q-tree__node-header:hover .tax-move-hint { opacity:.45; }
       /* Per-row actions (edit, open in TaxonPages): hidden until the row is hovered, so
          the checklist stays clean to READ — it is a checklist first — while the actions
          are one hover away on the row they belong to. Both carry a q-tooltip: an icon
