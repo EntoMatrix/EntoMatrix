@@ -931,11 +931,12 @@ def index(raining: bool = False):
       .dark .beetle-icon {
         background-image: url('/static/beetle_blue_dark.svg');
       }
-      /* Header beetle (white, larger) */
+      /* The app icon and, beside it, the collection's name as on the start screen */
+      .header-title { font:600 1.25rem/1.25 system-ui, -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; letter-spacing:.02em; }
       .header-beetle {
         display: inline-block;
-        width: 2.2rem; height: 2.2rem;
-        background-image: url('/static/beetle_white.png');
+        width: 2.4rem; height: 2.4rem;
+        background-image: url('/static/collection_icon_green_rim.png');
         background-size: contain;
         background-repeat: no-repeat;
         background-position: center;

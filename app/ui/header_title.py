@@ -12,7 +12,7 @@ def build_header_title(session_factory) -> None:
             own = repo_svc.get_default(s)
             return own.collection_full_name if own else "Collection"      # none chosen yet
 
-    title = ui.label(name()).classes("ellipsis").style(
-        "font-size:1.1rem; font-weight:300; letter-spacing:.12em; flex:0 1 auto; min-width:0")
+    title = ui.label(name()).classes("header-title ellipsis") \
+        .style("flex:0 1 auto; min-width:0")
     # The default can be changed, and the collection renamed, while the page is open.
     ui.timer(2.0, lambda: title.set_text(name()))
