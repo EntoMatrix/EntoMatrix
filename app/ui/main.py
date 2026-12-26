@@ -566,8 +566,13 @@ def index(raining: bool = False):
     # window.tpClearDirty().
     ui.add_head_html("""
     <style>
+      /* Messages and banner keep the height of a taskbar (44 px on KDE) free below them: a
+         window that is too tall has its lower edge behind it (measured 2026-12-26: Firefox,
+         maximised, 1080 px high where 1036 were free). */
+      body .q-notifications__list--bottom, body .q-notifications__list--bottom-left,
+      body .q-notifications__list--bottom-right { margin-bottom:54px; }
       #tp-unsaved-banner {
-        display:none; position:fixed; bottom:16px; left:50%;
+        display:none; position:fixed; bottom:60px; left:50%;
         transform:translateX(-50%); z-index:6000;
         background:#b45309; color:#fff; padding:7px 18px; border-radius:9px;
         font-size:.82rem; font-weight:600; letter-spacing:.01em;
@@ -640,12 +645,12 @@ def index(raining: bool = False):
       });
       // #55: notifications appear at the bottom too. Lift the banner to hover just
       // above any visible bottom notifications, and drop it back to its resting
-      // 16px once they clear — so it never sits on top of a warning the user needs
+      // place once they clear — so it never sits on top of a warning the user needs
       // to read.
       function adjustBannerPos(){
         var b = document.getElementById('tp-unsaved-banner');
         if(!b || b.style.display === 'none') return;
-        var rest = 16, offset = rest;
+        var rest = 60, offset = rest;
         document.querySelectorAll(
           '.q-notifications__list--bottom, .q-notifications__list--bottom-right, '
           + '.q-notifications__list--bottom-left').forEach(function(list){

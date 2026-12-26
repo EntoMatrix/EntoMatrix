@@ -1600,7 +1600,8 @@ on an event, at the end of the left column on a specimen; also for the area of a
 
 ### Error messages
 
-Messages are shown at the bottom and fade; pointing at one holds it. A red one (`type="negative"`)
+Messages are shown at the bottom, one taskbar height above the edge like the "unsaved changes"
+banner (a window can reach behind the taskbar), and fade; pointing at one holds it. A red one (`type="negative"`)
 is also written to the log, without access tokens (`error_notice.py`, installed once in `main.py`).
 Call `ui.notify` as usual.
 
