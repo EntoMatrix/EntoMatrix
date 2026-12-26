@@ -426,7 +426,7 @@ def _replace_number(page, text_):
     number = page.get_by_label("catalogNumber").filter(visible=True)
     number.click()
     page.wait_for_timeout(100)
-    page.keyboard.press("Control+a")
+    page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type(text_)
     expect(number).to_have_value(text_)
 
@@ -732,7 +732,7 @@ def test_pasted_coordinates(open_page):
         page.evaluate("""text => { const t = document.createElement('textarea');
             const f = document.activeElement; document.body.append(t); t.value = text;
             t.select(); document.execCommand('copy'); t.remove(); f.focus(); }""", text)
-        page.keyboard.press("Control+V")
+        page.keyboard.press("ControlOrMeta+V")
     lat.press_sequentially("-")
     paste("33,9")                                            # behind the minus, not over it
     expect(lat).to_have_value("-33,9")

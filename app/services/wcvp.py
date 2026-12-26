@@ -426,8 +426,11 @@ def _where(term: str) -> tuple[str, list[str]]:
     Later tokens keep their leading wildcard: "Quer rob" must match "Quercus robur".
     """
     tokens = term.split()
-    clauses = [r"name LIKE ? ESCAPE '\'"]
-    args = [f"{_escape(tokens[0])}%"]
+    # The range says the same as the prefix LIKE. It is written out because not every build of
+    # SQLite uses the index for LIKE; the one on macOS scans (#106).
+    clauses = [r"name LIKE ? ESCAPE '\'",
+               "name >= ? COLLATE NOCASE", "name < ? COLLATE NOCASE"]
+    args = [f"{_escape(tokens[0])}%", tokens[0], tokens[0] + "\U0010ffff"]
     for tok in tokens[1:]:
         clauses.append(r"name LIKE ? ESCAPE '\'")
         args.append(f"%{_escape(tok)}%")

@@ -12,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from app.services import geocoding
 from app.services.geocoding import resolve_fields
+from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -186,7 +187,7 @@ def form_page(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
-    assert "Traceback" not in log_path.read_text()
+    assert "Traceback" not in read_log(log_path)
 
 
 def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):

@@ -1,4 +1,5 @@
 """Loans: what is open, overdue or returned, and which specimens a loan can hold."""
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -194,6 +195,7 @@ def test_undo_takes_back_what_was_returned_last(session, world):
     loan = _out(session, world)
     loans.add_specimens(session, loan, cos[:3])
     loans.set_returned(session, loan, cos[0], "2024-12-20")
+    time.sleep(0.03)                                       # the Windows clock ticks every 16 ms
     loans.return_all(session, loan, "2024-12-15")          # an earlier day, entered later
     loans.reopen(session, loan)
     assert [back for *_, back in loans.specimens(session, loan)] == ["2024-12-20", None, None]

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
 from app.services import events, persons
+from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = "2026-01-01T00:00:00"
@@ -122,7 +123,7 @@ def world(tmp_path):
             yield page, engine, ids
             browser.close()
             assert errors == []
-        assert "Traceback" not in log.read_text(), log.read_text()[-3000:]
+        assert "Traceback" not in read_log(log), read_log(log)[-3000:]
     finally:
         proc.terminate()
         proc.wait(timeout=10)

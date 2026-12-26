@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.models import Repository
+from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = "2026-01-01T00:00:00"
@@ -95,7 +96,7 @@ def world(tmp_path):
             yield page, engine, config
             browser.close()
             assert errors == []
-            assert "Traceback" not in (tmp_path / "log").read_text()
+            assert "Traceback" not in read_log(tmp_path / "log")
     finally:
         proc.terminate()
         proc.wait()

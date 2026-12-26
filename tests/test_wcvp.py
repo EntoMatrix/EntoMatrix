@@ -6,6 +6,7 @@ taxonomicStatus rather than guessing where it belongs, and must parse the archiv
 *unquoted* CSV exactly as meta.xml declares it. Each of those is pinned here.
 """
 import sqlite3
+import sys
 import threading
 import time
 from pathlib import Path
@@ -154,17 +155,18 @@ def test_dangling_references_are_reported_not_dropped(tmp_path):
     assert db.execute("SELECT count(*) FROM name").fetchone()[0] == 3  # nothing dropped
 
 
-def test_prefix_search_uses_the_nocase_index(tmp_path):
-    """A BINARY index degrades a case-insensitive prefix LIKE to a full SCAN of 1.45M rows."""
-    archive = _archive(tmp_path, [_row("1", "Quercus robur")])
+def test_the_range_finds_what_like_finds(tmp_path):
     db_path = tmp_path / "wcvp.sqlite"
-    wcvp.build_index(archive, db_path)
-    db = sqlite3.connect(db_path)
-    plan = db.execute(
-        "EXPLAIN QUERY PLAN SELECT name FROM name WHERE name LIKE 'Quer%'"
-    ).fetchall()
-    detail = " ".join(str(r[-1]) for r in plan)
-    assert "SEARCH" in detail and "ix_name_nocase" in detail, detail
+    wcvp.build_index(_archive(tmp_path, [_row("1", "Quercus robur"), _row("2", "Quercus × hispanica"),
+                                         _row("3", "Quisqualis indica"), _row("4", "Querula lutea")]), db_path)
+    db = wcvp.open_index(db_path)
+    for term in ("quer", "QUERCUS", "Quercus ×", "Quercus rob", "qui", "q%", "Quercus_"):
+        first, *more = term.split()
+        like = " AND ".join([r"name LIKE ? ESCAPE '\\'"] * (1 + len(more))).replace("\\\\", "\\")
+        args = [wcvp._escape(first) + "%", *(f"%{wcvp._escape(t)}%" for t in more)]
+        where, own = wcvp._where(term)
+        assert (db.execute(f"SELECT name FROM name WHERE {where} ORDER BY name", own).fetchall()
+                == db.execute(f"SELECT name FROM name WHERE {like} ORDER BY name", args).fetchall()), term
 
 
 def test_meta_table_records_provenance(tmp_path):
@@ -345,10 +347,12 @@ def test_typed_wildcards_are_not_treated_as_wildcards(index):
 
 def test_escaped_search_still_seeks_the_index(index):
     """SQLite's LIKE optimization is fussy: an ESCAPE clause could downgrade the prefix
-    seek to a full SCAN of 1.45M rows. Assert the seek, not merely that the index is named.
+    seek to a full SCAN of 1.45M rows, and on macOS there is none at all. Assert the seek of
+    the real search, not merely that the index is named.
     """
+    where, args = wcvp._where("Quer rob")
     plan = " ".join(str(r[-1]) for r in index.execute(
-        r"EXPLAIN QUERY PLAN SELECT name FROM name WHERE name LIKE 'Quer%' ESCAPE '\'"))
+        f"EXPLAIN QUERY PLAN SELECT name FROM name WHERE {where}", args))
     assert "SEARCH" in plan and "ix_name_nocase" in plan, plan
 
 
@@ -469,6 +473,7 @@ def test_read_only_uri_escapes_percent(tmp_path):
     assert wcvp.open_index(db_path).execute("select count(*) from name").fetchone()[0] == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no ? in file names")
 def test_read_only_uri_escapes_question_mark(tmp_path):
     """f"file:{path}?mode=ro" on a path containing '?' silently opens a DIFFERENT database:
     everything after the '?' is parsed as query parameters."""

@@ -12,6 +12,7 @@ import pytest
 import app.config as config
 import app.services.taxonworks as tw
 from app.config import AppConfig
+from tests.server_log import read_log
 from app.services import (tw_annotation_compare, tw_association_compare, tw_compare, tw_links,
                           tw_media_compare)
 
@@ -229,7 +230,7 @@ def test_no_mention_and_no_request(world, tab):
     page.wait_for_timeout(300)
     expect(page.locator("#mentions")).to_have_text("found []")
     page.close()
-    assert "REQUEST" not in log.read_text() and "Traceback" not in log.read_text()
+    assert "REQUEST" not in read_log(log) and "Traceback" not in read_log(log)
 
 
 def test_a_stored_link_can_still_be_removed(world):
@@ -247,4 +248,4 @@ def test_a_stored_link_can_still_be_removed(world):
     expect(row.get_by_role("button", name="Unlink")).to_have_count(0)
     expect(row).to_have_count(1)
     page.close()
-    assert "Traceback" not in log.read_text()
+    assert "Traceback" not in read_log(log)

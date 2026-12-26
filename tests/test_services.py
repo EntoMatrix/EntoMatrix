@@ -1,4 +1,5 @@
 """Service-layer tests. All DB state rolls back after each test (conftest fixture)."""
+import time
 import pytest
 from app.models import Taxon, CollectingEvent, CollectionObject, TaxonDetermination
 from app.models.geography import Country, StateProvince
@@ -317,6 +318,7 @@ def test_search_events_reorders_on_update(session):
     _event(session, country="Austria")
     session.flush()
 
+    time.sleep(0.03)            # the Windows clock ticks every 16 ms
     e1.updated_at = _utcnow()   # touch the older event after the newer one exists
     session.flush()
 
@@ -331,6 +333,7 @@ def test_recent_events_reorders_on_update(session):
     _event(session, country="Austria")
     session.flush()
 
+    time.sleep(0.03)            # the Windows clock ticks every 16 ms
     e1.updated_at = _utcnow()
     session.flush()
 

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.models import Taxon, TaxonomyCompare
 from app.ui.overview_tab import _source_html, days_ago, when_text
 from tests.test_taxonomy_tab import REPO, _SERVER as _TAXONOMY_SERVER, _fill
+from tests.server_log import read_log
 
 # The page of the Taxonomy test, with the Overview tab on it and TaxonWorks' answer written down.
 _SERVER = _TAXONOMY_SERVER.replace(
@@ -94,7 +95,7 @@ def world(tmp_path, request):
             yield page, engine, ids
             browser.close()
             assert errors == []
-        assert "Traceback" not in log.read_text(), log.read_text()[-3000:]
+        assert "Traceback" not in read_log(log), read_log(log)[-3000:]
     finally:
         proc.terminate()
         proc.wait(timeout=10)
