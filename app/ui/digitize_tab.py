@@ -160,6 +160,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 date_identified=r.date_identified,
                 confidential=r.confidential,
                 event_confidential=r.event_confidential,
+                confidential_taxon=r.confidential_taxon,
                 recorded_by_state=r.recorded_by_state,
                 determination_reasons=r.determination_reasons,
             )

@@ -112,6 +112,7 @@ from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDeterminat
 from app.services import annotation_export, dwc_export, file_manager, taxa as taxa_svc, \
     tw_sync
 from app.services.explore import specimen_rows_by_id
+from app.services.taxa import confidential_taxa
 from app.services.tw_export_preview import NAME_REASON, build_export_preview
 from app.services.batch_ops import descendant_taxon_ids
 from app.ui.taxon_search import build_taxon_search
@@ -860,8 +861,9 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                     for r in ([working] if working is not None else []):
                         cos = _scoped_cos(s, scope_id, repo_id=r.id,
                                           expanded_scope_ids=scope_ids)
-                        eligible = sum(
-                            1 for co in cos if dwc_export.export_decision(co).eligible)
+                        hidden = confidential_taxa(s)
+                        eligible = sum(1 for co in cos if dwc_export.export_decision(
+                            co, confidential_taxa=hidden).eligible)
                         # Already-checked collections keep their real numbers across a
                         # report refresh (e.g. after switching the working collection
                         # below) instead of resetting to "Pending". Short on purpose

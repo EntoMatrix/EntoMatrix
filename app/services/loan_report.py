@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models import CollectionObject, Loan, Taxon
 from app.services import loans
 from app.services import permit_report as report
+from app.services.taxa import confidential_taxa
 
 
 def _load(session: Session, loan_id: int) -> tuple[Loan, list[tuple[CollectionObject, str | None]]]:
@@ -25,7 +26,8 @@ def _load(session: Session, loan_id: int) -> tuple[Loan, list[tuple[CollectionOb
 
 def confidential_count(session: Session, loan_id: int) -> int:
     """How many specimens of the loan (rows) are confidential."""
-    return sum(report.is_confidential(co) for co, _ in _load(session, loan_id)[1])
+    taxa_hidden = confidential_taxa(session)
+    return sum(report.is_confidential(co, taxa_hidden) for co, _ in _load(session, loan_id)[1])
 
 
 def build(session: Session, loan_id: int, *, include_confidential: bool = False) -> bytes:
@@ -35,8 +37,9 @@ def build(session: Session, loan_id: int, *, include_confidential: bool = False)
     except ImportError as exc:
         raise RuntimeError(report.INSTALL_HINT) from exc
     loan, rows = _load(session, loan_id)
-    hidden = [co for co, _ in rows if report.is_confidential(co)]
-    shown = rows if include_confidential else [r for r in rows if not report.is_confidential(r[0])]
+    taxa_hidden = confidential_taxa(session)
+    hidden = [co for co, _ in rows if report.is_confidential(co, taxa_hidden)]
+    shown = rows if include_confidential else [r for r in rows if r[0] not in hidden]
     index = {t.id: t for t in session.query(Taxon)}
     v = loans.view(session, loan_id)
     n = lambda cos: (f"{sum(co.individual_count for co in cos)} in {len(cos)} "    # noqa: E731

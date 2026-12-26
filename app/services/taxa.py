@@ -1124,10 +1124,13 @@ def update_taxon(
     taxonworks_otu_id: int | None,
     name_element: str | None = None,
     scientific_name: str | None = None,
+    confidential: bool | None = None,       # None: leave it as it is
 ) -> "Taxon":
     t = session.get(Taxon, taxon_id)
     if t is None:
         raise ValueError(f"Taxon {taxon_id} not found")
+    if confidential is not None:
+        t.confidential = int(confidential)
     # Validate before mutating: an edit that clears the code must fail with a message naming
     # the taxon, not as an opaque IntegrityError with a half-updated object in the session.
     code = _require_code(nomenclatural_code, scientific_name or t.scientific_name or "taxon")
@@ -1323,6 +1326,9 @@ def merge_taxa(session: Session, keep_id: int, absorb_id: int) -> None:
     if blocker:
         raise ValueError(blocker)
 
+    # Never lose the mark with the row that carried it.
+    keep.confidential = max(keep.confidential, absorb.confidential)
+
     # What TaxonWorks said about the row that goes is about that spelling; the surviving
     # row has its own (UNIQUE per name). The next comparison looks again.
     session.execute(text("DELETE FROM taxonomy_finding WHERE taxon_id = :absorb"), {"absorb": absorb_id})
@@ -1494,6 +1500,48 @@ def expand_taxon_scope(
     return out
 
 
+def taxon_links(session: Session) -> tuple[dict, dict, dict]:
+    """(children, accepted_of, syn_map) for `expand_taxon_scope`, from the whole table."""
+    children: dict[int, list[int]] = {}
+    accepted_of: dict[int, int] = {}
+    syn_map: dict[int, list[int]] = {}
+    for tid, pid, aid in session.query(
+            Taxon.id, Taxon.parent_name_usage_id, Taxon.accepted_name_usage_id):
+        if pid is not None:
+            children.setdefault(pid, []).append(tid)
+        if aid is not None:
+            accepted_of[tid] = aid
+            syn_map.setdefault(aid, []).append(tid)
+    return children, accepted_of, syn_map
+
+
+def confidential_taxa(session: Session) -> dict[int, str]:
+    """Every taxon that is withheld → the flagged name it is withheld through (its own, if it is
+    flagged itself). A flag covers what "this taxon and everything under it" means everywhere
+    (`expand_taxon_scope`): an old name of a protected species must not slip through.
+
+    Always computed: a new specimen, a moved species or a new synonym is covered at once."""
+    flagged = session.query(Taxon.id, Taxon.scientific_name).filter(Taxon.confidential == 1).all()
+    if not flagged:
+        return {}
+    links = taxon_links(session)
+    out: dict[int, str] = {}
+    for tid, name in flagged:
+        for covered in expand_taxon_scope(tid, *links):
+            out.setdefault(covered, name)
+    return out | {tid: name for tid, name in flagged}
+
+
+def specimens_under(session: Session, taxon_id: int) -> int:
+    """How many specimens a flag on this name covers (current identifications)."""
+    from app.models import TaxonDetermination
+    links = taxon_links(session)
+    scope = expand_taxon_scope(taxon_id, *links)
+    return session.query(TaxonDetermination).filter(
+        TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None),
+        TaxonDetermination.taxon_id.in_(scope)).count()
+
+
 def _rank_requires_parent(rank: str | None) -> bool:
     """True for ranks whose composed name is built from an ancestor (subgenus and
     everything below genus). For these a missing parent collapses the name to a
@@ -1579,6 +1627,7 @@ def create_taxon_direct(
     accepted_name_usage_id: int | None = None,
     nomenclatural_code: str | None = None,
     taxonworks_otu_id: int | None = None,
+    confidential: bool = False,
 ) -> "Taxon":
     """Create a taxon row from fully specified fields (no parent inference).
 
@@ -1607,6 +1656,7 @@ def create_taxon_direct(
         accepted_name_usage_id=accepted_name_usage_id,
         nomenclatural_code=nomenclatural_code or None,
         taxonworks_otu_id=taxonworks_otu_id,
+        confidential=int(confidential),
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )

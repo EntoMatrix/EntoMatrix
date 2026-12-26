@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.config import get_config
 from app.models import CollectingEvent, CollectionObject, Person
@@ -69,6 +69,8 @@ class ExportDecision:
     # The third ground (rule 6): the specimen has no catalog number. Neither privacy nor
     # doubt about the name — the record simply has no identity to publish under.
     identity_reasons: tuple[str, ...] = ()
+    # The flagged name that withholds it (rule 3b), for the padlock's tooltip.
+    confidential_taxon: str = ""
 
     @property
     def withheld(self) -> bool:
@@ -167,6 +169,7 @@ def export_decision(
     *,
     event: CollectingEvent | None = None,
     determination=_UNSET,
+    confidential_taxa: dict[int, str] | None = None,
 ) -> ExportDecision:
     """Decide whether `co` may be exported to TaxonWorks, and what must be blanked.
 
@@ -182,6 +185,10 @@ def export_decision(
        *all* of its specimens — you cannot keep the occurrence but blank the locality,
        that breaks the record)
     3. the event's recordedBy person is confidential   → **withheld, always**
+    3b. the current identification is a confidential
+       taxon: flagged itself, below a flagged one, or
+       a synonym of either (`taxa.confidential_taxa`)  → withheld. Earlier identifications
+       do not count: a corrected mistake must not hide a specimen for good.
     4. the recordedBy person is neither confidential
        nor consent_approved                           → recordedBy blanked, or withheld
        (`AppConfig.tw_export_nonconsent`)
@@ -201,6 +208,9 @@ def export_decision(
     rule 4 therefore tests `not person.confidential` and rule 3 owns that case alone.
 
     `identifiedBy` is never blanked and never withholds a record.
+
+    `confidential_taxa`: `taxa.confidential_taxa`'s answer, for a caller that decides about many
+    specimens. Without it it is read here, so no caller can forget the rule.
     """
     cfg = get_config()
     event = event if event is not None else co.collecting_event
@@ -233,11 +243,23 @@ def export_decision(
         blank_notes.extend(f"recordedBy: {name} has not consented" for name in unasked)
         recorded_by_state = "redacted"
 
+    det = determination if determination is not _UNSET else _current_determination(co)
+    confidential_taxon = ""
+    if det is not None:
+        if confidential_taxa is None:
+            session = object_session(co)
+            if session is None:                 # never decide "public" without looking
+                raise ValueError("the specimen belongs to no database session")
+            confidential_taxa = taxa.confidential_taxa(session)
+        confidential_taxon = confidential_taxa.get(det.taxon_id, "")
+        if confidential_taxon:
+            reasons.append(f"taxon {confidential_taxon} is flagged confidential")
+
     # Everything above is privacy; everything below is curatorial. Captured before the
     # determination rules run so the two can be told apart in the report.
     privacy_reasons = tuple(reasons)
     determination_reasons = tuple(
-        _determination_reasons(co, determination=determination))
+        _determination_reasons(co, determination=det))
     reasons.extend(determination_reasons)
 
     # 6. No catalog number (possible only in a foreign collection, migration 0072).
@@ -263,7 +285,8 @@ def export_decision(
                               privacy_reasons=privacy_reasons,
                               recorded_by_state=recorded_by_state,
                               determination_reasons=determination_reasons,
-                              identity_reasons=identity_reasons)
+                              identity_reasons=identity_reasons,
+                              confidential_taxon=confidential_taxon)
     return ExportDecision(
         eligible=True,
         blank_fields=tuple(blank_fields),

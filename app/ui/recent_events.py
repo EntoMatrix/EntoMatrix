@@ -69,6 +69,7 @@ def build_recent_events_card(session_factory, *, on_use_event) -> dict:
                                     date_identified=sp["date_identified"],
                                     confidential=sp["confidential"],
                                     event_confidential=sp["event_confidential"],
+                confidential_taxon=sp["confidential_taxon"],
                                     recorded_by_state=sp["recorded_by_state"],
                                     determination_reasons=sp["determination_reasons"],
                                 )).classes("w-full pl-4")

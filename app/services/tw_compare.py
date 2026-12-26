@@ -646,8 +646,9 @@ def ineligible_specimens(
     cos = _scoped_repo_cos(
         session, repository_id=repository_id, scope_taxon_ids=scope_taxon_ids)
     out: list[tuple[str, tuple[str, ...]]] = []
+    hidden = taxa.confidential_taxa(session)
     for co in cos:
-        decision = dwc_export.export_decision(co)
+        decision = dwc_export.export_decision(co, confidential_taxa=hidden)
         if not decision.eligible:
             out.append((co.catalog_number, decision.reasons))
     return tuple(out)
@@ -666,9 +667,9 @@ def eligible_specimens(
     `scope_taxon_ids`: see `ineligible_specimens`."""
     cos = _scoped_repo_cos(
         session, repository_id=repository_id, scope_taxon_ids=scope_taxon_ids)
-    return tuple(
-        co.catalog_number for co in cos if dwc_export.export_decision(co).eligible
-    )
+    hidden = taxa.confidential_taxa(session)
+    return tuple(co.catalog_number for co in cos
+                 if dwc_export.export_decision(co, confidential_taxa=hidden).eligible)
 
 
 def compare_repository(
@@ -727,8 +728,9 @@ def compare_repository(
     ineligible_n = 0
     local_cats_here = {co.catalog_number for co in cos}
 
+    hidden = taxa.confidential_taxa(session)
     for co in cos:
-        decision = dwc_export.export_decision(co)
+        decision = dwc_export.export_decision(co, confidential_taxa=hidden)
         cat = co.catalog_number
         matches = tw_by_cat.get(cat, [])
         entries = index.get(cat) if index is not None else ()

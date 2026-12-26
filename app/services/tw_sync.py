@@ -30,7 +30,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.config import get_config, save_config
 from app.models import CollectionObject, Taxon
@@ -501,8 +501,11 @@ def _current_taxon(co: CollectionObject) -> Taxon | None:
 def _eligible_with_taxon(cos: Iterable[CollectionObject]) -> Iterable[tuple[CollectionObject, Taxon]]:
     """Specimens `export_decision` says are eligible, with the taxon of their current
     determination. A specimen with no current determination is skipped."""
+    hidden: dict[int, str] | None = None
     for co in cos:
-        if not export_decision(co).eligible:
+        if hidden is None:
+            hidden = taxa.confidential_taxa(object_session(co))
+        if not export_decision(co, confidential_taxa=hidden).eligible:
             continue
         tx = _current_taxon(co)
         if tx is not None:

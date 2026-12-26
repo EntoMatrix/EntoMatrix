@@ -66,10 +66,12 @@ def _heading(column: str) -> str:
     return column if column in _LOCAL else f"dwc:{column}"
 
 
-def is_confidential(co: CollectionObject) -> bool:
-    """The specimen, its event or one of its collectors is confidential."""
+def is_confidential(co: CollectionObject, hidden_taxa: dict[int, str]) -> bool:
+    """The specimen, its event, one of its collectors or its taxon is confidential.
+    ``hidden_taxa``: `taxa.confidential_taxa`."""
     ev = co.collecting_event
-    return bool(co.confidential or (ev is not None and (
+    taxon_id = next((d.taxon_id for d in co.determinations if d.is_current), None)
+    return bool(co.confidential or taxon_id in hidden_taxa or (ev is not None and (
         ev.confidential or any(p.confidential for p in ev.collectors))))
 
 
@@ -140,7 +142,8 @@ def _row(session: Session, co: CollectionObject, index: dict[int, Taxon]) -> dic
 def confidential_count(session: Session, permit_id: int) -> int:
     """How many specimens of the permit (rows) are confidential."""
     view, cos = _load(session, permit_id)
-    return sum(is_confidential(cos[e.facts.co_id]) for e in view.entries
+    hidden = taxa.confidential_taxa(session)
+    return sum(is_confidential(cos[e.facts.co_id], hidden) for e in view.entries
                if e.group != permits.EXCLUDED)
 
 
@@ -172,7 +175,8 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
     permit = session.get(Permit, permit_id)
     view, cos = _load(session, permit_id)
     entries = [e for e in view.entries if e.group != permits.EXCLUDED]
-    hidden = [e for e in entries if is_confidential(cos[e.facts.co_id])]
+    taxa_hidden = taxa.confidential_taxa(session)
+    hidden = [e for e in entries if is_confidential(cos[e.facts.co_id], taxa_hidden)]
     if not include_confidential:
         skip = {e.facts.co_id for e in hidden}
         entries = [e for e in entries if e.facts.co_id not in skip]

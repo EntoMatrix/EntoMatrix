@@ -206,6 +206,7 @@ def _build_node(
             "rank":  "synonym",
             "synonym": True,
             "spec_count": syn_spec_counts[s.id],
+            "lock": "Confidential: withheld from export, with its valid name" if s.confidential else "",
         }
         for s in syns
     ]
@@ -231,6 +232,8 @@ def _build_node(
         "spec_count": total_spec,
         "spp_count":  total_spp,
     }
+    if taxon.confidential:
+        node["lock"] = "Confidential, with everything below it and its synonyms: withheld from export"
     if taxon.taxonworks_otu_id and is_configured():
         node["tw_url"] = taxonpages_url(taxon.taxonworks_otu_id)
 

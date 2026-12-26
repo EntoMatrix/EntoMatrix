@@ -324,6 +324,9 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                           <span v-if="props.node.auth"
                                 style="font-style:normal; font-size:.78rem;
                                        color:var(--tp-base-soft);">{{ props.node.auth }}</span>
+                          <q-icon v-if="props.node.lock" name="lock" size="14px" style="color:#b45309">
+                            <q-tooltip>{{ props.node.lock }}</q-tooltip>
+                          </q-icon>
                           <span v-if="props.node.spp_count > 0"
                                 class="tax-stat-chip tax-stat-spp">
                             {{ props.node.spp_count }}&nbsp;spp.

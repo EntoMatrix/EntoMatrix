@@ -7,6 +7,7 @@ from __future__ import annotations
 from nicegui import ui
 
 import app.services.taxa as taxa_svc
+import app.services.taxonworks as tw_svc
 from app.models import Taxon
 from app.services.taxa import TAXON_RANKS, ranks_for
 from app.ui import dialog_keys
@@ -58,6 +59,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
 
     The nomenclatural code is never entered: it is the parent's."""
     init, synonyms, usage = dict(prefill or {}), [], []
+    synonym_ids, covered, own_name = [], 0, None
     with session_factory() as s:
         if taxon_id:
             t = s.get(Taxon, taxon_id)
@@ -66,12 +68,17 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
                 return
             init = {k: getattr(t, k) for k in (
                 "taxon_rank", "scientific_name_authorship", "parent_name_usage_id",
-                "accepted_name_usage_id", "nomenclatural_code", "taxonworks_otu_id")}
+                "accepted_name_usage_id", "nomenclatural_code", "taxonworks_otu_id", "confidential")}
             init["name_element"] = t.name_element or taxa_svc.element_from_name(
                 t.scientific_name or "", t.taxon_rank or "")
             synonyms = [taxa_svc.render_full_name_of(x) for x in s.query(Taxon).filter(
                 Taxon.accepted_name_usage_id == taxon_id).order_by(Taxon.scientific_name)]
             usage = taxa_svc.taxon_usage(s, taxon_id)
+            synonym_ids = [i for (i,) in s.query(Taxon.id).filter(Taxon.accepted_name_usage_id == taxon_id)]
+            covered = taxa_svc.specimens_under(s, taxon_id)
+            own_name = t.scientific_name if t.confidential else None
+        # The names withheld through another one than this.
+        hidden = {i: n for i, n in taxa_svc.confidential_taxa(s).items() if n != own_name}
 
         def label_of(tid: int | None) -> str:
             row = s.get(Taxon, tid) if tid else None
@@ -136,6 +143,10 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
                     fields["otu"] = text_field("OTU id", value=str(otu0) if otu0 else "")
                 show_otu()
             tw_only(tw_box)
+            with ui.element("div").classes("w-full"):
+                fields["conf"] = ui.checkbox("Confidential", value=bool(init.get("confidential"))) \
+                    .props("dense")
+                conf_note = ui.html().classes("text-sm").style(_SOFT)
         with ui.row().classes("w-full items-center gap-2 mt-1 no-wrap"):
             if taxon_id:
                 delete_btn = ui.button("Delete", icon="delete_outline", on_click=lambda: ask_delete()) \
@@ -164,6 +175,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
                 "accepted_name_usage_id": fields["accepted"]["taxon_id"] if status.value == "synonym" else None,
                 "nomenclatural_code": code,
                 "_parent_rank": parent_rank, "_otu": otu,
+                "confidential": bool(fields["conf"].value),
                 "taxonworks_otu_id": int(otu) if otu.isascii() and otu.isdigit() else None}
 
     def blockers(v: dict) -> list[dict]:
@@ -190,6 +202,22 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
 
     shown: dict = {"code": None}
 
+    def show_confidential(v: dict) -> None:
+        """What the flag does, or that another name already withholds this one."""
+        related = (v["parent_name_usage_id"], v["accepted_name_usage_id"], *synonym_ids)
+        through = next((hidden[i] for i in related if i in hidden), None)
+        fields["conf"].set_visibility(not through or fields["conf"].value)
+        if through:
+            conf_note.set_content(f"Confidential through {taxa_svc.scientific_name_html(through)}")
+        elif fields["conf"].value:
+            n = f"{covered} specimen{'s' * (covered != 1)} now" if taxon_id else "specimens"
+            conf_note.set_content(
+                f"Withheld from export with everything below it and all its synonyms: {n}, and all to come."
+                + (" What is already on TaxonWorks stays there; the comparison lists it."
+                   if covered and tw_svc.is_configured() else ""))
+        else:
+            conf_note.set_content("")
+
     def check() -> None:
         v = values()
         code, rank = v["nomenclatural_code"], v["taxon_rank"]
@@ -213,12 +241,13 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
             status.set_options({"valid": f"{word.capitalize()} name", "synonym": "Synonym of …"})
             fields["accepted"]["set_label"](_ACCEPTED.format(word))
         accepted_box.set_visibility(status.value == "synonym")
+        show_confidential(v)
         found = blockers(v)
         missing.set_text(summary(found, [])[1])
         save_btn.classes(**{"add" if found else "remove": "btn-required"})
         outlines([b["field"] for b in found], [])
 
-    for field in ("name", "author", "rank", "otu"):
+    for field in ("name", "author", "rank", "otu", "conf"):
         fields[field].on_value_change(check)
     status.on_value_change(check)
     check()

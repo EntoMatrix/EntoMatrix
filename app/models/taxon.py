@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Optional, List
-from sqlalchemy import Integer, String, ForeignKey
+from sqlalchemy import CheckConstraint, Integer, String, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .base import Base, TimestampMixin
 
@@ -23,6 +23,7 @@ class Taxon(Base, TimestampMixin):
     """
 
     __tablename__ = "taxon"
+    __table_args__ = (CheckConstraint("confidential IN (0, 1)", name="ck_taxon_confidential"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
@@ -87,6 +88,10 @@ class Taxon(Base, TimestampMixin):
     # sequence). Used ONLY by the checklist UI for family-and-above ranks; NULL ⇒
     # fall back to alphabetical. Never exported (not a DwC term, #40).
     sort_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    # Local-only privacy flag (migration 0082), never pushed. Covers everything below this name
+    # and all synonyms; what that is, is computed (`taxa.confidential_taxa`), never copied.
+    confidential: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     parent: Mapped[Optional[Taxon]] = relationship(
         "Taxon", foreign_keys="Taxon.parent_name_usage_id",

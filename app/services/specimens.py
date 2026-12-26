@@ -26,7 +26,7 @@ from app.services.print_queue import (
     enqueue_determination,
     enqueue_identifier,
 )
-from app.services.taxa import format_scientific_name
+from app.services.taxa import confidential_taxa, format_scientific_name
 from app.services.label_text import format_place
 
 
@@ -61,6 +61,7 @@ class RecentRow:
     # `recent_specimens` always supplies both.
     recorded_by_state: str = ""
     determination_reasons: tuple = ()
+    confidential_taxon: str = ""        # the flagged taxon it belongs to
 
 
 def _require_catalog_number_in_own_collection(
@@ -553,11 +554,12 @@ def recent_specimens(session: Session, limit: int = 200) -> list[RecentRow]:
         .all()
     )
     out = []
+    hidden = confidential_taxa(session)
     for co, td, ce, t in rows:
         # Single source of truth (#170), same discipline as explore.py's query_specimens
         # — `determination=td` reuses the current determination this query already
         # outer-joined, so `export_decision` never lazily re-derives it per row.
-        decision = dwc_export.export_decision(co, event=ce, determination=td)
+        decision = dwc_export.export_decision(co, event=ce, determination=td, confidential_taxa=hidden)
         out.append(RecentRow(
             collection_object_id=co.id,
             catalog_number=co.catalog_number,
@@ -579,6 +581,7 @@ def recent_specimens(session: Session, limit: int = 200) -> list[RecentRow]:
             identified_by=td.identified_by_person.full_name if (td and td.identified_by_person) else None,
             date_identified=(td.date_identified if td else None),
             identification_qualifier=(td.identification_qualifier if td else None),
+            confidential_taxon=decision.confidential_taxon,
             recorded_by_state=decision.recorded_by_state,
             determination_reasons=decision.determination_reasons,
         ))

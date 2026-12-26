@@ -21,7 +21,6 @@ silently skipped (project rule).
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
@@ -29,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
 from app.models.base import _utcnow
 from app.services.repositories import display_label
-from app.services.taxa import format_scientific_name, expand_taxon_scope
+from app.services.taxa import taxon_links, confidential_taxa, expand_taxon_scope, format_scientific_name
 
 
 # ── data shapes ─────────────────────────────────────────────────────────────
@@ -41,7 +40,7 @@ class SpecimenMatch:
     catalog: str | None     # None — a foreign-collection specimen without a number
     taxon_label: str
     disposition: str        # current disposition name, or "" if none
-    confidential: str = ""  # which flag withholds it: "specimen", "event", both, or ""
+    confidential: str = ""  # which flags withhold it: "specimen", "event", "taxon", or ""
 
 
 @dataclass(frozen=True)
@@ -83,18 +82,7 @@ def descendant_taxon_ids(session: Session, taxon_id: int) -> set[int]:
     Explore's descendant expansion (`taxa.expand_taxon_scope`), computed from the
     parent links plus `accepted_name_usage_id`.
     """
-    children: dict[int, list[int]] = defaultdict(list)
-    accepted_of: dict[int, int] = {}
-    syn_map: dict[int, list[int]] = defaultdict(list)
-    for tid, pid, aid in session.query(
-        Taxon.id, Taxon.parent_name_usage_id, Taxon.accepted_name_usage_id
-    ).all():
-        if pid is not None:
-            children[pid].append(tid)
-        if aid is not None:
-            accepted_of[tid] = aid
-            syn_map[aid].append(tid)
-    return expand_taxon_scope(taxon_id, children, accepted_of, syn_map)
+    return expand_taxon_scope(taxon_id, *taxon_links(session))
 
 
 def _current_taxon_label(co: CollectionObject, idx: dict[int, Taxon]) -> str:
@@ -105,15 +93,17 @@ def _current_taxon_label(co: CollectionObject, idx: dict[int, Taxon]) -> str:
     return "— undetermined —"
 
 
-def _to_match(co: CollectionObject, idx: dict[int, Taxon]) -> SpecimenMatch:
+def _to_match(co: CollectionObject, idx: dict[int, Taxon], hidden: dict[int, str]) -> SpecimenMatch:
+    current = next((d.taxon_id for d in co.determinations if d.is_current), None)
     return SpecimenMatch(
         co_id=co.id,
         catalog=co.catalog_number,
         taxon_label=_current_taxon_label(co, idx),
         disposition=(co.disposition.name if co.disposition else ""),
         confidential=", ".join(
-            label for label, record in (("specimen", co), ("event", co.collecting_event))
-            if record is not None and record.confidential),
+            [label for label, record in (("specimen", co), ("event", co.collecting_event))
+            if record is not None and record.confidential]
+            + ["taxon"] * (current in hidden)),
     )
 
 
@@ -140,7 +130,8 @@ def fetch_by_taxon(
         .filter(TaxonDetermination.taxon_id.in_(ids))
         .order_by(CollectionObject.catalog_number)
     )
-    return [_to_match(co, idx) for co in q.all()]
+    hidden = confidential_taxa(session)
+    return [_to_match(co, idx, hidden) for co in q.all()]
 
 
 def split_catalog_numbers(session: Session, text: str,
@@ -186,7 +177,8 @@ def fetch_by_ids(
         .order_by(CollectionObject.catalog_number)
         .all()
     )
-    return [_to_match(co, idx) for co in cos]
+    hidden = confidential_taxa(session)
+    return [_to_match(co, idx, hidden) for co in cos]
 
 
 def match_catalog_numbers(
@@ -201,6 +193,7 @@ def match_catalog_numbers(
     """
     idx = _taxon_index(session)
     result = MatchResult()
+    hidden = confidential_taxa(session)
     for cat in numbers:
         rows = (
             session.query(CollectionObject)
@@ -213,7 +206,7 @@ def match_catalog_numbers(
             continue
         here = next((co for co in rows if co.repository_id == repository_id), None)
         if here is not None:
-            result.matched.append(_to_match(here, idx))
+            result.matched.append(_to_match(here, idx, hidden))
         else:
             other = rows[0]
             result.foreign.append(

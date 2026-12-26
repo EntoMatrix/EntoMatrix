@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.services import dwc_export, repositories
 from app.services.taxa import (
+    confidential_taxa,
     format_scientific_name, parse_scientific_name, TAXON_RANKS,
     expand_taxon_scope, synonym_group_ids,
 )
@@ -246,6 +247,7 @@ class SpecimenRow:
     # tooltip. See CLAUDE.md "Confidential / privacy flag".
     confidential: bool = False
     event_confidential: bool = False
+    confidential_taxon: str = ""        # …or the flagged taxon it belongs to
     # The other two grounds `export_decision` withholds a specimen on (#170), broken out
     # onto the row the same way `confidential` is — see `record_summary.consent_badge_html`
     # / `identification_doubt_badge_html`, the two badges these feed.
@@ -587,6 +589,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
 
     rows: list[SpecimenRow] = []
     seen: set[int] = set()
+    hidden = confidential_taxa(session)
     for co, td, ev in q.all():
         # A specimen should have one current determination, but is_current
         # uniqueness isn't DB-enforced — guard against a stray second current row
@@ -620,7 +623,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
         # query already outer-joined — without it, `export_decision` re-derived it via
         # a lazy load of `co.determinations` on every single row (confirmed N+1: 20
         # specimens cost 21 extra queries).
-        decision = dwc_export.export_decision(co, event=ev, determination=td)
+        decision = dwc_export.export_decision(co, event=ev, determination=td, confidential_taxa=hidden)
         rows.append(SpecimenRow(
             co_id=co.id,
             catalog=co.catalog_number,
@@ -634,6 +637,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             hosts=hosts,
             confidential=bool(co.confidential),
             event_confidential=bool(ev.confidential) if ev else False,
+            confidential_taxon=decision.confidential_taxon,
             recorded_by_state=decision.recorded_by_state,
             determination_reasons=decision.determination_reasons,
             needs_attention=(t is None or rank not in ("species", "subspecies", "variety", "form")),

@@ -95,7 +95,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0081). Rules that apply everywhere:
+Schema is in production use (migrations through 0082). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -146,7 +146,8 @@ Schema is in production use (migrations through 0081). Rules that apply everywhe
   incoming loan needs a collection and holds only its specimens (triggers).
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
-- **Privacy:** `confidential` on person / specimen / event means **drop the record, never
+- **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
+  synonyms, computed by `taxa.confidential_taxa`) means **drop the record, never
   obscure it**; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
 
 ## Specimen workflows → `docs/workflows.md`

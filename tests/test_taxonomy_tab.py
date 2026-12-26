@@ -241,3 +241,18 @@ def test_a_name_without_a_parent_can_be_repaired(world):
     page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Animalia']}')")
     expect(page.locator(".taxon-window")).to_be_visible()
     expect(page.locator(".taxon-window")).not_to_contain_text("is needed")
+
+
+def test_a_confidential_taxon_covers_what_is_below_it(world):
+    page, engine, ids = world
+    window = page.locator(".taxon-window")
+    page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Curculio']}')")
+    window.get_by_role("checkbox", name="Confidential").click()
+    expect(window).to_contain_text("all its synonyms: 2 specimens now, and all to come")
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    with Session(engine) as s:
+        assert s.get(Taxon, ids["Curculio"]).confidential == 1
+    page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Curculio armadillo']}')")
+    expect(window).to_contain_text("Confidential through Curculio")
+    expect(window.get_by_role("checkbox", name="Confidential")).to_be_hidden()

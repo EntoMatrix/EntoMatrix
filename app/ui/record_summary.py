@@ -48,8 +48,12 @@ _CONSENT_GREEN = "#15803d"
 _PERSON_RED = "#dc2626"
 
 
-def confidential_reason(*, own: bool, from_event: bool) -> str:
+def confidential_reason(*, own: bool, from_event: bool, taxon: str = "") -> str:
     """Why this record will be withheld — the tooltip behind the padlock."""
+    if taxon:
+        more = confidential_reason(own=own, from_event=from_event)
+        return (f"Withheld from export: the taxon {taxon} is confidential, with everything below it "
+                "and its synonyms." + (" " + more if more else ""))
     if own and from_event:
         return ("Withheld from export: this specimen is flagged confidential, and its "
                 "collecting event is too (a confidential event withholds all of its specimens).")
@@ -61,11 +65,11 @@ def confidential_reason(*, own: bool, from_event: bool) -> str:
     return ""
 
 
-def lock_html(*, own: bool = False, from_event: bool = False) -> str:
+def lock_html(*, own: bool = False, from_event: bool = False, taxon: str = "") -> str:
     """The closed amber padlock — or nothing at all when the record is public."""
-    if not (own or from_event):
+    if not (own or from_event or taxon):
         return ""
-    tip = _html.escape(confidential_reason(own=own, from_event=from_event))
+    tip = _html.escape(confidential_reason(own=own, from_event=from_event, taxon=taxon))
     # A <span>, never an <i>: `i` means EMPHASIS, so every "italicise names in this row" rule
     # reaches it and skews the padlock glyph. An icon is not text and is never italic.
     return (f'<span class="material-icons rs-lock" style="color:{_LOCK_AMBER}" '
@@ -214,6 +218,7 @@ def specimen_html(
     date_identified: str | None = None,
     confidential: bool = False,
     event_confidential: bool = False,
+    confidential_taxon: str = "",
     recorded_by_state: str = "",
     determination_reasons: tuple[str, ...] = (),
     undetermined_note: str = "— no identification —",
@@ -252,7 +257,7 @@ def specimen_html(
         f'{_catalog_html(catalog)}'
         f'{ident}{_bits(sex, count)}{_det_html(identified_by, date_identified)}'
         f'<span class="rs-spacer"></span>'
-        f'{lock_html(own=confidential, from_event=event_confidential)}'
+        f'{lock_html(own=confidential, from_event=event_confidential, taxon=confidential_taxon)}'
         f'{consent_badge_html(recorded_by_state)}'
         f'{identification_doubt_badge_html(determination_reasons)}'
         '</div>'
@@ -358,6 +363,7 @@ def explore_row_html(r) -> str:
         date_identified=r.date_identified,
         confidential=r.confidential,
         event_confidential=r.event_confidential,
+                confidential_taxon=r.confidential_taxon,
         recorded_by_state=r.recorded_by_state,
         determination_reasons=r.determination_reasons,
     )

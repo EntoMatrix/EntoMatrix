@@ -137,6 +137,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
             "qualifier": cur.identification_qualifier if cur else None,
             "confidential": bool(co.confidential),
             "event_confidential": bool(ev.confidential) if ev else False,
+            "confidential_taxon": decision.confidential_taxon,
             "recorded_by_state": decision.recorded_by_state,
             "determination_reasons": decision.determination_reasons,
         }
@@ -265,6 +266,7 @@ def _co_summary(session, co) -> dict:
         "date_identified": cur.date_identified if cur else None,
         "confidential": bool(co.confidential),
         "event_confidential": bool(co.collecting_event.confidential) if co.collecting_event else False,
+        "confidential_taxon": decision.confidential_taxon,
         "recorded_by_state": decision.recorded_by_state,
         "determination_reasons": decision.determination_reasons,
     }
@@ -363,6 +365,7 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
                             date_identified=sp["date_identified"],
                             confidential=sp["confidential"],
                             event_confidential=sp["event_confidential"],
+                confidential_taxon=sp["confidential_taxon"],
                             recorded_by_state=sp["recorded_by_state"],
                             determination_reasons=sp["determination_reasons"],
                         )).classes("ex-spec-row w-full")
@@ -424,7 +427,8 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                 det = mark("identifiedBy",
                            rs._det_html(ident["identified_by"], ident["date_identified"]))
                 cat = mark("catalogNumber", _html.escape(id_svc.catalog_label(ident["catalog"])))
-                lock = rs.lock_html(own=ident["confidential"], from_event=ident["event_confidential"])
+                lock = rs.lock_html(own=ident["confidential"], from_event=ident["event_confidential"],
+                                    taxon=ident["confidential_taxon"])
                 consent = rs.consent_badge_html(ident["recorded_by_state"])
                 doubt = rs.identification_doubt_badge_html(ident["determination_reasons"])
                 ui.html(f'<span class="rs-cat">{cat}</span>'
@@ -583,6 +587,7 @@ def _specimen_popup(sp: dict, place: str, ev: dict) -> str:
         event_date=ev["date"], recorded_by=ev["recorded_by"],
         identified_by=sp["identified_by"], date_identified=sp["date_identified"],
         confidential=sp["confidential"], event_confidential=sp["event_confidential"],
+                confidential_taxon=sp["confidential_taxon"],
         recorded_by_state=sp["recorded_by_state"],
         determination_reasons=sp["determination_reasons"])
 

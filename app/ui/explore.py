@@ -713,6 +713,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                         locality="",                    # the event IS the locality here
                         confidential=lot.confidential,
                         event_confidential=lot.event_confidential,
+                confidential_taxon=lot.confidential_taxon,
                         recorded_by_state=lot.recorded_by_state,
                         determination_reasons=lot.determination_reasons,
                     ))

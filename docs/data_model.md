@@ -165,13 +165,14 @@ Some records must be withheld when the dataset is exported to TaxonWorks (e.g. a
 sensitive locality, or a collector who must not be named publicly). A **local-only**
 `confidential` flag (`INTEGER NOT NULL DEFAULT 0`, named `CHECK (… IN (0,1))`; migration
 0043, native `ADD COLUMN` so STRICT/CHECK/FK on the two STRICT tables are preserved) lives
-on **three** tables, with **two different export semantics**:
+on **four** tables, with **two different export semantics**:
 
 | Table | Confidential means (at DwC export — **Phase 3, contract only; not yet wired**) |
 |-------|------------------------------------------------------------------------------|
 | `person` | **Drop the record — never obscure it** (revised 2026-07-25, #149). A confidential person as the event's `recordedBy` withholds the specimen entirely, unconditionally: the flag is set on the rare person who must not be published, so it is obeyed, not weighed, and there is deliberately **no setting** that turns it into "export the record without the name". `identifiedBy` is *never* withheld or blanked — a determiner's name is a scientific attribution, not personal data the collection is asked to protect. **Superseded:** the former placeholder-substitution rule and its `config.confidential_person_label` are **gone** — a placeholder is a claim a downstream aggregator cannot tell from a real collector name, so a withheld name is written as *no value at all*. |
 | `collection_object` | **Drop.** The specimen is omitted from the export entirely. |
 | `collecting_event` | **Drop its specimens.** A confidential event withholds *all* its specimens from the export (you cannot keep the occurrence but blank the locality — that breaks the record). |
+| `taxon` | **Drop the specimens of the taxon** (migration 0082, decided 2026-12-26): everything below the flagged name and all synonyms, the same scope as "this taxon" everywhere else (`taxa.expand_taxon_scope`). Computed by `taxa.confidential_taxa`, never copied to specimens, so a new specimen, a moved species or a new synonym is covered at once. Only the **current** identification counts: a corrected mistake must not hide a specimen for good. Set in the taxon window, which says how many specimens it covers; a name covered by another one says by which. Merging names keeps the flag. |
 
 A person additionally carries `consent_approved` (below). The **undecided middle** — neither
 `confidential` nor `consent_approved`, i.e. nobody has asked them yet — is the *only* privacy
