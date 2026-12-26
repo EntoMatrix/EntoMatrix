@@ -28,7 +28,7 @@ def test_what_is_counted(session):
     old = taxon("Aus dus", "species", genus, valid=cus)
     here = CollectingEvent(decimal_latitude="48.1", decimal_longitude="11.5", created_at=NOW, updated_at=NOW)
     nowhere = CollectingEvent(created_at=NOW, updated_at=NOW)
-    session.add_all([here, nowhere])
+    session.add_all([here, nowhere, CollectingEvent(created_at=NOW, updated_at=NOW)])     # the last: no specimens
     session.flush()
     repo, ids = ensure_repo(session, "Doe"), []
     for i, (t, qualifier, ev) in enumerate((
@@ -46,5 +46,5 @@ def test_what_is_counted(session):
     f = collection_figures(session)
     assert (f.specimens, f.species) == (7, 2)
     assert f.not_to_species == ids[4:]
-    assert f.no_coordinates == [ids[3], ids[6]]
-    assert (f.events - before.events, f.events_with_coordinates - before.events_with_coordinates) == (2, 1)
+    assert (f.no_coordinates, f.no_event, f.events_to_place) == ([ids[3]], [ids[6]], 1)
+    assert (f.events - before.events, f.events_with_coordinates - before.events_with_coordinates) == (3, 1)

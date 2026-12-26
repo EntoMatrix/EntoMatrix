@@ -255,10 +255,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                 ui.icon("cloud_sync", size="22px").style("color:var(--tp-secondary)")
                 ui.label("TaxonWorks").classes("section-label")
             explain(title, "What cannot be exported", *_HELP_CANNOT)
-            with ui.element("div") as wc_box:
+            # Takes the free space of the row before the spacer does, for the whole name.
+            with ui.element("div").style("flex:20 1 11rem; max-width:24rem") as wc_box:
                 with session_factory() as _s:
                     wc_select = ui.select(_repo_options(_s), value=state["repo_id"], with_input=True) \
-                        .props('outlined dense aria-label="collection"').classes("w-44")
+                        .props('outlined dense aria-label="collection"').classes("w-full")
             explain(wc_box, "Collection", _HELP_COLLECTION)
             with ui.element("button").classes("tw-pick").props("type=button") as scope_chip:
                 ui.icon("filter_alt", size="18px").style(_SOFT)

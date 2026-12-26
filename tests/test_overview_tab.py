@@ -15,7 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import PrintQueue, Taxon, TaxonDetermination, TaxonomyCompare
+from app.models import CollectingEvent, CollectionObject, PrintQueue, Taxon, TaxonDetermination, TaxonomyCompare
 from app.ui.overview_tab import _source_html, days_ago, when_text
 from tests.test_taxonomy_tab import REPO, _SERVER as _TAXONOMY_SERVER, _fill
 from tests.server_log import read_log
@@ -52,8 +52,8 @@ compare.fetch = fetch
     ui.button('break', on_click=lambda: broken.update(on=True))
     handle = build_overview_tab(factory, {'x': lambda: told.set_text(str(int(told.text) + 1))},
         on_open_specimen=lambda i: opened.set_text(f'specimen {i}'),
-        on_open_explore=lambda g: opened.set_text(  # the parts Explore's filter chip is made of
-            f"explore {len(g[0]['facets'][0]['key'])}" if g[0]['facets'][0]['tag'] and g[0]['facets'][0]['label'] else '?'))
+        on_open_explore=lambda g, view: opened.set_text(  # the parts Explore's filter chip is made of
+            f"explore {len(g[0]['facets'][0]['key'])} {view}" if g[0]['facets'][0]['tag'] and g[0]['facets'][0]['label'] else '?'))
     ui.timer(0.3, handle['remind'], once=True)""")
 assert "build_overview_tab(factory" in _SERVER
 
@@ -124,7 +124,7 @@ def test_a_new_synonymy_is_shown_reviewed_and_added(world):
     for text in ("subjective synonym of", "Rossi. Mantissa <script>", "same taxon concept", "2 specimens keep the name"):
         expect(w).to_contain_text(text)
     w.get_by_role("button", name="Show 2 specimens").click()
-    expect(page.locator("#opened")).to_have_text("explore 2")
+    expect(page.locator("#opened")).to_have_text("explore 2 specimens")
     w.get_by_role("button", name="Add synonymy").click()
     expect(_tile(page, "synonymy")).to_contain_text("OK")
     expect(page.locator("#told")).to_have_text("1")
@@ -147,8 +147,25 @@ def test_the_figures_of_the_collection(world):
     expect(figs.nth(3)).to_contain_text("0 of 2 specimens, 0 of 1 collecting events")
     assert figs.locator("[data-dwc-term]").evaluate_all("l => l.map(e => [e.textContent, e.dataset.dwcTerm])") == [
         ["Specimens", "MaterialEntity"], ["specimens", "MaterialEntity"], ["collecting events", "Event"]]
-    figs.nth(3).get_by_role("button", name="show 2").click()
-    expect(page.locator("#opened")).to_have_text("explore 2")
+    expect(figs.nth(3).get_by_role("button")).to_have_count(1)
+    figs.nth(3).get_by_role("button", name="show 1 event", exact=True).click()
+    expect(page.locator("#opened")).to_have_text("explore 2 events")
+
+
+def test_specimens_without_an_event_and_events_without_specimens_are_named(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.query(CollectionObject).first().collecting_event_id = None
+        s.add(CollectingEvent(created_at="2026-01-01T00:00:00", updated_at="2026-01-01T00:00:00"))
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    fig = page.locator(".ov-fig").nth(3)
+    expect(fig).to_contain_text("0 of 2 specimens, 0 of 2 collecting events")
+    expect(fig).to_contain_text("1 event without specimens")
+    fig.get_by_role("button", name="show 1 event", exact=True).click()
+    expect(page.locator("#opened")).to_have_text("explore 1 events")
+    fig.get_by_role("button", name="show 1 specimen without an event").click()
+    expect(page.locator("#opened")).to_have_text("explore 1 specimens")
 
 
 def test_specimens_can_stay_as_identified(world):

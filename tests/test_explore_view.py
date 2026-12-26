@@ -1,0 +1,179 @@
+"""Explore opens in the view it was left in."""
+import json
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+NOW = "2026-01-01T00:00:00"
+
+# As in the app: Explore is built while another tab is open.
+_SERVER = """
+import sys
+from pathlib import Path
+from nicegui import app as ng_app, ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app import config
+config._CONFIG_PATH = Path(sys.argv[3])        # never the user's own
+from app.ui import record_summary, specimen_map, theme_tokens
+from app.ui.explore import build_explore_panel
+from app.ui.map_picker import add_map_assets
+factory = sessionmaker(create_engine(sys.argv[2]))
+ng_app.add_static_files('/static', 'app/static')
+
+@ui.page('/')
+def page():
+    config._instance = None                    # as after a restart
+    add_map_assets()
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(record_summary.CSS)
+    ui.add_head_html(specimen_map.HEAD_HTML)
+    with ui.tabs(value='first') as tabs:
+        ui.tab('first')
+        ui.tab('explore')
+    with ui.tab_panels(tabs, value='first').classes('w-full'):
+        with ui.tab_panel('first'):
+            ui.button('events link', on_click=lambda: (handle['open_groups']([], 'events'), tabs.set_value('explore')))
+            ui.button('link', on_click=lambda: (handle['open_groups']([]), tabs.set_value('explore')))
+        with ui.tab_panel('explore'):
+            handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
+                                         on_open_event=lambda i: None)
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    pytest.importorskip("playwright.sync_api")
+    from alembic.command import upgrade
+    from alembic.config import Config
+    from playwright.sync_api import sync_playwright
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
+    from app.services import events
+
+    tmp = tmp_path_factory.mktemp("explore")
+    db_url = f"sqlite:///{tmp / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
+        genus = Taxon(scientific_name="Otiorhynchus", name_element="Otiorhynchus", taxon_rank="genus",
+                      nomenclatural_code="ICZN", created_at=NOW, updated_at=NOW)
+        s.add_all([museum, genus])
+        s.flush()
+        ev = events.create_collecting_event(s, event_date="2024-06-15", locality="Karwendel",
+                                            decimal_latitude=47.44, decimal_longitude=11.26)
+        co = CollectionObject(repository_id=museum.id, individual_count=1, basis_of_record="PreservedSpecimen",
+                              collecting_event_id=ev.id, created_at=NOW, updated_at=NOW)
+        s.add(co)
+        s.flush()
+        s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=genus.id, is_current=1,
+                                 created_at=NOW, updated_at=NOW))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = tmp / "config.json"
+    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(config)], cwd=REPO,
+                            stdout=subprocess.DEVNULL, stderr=(tmp / "log").open("w"))
+    try:
+        for _ in range(300):
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chromium")
+            yield browser, f"http://127.0.0.1:{port}", config
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+@pytest.fixture
+def explore(world):
+    browser, url, config = world
+    pages = []
+
+    def _open(kept=None, by="tab"):
+        if kept is not None:
+            config.write_text(json.dumps({"explore_view": kept}))
+        page = browser.new_page(viewport={"width": 1300, "height": 900})
+        pages.append(page)
+        page.goto(url)
+        page.wait_for_function("window.did_handshake")
+        (page.get_by_role("tab", name="explore") if by == "tab"
+         else page.get_by_role("button", name=by, exact=True)).click()
+        page.get_by_role("button", name="Dashboard").wait_for()
+        return page
+
+    yield _open
+    for page in pages:
+        page.close()
+
+
+def _open_view(page):
+    """The view whose button is filled in."""
+    names = ["Taxa", "Specimens", "Events", "Map", "Dashboard"]
+    on = [n for n in names if "q-btn--flat" not in
+          page.get_by_role("button", name=n, exact=True).get_attribute("class")]
+    assert len(on) == 1, on
+    return on[0]
+
+
+def test_the_view_picked_last_is_open_the_next_time(explore, world):
+    config = world[2]
+    page = explore("taxa")
+    assert _open_view(page) == "Taxa"
+    page.get_by_role("button", name="Specimens", exact=True).click()
+    page.get_by_text("Karwendel").first.wait_for()
+    assert json.loads(config.read_text())["explore_view"] == "specimens"
+    again = explore()
+    assert _open_view(again) == "Specimens"
+    again.get_by_text("Karwendel").first.wait_for()
+
+
+@pytest.mark.parametrize("kept, name, drawn", [
+    ("events", "Events", "text=Karwendel"),
+    ("map", "Map", ".leaflet-interactive"),
+    ("dashboard", "Dashboard", "canvas"),
+])
+def test_each_view_is_drawn_when_explore_starts_with_it(explore, kept, name, drawn):
+    page = explore(kept)
+    assert _open_view(page) == name
+    thing = page.locator(drawn).first
+    thing.wait_for()
+    page.wait_for_timeout(500)
+    box = thing.bounding_box()
+    assert box["width"] > 5 and box["height"] > 5
+    if kept != "events":
+        whole = page.locator(".leaflet-container" if kept == "map" else "canvas").first.bounding_box()
+        assert whole["width"] > 300 and whole["height"] > 150
+
+
+def test_a_link_to_the_specimen_list_is_not_remembered(explore, world):
+    page = explore("map", by="link")
+    assert _open_view(page) == "Specimens"
+    assert json.loads(world[2].read_text())["explore_view"] == "map"
+
+
+def test_a_link_can_open_another_view(explore, world):
+    page = explore("map", by="events link")
+    assert _open_view(page) == "Events"
+    page.get_by_text("Karwendel").first.wait_for()
+    assert json.loads(world[2].read_text())["explore_view"] == "map"
+
+
+def test_an_unknown_view_opens_the_first_one(explore):
+    assert _open_view(explore("drawers")) == "Taxa"

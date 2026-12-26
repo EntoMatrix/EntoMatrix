@@ -19,6 +19,7 @@ from nicegui import ui
 import app.ui.record_summary as rs
 from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.refresh_all import build_refresh_all
+from app.ui.remembered import remember, remembered
 from app.ui.specimen_map import build_specimen_map
 from app.ui.annotation_chips import add_chip_css, chip_html
 
@@ -998,6 +999,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             btn.props(remove="flat") if name == v else btn.props("flat")
 
     def _set_view(v):
+        remember("explore_view", v)      # only what the user picks, not where a link led
         _open_view(v)
         _refresh()
 
@@ -1006,6 +1008,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     events_btn.on_click(lambda: _set_view("events"))
     map_btn.on_click(lambda: _set_view("map"))
     dashboard_btn.on_click(lambda: _set_view("dashboard"))
+    _open_view(remembered("explore_view", _view_btns))
 
     def _export():
         rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
@@ -1029,16 +1032,16 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _render_groups()
         _refresh()
 
-    def _open_groups(groups):
+    def _open_groups(groups, view="specimens"):
         """Replace the current search with an ad-hoc filter built elsewhere in the app
         (e.g. the TaxonWorks sync tab's "examine these in Explore", #149 follow-up) and
-        switch to the flat specimen list — the most useful view for a just-handed-in
-        set someone wants to look through, unlike `_apply_favorite`'s default of
+        switch to the view the link asks for — by default the flat specimen list, the most
+        useful one for a just-handed-in set someone wants to look through, unlike `_apply_favorite`'s default of
         whatever view the favorite was saved under. Sets the view directly (not via
         `_set_view`, which would refresh once against the about-to-be-replaced old
         groups) and lets `_load_search`'s own refresh do the one real query.
         """
-        _open_view("specimens")
+        _open_view(view)
         state["id_scope"] = {"current"}      # what the sender counted by
         _load_search(groups)
 
