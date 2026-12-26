@@ -100,7 +100,7 @@ TABS = {
         "collection, or add them to a permit, project or loan.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
-    "Permits & Loans": "Specimens collected or sent under a permit, or belonging to a project: "
+    "Permits/Projects/Loans": "Specimens collected or sent under a permit, or belonging to a project: "
         "what is covered, how full the limits are, and a report. And loans: what is still out, "
         "and what others lent to you.",
     "TaxonWorks": "Export to TaxonWorks and track divergence between both databases.",

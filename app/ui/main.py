@@ -1016,7 +1016,7 @@ def index(raining: bool = False):
                     ui.tab("batch",    label="Batch tools",           icon="checklist")
                     ui.tab("taxonomy", label="Taxonomy",              icon="account_tree")
                     ui.tab("labels",   label="Labels",                icon="label")
-                    ui.tab("permits",  label="Permits & Loans",       icon="gavel")
+                    ui.tab("permits",  label="Permits/Projects/Loans", icon="gavel")
                     # Only when a TaxonWorks connection is configured (#149): with no token
                     # every action in the tab would fail at the first request, so the tab
                     # itself is the honest place to say "not set up" — by not being there.

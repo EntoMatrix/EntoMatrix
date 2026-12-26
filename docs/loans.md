@@ -1,7 +1,7 @@
 # Loans (#186)
 
 What you lent to others (**outgoing**) and what others lent to you (**incoming**). A third section
-of the tab *Permits & Loans*, beside permits and projects (`docs/permits.md`).
+of the tab *Permits/Projects/Loans*, beside permits and projects (`docs/permits.md`).
 
 | Topic | Where |
 |---|---|

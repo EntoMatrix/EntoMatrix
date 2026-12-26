@@ -1,4 +1,4 @@
-"""The tab Permits & Loans (#180, #186): the list of permits, projects and loans, and one
+"""The tab Permits/Projects/Loans (#180, #186): the list of permits, projects and loans, and one
 permit with its map, conditions, limits and specimens. The rules are in
 ``app/services/permits.py``; the form is ``permit_form``. A loan has its own page and form:
 ``loan_page``, ``loan_form``. Docs: docs/permits.md, docs/loans.md.
@@ -27,7 +27,7 @@ from app.ui.permit_field import kind_html, status_html
 from app.ui.permit_form import build_permit_form, confirm_project, kind_choice
 from app.ui.specimen_map import build_specimen_map
 
-SCOPE = "Permits & Loans"           # its name in the unsaved-changes banner
+SCOPE = "Permits/Projects/Loans"           # its name in the unsaved-changes banner
 _PAGE = 50                             # specimen rows shown at once
 
 CSS = """<style>
@@ -188,7 +188,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
     with ui.element("div").classes("pm-wrap w-full"):
         with ui.card().classes("w-full gap-1 shadow-sm"):
             with ui.row().classes("w-full items-center no-wrap"):
-                ui.label("Permits & Loans").classes("section-label")
+                ui.label("Permits/Projects/Loans").classes("section-label")
                 ui.space()
                 boxed_button("New", "add", lambda: _go(None, new=True))
             list_box = ui.element("div").classes("w-full")
