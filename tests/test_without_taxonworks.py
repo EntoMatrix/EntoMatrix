@@ -65,6 +65,7 @@ from app.ui.digitize_tab import build_digitize_tab
 from app.ui.explore import build_explore_panel
 from app.ui.import_assign import build_import_assign_tab
 from app.ui.labels_tab import build_labels_tab
+from app.ui.overview_tab import build_overview_tab
 from app.ui.permits_tab import build_permits_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.settings_page import build_settings_page
@@ -118,6 +119,8 @@ async def page(tab: str, step: int = 0):
         build_labels_tab(factory, refreshers={}, records_handle={}, main_tabs=tabs)
     elif tab == 'permits':
         build_permits_tab(factory, {}, on_open_specimen=nothing, on_digitize_loan=nothing)['on_shown']()
+    elif tab == 'overview':
+        build_overview_tab(factory, {}, on_open_specimen=nothing, on_open_explore=nothing)
     client = ui.context.client
     result = ui.label().props('id=mentions')
     ui.button('look', on_click=lambda: result.set_text('found ' + repr(_mentions(client))))
@@ -209,7 +212,7 @@ def _steps(page, tab):
 
 
 @pytest.mark.parametrize("tab", ["digitize", "records", "explore", "import", "bulk", "batch", "taxonomy",
-                                 "vocab", "labels", "permits"])
+                                 "vocab", "labels", "permits", "overview"])
 def test_no_mention_and_no_request(world, tab):
     from playwright.sync_api import expect
     browser, url, log = world

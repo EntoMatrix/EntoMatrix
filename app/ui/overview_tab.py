@@ -1,0 +1,502 @@
+"""Overview: the page the app opens on, with the taxonomic health checks (#185).
+
+One tile per check with "OK" or the number of open points; the list below shows the tile that
+was clicked. It shows what is stored and asks TaxonWorks only on the button, so it works offline.
+See docs/design.md "Overview".
+"""
+from __future__ import annotations
+
+import html
+import re
+from datetime import datetime
+from typing import Callable
+
+from nicegui import ui
+
+import app.services.explore as explore
+import app.services.taxa as taxa_svc
+import app.services.taxonworks as tw
+import app.services.tw_sync as tw_sync
+import app.services.tw_taxonomy_compare as compare
+import app.ui.record_summary as rs
+from app.models import CollectionObject, Taxon, TaxonDetermination
+from app.ui import dialog_keys
+from app.ui.form_section import boxed_button, form_section
+from app.ui.refresh_all import build_refresh_all
+from app.ui.taxon_editor import _word, open_taxon_window
+
+REMIND_AFTER_DAYS = 30
+_SHOWN = 25             # groups or rows at once; the tile gives the whole number
+_SOFT = "color:var(--tp-base-soft)"
+_LATER = "tp-taxonomy-reminder"
+
+CSS = """<style>
+.hc-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; width:100%; }
+.hc-tile { border:1px solid var(--tp-base-border); border-radius:8px; padding:12px 14px; min-width:0;
+    background:var(--tp-base-background); cursor:pointer; text-align:left; font:inherit; color:inherit; }
+.hc-tile:hover, .hc-tile:focus-visible { border-color:var(--tp-secondary); outline:none; }
+.hc-tile.on { border-color:var(--tp-secondary); box-shadow:0 0 0 1px var(--tp-secondary); }
+.hc-n { font-size:1.7rem; line-height:1.2; font-weight:600; }
+.hc-t { font-size:.875rem; font-weight:600; } .hc-d { font-size:.8rem; color:var(--tp-base-soft); }
+.hc-ok { color:rgb(5,150,105); } .dark .hc-ok { color:rgb(52,211,153); }
+.hc-todo { color:var(--tp-warning); } .hc-none { color:var(--tp-base-soft); }
+.hc-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; align-items:center;
+    width:100%; border-top:1px solid var(--tp-base-muted); padding:10px 0; }
+.hc-rows { grid-column:1/-1; }
+.hc-rows .ex-spec-row { cursor:pointer; border-radius:4px; padding:2px 4px; }
+.hc-rows .ex-spec-row:hover { background:var(--tp-base-background); }
+.hc-pair { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 14px; align-items:baseline; }
+.hc-l { font-size:.8rem; color:var(--tp-base-soft); } .hc-l.v { color:var(--tp-secondary); font-weight:700; }
+.hc-rel { font-size:.85rem; color:var(--tp-base-soft); }
+.hc-step { display:flex; gap:8px; align-items:flex-start; font-size:.875rem; }
+.hc-warn { display:flex; gap:8px; align-items:flex-start; border:1px solid var(--tp-warning);
+    color:var(--tp-warning); border-radius:8px; padding:8px 12px; font-size:.875rem; }
+</style>"""
+
+_ISSUES = {"PARENT_NAME_USAGE_ID_INVALID": "its parent does not exist",
+           "ACCEPTED_NAME_USAGE_ID_INVALID": "its valid name does not exist",
+           "CHAINED_SYNONYM": "its valid name is itself a synonym"}
+
+
+# ── data ──────────────────────────────────────────────────────────────────────
+
+def specimens_under_invalid_names(session) -> list[tuple[int, list[int]]]:
+    """(taxon, its specimens) for every synonym that is a current identification."""
+    groups: dict[int, list[int]] = {}
+    for tid, co in session.query(TaxonDetermination.taxon_id, CollectionObject.id).join(
+            CollectionObject, CollectionObject.id == TaxonDetermination.collection_object_id).join(
+            Taxon, Taxon.id == TaxonDetermination.taxon_id).filter(
+            TaxonDetermination.is_current == 1, Taxon.accepted_name_usage_id.isnot(None)).order_by(
+            Taxon.scientific_name, CollectionObject.catalog_number, CollectionObject.id):
+        groups.setdefault(tid, []).append(co)
+    return list(groups.items())
+
+
+def days_ago(stamp: str, now: datetime | None = None) -> int:
+    return ((now or datetime.now()).date() - datetime.fromisoformat(stamp).date()).days
+
+
+def when_text(days: int) -> str:
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def last_here(session):
+    """The last comparison, if it was with the server set up now."""
+    last = compare.last_compared(session)
+    return last if last and last.host == tw.configured_host() else None
+
+
+# ── small parts ───────────────────────────────────────────────────────────────
+
+def _brief_html(brief: dict) -> str:
+    return taxa_svc.render_full_name(brief["name"], authorship=brief["authorship"], taxon_rank=brief["rank"])
+
+
+def _source_html(text: str) -> str:
+    """A reference as TaxonWorks writes it; of its markup only italics is let through."""
+    return re.sub(r"&lt;(/?)(?:i|em)&gt;", r"<\1i>", html.escape(html.unescape(text)))
+
+
+def _pair(rows: list[tuple[str, str, bool]]) -> str:
+    return '<div class="hc-pair">' + "".join(
+        f'<span class="hc-l{" v" if strong else ""}">{html.escape(label)}</span><span>{value}</span>'
+        for label, value, strong in rows) + "</div>"
+
+
+def _words(code: str) -> tuple[str, str]:
+    """(label of the name in use, label of the other one)"""
+    good = _word(code)
+    return good, "invalid" if good == "valid" else "synonym"
+
+
+def _step(icon: str, text: str) -> None:
+    with ui.element("div").classes("hc-step"):
+        ui.icon(icon, size="18px").style("color:var(--tp-secondary); margin-top:1px")
+        ui.html(text)
+
+
+# ── the tab ───────────────────────────────────────────────────────────────────
+
+def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: Callable[[int], None],
+                       on_open_explore: Callable[[list], None],
+                       is_visible: Callable[[], bool] = lambda: True) -> dict:
+    """Returns ``{"on_shown", "remind"}``."""
+    ui.add_head_html(CSS)
+    use_tw = tw.is_configured()
+    state: dict = {"tile": None, "busy": False, "stale": True}
+    refresh_all = build_refresh_all(refreshers)
+
+    with ui.card().classes("w-full shadow-sm gap-3"):
+        with ui.row().classes("items-center w-full gap-3"):
+            ui.icon("health_and_safety", size="22px").style("color:var(--tp-secondary)")
+            ui.label("Taxonomic health checks").classes("section-label")
+            ui.space()
+            when = ui.label().classes("text-sm").style(_SOFT)
+            if use_tw:
+                button = ui.button("Compare with TaxonWorks", icon="cloud_sync",
+                                   on_click=lambda: run_compare()) \
+                    .props("no-caps unelevated").classes("btn-save")
+        tiles = ui.element("div").classes("hc-tiles")
+        listing = ui.column().classes("w-full gap-0")
+
+    def load() -> dict:
+        with session_factory() as s:
+            last = last_here(s) if use_tw else None
+            found = compare.open_findings(s) if last else []
+            data = {
+                "invalid": specimens_under_invalid_names(s),
+                "issues": taxa_svc.verify_taxon_consistency(s),
+                "last": (last.compared_at, last.name_count) if last else None,
+                "synonymy": [f for f in found if f.kind == "synonymy"],
+                "classification": [f for f in found if f.kind == "classification"],
+                "unknown": [f for f in found if f.kind == "unknown"],
+                "kept": compare.open_findings(s, kept=True) if last else []}
+        return data
+
+    def render() -> None:
+        state["stale"] = False
+        d = state["data"] = load()
+        if use_tw:
+            if d["last"]:
+                stamp, count = d["last"]
+                when.set_text(f"last compared {when_text(days_ago(stamp))}")
+                when.tooltip(f"{stamp[:16].replace('T', ' ')}: {count - len(d['unknown'])} of {count} "
+                             "names are in TaxonWorks")
+            else:
+                when.set_text("not compared yet")
+        n_spec = sum(len(ids) for _, ids in d["invalid"])
+        checks = [("invalid", "Identifications", n_spec,
+                   f"specimen{'s' * (n_spec != 1)} under an invalid name", "all under valid names")]
+        if use_tw:
+            checks += [("synonymy", "Synonymy", len(d["synonymy"]), "different in TaxonWorks", "as in TaxonWorks"),
+                       ("classification", "Classification", len(d["classification"]),
+                        "other parent in TaxonWorks", "as in TaxonWorks")]
+        checks.append(("issues", "Consistency", len(d["issues"]),
+                       "broken links between names", "no broken links between names"))
+        unasked = {"synonymy", "classification"} if not d["last"] else set()
+        if state["tile"] is None:
+            state["tile"] = next((k for k, _, n, *_ in checks if n and k not in unasked), None)
+        tiles.clear()
+        with tiles:
+            for key, title, n, todo, fine in checks:
+                kind = "none" if key in unasked else "todo" if n else "ok"
+                with ui.element("button").classes(
+                        "hc-tile" + (" on" if state["tile"] == key else "")) \
+                        .props(f'type=button data-check="{key}"') \
+                        .on("click", lambda _e, k=key: choose(k)):
+                    with ui.row().classes("items-center gap-2 no-wrap"):
+                        ui.icon({"none": "remove_circle_outline", "todo": "error_outline",
+                                 "ok": "check_circle"}[kind], size="26px").classes(f"hc-{kind}")
+                        ui.label({"none": "–", "todo": str(n), "ok": "OK"}[kind]).classes(f"hc-n hc-{kind}")
+                    ui.label(title).classes("hc-t")
+                    ui.label({"none": "not compared yet", "todo": todo, "ok": fine}[kind]).classes("hc-d")
+        listing.clear()
+        with listing:
+            {"invalid": list_invalid, "issues": list_issues, "synonymy": list_findings,
+             "classification": list_findings}.get(state["tile"], lambda: None)()
+
+    def choose(key: str) -> None:
+        state["tile"] = None if state["tile"] == key else key
+        if state["tile"] is None:
+            state["tile"] = ""      # closed by the user: do not open another one
+        render()
+
+    def more(n: int) -> None:
+        if n > _SHOWN:
+            ui.label(f"and {n - _SHOWN} more").classes("text-sm pt-2").style(_SOFT)
+
+    # ── lists ─────────────────────────────────────────────────────────────────
+
+    def list_invalid() -> None:
+        groups = state["data"]["invalid"]
+        with session_factory() as s:
+            shown = groups[:_SHOWN]
+            ids = tuple(i for _, co_ids in shown for i in co_ids)
+            rows = {r.co_id: r for r in explore.query_specimens(
+                s, [{"op": "and", "facets": [{"kind": "co_ids", "key": ids}]}])} if ids else {}
+            for tid, co_ids in shown:
+                t = s.get(Taxon, tid)
+                valid = s.get(Taxon, t.accepted_name_usage_id)
+                good, bad = _words(t.nomenclatural_code)
+                with ui.element("div").classes("hc-item"):
+                    ui.html(_pair([(bad, taxa_svc.render_full_name_of(t), False),
+                                   (good, taxa_svc.render_full_name_of(valid), True)]))
+                    explore_button(co_ids, t.scientific_name)
+                    with ui.column().classes("hc-rows gap-0"):
+                        for co in co_ids[:_SHOWN]:
+                            if co in rows:
+                                ui.html(rs.explore_row_html(rows[co])).classes("ex-spec-row w-full") \
+                                    .on("click", lambda _e, i=co: on_open_specimen(i))
+                        more(len(co_ids))
+        more(len(groups))
+
+    def explore_button(co_ids: list[int], label: str) -> None:
+        n = len(co_ids)
+        boxed_button(f"Show {n} specimen{'s' * (n != 1)}", "travel_explore", lambda: on_open_explore(
+            [{"op": "and", "facets": [{"kind": "co_ids", "key": tuple(co_ids), "tag": "Overview",
+                                          "label": label}]}]))
+
+    def list_issues() -> None:
+        issues = state["data"]["issues"]
+        with session_factory() as s:
+            for it in issues[:_SHOWN]:
+                t = s.get(Taxon, it["taxon_id"])
+                with ui.element("div").classes("hc-item"):
+                    ui.html(taxa_svc.render_full_name_of(t) + f' <span class="hc-rel">'
+                            f'{html.escape(_ISSUES.get(it["issue"], it["detail"]))}</span>')
+                    boxed_button("Edit", "edit", lambda _e, i=t.id: open_taxon_window(
+                        session_factory, taxon_id=i, on_saved=lambda _i: refresh_all()))
+        more(len(issues))
+
+    def finding_html(s, f) -> str:
+        t = s.get(Taxon, f.taxon_id)
+        ours = taxa_svc.render_full_name_of(t)
+        if f.kind == "classification":
+            parent = s.get(Taxon, t.parent_name_usage_id)
+            return ours + _pair([(f"{parent.taxon_rank} here", taxa_svc.render_full_name_of(parent), False),
+                                 ("TaxonWorks", _brief_html(f.payload["parent"]), True)])
+        good, bad = _words(t.nomenclatural_code)
+        if f.payload["valid"] is None:
+            old = s.get(Taxon, t.accepted_name_usage_id)
+            return _pair([(f"{good} again", ours, True),
+                          ("here", "synonym of " + taxa_svc.render_full_name_of(old), False)])
+        rel = f' <span class="hc-rel">{html.escape(f.payload["relation"])}</span>'
+        return _pair([(bad, ours + rel, False), (good, _brief_html(f.payload["valid"]), True)])
+
+    def list_findings() -> None:
+        d = state["data"]
+        found = d[state["tile"]]
+        kept = [f for f in d["kept"] if f.kind == state["tile"]]
+        with session_factory() as s:
+            for f in found[:_SHOWN]:
+                finding_item(s, f)
+            more(len(found))
+            if kept:
+                with ui.expansion(f"{len(kept)} kept as you have it").props("dense").classes("w-full text-sm"):
+                    for f in kept:
+                        finding_item(s, f)
+            unknown = d["unknown"] if state["tile"] == "synonymy" else []
+            for sig, text in (("missing", "not in TaxonWorks, so not compared"),
+                              ("ambiguous", "several times in TaxonWorks, so not compared"),
+                              ("no_valid_name", "invalid in TaxonWorks, without a valid name")):
+                rows = [f for f in unknown if f.signature == sig]
+                if rows:
+                    with ui.expansion(f"{len(rows)} name{'s' * (len(rows) != 1)} {text}") \
+                            .props("dense").classes("w-full text-sm"):
+                        ui.html(", ".join(taxa_svc.render_full_name_of(s.get(Taxon, f.taxon_id))
+                                          for f in rows))
+
+    def finding_item(s, f) -> None:
+        with ui.element("div").classes("hc-item"):
+            ui.html(finding_html(s, f))
+            boxed_button("Review", "rate_review", lambda _e, x=f: review(x))
+
+    # ── one finding ───────────────────────────────────────────────────────────
+
+    def review(f) -> None:
+        with session_factory() as s:
+            t = s.get(Taxon, f.taxon_id)
+            if t is None:
+                render()
+                return
+            ours, code = taxa_svc.render_full_name_of(t), t.nomenclatural_code
+            short = taxa_svc.render_full_name(t.scientific_name, taxon_rank=t.taxon_rank)
+            good, bad = _words(code)
+            co_ids = [i for (i,) in s.query(CollectionObject.id).join(TaxonDetermination).filter(
+                TaxonDetermination.taxon_id == t.id, TaxonDetermination.is_current == 1)]
+            brief = f.payload.get("valid") or f.payload.get("parent")
+            fetch_first = False
+            steps: list[tuple[str, str]] = []
+            sources = f.payload.get("sources", [])
+            warning = ""
+            if brief:
+                new = taxa_svc.render_full_name(brief["name"], taxon_rank=brief["rank"])
+                try:
+                    known = compare.local_name_for(s, brief)
+                except ValueError as exc:
+                    ui.notify(str(exc), type="warning", multi_line=True)
+                    return
+                fetch_first = known is None
+            n = len(co_ids)
+            keep = ("lock_outline", f"{n} specimen{'s' * (n != 1)} keep{'s' * (n == 1)} the name on "
+                    f"{'its' if n == 1 else 'their'} identification and labels")
+            if f.kind == "classification":
+                title = action = "Update classification"
+                old = s.get(Taxon, t.parent_name_usage_id)
+                pair = _pair([("here", taxa_svc.render_full_name_of(old), False),
+                              ("TaxonWorks", _brief_html(brief), True)])
+                if fetch_first:
+                    steps.append(("add", f"{new} is added to your taxonomy"))
+                steps.append(("account_tree", f"The parent of {short} changes from {old.taxon_rank} "
+                              f"{taxa_svc.render_full_name(old.scientific_name, taxon_rank=old.taxon_rank)} "
+                              f"to {brief['rank']} {new}"))
+            elif brief is None:
+                title, action = f"Make {good} again", f"Make {good}"
+                old = s.get(Taxon, t.accepted_name_usage_id)
+                old_short = taxa_svc.render_full_name(old.scientific_name, taxon_rank=old.taxon_rank)
+                pair = _pair([(good, ours, True),
+                              ("here", "synonym of " + taxa_svc.render_full_name_of(old), False)])
+                steps.append(("link_off", f"{short} is no longer a synonym of {old_short}"))
+                warning = f"Specimens identified as {old_short} may belong to {short}. Look at them again."
+                co_ids = [i for (i,) in s.query(CollectionObject.id).join(TaxonDetermination).filter(
+                    TaxonDetermination.taxon_id == old.id, TaxonDetermination.is_current == 1)]
+            else:
+                title = action = "Add synonymy"
+                pair = _pair([(bad, ours, False), ("", '<span class="hc-rel">'
+                              + html.escape(f.payload["relation"]) + "</span>", False),
+                              (good, _brief_html(brief), True)])
+                if fetch_first:
+                    steps.append(("add", f"{new} is added to your taxonomy, as {good}"))
+                elif known.accepted_name_usage_id is not None:
+                    steps.append(("check", f"{new} becomes {good}"))
+                steps.append(("link", f"{short} becomes {'invalid, as its' if bad == 'invalid' else 'its'} synonym"))
+                if not f.payload.get("same_name"):
+                    warning = ("Check first that both names mean the same taxon (the same taxon "
+                               "concept), in the source and on your specimens.")
+            if n:
+                steps.append(keep)
+
+        with ui.dialog() as dialog, ui.card().classes("w-[580px] max-w-full gap-2 hc-window"):
+            ui.label(title).classes("section-label")
+            with ui.element("div").classes("ce-form"):
+                _, body = form_section("TaxonWorks says", "compare_arrows")
+                with body:
+                    if f.kind == "classification":
+                        ui.html(ours).classes("text-base")
+                    ui.html(pair).classes("text-base")
+                if f.kind == "synonymy" and brief and not f.payload.get("same_name"):
+                    _, body = form_section("Source of the synonymy", "menu_book")
+                    with body:
+                        for text in sources:
+                            ui.html(_source_html(text)).classes("text-sm")
+                        if not sources:
+                            ui.label("TaxonWorks gives no source.").classes("text-sm").style(_SOFT)
+                _, body = form_section("What happens", "checklist")
+                with body:
+                    for icon, text in steps:
+                        _step(icon, text)
+            if warning:
+                with ui.element("div").classes("hc-warn"):
+                    ui.icon("warning_amber", size="20px")
+                    ui.html(warning)
+            with ui.row().classes("w-full items-center gap-2 mt-1"):
+                if co_ids:
+                    explore_button(co_ids, title)
+                ui.space()
+                if f.kept:
+                    ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
+                else:
+                    ui.button("Keep mine", on_click=lambda: keep_mine(f, dialog)).props("flat no-caps")
+                # No Enter: a real either/or question.
+                go = ui.button(action, icon="check", on_click=lambda: follow(f, brief if fetch_first else None,
+                                                                             dialog, go)) \
+                    .props("no-caps unelevated").classes("btn-save")
+        dialog.on_value_change(lambda e: dialog.delete() if not e.value else None)
+        dialog.open()
+
+    def keep_mine(f, dialog) -> None:
+        try:
+            with session_factory() as s, s.begin():
+                compare.keep_mine(s, f.id)
+        except ValueError as exc:
+            ui.notify(str(exc), type="warning")
+        dialog.close()
+        render()
+
+    async def follow(f, fetch: dict | None, dialog, go) -> None:
+        if state["busy"]:
+            return
+        state["busy"] = True
+        go.props("loading")
+        try:
+            target = await compare.fetch_target(fetch) if fetch else None
+            apply = compare.apply_classification if f.kind == "classification" else compare.apply_synonymy
+            with session_factory() as s, s.begin():
+                apply(s, f.id, target)
+        except Exception as exc:
+            go.props(remove="loading")
+            ui.notify(f"Not changed: {exc}", type="negative", multi_line=True)
+            return
+        finally:
+            state["busy"] = False
+        ui.notify("Taxonomy updated.", type="positive")
+        dialog.close()
+        render()
+        refresh_all()
+
+    # ── comparing ─────────────────────────────────────────────────────────────
+
+    async def run_compare() -> None:
+        if state["busy"]:
+            return
+        state["busy"] = True
+        button.props("loading")
+        try:
+            with session_factory() as s:
+                names = compare.names_to_compare(s)
+            if not names:
+                ui.notify("There are no names in use yet.", type="info")
+                return
+            host = tw.configured_host()
+            got = await compare.fetch(names, otu_ids_trusted=tw_sync.otu_instance_state()[2])
+            with session_factory() as s, s.begin():
+                compare.save_result(s, compare.compare(names, got), host=host, name_count=len(names))
+        except Exception as exc:
+            ui.notify(f"Not compared: {exc}", type="negative", multi_line=True, timeout=10000)
+            return
+        finally:
+            state["busy"] = False
+            button.props(remove="loading")
+        state["tile"] = None
+        render()
+        d = state["data"]
+        n = len(d["synonymy"]) + len(d["classification"])
+        ui.notify(f"Compared: {n} difference{'s' * (n != 1)}." if n else "Compared: no differences.",
+                  type="info" if n else "positive")
+
+    async def remind() -> None:
+        """Ask for a new comparison if the last one is older than a month. Once a day at most."""
+        if not use_tw:
+            return
+        with session_factory() as s:
+            last = last_here(s)
+            days = days_ago(last.compared_at) if last else None
+            if (days is not None and days <= REMIND_AFTER_DAYS) or not compare.names_to_compare(s):
+                return
+        today = datetime.now().date().isoformat()
+        if await ui.run_javascript(f"localStorage.getItem('{_LATER}')", timeout=10) == today:
+            return
+        with ui.dialog() as dialog, ui.card().classes("w-[560px] max-w-full gap-3"):
+            with ui.row().classes("items-center gap-3 no-wrap"):
+                ui.icon("cloud_sync", size="22px").style("color:var(--tp-secondary)")
+                ui.label("Compare taxonomy with TaxonWorks?").classes("section-label")
+            ui.label(f"The last comparison was on {last.compared_at[:10]}, {days} days ago. There may be "
+                     "new synonymies or classifications since then." if last else
+                     "Your taxonomy has not been compared with TaxonWorks yet. There may be new "
+                     "synonymies or classifications.").classes("text-sm")
+            ui.label("Nothing in your taxonomy changes without your review.").classes("text-sm").style(_SOFT)
+            with ui.row().classes("w-full items-center gap-2 mt-1"):
+                ui.space()
+                ui.button("Later", on_click=dialog.close).props("flat no-caps")
+                ui.button("Compare now", icon="cloud_sync", on_click=lambda: dialog.submit(True)) \
+                    .props("no-caps unelevated").classes("btn-save " + dialog_keys.ENTER)
+        now = await dialog
+        dialog.delete()
+        if now:
+            await run_compare()
+        else:
+            ui.run_javascript(f"localStorage.setItem('{_LATER}', '{today}')")
+
+    def refresh() -> None:
+        """Another tab has saved something. Drawn when the page is looked at."""
+        state["stale"] = True
+        if is_visible():
+            render()
+
+    def on_shown() -> None:
+        if state["stale"]:
+            render()
+
+    refreshers["overview"] = refresh
+    render()
+    return {"on_shown": on_shown, "remind": remind}

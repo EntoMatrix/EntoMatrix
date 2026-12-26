@@ -22,6 +22,7 @@ from .field_occurrence import FieldOccurrence
 from .import_dataset import ImportDataset, ImportDatasetRecord
 from .annotation import AnnotationTerm, Annotation
 from .loan import Loan, LoanSpecimen, LoanDocument
+from .taxonomy_compare import TaxonomyCompare, TaxonomyFinding
 from .permit import Permit, PermitPerson, PermitTaxon, PermitSpecimen, PermitDocument
 
 __all__ = [
@@ -58,5 +59,6 @@ __all__ = [
     "ImportDatasetRecord",
     "AnnotationTerm", "Annotation",
     "Loan", "LoanSpecimen", "LoanDocument",
+    "TaxonomyCompare", "TaxonomyFinding",
     "Permit", "PermitPerson", "PermitTaxon", "PermitSpecimen", "PermitDocument",
 ]

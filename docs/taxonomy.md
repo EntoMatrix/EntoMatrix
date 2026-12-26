@@ -101,10 +101,36 @@ stripped). A **single** subgenus-insensitive candidate resolves to it (no duplic
 omitted, so it is deliberately not a matching discriminator — the binomial is the stable key.
 
 **Manual audit, not automatic.** `verify_taxon_consistency(session)` is a read-only check
-(Taxonomy-tab "Check consistency" button) that reports drift the trigger structurally cannot
+(the "Consistency" tile of the Overview tab, which runs it by itself) that reports drift the trigger structurally cannot
 catch at write time (e.g. a raw-SQL edit that chains a synonym after the fact). Issue names
 follow GBIF's `NameUsageIssue` vocabulary (`CHAINED_SYNONYM`, `PARENT_NAME_USAGE_ID_INVALID`,
 `ACCEPTED_NAME_USAGE_ID_INVALID`). It is **not** run at startup.
+
+### Comparing the taxonomy with TaxonWorks (#185, decided 2026-12-26)
+
+`app/services/tw_taxonomy_compare.py`; the page is the Overview tab. **TaxonWorks is the only
+source for changes.** It is read-only and never changes our taxonomy by itself: every difference is
+reviewed and followed ("Add synonymy", "Update classification") or kept ("Keep mine") one by one.
+
+- **What is compared:** names on current identifications and in associations, the valid names of
+  synonyms among them, and the ranks above. The names are asked for each time. "What changed since
+  the last time" would miss new synonymies, which leave TaxonWorks' `updated_at` alone.
+- **Finding a name:** by the stored OTU id if it is from this server, then by the spelling, then by
+  the element alone (one side writes a subgenus, the other does not). Code and rank have to agree. A
+  name whose author and year both clearly differ is a homonym, not ours: *Notiophilus* Duméril, 1805 is
+  a ground beetle, *Notiophilus* Schönherr, 1835 a weevil. "L." says too little to tell. Several
+  candidates are "unknown", never a guess.
+- **Synonymy:** invalid there and valid here, another valid name, or valid there and a synonym here. A
+  species TaxonWorks has in **another genus** is one too: its new combination becomes the valid name and
+  ours stays as its synonym, because identifications and labels carry the old one. The OTU id moves with
+  the name. Relationship and sources are shown as TaxonWorks gives them.
+- **Classification:** the parent differs at the *same rank*, for names valid on both sides. A rank only one
+  side has (a tribe, a subgenus) is no difference.
+- **Not in TaxonWorks** is no error, a project covers only its own groups; the Synonymy tile lists these.
+- **Stored** (`taxonomy_compare`, `taxonomy_finding`) only when every request was answered. "Keep mine"
+  holds while TaxonWorks says the same. What was settled by hand meanwhile is not shown any more.
+- **Identifications keep their name** throughout (`verbatimIdentification`, CLAUDE.md §2); the first tile
+  lists the specimens under a name that is invalid now.
 
 ### Offline name sources — WCVP and user-added datasets (decided 2026-07-11, **experimental**)
 

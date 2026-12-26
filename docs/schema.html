@@ -434,6 +434,7 @@ erDiagram
     permit ||--o{ permit_specimen : "decisions"
     permit ||--o{ permit_document : "scans"
     loan ||--o{ loan_specimen : "contains"
+    taxon ||--o{ taxonomy_finding : "TaxonWorks says"
     loan ||--o{ loan_document : "scans"
     repository |o--o{ loan : "other side"
     person |o--o{ loan : "other side"
@@ -982,6 +983,37 @@ erDiagram
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">loan_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → loan, deleted with it</td></tr>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">media_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → media</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
+  <h2>taxonomy_compare</h2>
+  <div class="desc">When the taxonomy was last compared with TaxonWorks. One row at most (CHECK id = 1). STRICT. Migration 0081.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">compared_at</td><td><span class="tag tag-NN">NN</span> ISO, local time</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">host</td><td><span class="tag tag-NN">NN</span> the server it was compared with</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">name_count</td><td><span class="tag tag-NN">NN</span> names compared</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
+  <h2>taxonomy_finding</h2>
+  <div class="desc">What TaxonWorks says differently about a name, for the dashboard (docs/taxonomy.md). UNIQUE (<code>taxon_id</code>, <code>kind</code>). STRICT. Migration 0081.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">taxon_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → taxon, deleted with it</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">kind</td><td><span class="tag tag-NN">NN</span> CHECK synonymy | classification | unknown</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">signature</td><td><span class="tag tag-NN">NN</span> the statement in short; “keep mine” holds while it is the same</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">payload</td><td><span class="tag tag-NN">NN</span> JSON: names, relationship, sources</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">kept</td><td><span class="tag tag-NN">NN</span> 0 / 1: decided to keep one's own</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
     </tbody>
   </table>

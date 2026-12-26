@@ -1502,6 +1502,22 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
   `build_association_entry` (Digitize, Records).
 
+### Overview
+
+`app/ui/overview_tab.py`, the page the app opens on. One card per subject; so far "Taxonomic health
+checks", with "last compared …" and the filled button at the top right.
+
+- **A tile per check:** a number in the warning colour, or a green "OK"; under it the check and what the
+  number counts. Not asked yet is a grey "–", never "OK". A click shows its list below, one at a time;
+  the first tile with something open is shown at the start.
+- **A list row** shows the names one under the other, labelled invalid / valid (synonym / accepted for
+  plants), and has **one** button at the right. The decision is made in a window, never in the list.
+- **The window** has the sections "TaxonWorks says", "Source of the synonymy" and "What happens" (every
+  step in words, before it is done), a warning if something has to be checked first, and "Keep mine"
+  beside the main button. No Enter: it is a real either/or question.
+- **Reminder:** when the app is opened and the last comparison is over 30 days old or there is none;
+  "Later" is for the rest of the day (browser storage).
+
 ### Taxon window
 
 Owner: `app/ui/taxon_editor.py` (`open_taxon_window`), for "New taxon", the pencil of the

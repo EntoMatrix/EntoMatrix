@@ -1,5 +1,5 @@
 """Taxonomy tab: the checklist tree (family → synonyms) with its rank / nomenclatural-code
-filters, the taxon editor entry points, "Merge names" and "Check consistency".
+filters, the taxon editor entry points and "Merge names".
 
 Moved out of main.py. Returns a handle: ``on_shown()`` rebuilds and expands the tree,
 called by main.py's tab-change handler.
@@ -106,27 +106,6 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
                 ui.on("tax_edit", _on_tax_edit)
 
-                def _check_consistency():
-                    from app.services.taxa import verify_taxon_consistency
-                    with _sf() as s:
-                        issues = verify_taxon_consistency(s)
-                    if not issues:
-                        ui.notify("Taxonomy is consistent — no issues found.",
-                                  type="positive")
-                        return
-                    dlg = ui.dialog()
-                    with dlg, ui.card().classes("min-w-[480px] max-w-[680px]"):
-                        ui.label(f"{len(issues)} consistency issue(s)") \
-                          .classes("section-label mb-2")
-                        with ui.column().classes("w-full gap-1"):
-                            for it in issues:
-                                ui.label(f"• [{it['issue']}] {it['name']} — {it['detail']}") \
-                                  .classes("text-xs").style("color:var(--tp-base-soft)")
-                        with ui.row().classes("justify-end w-full mt-2"):
-                            ui.button("Close", on_click=dlg.close).props("flat").classes(dialog_keys.ENTER)
-                    dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-                    dlg.open()
-
                 def _open_merge_dialog():
                     """Merge two duplicate names into one (de-duplication, NOT
                             synonymisation). Pick the row to keep + the row to delete; every
@@ -218,8 +197,6 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                         lambda e: dlg.delete() if not e.value else None)
                     dlg.open()
 
-                ui.button("Check consistency", icon="fact_check") \
-                  .props("flat dense").on_click(_check_consistency)
                 ui.button("Merge names", icon="merge_type") \
                   .props("flat dense") \
                   .tooltip("Merge two duplicate names (typos / exact duplicates) "

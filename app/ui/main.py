@@ -1,6 +1,7 @@
 """Collection app — main UI.
 
 Two tabs:
+  • Overview — taxonomic health checks, the page the app opens on
   • Specimen Digitization — entry form + recent-specimens table
   • Taxonomy             — checklist tree with species / specimen counts
 
@@ -32,6 +33,7 @@ from app.ui.import_assign import build_import_assign_tab
 from app.ui.controlled_vocab_tab import build_controlled_vocab_tab
 from app.ui.batch_tab import build_batch_tab
 from app.ui.settings_page import SCOPE as SETTINGS_SCOPE, build_settings_page
+from app.ui.overview_tab import build_overview_tab
 from app.ui.permits_tab import SCOPE as PERMITS_SCOPE, build_permits_tab
 from app.ui.bulk_import_tab import build_bulk_import_tab
 from app.ui.tw_sync_tab import build_tw_sync_tab
@@ -561,8 +563,8 @@ def index(raining: bool = False):
       var dirty = new Set();
       // The scope the user is looking at right now (pushed from Python on every tab
       // switch). Its own unsaved edits are in plain sight, so the banner lists only
-      // the OTHER areas; the page starts on Specimen Digitization.
-      var active = 'Specimen Digitization';
+      // the OTHER areas; the page starts on Overview, which has nothing to save.
+      var active = null;
       window._tpDirty = false;
       function banner(){
         var b = document.getElementById('tp-unsaved-banner');
@@ -920,7 +922,7 @@ def index(raining: bool = False):
     # Mutated in-place by the "Show animals" toggle and the Settings page.
     bio_codes: list[str] = list(get_config().bio_assoc_default_codes)
 
-    _before_settings = ["digitize"]     # where the Settings page's Close leads back to
+    _before_settings = ["overview"]     # where the Settings page's Close leads back to
 
     def _toggle_settings():
         if main_tabs.value == "settings":
@@ -975,11 +977,12 @@ def index(raining: bool = False):
         with ui.element("div").classes("app-tabs w-full"):
             with ui.row().classes("w-full max-w-5xl mx-auto"):
                 main_tabs = (
-                    ui.tabs(value="digitize")
+                    ui.tabs(value="overview")
                     .props("dense indicator-color=secondary align=left no-caps")
                     .classes("app-tabs")
                 )
                 with main_tabs:
+                    ui.tab("overview", label="Overview",              icon="health_and_safety")
                     ui.tab("digitize", label="Specimen Digitization", icon="biotech")
                     ui.tab("records",  label="Records",               icon="edit_note")
                     ui.tab("explore",  label="Explore",               icon="travel_explore")
@@ -1134,7 +1137,22 @@ def index(raining: bool = False):
         ui.run_javascript(f"window.tpClearDirty && window.tpClearDirty({arg})")
 
     # ── tab panels ───────────────────────────────────────────────────────
-    with ui.tab_panels(main_tabs, value="digitize").classes("w-full tp-main-panels"):
+    with ui.tab_panels(main_tabs, value="overview").classes("w-full tp-main-panels"):
+
+        # ================================================================
+        # TAB: OVERVIEW  (#185): health checks. The page the app opens on.
+        # ================================================================
+        # Its callbacks run on a click, long after the tabs below are built.
+        with ui.tab_panel("overview"):
+            with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
+                def _overview_open_explore(groups):
+                    _explore_handle["open_groups"](groups)
+                    main_tabs.set_value("explore")
+
+                _overview_handle = build_overview_tab(
+                    _sf, _refreshers, on_open_specimen=lambda i: _explore_open_spec(i),
+                    on_open_explore=_overview_open_explore,
+                    is_visible=lambda: main_tabs.value == "overview")
 
         # ================================================================
         # TAB: SPECIMEN DIGITIZATION
@@ -1405,7 +1423,9 @@ def index(raining: bool = False):
 
     # Rebuild + expand the taxonomy tree whenever the user switches to that tab.
     async def _on_tab_change(e):
-        if e.value == "taxonomy":
+        if e.value == "overview":
+            _overview_handle["on_shown"]()
+        elif e.value == "taxonomy":
             await _taxonomy_handle["on_shown"]()
         elif e.value == "permits":
             _permits_handle["on_shown"]()
@@ -1441,6 +1461,8 @@ def index(raining: bool = False):
             f"window.tpSetActiveScope && window.tpSetActiveScope({arg})")
 
     main_tabs.on_value_change(_push_active_scope)
+    # Out here, not beside the tab panels: Quasar draws only panels there, no window.
+    ui.timer(1.5, _overview_handle["remind"], once=True)
     _import_sub.on_value_change(_push_active_scope)
 
     # #172: clicking a scope name in the unsaved-changes banner jumps to that tab.

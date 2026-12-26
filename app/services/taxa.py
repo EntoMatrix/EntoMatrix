@@ -1323,6 +1323,10 @@ def merge_taxa(session: Session, keep_id: int, absorb_id: int) -> None:
     if blocker:
         raise ValueError(blocker)
 
+    # What TaxonWorks said about the row that goes is about that spelling; the surviving
+    # row has its own (UNIQUE per name). The next comparison looks again.
+    session.execute(text("DELETE FROM taxonomy_finding WHERE taxon_id = :absorb"), {"absorb": absorb_id})
+
     # 1. Re-point every non-self FK (determinations, associations, dataset records, …).
     for table, col in _fk_references_to_taxon(session):
         if table == "taxon":
