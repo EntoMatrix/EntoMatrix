@@ -431,7 +431,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             # here. Never offered by `search_facets`; only ever constructed in code.
             return CollectionObject.catalog_number.in_(key)
         if kind == "co_ids":                       # the same, by id; code only (Permits)
-            return CollectionObject.id.in_(_id_list(key))
+            return CollectionObject.id.in_(id_list(key))
         if kind == "disposition":
             col = CollectionObject.disposition_id
             # exclude also keeps specimens with NO disposition (they aren't "loaned" either).
@@ -515,7 +515,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "catalog_numbers":
             return CollectionObject.catalog_number.notin_(key)
         if kind == "co_ids":
-            return CollectionObject.id.notin_(_id_list(key))
+            return CollectionObject.id.notin_(id_list(key))
         if kind == "disposition":
             return CollectionObject.disposition_id.is_distinct_from(int(key))
         if kind == "date":
@@ -703,7 +703,7 @@ class ChecklistGroup:
     species: list[ChecklistSpecies] = field(default_factory=list)
 
 
-def _id_list(ids):
+def id_list(ids):
     """Ids as one SQL value: "show 40000" must not meet SQLite's limit of variables."""
     return select(func.json_each(json.dumps([int(i) for i in ids])).table_valued("value").c.value)
 

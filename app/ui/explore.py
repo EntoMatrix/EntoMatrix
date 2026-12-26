@@ -17,6 +17,8 @@ from app.ui import dialog_keys
 from nicegui import ui
 
 import app.ui.record_summary as rs
+from app.ui.batch_tab import SEND
+from app.ui.dwc_help import explain
 from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.refresh_all import build_refresh_all
 from app.ui.remembered import remember, remembered
@@ -327,6 +329,7 @@ def count_text(view: str, c: dict) -> str:
 
 
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
+                        on_send_to_batch=lambda co_ids: None,
                         refreshers: dict | None = None) -> dict:
     ui.add_head_html(_CSS)
     ui.add_head_html(rs.CSS)
@@ -383,6 +386,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     identify_btn = ui.button(ADD, icon="playlist_add_check") \
                         .props("flat dense no-caps")
                     add_button_help(identify_btn, "It takes the specimens of your search.")
+                    batch_btn = ui.button(SEND, icon="checklist").props("flat dense no-caps")
+                    explain(batch_btn, SEND, "Opens Batch tools with the specimens of your search. There you can "
+                            "set their disposition, mark them as confidential, move them to another collection, "
+                            "or add them to a permit, project or loan.",
+                            "Nothing is changed by sending them. A set that is there already is replaced.")
                     csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
                         .tooltip("Export the filtered set as CSV")
 
@@ -1023,6 +1031,17 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         # Explore is one of the refreshers itself.
         open_new_identification(session_factory, [r.co_id for r in rows], on_saved=refresh_all)
     identify_btn.on_click(_identify)
+
+    def _send_to_batch():
+        if not _all_facets():
+            ui.notify("Search first: without a filter, this would be every specimen there is.", type="warning")
+            return
+        rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
+        if not rows:
+            ui.notify("There are no specimens in this list.", type="warning")
+            return
+        on_send_to_batch([r.co_id for r in rows])
+    batch_btn.on_click(_send_to_batch)
 
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):

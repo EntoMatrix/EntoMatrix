@@ -41,7 +41,9 @@ def page():
             ui.button('events link', on_click=lambda: (handle['open_groups']([], 'events'), tabs.set_value('explore')))
             ui.button('link', on_click=lambda: (handle['open_groups']([]), tabs.set_value('explore')))
         with ui.tab_panel('explore'):
+            sent = ui.label('-').props('id=sent')
             handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
+                                         on_send_to_batch=lambda ids: sent.set_text(str(ids)),
                                          on_open_event=lambda i: None)
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
@@ -173,6 +175,19 @@ def test_a_link_can_open_another_view(explore, world):
     assert _open_view(page) == "Events"
     page.get_by_text("Karwendel").first.wait_for()
     assert json.loads(world[2].read_text())["explore_view"] == "map"
+
+
+def test_the_search_is_sent_to_batch_tools(explore):
+    page = explore("specimens")
+    send = page.get_by_role("button", name="Send to Batch tools")
+    send.click()
+    page.get_by_text("Search first").wait_for()                      # not the whole collection
+    assert page.locator("#sent").text_content() == "-"
+    page.get_by_placeholder("Search taxa").first.fill("Otiorhynchus")
+    page.locator(".ex-drop .ex-item").first.click()
+    page.wait_for_timeout(500)
+    send.click()
+    page.wait_for_function("document.querySelector('#sent').textContent === '[1]'")
 
 
 def test_an_unknown_view_opens_the_first_one(explore):

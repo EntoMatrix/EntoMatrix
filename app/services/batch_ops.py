@@ -1,10 +1,8 @@
 """Batch tools — build a collection-scoped specimen set and apply a bulk operation
 to it: reassign collection, set disposition (#78, parent #72) or confidentiality (#150).
 
-Two ways to build the set (both **collection-scoped**):
-  * by taxon — every specimen of a taxon (and its descendants) *in the working
-    collection*;
-  * by a pasted catalog-number list — matched against the working collection.
+The set is built in Explore (#192) and arrives here as specimen ids; ``by_collection`` says
+which collections they are in, and only one of them, the *working collection*, is worked on.
 
 Then one optional bulk op over the matched set: set ``disposition_id``, reassign
 ``repository_id`` (give specimens away), or set / remove the ``confidential`` flag of the
@@ -12,22 +10,22 @@ specimens or of their collecting events. An event is shared, also between collec
 ``event_reach`` says beforehand whom else its flag concerns. ``catalog_number`` is never touched — only the FK.
 
 SAFETY (hard requirement, #78 discussion): every fetch and every apply is scoped to a
-single *working collection* (a ``repository_id``). The taxon fetch and the paste matcher
-both filter on ``repository_id``; ``_load_in_scope`` re-asserts it before any write. So a
-specimen belonging to another collection can **never** be listed or modified — you only
-move / re-dispose specimens you physically hold. Bad input is reported loudly, never
+single *working collection* (a ``repository_id``). ``fetch_by_ids`` filters on it;
+``_load_in_scope`` re-asserts it before any write. So a specimen belonging to another
+collection can **never** be listed or modified — you only move / re-dispose specimens you physically hold. Bad input is reported loudly, never
 silently skipped (project rule).
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
+from app.models import CollectionObject, Repository, Taxon
 from app.models.base import _utcnow
-from app.services.repositories import display_label
+from app.services.explore import id_list
 from app.services.type_status import told_taxon_ids
 from app.services.taxa import taxon_links, confidential_taxa, expand_taxon_scope, format_scientific_name
 
@@ -52,20 +50,6 @@ class EventReach:
     without_event: int      # specimens of the set that have no collecting event
     others_here: int        # further specimens of these events in the working collection
     others_elsewhere: int   # … and in other collections
-
-
-@dataclass
-class ForeignHit:
-    """A pasted catalog number that exists, but in another collection → excluded."""
-    catalog: str
-    collection: str         # repositories.display_label of the collection holding it
-
-
-@dataclass
-class MatchResult:
-    matched: list[SpecimenMatch] = field(default_factory=list)
-    not_found: list[str] = field(default_factory=list)   # no specimen in any collection
-    foreign: list[ForeignHit] = field(default_factory=list)  # in another collection
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -109,31 +93,6 @@ def _to_match(co: CollectionObject, idx: dict[int, Taxon], hidden: dict[int, str
 
 # ── build the specimen set ───────────────────────────────────────────────────
 
-def fetch_by_taxon(
-    session: Session, *, repository_id: int, taxon_id: int
-) -> list[SpecimenMatch]:
-    """Every specimen of ``taxon_id`` (and descendants) **in the working collection**.
-
-    Scoped to ``repository_id`` so specimens of the same taxon held in another
-    collection are never returned.
-    """
-    ids = descendant_taxon_ids(session, taxon_id)
-    idx = _taxon_index(session)
-    q = (
-        session.query(CollectionObject)
-        .join(
-            TaxonDetermination,
-            (TaxonDetermination.collection_object_id == CollectionObject.id)
-            & (TaxonDetermination.is_current == 1),
-        )
-        .filter(CollectionObject.repository_id == repository_id)
-        .filter(TaxonDetermination.taxon_id.in_(ids))
-        .order_by(CollectionObject.catalog_number)
-    )
-    hidden = confidential_taxa(session)
-    return [_to_match(co, idx, hidden) for co in q.all()]
-
-
 def split_catalog_numbers(session: Session, text: str,
                           repository_id: int | None = None) -> list[str]:
     """Typed or pasted catalog numbers, each once, in their order. The one rule for every field.
@@ -162,6 +121,13 @@ def split_catalog_numbers(session: Session, text: str,
     return list(dict.fromkeys(out))
 
 
+def by_collection(session: Session, co_ids: list[int]) -> dict[int, int]:
+    """repository_id → how many of the specimens are in that collection."""
+    return dict(session.query(CollectionObject.repository_id, func.count())
+                .filter(CollectionObject.id.in_(id_list(co_ids)))
+                .group_by(CollectionObject.repository_id).tuples())
+
+
 def fetch_by_ids(
     session: Session, *, repository_id: int, co_ids: list[int]
 ) -> list[SpecimenMatch]:
@@ -173,46 +139,12 @@ def fetch_by_ids(
     cos = (
         session.query(CollectionObject)
         .filter(CollectionObject.repository_id == repository_id,
-                CollectionObject.id.in_(co_ids))
+                CollectionObject.id.in_(id_list(co_ids)))
         .order_by(CollectionObject.catalog_number)
         .all()
     )
     hidden = confidential_taxa(session)
     return [_to_match(co, idx, hidden) for co in cos]
-
-
-def match_catalog_numbers(
-    session: Session, *, repository_id: int, numbers: list[str]
-) -> MatchResult:
-    """Classify each catalog number against the working collection.
-
-    * **matched** — a specimen with this catalog number exists in the working
-      collection (safe to operate on);
-    * **foreign** — it exists only in another collection → excluded (never modified);
-    * **not_found** — no specimen anywhere with this catalog number.
-    """
-    idx = _taxon_index(session)
-    result = MatchResult()
-    hidden = confidential_taxa(session)
-    for cat in numbers:
-        rows = (
-            session.query(CollectionObject)
-            .options()
-            .filter(CollectionObject.catalog_number == cat)
-            .all()
-        )
-        if not rows:
-            result.not_found.append(cat)
-            continue
-        here = next((co for co in rows if co.repository_id == repository_id), None)
-        if here is not None:
-            result.matched.append(_to_match(here, idx, hidden))
-        else:
-            other = rows[0]
-            result.foreign.append(
-                ForeignHit(catalog=cat, collection=display_label(other.repository))
-            )
-    return result
 
 
 # ── apply a bulk operation (in-scope only) ───────────────────────────────────
@@ -226,7 +158,7 @@ def _load_in_scope(
     specimen, independent of how the caller built the id list.
     """
     ids = list(dict.fromkeys(co_ids))  # de-dupe, keep order
-    cos = session.query(CollectionObject).filter(CollectionObject.id.in_(ids)).all()
+    cos = session.query(CollectionObject).filter(CollectionObject.id.in_(id_list(ids))).all()
     found = {co.id for co in cos}
     missing = [i for i in ids if i not in found]
     if missing:
