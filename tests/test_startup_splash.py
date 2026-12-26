@@ -94,6 +94,7 @@ def test_desktop_entry_names_the_splash_window():
     assert expected.endswith("_data_splash.html-Default")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux only; the file name has a : there")
 def test_menu_entries_are_written_once(tmp_path, monkeypatch):
     refreshed = []
     monkeypatch.setattr(desktop_entry.Path, "home", lambda: tmp_path)
