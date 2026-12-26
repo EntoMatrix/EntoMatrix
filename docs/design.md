@@ -723,6 +723,9 @@ other state and does not touch layout.
 | Import & Assign (`import_assign.py`) | `dateIdentified` | `no_future=True` |
 | Identification list (`identification_list.py`) | `dateIdentified` (×2, add and edit) | `no_future=True` |
 
+**Where a full day is needed** (permits, loans) the form also asks `not_a_full_date`: the widget
+accepts a year or a month, and Save would refuse it only at the end.
+
 **Tab responsibility:** the widget only validates on blur. Loading an existing record's date
 value into the field, and keeping it live if the source can change, are the tab's
 responsibility — not the widget's.
@@ -1593,7 +1596,12 @@ on an event, at the end of the left column on a specimen; also for the area of a
 - Never set `position` on a marker's class: Leaflet needs its own, or the markers move.
 
 `area=` draws a permit's area below the dots, and a fifth value per point colours the dot
-(`check`, `added`, `excluded`).
+(`check`, `added`, `excluded`). A numbered circle has the colour all its dots share; a mixed one is blue.
+
+### Error messages
+
+A red message (`type="negative"`) is shown at the top, stays until it is closed, and is written to
+the log without access tokens (`error_notice.py`, installed once in `main.py`). Call `ui.notify` as usual.
 
 ### Enter and Esc in dialogs
 

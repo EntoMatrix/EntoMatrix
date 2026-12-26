@@ -13,7 +13,7 @@ from app.services import permits as permits_svc
 from app.services.persons import USED_AS_CONTACT
 from app.ui import document_box, ready_button
 from app.ui.confirm_dialog import confirm
-from app.ui.date_input import append_today_pin, attach_date_validation
+from app.ui.date_input import append_today_pin, attach_date_validation, not_a_full_date
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.loan_field import DIRECTIONS, io_html
 from app.ui.permit_form import LOAN, big_choice, choice_heading, kind_choice
@@ -224,18 +224,30 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         return None if f["collection"]["get_value"]() or f["person"]["get_value"]() \
             else "Person or collection is missing"
 
+    def _bad_date() -> tuple[str, str] | None:
+        """(label, what to tell) of a date that is only a year or a month."""
+        for key, label in (("date_start", "received" if direction[0] == svc.IN else "sent"),
+                           ("date_due", "due back")):
+            if text := not_a_full_date(f[key].value, label):
+                return label, text
+        return None
+
     def _check() -> None:
         if not f:
             return
-        missing = _missing()
-        note(save, "required" if missing else "", missing or "", False)
-        outlines([] if not missing else ["collection"] if direction[0] == svc.IN
-                 else ["person", "collection"], [])
+        missing, bad = _missing(), _bad_date()
+        note(save, "required" if missing or bad else "", missing or (bad[1] if bad else ""), False)
+        outlines(([] if not missing else ["collection"] if direction[0] == svc.IN
+                  else ["person", "collection"]) + ([bad[0]] if bad else []), [])
 
     def _save() -> None:
         if missing := _missing():
             ui.notify(missing, type="warning")
             ready_button.focus_field("collection" if direction[0] == svc.IN else "person")
+            return
+        if bad := _bad_date():
+            ui.notify(bad[1], type="warning")
+            ready_button.focus_field(bad[0])
             return
         # Typed but not added yet: never dropped without a word.
         if "number" in f and (f["number"].value or "").strip():

@@ -46,6 +46,10 @@ HEAD_HTML = """<style>
 .sp-dot--check { background: var(--tp-warning); }
 .sp-dot--added { background: #7c5cd6; }
 .sp-dot--excluded { background: #8a8a8a; }
+/* A group whose dots all have one colour has it too; a mixed one is blue. */
+.sp-group--check i { background: var(--tp-warning); }
+.sp-group--added i { background: #7c5cd6; }
+.sp-group--excluded i { background: #8a8a8a; }
 .sp-area { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .1; }
 /* Drawing: a click on a dot is a corner like any other. */
 .sp-drawing, .sp-drawing .leaflet-interactive { cursor: crosshair; }
@@ -131,11 +135,13 @@ window.spMap = (function () {
       zoomToBoundsOnClick: false, spiderfyOnMaxZoom: false,        // see clusterclick
       iconCreateFunction: function (c) {
         var n = String(c.getChildCount());               // wider from 100 on
-        return L.divIcon({className: 'sp-group', iconSize: [22 + 7 * Math.max(0, n.length - 2), 22],
+        var kinds = c.getAllChildMarkers().map(function (m) { return m.options.spKind; });
+        var kind = kinds.every(function (k) { return k === kinds[0]; }) && kinds[0];
+        return L.divIcon({className: 'sp-group' + (kind ? ' sp-group--' + kind : ''), iconSize: [22 + 7 * Math.max(0, n.length - 2), 22],
                           html: '<i></i><i></i><b>' + n + '</b>'});
       }});
     group.addLayers(o.points.map(function (p) {
-      return L.marker([p[1], p[2]], {icon: dot(p[4]), spId: p[0], spRadius: p[3]});
+      return L.marker([p[1], p[2]], {icon: dot(p[4]), spId: p[0], spRadius: p[3], spKind: p[4]});
     }));
     function withRadii(markers) {
       var b = L.latLngBounds([]);
@@ -300,7 +306,8 @@ def build_specimen_map(
     on_drawn: Callable[[list | None], None] | None = None,
 ) -> ui.element:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
-    A fifth value colours the dot (``check``, ``added``, ``excluded``). ``area``: a GeoJSON
+    A fifth value colours the dot (``check``, ``added``, ``excluded``), and a group of
+    dots that all have it. ``area``: a GeoJSON
     geometry drawn below the dots; the view then opens on it. ``on_drawn`` gets the corners
     (longitude, latitude) of a polygon after ``start_drawing``, or None when it was given up.
 

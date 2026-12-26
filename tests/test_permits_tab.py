@@ -269,8 +269,16 @@ def test_new_permit_with_everything(world):
     save.click()
     page.get_by_label("title *").fill("Everything")
     expect(page.get_by_text("Without a condition nothing is found")).to_be_visible()
-    page.get_by_label("from", exact=True).fill("1.4.2024")
+    page.get_by_label("from", exact=True).fill("2024")           # a year is not a day
     page.get_by_label("to", exact=True).fill("2024-12-31")
+    expect(page.get_by_text("“from” needs a full date")).to_be_visible()
+    save.click()
+    expect(page.get_by_text("“from” needs a full date")).to_have_count(2)    # note and message
+    expect(page.get_by_label("from", exact=True)).to_be_focused()
+    page.get_by_label("from", exact=True).fill("2025-01-01")
+    expect(page.get_by_text("“to” is before “from”")).to_be_visible()
+    page.get_by_label("from", exact=True).fill("1.4.2024")
+    page.get_by_label("title *").focus()
     page.get_by_label("person", exact=True).fill("Ann")
     page.locator(".pf-item").first.click()
     page.locator(".pm-drop input[type=file]").first.set_input_files(

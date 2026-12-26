@@ -13,7 +13,7 @@ import logging
 import os
 import sys
 
-from app.ui import dwc_help, form_section, ready_button, specimen_map, step_keys
+from app.ui import dwc_help, error_notice, form_section, ready_button, specimen_map, step_keys
 from app.ui import dialog_keys
 from nicegui import ui, app, run
 from fastapi.responses import HTMLResponse
@@ -52,6 +52,8 @@ from app.ui.confirm_dialog import confirm as confirm_dialog
 # ---------------------------------------------------------------------------
 # Engine (module-level, created once)
 # ---------------------------------------------------------------------------
+
+error_notice.install()
 
 _engine = get_engine()
 _sf     = get_session_factory(_engine)

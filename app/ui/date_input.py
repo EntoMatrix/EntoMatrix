@@ -37,6 +37,19 @@ def append_today_pin(inp, *, visible_when_empty: bool = True) -> None:
             .on("click", lambda _: inp.set_value("")) \
             .bind_visibility_from(inp, "value", bool)
 
+
+def not_a_full_date(value: str | None, what: str) -> str | None:
+    """What to tell the user when a field that needs a day has only a year or a month, which
+    ``attach_date_validation`` accepts; None when it is empty or a full date."""
+    value = (value or "").strip()
+    try:
+        if not value or (len(value) == 10 and date.fromisoformat(value)):
+            return None
+    except ValueError:
+        pass
+    return f"“{what}” needs a full date, e.g. 2026-04-01"
+
+
 _FORMAT_HINT = {
     False: "Expected: YYYY, YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, European DD.MM.YYYY / MM.YYYY, or a Roman month (5.VI.1987).",
     True:  "Expected: YYYY-MM-DD, YYYY-MM-DD/YYYY-MM-DD, YYYY/MM/DD, European equivalents, or a Roman month (5.VI.1987).",

@@ -17,7 +17,7 @@ from app.services.taxa import format_scientific_name
 from app.ui import ready_button
 from app.ui.area_field import build_area_field
 from app.ui.confirm_dialog import confirm
-from app.ui.date_input import attach_date_validation
+from app.ui.date_input import attach_date_validation, not_a_full_date
 from app.ui.document_box import commit_documents, row_button, show_documents
 from app.ui.document_box import snapshot as document_snapshot
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
@@ -299,6 +299,11 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             out.append({"what": "title", "text": "Title is missing"})
         if region := area_field["unpicked"]():
             out.append({"what": "area", "text": f"Choose the region “{region}” from the list, or empty the field"})
+        dates = {"from": first.value, "to": last.value}
+        short = [{"what": w, "text": t} for w, v in dates.items() if (t := not_a_full_date(v, w))]
+        out += short
+        if not short and first.value and last.value and first.value.strip() > last.value.strip():
+            out.append({"what": "to", "text": "“to” is before “from”"})
         for row in rows:
             typed = row["taxon"]["unpicked"]()
             if typed or row["taxon"]["taxon_id"] == -1:
@@ -319,14 +324,14 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         if nothing and not blockers:
             look, text = "recommended", "Without a condition nothing is found"
         note(save, look, text, False)
-        outlines(["title"] if not (title.value or "").strip() else [], empty)
+        outlines([b["what"] for b in blockers if b["what"] in ("title", "from", "to")], empty)
 
     def _save() -> None:
         problem = next(iter(_blockers()), None)
         if problem:
             ui.notify(problem["text"], type="warning")
-            if problem["what"] == "title":
-                ready_button.focus_field("title")
+            if problem["what"] in ("title", "from", "to"):
+                ready_button.focus_field(problem["what"])
             return
         used = [r for r in rows if not _is_empty(r)]
         unlink, place = [], area()

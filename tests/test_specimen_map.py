@@ -52,6 +52,10 @@ def page():
     ui.button('two-sharp', on_click=lambda: show(
         [(1, 45.0, 16.0, None), (2, 45.002, 16.0, None), (3, 55.0, 10.0, None)]))
     ui.button('many', on_click=lambda: show([(i, 45.8, 16.0, None) for i in range(1234)]))
+    ui.button('kinds', on_click=lambda: show(
+        [(i, 45.0, 10.0, None, 'excluded') for i in range(3)]
+        + [(i, 48.0, 16.0, None, 'check') for i in range(10, 12)]
+        + [(20, 52.0, 10.0, None, 'excluded'), (21, 52.0, 10.0, None, None)]))
     def event(unc):
         box.clear()
         with box:
@@ -117,6 +121,17 @@ _OFFSETS = """() => {
   });
   return out;
 }"""
+
+
+def test_a_group_has_the_colour_its_dots_share(page):
+    page.get_by_role("button", name="kinds").click()
+    expect(page.locator(".sp-group")).to_have_count(3)
+    expect(page.locator(".sp-group--excluded")).to_have_text("3")
+    expect(page.locator(".sp-group--check")).to_have_text("2")
+    colour = "e => getComputedStyle(e.querySelector('i')).backgroundColor"
+    assert page.locator(".sp-group--excluded").evaluate(colour) == "rgb(138, 138, 138)"
+    # inside and outside together: neither grey nor orange
+    assert page.locator(".sp-group:not(.sp-group--excluded):not(.sp-group--check)").count() == 1
 
 
 def test_dots_groups_and_popup(page):

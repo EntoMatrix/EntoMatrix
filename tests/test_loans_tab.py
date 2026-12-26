@@ -36,6 +36,10 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     page.get_by_label("person", exact=True).fill("Bea Borrower")
     page.locator(".pf-item:visible").filter(has_text="Bea Borrower").click()
     page.get_by_label("loan no.").fill("2026-1")
+    page.get_by_label("due back").fill("2020-01")           # a month is not a day
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("“due back” needs a full date").first).to_be_visible()
+    expect(page.get_by_label("due back")).to_be_focused()
     page.get_by_label("due back").fill("2020-01-01")
     number = page.get_by_label("Add by catalog number")
     number.fill("TST-1")
