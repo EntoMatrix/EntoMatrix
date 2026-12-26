@@ -1698,8 +1698,8 @@ Reworked 2026-12-26. One page instead of three steps: a line of choices, the gra
 the specimens of the box chosen in the graph (`app/ui/tw_sync_tab.py`). The eye should find what
 matters at once, so:
 
-- **Everything comes from one Check.** Before the first one the graph has the "Check now" box and
-  the page no second button; then "Check again" stands at the top right. It never starts by itself,
+- **Everything comes from one Check.** Before the first one "Check now" is in the graph, as its next box, and
+  at the top right; then "Check again" stays there, filled like every main button. It never starts by itself,
   except on coming back to a page that was checked already. After a Check the first box that has
   something is open: Leaked, Not uploaded, Diverged, …
 - **Line of choices:** collection, taxon ("All taxa" or its name with an ✕), and the state as a dot
@@ -1722,8 +1722,9 @@ specimens ─┬─ Not eligible ── Leaked
 
 - **Box size never encodes the count**: to scale, a single leaked specimen would be a sliver.
 - A box with nothing in it is left out; before a Check the later ones are unknown, not 0.
-- Colour only on what is to be done or is done: blue not uploaded, orange diverged, red leaked,
-  green synced. The surface is the page's own (`--tp-*`), so it reads the same in light and dark.
+- A result is filled: blue not uploaded, orange diverged / not fully checked, red leaked, green synced.
+  The steps before it (not eligible, eligible, uploaded) are only tinted, so the result stands out.
+  A line has the colour of the box it leads to; the chosen box has a black (dark: white) border.
 - Children are centred on their parent; "Not eligible" stands above all that hangs on "Eligible"
   (`tests/test_tw_flow.py` draws every combination: no two boxes touch).
 - A click or Enter opens a box's list below; each list has **Show in Explore**. "Uploaded" only groups.

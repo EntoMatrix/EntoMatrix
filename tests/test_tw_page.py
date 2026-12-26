@@ -160,7 +160,7 @@ def test_each_box_shows_its_specimens(world):
     _box(page, "not_eligible").click()                              # known without a check
     expect(page.get_by_text("1 specimen stays here")).to_be_visible()
     expect(page.locator(".tw-row")).to_contain_text("confidential")
-    _press(page, "Check now")
+    _box(page, "check").click()
     _box(page, "diverged").click()
     expect(page.get_by_text("1 specimen differs")).to_be_visible()
     expect(page.locator(".dv-lines")).to_contain_text("individualCount")
@@ -176,7 +176,7 @@ def test_each_box_shows_its_specimens(world):
 def test_after_a_change_or_a_failure_nothing_old_can_be_exported(world):
     page, out = world
     _press(page, "names")
-    _press(page, "Check now")
+    _box(page, "check").click()
     expect(page.get_by_role("button", name="Export", exact=True)).to_be_enabled()
     _press(page, "changed")
     expect(page.get_by_text("Changed since the check")).to_be_visible()
@@ -226,7 +226,7 @@ def test_the_taxon_filter(world):
 def test_explanations_are_behind_the_question_mark(world):
     page, _ = world
     _press(page, "names")
-    _press(page, "Check now")
+    _box(page, "check").click()
     expect(page.get_by_text("1 specimen ready")).to_be_visible()
     expect(page.get_by_text("descendants")).to_have_count(0)
     _press(page, "help")

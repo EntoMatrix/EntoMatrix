@@ -119,6 +119,10 @@ _CONSENT_OPT_TEXT = {
 }
 
 
+def _main_button(text: str, icon: str, on_click):
+    return ui.button(text, icon=icon, on_click=on_click).props("no-caps unelevated").classes("btn-save")
+
+
 def _status_line(icon: str, color: str, text: str, *, classes: str) -> None:
     """Icon + sentence; the icon stays top left while the text wraps."""
     with ui.row().classes("items-start gap-1 flex-nowrap"):
@@ -265,7 +269,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             with ui.row().classes("items-center gap-2 no-wrap"):
                 dot = ui.element("span").classes("tw-dot")
                 status_lbl = ui.label("").classes("text-sm").style(_SOFT)
-            check_btn = boxed_button("Check again", "refresh", lambda: _check())
+            check_btn = _main_button("Check now", "refresh", lambda: _check())
         with ui.element("div").classes("w-full") as scope_box:
             scope_state = build_taxon_search(
                 session_factory, sources=("local",), placeholder="Only this taxon, e.g. Curculionoidea",
@@ -389,8 +393,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         if data is None and state["box"] not in ("total", "eligible", "not_eligible"):
             state["box"] = None
         graph.set_content(tw_flow.flow_svg(counts, selected=state["box"], checked=data is not None))
-        # Before the first Check the graph itself has the button.
-        check_btn.set_visibility(data is not None or bool(state["error"]))
+        check_btn.set_text("Check now" if data is None and not state["error"] else "Check again")
         check_btn.set_enabled(checking is None and state["repo_id"] is not None)
         if checking is not None:
             _set_status(status_lbl.text if status_lbl.text.endswith("…") else "Checking…")
@@ -465,9 +468,6 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
 
     def _open_upload() -> None:
         ui.navigate.to(f"{tw_svc.web_base()}{_DWCA_URL_PATH}", new_tab=True)
-
-    def _main_button(text: str, icon: str, on_click):
-        return ui.button(text, icon=icon, on_click=on_click).props("no-caps unelevated").classes("btn-save")
 
     def _render_export(data: dict) -> None:
         entry = data.get("export")

@@ -51,6 +51,12 @@ def test_the_chosen_box_is_marked():
     assert re.findall(r'fl-on"[^>]*data-box="(\w+)"', svg) == ["diverged"]
 
 
+def test_only_results_are_filled():
+    svg = flow_svg(FULL)
+    assert sorted(re.findall(r'<g class="fl-result[^"]*" data-box="(\w+)"', svg)) == [
+        "diverged", "leaked", "not_fully_checked", "not_uploaded", "synced"]
+
+
 def test_no_two_boxes_touch_whatever_is_in_them():
     optional = ["not_eligible", "leaked", "not_uploaded", "synced", "diverged", "not_fully_checked"]
     for mask in range(1, 2 ** len(optional)):

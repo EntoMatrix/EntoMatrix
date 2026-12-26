@@ -5,8 +5,8 @@
 
 Pure function of its inputs. Every box has the same size whatever its number: drawn to scale, a
 single leaked specimen, the most urgent thing here, would be a sliver. A box with nothing in it is
-left out, and before a check the unknown ones are not drawn as 0. Colour only where something is
-to be done, or is done. A box carries ``data-box``, its key; "Uploaded" only groups and has none.
+left out, and before a check the unknown ones are not drawn as 0. A result (something is done, or
+to be done) is filled with its colour; the steps before it are only tinted. A box carries ``data-box``, its key; "Uploaded" only groups and has none.
 """
 from __future__ import annotations
 
@@ -15,31 +15,40 @@ _X = (1, 247, 493, 739)
 _GAP = 10
 WIDTH = _X[3] + W + 1
 
+# --c: the colour of a box, its number, its icon and the line to it. --s: the fill of a result, dark
+# enough for white text in both themes.
 CSS = """<style>
-.fl-svg { display:block; width:100%; max-width:960px; font-family:inherit; }
-.fl-svg rect { fill:var(--tp-base-background); stroke:var(--tp-base-border); stroke-width:1; }
-.fl-svg path { fill:none; stroke:var(--tp-base-border); stroke-width:2; }
-.fl-n { font-size:18px; font-weight:650; fill:var(--tp-base-content); }
-.fl-l { font-size:12px; fill:var(--tp-base-soft); }
-.fl-svg .fl-i { font-family:'Material Icons'; font-size:20px; font-feature-settings:'liga'; }
+.fl-svg { display:block; width:100%; max-width:960px; font-family:inherit;
+          --ok:rgb(5,150,105); --up:rgb(15,118,110); --off:rgb(100,116,139); --c:var(--off); }
+.dark .fl-svg { --ok:rgb(52,211,153); --up:rgb(45,212,191); --off:rgb(148,163,184); }
+.fl-svg .fl-elig { --c:var(--tp-secondary); } .fl-svg .fl-up { --c:var(--up); }
+.fl-svg .fl-new { --c:var(--tp-secondary); --s:rgb(3,105,161); } .fl-svg .fl-ok { --c:var(--ok); --s:rgb(4,120,87); }
+.fl-svg .fl-todo { --c:var(--tp-warning); --s:rgb(180,83,9); } .fl-svg .fl-bad { --c:var(--tp-danger); --s:rgb(185,28,28); }
+.fl-svg rect { fill:color-mix(in srgb, var(--c) 15%, var(--tp-base-foreground));
+               stroke:color-mix(in srgb, var(--c) 60%, transparent); stroke-width:1; }
+.fl-svg path { fill:none; stroke:var(--c); stroke-width:2.5; opacity:.75; }
+.fl-n { font-size:18px; font-weight:650; fill:var(--c); }
+.fl-l { font-size:12px; fill:var(--tp-base-content); }
+.fl-svg .fl-i { font-family:'Material Icons'; font-size:20px; font-feature-settings:'liga'; fill:var(--c); }
+.fl-svg [data-box=total] .fl-n { fill:var(--tp-base-content); }
+.fl-svg .fl-result rect { fill:var(--s); stroke:var(--s); }
+.fl-svg .fl-result text { fill:#fff; }
 .fl-svg [data-box] { cursor:pointer; outline:none; }
-.fl-svg [data-box]:hover rect, .fl-svg [data-box]:focus-visible rect { stroke:var(--tp-secondary); }
-.fl-svg .fl-on rect { stroke:var(--tp-secondary); stroke-width:2; }
-.fl-svg .fl-check rect { stroke:var(--tp-secondary); stroke-dasharray:5 3; }
-.fl-new .fl-n, .fl-new .fl-i, .fl-check .fl-n { fill:var(--tp-secondary); }
-.fl-ok .fl-n, .fl-ok .fl-i { fill:rgb(5,150,105); } .dark .fl-ok .fl-n, .dark .fl-ok .fl-i { fill:rgb(52,211,153); }
-.fl-todo .fl-n, .fl-todo .fl-i { fill:var(--tp-warning); }
-.fl-bad .fl-n, .fl-bad .fl-i { fill:var(--tp-danger); }
-.fl-svg path.fl-new { stroke:var(--tp-secondary); } .fl-svg path.fl-ok { stroke:rgb(16,185,129); }
-.fl-svg path.fl-todo { stroke:var(--tp-warning); } .fl-svg path.fl-bad { stroke:var(--tp-danger); }
+.fl-svg [data-box]:hover rect, .fl-svg [data-box]:focus-visible rect { stroke:var(--tp-base-content); }
+.fl-svg .fl-on rect { stroke:var(--tp-base-content); stroke-width:2.5; }
+.fl-svg .fl-check rect { fill:var(--tp-secondary); stroke:none; filter:drop-shadow(0 1px 3px #0006); }
+.fl-svg .fl-check:hover rect { fill:var(--tp-secondary-hover); }
+.fl-svg .fl-check .fl-n { fill:#fff; }
 </style>"""
 
 LABEL = {"total": "specimens", "not_eligible": "Not eligible", "eligible": "Eligible",
          "leaked": "Leaked", "not_uploaded": "Not uploaded", "uploaded": "Uploaded",
          "synced": "Synced", "diverged": "Diverged", "not_fully_checked": "Not fully checked"}
-_LOOK = {"leaked": ("fl-bad", "lock_open"), "not_uploaded": ("fl-new", "cloud_upload"),
-         "synced": ("fl-ok", "check_circle"), "diverged": ("fl-todo", "error_outline"),
-         "not_fully_checked": ("fl-todo", "hourglass_empty")}
+_LOOK = {"not_eligible": ("", "block"), "eligible": ("fl-elig", "thumb_up_off_alt"),
+         "uploaded": ("fl-up", "cloud_done"),
+         "leaked": ("fl-result fl-bad", "lock_open"), "not_uploaded": ("fl-result fl-new", "cloud_upload"),
+         "synced": ("fl-result fl-ok", "check_circle"), "diverged": ("fl-result fl-todo", "error_outline"),
+         "not_fully_checked": ("fl-result fl-todo", "hourglass_empty")}
 
 
 def _node(col: int, y: float, key: str, n: int, on: bool) -> str:
@@ -102,7 +111,7 @@ def flow_svg(counts: dict[str, int], *, selected: str | None = None, checked: bo
         # Also when nothing is eligible: what is on TaxonWorks although it should not be.
         src = "eligible" if c["eligible"] else second[0] if second else "total"
         col, y = pos[src]
-        links.append(_link(col, y, y))
+        links.append(_link(col, y, y, "fl-elig"))
         x = _X[col + 1]
         nodes.append(f'<g class="fl-check" data-box="check" role="button" tabindex="0">'
                      f'<rect x="{x}" y="{y:g}" width="{W}" height="{H}" rx="9"/>'
