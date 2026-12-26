@@ -644,6 +644,23 @@ def test_a_number_that_was_there_first_gets_no_prefix(open_page):
     expect(number).to_have_value("")
 
 
+def test_a_click_on_an_outdated_list_fills_in_no_prefix(open_page):
+    """The server drops a click on a row it has replaced: no collection, so no prefix either."""
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    page.get_by_label("Collection *").click()
+    page.keyboard.type("Exam")
+    row = page.locator(".pf-item:visible").filter(has_text="Example Museum")
+    expect(row).to_have_count(1)
+    expect(page.locator(".pf-item--new:visible")).to_contain_text("Exam")
+    _slow_answers(page, 1500)
+    page.keyboard.type("p")
+    row.click()
+    page.wait_for_timeout(300)
+    expect(number).to_have_value("")
+
+
 def test_a_prefix_changed_meanwhile_is_not_taken_for_a_number(open_page, server):
     """The browser fills in the prefix the row came with; the database has the last word."""
     page = open_page("normal")

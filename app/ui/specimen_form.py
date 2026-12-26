@@ -223,7 +223,10 @@ def build_specimen_form(
                     # sends nothing, which would replace what was typed meanwhile (#187).
                     cat_num.on("prefill", lambda e: _number.update(filled=e.args))
                     repo_box.on("click.capture", js_handler=f"""e => {{
-                        const prefix = e.target.closest('.pf-item')?.dataset.numberPrefix;
+                        const row = e.target.closest('.pf-item'), prefix = row?.dataset.numberPrefix;
+                        // A list the server is replacing: it will not know this row any more.
+                        const typed = e.currentTarget.querySelector('.custom-dropdown-field input');
+                        if (prefix && typed.value.trim() !== (row.parentElement.dataset.term || '')) return;
                         const box = getHtmlElement({num_box.id}), field = getElement({cat_num.id});
                         if (!prefix || !['', box.dataset.prefix || ''].includes(field.inputValue || '')) return;
                         box.dataset.prefix = prefix;
