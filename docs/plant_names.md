@@ -4,7 +4,7 @@ How a plant name gets into the database, what happens to it afterwards, and how 
 index that helps you type it is managed.
 
 Owns the *what/why* of plant names. Dropdown visuals belong in `docs/design.md`; the
-schema is `docs/schema.html`. Tracked in issues [#98] (WCVP source) and [#99] (re-check).
+schema is in `app/models/` and the migrations. Tracked in issues [#98] (WCVP source) and [#99] (re-check).
 
 [#98]: https://github.com/curculio-institute/CollectionDatabase/issues/98
 [#99]: https://github.com/curculio-institute/CollectionDatabase/issues/99

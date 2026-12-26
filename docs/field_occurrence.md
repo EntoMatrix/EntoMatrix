@@ -1,8 +1,8 @@
 # Field occurrences (HumanObservation) — design proposal
 
 **Status:** **accepted 2026-07-11** — implementation in progress (migrations 0059+). This is
-the design record for the `field_occurrence` model; it is the *what/why*. The schema reference
-(`schema.html`) and CLAUDE.md own the settled contract as the build lands; this file is the
+the design record for the `field_occurrence` model; it is the *what/why*. The model
+(`app/models/`) and CLAUDE.md own the settled contract as the build lands; this file is the
 rationale.
 
 Related: [[project_media_extid_rearing_done]] (life-stage records, which this does **not**

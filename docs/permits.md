@@ -12,7 +12,7 @@ nothing goes to TaxonWorks.
 | Excel report | `app/services/permit_report.py` |
 | Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
-| Tables (`permit*`, migrations 0078, 0079) | `docs/schema.html` |
+| Tables (`permit*`, migrations 0078, 0079) | `app/models/`, the migrations |
 
 ## Permit or project
 

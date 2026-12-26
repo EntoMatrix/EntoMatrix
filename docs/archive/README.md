@@ -1,7 +1,7 @@
 # Archived documentation
 
 Point-in-time documents kept for historical reference. **Not maintained** — do not treat
-as current. For live state see the root `CLAUDE.md`, `docs/design.md`, `docs/schema.html`,
+as current. For live state see the root `CLAUDE.md`, `docs/design.md`,
 and the GitHub issue tracker.
 
 | File | What it was | Status |

@@ -6,7 +6,7 @@ of the tab *Permits/Projects/Loans*, beside permits and projects (`docs/permits.
 | Topic | Where |
 |---|---|
 | Rules, status, returns | `app/services/loans.py` (the only owner) |
-| Tables (`loan*`, migration 0080) | `docs/schema.html` |
+| Tables (`loan*`, migration 0080) | `app/models/`, the migrations |
 | Page, form, field in Digitize | `app/ui/loan_page.py`, `loan_form.py`, `loan_field.py` |
 | Excel list to go with the parcel | `app/services/loan_report.py`, saved in `data/loan_lists` |
 

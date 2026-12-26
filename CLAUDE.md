@@ -17,7 +17,6 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/taxonworks.md` | §5 integration constraints, §5b importer gaps, §5c export contract (#149: eligibility, name pre-flight, OTU ids, verified API facts, emitted file), institutionCode/collectionCode namespace |
 | `docs/app_structure.md` | Tab table, Digitize layout modes, service-layer module table, data safety (#41) |
 | `docs/design.md` | *How the UI is built*: UI conventions, widget and layout specs, templates (field-filling tiers, custom dropdown, grouped print sheet) |
-| `docs/schema.html` | Schema reference: tables, columns, every CHECK / STRICT / UNIQUE / FK. **Update it with every schema change.** |
 | `docs/field_occurrence.md` | Field occurrence (HumanObservation) design, PR #115 |
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
 | `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
@@ -29,7 +28,8 @@ linked file before working in that area**; the summaries here are not a substitu
 the binding rule in one or two lines; the topic file owns the full *what / why*; `design.md`
 owns the *how of the UI*. If the same detail is described in two places, that is a bug to fix,
 not a precedence to resolve. New decisions go into the topic file, with at most a one-line
-rule added here.
+rule added here. There is no written schema reference (the last one went stale): the tables are
+defined by `app/models/` plus the DDL in `alembic/versions/`, or ask the database (`.schema`).
 
 ## Roadmap / open tasks
 
