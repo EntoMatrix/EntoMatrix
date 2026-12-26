@@ -301,7 +301,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 for record_id, html in rows:
                     with ui.row().classes(
                         "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                        "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
+                        "cursor-pointer hover:bg-[var(--tp-base-background)]"
                     ).on("click", lambda record_id=record_id: open_record(record_id)):
                         ui.html(html).classes("flex-1")
 

@@ -756,7 +756,7 @@ def index(raining: bool = False):
       .q-expansion-item__toggle-icon { color:var(--tp-secondary) !important; }
       /* Quasar's own black and white */
       .q-field__native, .q-field__input { color:var(--tp-base-content) !important; }
-      .q-item, .q-checkbox__label, .q-table__card, .q-tree__node-header-content { color:var(--tp-base-content); }
+      .q-item:not(.q-item--active), .q-checkbox__label, .q-table__card, .q-tree__node-header-content { color:var(--tp-base-content); }
       .q-menu, .q-table__card, .q-date, .q-uploader { background:var(--tp-base-foreground) !important; }
       .q-tab-panels             { background:var(--tp-base-foreground); }
       /* dark: Quasar input / select */

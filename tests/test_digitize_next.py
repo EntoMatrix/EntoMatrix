@@ -221,7 +221,7 @@ def _outline(page, label):
     return page.evaluate("""label => {
         const f = [...document.querySelectorAll('.tp-dig-root input')].find(e =>
           e.getClientRects().length && [e.ariaLabel, e.placeholder].some(t => t?.startsWith(label)));
-        return {'rgb(198, 40, 40)': 'red', 'rgb(180, 83, 9)': 'orange'}[
+        return {'rgb(198, 40, 40)': 'red', 'rgb(172, 78, 8)': 'orange'}[
           getComputedStyle(f.closest('.q-field').querySelector('.q-field__control'), ':before')
             .borderTopColor] || null; }""", label)
 
