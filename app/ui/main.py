@@ -1404,6 +1404,8 @@ def index(raining: bool = False):
                     if "digitize_layout" in changed:
                         # Live, no page reload: an unsaved entry survives it.
                         _digitize_handle["reset_layout"]()
+                    if "overview" in _refreshers:   # another server: what the old one said goes
+                        _refreshers["overview"]()
                     if "twsync" in _refreshers:     # its report reads the consent setting
                         _refreshers["twsync"]()
 

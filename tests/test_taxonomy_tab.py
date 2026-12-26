@@ -218,3 +218,26 @@ def test_delete_an_unused_name(world):
     expect(window).to_have_count(0)
     assert _taxon(engine, "Otiorhynchus armadillo") is None
     expect(page.locator("#told")).to_have_text("1")
+
+
+def test_a_cancelled_window_leaves_no_red_fields_behind(world):
+    page, engine, ids = world
+    page.get_by_role("button", name="New taxon").click()
+    expect(page.locator(".taxon-window")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".taxon-window")).to_have_count(0)
+    page.wait_for_timeout(300)
+    assert not page.evaluate("[...document.querySelectorAll('style')].some(s => s.textContent.includes('.taxon-window .q-field:has'))")
+
+
+def test_a_name_without_a_parent_can_be_repaired(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.get(Taxon, ids["Curculionidae"]).parent_name_usage_id = None
+    page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Curculionidae']}')")
+    expect(page.locator(".taxon-window")).to_contain_text("A parent is needed")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Animalia']}')")
+    expect(page.locator(".taxon-window")).to_be_visible()
+    expect(page.locator(".taxon-window")).not_to_contain_text("is needed")

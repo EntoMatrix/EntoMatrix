@@ -78,7 +78,8 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
             return taxa_svc.format_scientific_name(row) if row else ""
         parent_label = label_of(init.get("parent_name_usage_id"))
         accepted_label = label_of(init.get("accepted_name_usage_id"))
-    is_root = bool(taxon_id) and not init.get("parent_name_usage_id")
+    # Only a kingdom has none. Another name without a parent has lost it and gets the field.
+    is_root = bool(taxon_id) and not init.get("parent_name_usage_id") and init["taxon_rank"] == "kingdom"
     fields: dict = {}
 
     ui.add_head_html(_CSS)
@@ -147,7 +148,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
             ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
             save_btn = ui.button("Save", on_click=lambda: save()) \
                 .props("no-caps unelevated").classes("btn-save " + dialog_keys.ENTER)
-    outlines = field_outlines(".taxon-window")
+        outlines = field_outlines(".taxon-window")      # in the window: goes when it goes
 
     def values() -> dict:
         parent_id = fields["parent"]["taxon_id"] if fields["parent"] else None

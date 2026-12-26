@@ -234,7 +234,8 @@ async def _add_relationships(ask, out: Fetched) -> None:
 
 def _brief(row: dict) -> dict:
     return {"tw_id": row["id"], "name": row.get("cached") or row.get("name"),
-            "authorship": row.get("cached_author_year"), "rank": (row.get("rank") or "").lower()}
+            "authorship": row.get("cached_author_year"), "rank": (row.get("rank") or "").lower(),
+            "code": (row.get("nomenclatural_code") or "").upper()}
 
 
 def _moved(local: LocalName, row: dict) -> bool:
@@ -374,23 +375,46 @@ def open_findings(session: Session, *, kept: bool = False) -> list[OpenFinding]:
     return out
 
 
-def keep_mine(session: Session, finding_id: int, kept: bool = True) -> None:
-    f = session.get(TaxonomyFinding, finding_id)
+def _as_reviewed(session: Session, seen: OpenFinding) -> TaxonomyFinding:
+    """The stored finding the user looked at. A new comparison gives out the ids again and may
+    say something else, so it is asked for by what was shown."""
+    last = last_compared(session)
+    f = session.query(TaxonomyFinding).filter_by(
+        taxon_id=seen.taxon_id, kind=seen.kind, signature=seen.signature).one_or_none()
     if f is None:
-        raise ValueError("This entry no longer exists. The taxonomy was compared again meanwhile.")
-    f.kept = int(kept)
+        raise ValueError("This entry is out of date. The taxonomy was compared again meanwhile.")
+    if last is None or last.host != tw.configured_host():
+        raise ValueError("This was compared with another TaxonWorks server. Compare again.")
+    return f
+
+
+def keep_mine(session: Session, seen: OpenFinding) -> None:
+    _as_reviewed(session, seen).kept = 1
     session.flush()
 
 
 # ── reacting ──────────────────────────────────────────────────────────────────
 
+def _is_brief(t: Taxon, brief: dict) -> bool:
+    """Is our row this name of TaxonWorks? Not a homonym, and not one of another code."""
+    return (t.taxon_rank == brief["rank"] and t.nomenclatural_code == brief["code"]
+            and _spelling(t.scientific_name, t.taxon_rank) == _spelling(brief["name"], t.taxon_rank)
+            and not _other_author(t.scientific_name_authorship, brief["authorship"]))
+
+
+def valid_names_below(session: Session, taxon_id: int) -> list[Taxon]:
+    """They have to move first: a synonym cannot hold valid names (`taxa.synonymize`)."""
+    return session.query(Taxon).filter(
+        Taxon.parent_name_usage_id == taxon_id,
+        Taxon.accepted_name_usage_id.is_(None)).order_by(Taxon.scientific_name).all()
+
+
 def local_name_for(session: Session, brief: dict) -> Taxon | None:
     """Our row for a name of TaxonWorks, or None. Several rows are refused, not guessed."""
-    exact = session.query(Taxon).filter(Taxon.scientific_name == brief["name"],
-                                        Taxon.taxon_rank == brief["rank"]).all()
-    rows = exact or [t for t in session.query(Taxon).filter(
+    rows = [t for t in session.query(Taxon).filter(
         Taxon.taxon_rank == brief["rank"], Taxon.name_element == brief["name"].split()[-1].strip("()"))
-        if _spelling(t.scientific_name, t.taxon_rank) == _spelling(brief["name"], t.taxon_rank)]
+        if _is_brief(t, brief)]
+    rows = [t for t in rows if t.scientific_name == brief["name"]] or rows
     if len(rows) > 1:
         raise ValueError(f"Your taxonomy has {brief['name']} {len(rows)} times. Merge the names first.")
     return rows[0] if rows else None
@@ -400,36 +424,48 @@ async def fetch_target(brief: dict) -> dict:
     """The name with the ranks above it, as the importer of single names takes it."""
     try:
         data = await tw.fetch_full_classification(brief["tw_id"])
+        otu_id = await tw.fetch_otu_id_for_taxon_name(brief["tw_id"]) if data else None
     except httpx.HTTPError as exc:
         raise tw.explain_tw_error(exc) from exc
-    if data is None:
-        raise tw.TaxonWorksUnreachable(f"TaxonWorks no longer has {brief['name']}. Compare again.")
-    data.pop("_valid_tw_data", None)
-    data["_otu_id"] = await tw.fetch_otu_id_for_taxon_name(brief["tw_id"])
+    # The comparison may be weeks old. Only what the window showed is added.
+    if data is None or not data.get("cached_is_valid", True) or (
+            (data.get("cached") or data.get("name")) != brief["name"]):
+        raise ValueError(f"TaxonWorks has changed {brief['name']} since the comparison. Compare again.")
+    data["_otu_id"] = otu_id
     return data
 
 
-def apply_synonymy(session: Session, finding_id: int, target: dict | None) -> Taxon:
+def _add_name(session: Session, brief: dict, target: dict | None, *, otu_ids_trusted: bool) -> Taxon:
+    """Add the name TaxonWorks gave, and make sure it is that name we get back."""
+    if target is None:
+        raise ValueError(f"{brief['name']} has to be fetched from TaxonWorks first.")
+    if not otu_ids_trusted:         # ours are from another server: the same number, another name
+        target = {k: v for k, v in target.items() if not k.endswith("_otu_id")}
+    t = taxa.get_or_create_from_tw_data(session, target, otu_id=target.get("_otu_id"))
+    if not _is_brief(t, brief):
+        author = f" {t.scientific_name_authorship}" if t.scientific_name_authorship else ""
+        raise ValueError(f"Your taxonomy has {t.scientific_name}{author} in the place of "
+                         f"{brief['name']} {brief['authorship'] or ''}. Add that name by hand first.")
+    return t
+
+
+def apply_synonymy(session: Session, seen: OpenFinding, target: dict | None, *,
+                   otu_ids_trusted: bool) -> Taxon:
     """Make the name a synonym of the one TaxonWorks calls valid, or valid again. ``target``
     is `fetch_target`'s answer, needed when `local_name_for` finds nothing.
 
     The names on identifications do not change (docs/taxonomy.md)."""
-    f = session.get(TaxonomyFinding, finding_id)
-    if f is None:
-        raise ValueError("This entry no longer exists. The taxonomy was compared again meanwhile.")
+    f = _as_reviewed(session, seen)
     payload, t = json.loads(f.payload), f.taxon
     if payload["valid"] is None:
         taxa.make_accepted(session, t.id)
     else:
         valid = local_name_for(session, payload["valid"])
         if valid is None:
-            if target is None:
-                raise ValueError(f"{payload['valid']['name']} has to be fetched from TaxonWorks first.")
-            otu_id = target.get("_otu_id")
-            if otu_id and t.taxonworks_otu_id == otu_id:
+            if otu_ids_trusted and target and target.get("_otu_id") == t.taxonworks_otu_id:
                 t.taxonworks_otu_id = None      # the same name moved: the id goes with it
                 session.flush()
-            valid = taxa.get_or_create_from_tw_data(session, target, otu_id=otu_id)
+            valid = _add_name(session, payload["valid"], target, otu_ids_trusted=otu_ids_trusted)
         if valid.id == t.id:
             raise ValueError("TaxonWorks' valid name and yours are the same entry here. Compare again.")
         if valid.accepted_name_usage_id is not None:
@@ -440,16 +476,13 @@ def apply_synonymy(session: Session, finding_id: int, target: dict | None) -> Ta
     return t
 
 
-def apply_classification(session: Session, finding_id: int, target: dict | None) -> Taxon:
-    f = session.get(TaxonomyFinding, finding_id)
-    if f is None:
-        raise ValueError("This entry no longer exists. The taxonomy was compared again meanwhile.")
+def apply_classification(session: Session, seen: OpenFinding, target: dict | None, *,
+                         otu_ids_trusted: bool) -> Taxon:
+    f = _as_reviewed(session, seen)
     payload, t = json.loads(f.payload), f.taxon
     parent = local_name_for(session, payload["parent"])
     if parent is None:
-        if target is None:
-            raise ValueError(f"{payload['parent']['name']} has to be fetched from TaxonWorks first.")
-        parent = taxa.get_or_create_from_tw_data(session, target, otu_id=target.get("_otu_id"))
+        parent = _add_name(session, payload["parent"], target, otu_ids_trusted=otu_ids_trusted)
     taxa.reparent(session, taxon_id=t.id, new_parent_id=parent.id)
     session.delete(f)
     session.flush()

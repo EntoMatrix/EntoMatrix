@@ -92,7 +92,7 @@ def build_entry_window(session_factory, noun: str, *, build: Callable[[], dict],
             ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
             button = ui.button("Save", on_click=lambda: commit()) \
                 .props("no-caps unelevated").classes("btn-save " + dialog_keys.ENTER)
-    outlines = field_outlines("." + scope)
+        outlines = field_outlines("." + scope)          # in the window: goes when it goes
     name = form["name"]
     required = name.props["label"]
 

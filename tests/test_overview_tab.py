@@ -137,6 +137,18 @@ def test_a_new_synonymy_is_shown_reviewed_and_added(world):
     expect(page.locator("#opened")).to_contain_text("specimen")
 
 
+def test_a_name_with_valid_names_below_says_so_first(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.add(Taxon(scientific_name="Curculio armadillo minor", name_element="minor", taxon_rank="subspecies",
+                    nomenclatural_code="ICZN", parent_name_usage_id=ids["Curculio armadillo"],
+                    created_at="2026-01-01", updated_at="2026-01-01"))
+    _compare(page)
+    page.get_by_role("button", name="Review").click()
+    expect(_window(page)).to_contain_text("still has valid names below it (Curculio armadillo minor)")
+    expect(_window(page).get_by_role("button", name="Add synonymy")).to_be_disabled()
+
+
 def test_keep_mine_leaves_the_list_and_can_be_found_again(world):
     page, engine, ids = world
     _compare(page)

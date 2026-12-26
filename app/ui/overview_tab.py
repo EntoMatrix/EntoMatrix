@@ -355,6 +355,12 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                                "concept), in the source and on your specimens.")
             if n:
                 steps.append(keep)
+            below = compare.valid_names_below(s, t.id) if f.kind == "synonymy" and brief else []
+            if below:
+                names = ", ".join(taxa_svc.render_full_name(x.scientific_name, taxon_rank=x.taxon_rank)
+                                  for x in below[:5]) + (f" and {len(below) - 5} more" if len(below) > 5 else "")
+                warning = (f"Not possible yet: {short} still has valid names below it ({names}). Give them "
+                           "another parent first, or make them synonyms.")
 
         with ui.dialog() as dialog, ui.card().classes("w-[580px] max-w-full gap-2 hc-window"):
             ui.label(title).classes("section-label")
@@ -384,37 +390,42 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                     explore_button(co_ids, title)
                 ui.space()
                 if f.kept:
-                    ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
+                    other = ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
                 else:
-                    ui.button("Keep mine", on_click=lambda: keep_mine(f, dialog)).props("flat no-caps")
+                    other = ui.button("Keep mine", on_click=lambda: keep_mine(f, dialog)).props("flat no-caps")
                 # No Enter: a real either/or question.
                 go = ui.button(action, icon="check", on_click=lambda: follow(f, brief if fetch_first else None,
-                                                                             dialog, go)) \
+                                                                             dialog, go, other)) \
                     .props("no-caps unelevated").classes("btn-save")
+                go.set_enabled(not below)
         dialog.on_value_change(lambda e: dialog.delete() if not e.value else None)
         dialog.open()
 
     def keep_mine(f, dialog) -> None:
         try:
             with session_factory() as s, s.begin():
-                compare.keep_mine(s, f.id)
+                compare.keep_mine(s, f)
         except ValueError as exc:
             ui.notify(str(exc), type="warning")
         dialog.close()
         render()
 
-    async def follow(f, fetch: dict | None, dialog, go) -> None:
+    async def follow(f, fetch: dict | None, dialog, go, other) -> None:
         if state["busy"]:
             return
         state["busy"] = True
         go.props("loading")
+        other.disable()             # from here on it happens; no half way out
+        dialog.props("persistent")
         try:
             target = await compare.fetch_target(fetch) if fetch else None
             apply = compare.apply_classification if f.kind == "classification" else compare.apply_synonymy
             with session_factory() as s, s.begin():
-                apply(s, f.id, target)
+                apply(s, f, target, otu_ids_trusted=tw_sync.otu_instance_state()[2])
         except Exception as exc:
             go.props(remove="loading")
+            other.enable()
+            dialog.props(remove="persistent")
             ui.notify(f"Not changed: {exc}", type="negative", multi_line=True)
             return
         finally:

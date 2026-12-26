@@ -142,7 +142,7 @@ def test_other_author(ours, theirs, other):
 
 
 def _saved(world):
-    C.save_result(world.s, list(world.found().values()), host="x", name_count=3)
+    C.save_result(world.s, list(world.found().values()), host=tw.configured_host(), name_count=3)
     return {f.taxon_id: f for f in C.open_findings(world.s)}
 
 
@@ -150,7 +150,7 @@ def test_following_a_synonymy_swaps_the_two_names(world):
     a = world.add("species", "Otiorhynchus", "mandibularis")
     b = world.add("species", "Otiorhynchus", "hystrix", accepted="Otiorhynchus mandibularis")
     found = _saved(world)
-    C.apply_synonymy(world.s, found[a.id].id, None)
+    C.apply_synonymy(world.s, found[a.id], None, otu_ids_trusted=True)
     assert (a.accepted_name_usage_id, b.accepted_name_usage_id) == (b.id, None)
     assert C.open_findings(world.s) == []           # the other one is settled with it
 
@@ -159,16 +159,16 @@ def test_a_missing_valid_name_is_never_invented(world):
     world.add("species", "Otiorhynchus", "mandibularis")
     (f,) = _saved(world).values()
     with pytest.raises(ValueError, match="fetched from TaxonWorks first"):
-        C.apply_synonymy(world.s, f.id, None)
+        C.apply_synonymy(world.s, f, None, otu_ids_trusted=True)
 
 
 def test_the_moved_name_takes_the_otu_id_along(world):
     world.add("genus", "Curculionidae", "Curculio", "Linnaeus, 1758")
     old = world.add("species", "Curculio", "testaceus", "Müller, 1776", otu=77)
     f = _saved(world)[old.id]
-    C.apply_synonymy(world.s, f.id, {
+    C.apply_synonymy(world.s, f, {
         "id": 9, "name": "testaceus", "rank": "species", "cached_author_year": "(Müller, 1776)",
-        "nomenclatural_code": "iczn", "family": "Curculionidae", "genus": "Orchestes", "_otu_id": 77})
+        "nomenclatural_code": "iczn", "family": "Curculionidae", "genus": "Orchestes", "_otu_id": 77}, otu_ids_trusted=True)
     new = world.s.get(Taxon, old.accepted_name_usage_id)
     assert (new.scientific_name, new.taxonworks_otu_id, old.taxonworks_otu_id) == ("Orchestes testaceus", 77, None)
     assert old.scientific_name == "Curculio testaceus"
@@ -177,18 +177,98 @@ def test_the_moved_name_takes_the_otu_id_along(world):
 def test_following_a_classification_changes_the_parent(world):
     world.add("subgenus", "Otiorhynchus", "Otiorhynchus")
     t = world.add("species", "Otiorhynchus (Otiorhynchus)", "hystrix", "Gyllenhal, 1834")
-    C.apply_classification(world.s, _saved(world)[t.id].id, None)
+    C.apply_classification(world.s, _saved(world)[t.id], None, otu_ids_trusted=True)
     assert t.scientific_name == "Otiorhynchus (Arammichnus) hystrix"
 
 
 def test_keep_mine_holds_until_taxonworks_says_something_else(world):
     t = world.add("species", "Otiorhynchus", "mandibularis")
-    C.keep_mine(world.s, _saved(world)[t.id].id)
+    C.keep_mine(world.s, _saved(world)[t.id])
     assert t.id not in _saved(world)
     assert [f.taxon_id for f in C.open_findings(world.s, kept=True)] == [t.id]
     f = world.found()["Otiorhynchus mandibularis"]
-    C.save_result(world.s, [C.Found(t.id, "synonymy", "valid:99:Other", f.payload)], host="x", name_count=3)
+    C.save_result(world.s, [C.Found(t.id, "synonymy", "valid:99:Other", f.payload)], host=tw.configured_host(), name_count=3)
     assert [f.taxon_id for f in C.open_findings(world.s)] == [t.id]
+
+
+def _target(**more):
+    return {"id": 6, "name": "hystrix", "rank": "species", "cached_author_year": "Gyllenhal, 1834",
+            "nomenclatural_code": "iczn", "family": "Curculionidae", "genus": "Otiorhynchus",
+            "subgenus": "Arammichnus", "_otu_id": 512, **more}
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_an_otu_id_of_another_server_links_nothing(world, trusted):
+    """512 is a weevil there and something else here: never its synonym."""
+    t = world.add("species", "Otiorhynchus", "mandibularis")
+    other = world.add("species", "Otiorhynchus", "armadillo", otu=512)
+    f = _saved(world)[t.id]
+    if trusted:
+        with pytest.raises(ValueError, match="Your taxonomy has Otiorhynchus armadillo"):
+            C.apply_synonymy(world.s, f, _target(), otu_ids_trusted=True)
+        return
+    C.apply_synonymy(world.s, f, _target(), otu_ids_trusted=False)
+    new = world.s.get(Taxon, t.accepted_name_usage_id)
+    assert (new.scientific_name, new.taxonworks_otu_id, other.taxonworks_otu_id) == (
+        "Otiorhynchus (Arammichnus) hystrix", None, 512)
+
+
+def test_a_local_homonym_is_not_the_name(world):
+    t = world.add("genus", "Curculionidae", "Notiophilus", "Duméril, 1805")
+    assert C.local_name_for(world.s, C._brief(TW[10])) is None
+    assert C.local_name_for(world.s, {**C._brief(TW[10]), "authorship": "Duméril, 1805"}) is t
+    assert C.local_name_for(world.s, {**C._brief(TW[10]), "authorship": None, "code": "ICN"}) is None
+
+
+def test_a_review_left_open_never_hits_another_name(world):
+    a = world.add("species", "Otiorhynchus", "mandibularis")
+    b = world.add("species", "Otiorhynchus", "hystrix")
+    seen = _saved(world)[a.id]
+    C.save_result(world.s, [C.Found(b.id, "synonymy", "valid", {"valid": None})],
+                  host=tw.configured_host(), name_count=3)
+    for call in (lambda: C.keep_mine(world.s, seen),
+                 lambda: C.apply_synonymy(world.s, seen, None, otu_ids_trusted=True)):
+        with pytest.raises(ValueError, match="out of date"):
+            call()
+
+
+def test_what_another_server_said_is_not_followed(world):
+    a = world.add("species", "Otiorhynchus", "mandibularis")
+    seen = _saved(world)[a.id]
+    C.last_compared(world.s).host = "elsewhere.org"
+    with pytest.raises(ValueError, match="another TaxonWorks server"):
+        C.keep_mine(world.s, seen)
+
+
+@pytest.mark.parametrize("now", [None, {"cached": "Otiorhynchus (Arammichnus) hystrix", "cached_is_valid": False},
+                                 {"cached": "Other hystrix", "cached_is_valid": True}])
+def test_a_name_changed_since_the_comparison_is_refused(monkeypatch, now):
+    async def full(_id):
+        return now
+
+    async def otu(_id):
+        return 1
+    monkeypatch.setattr(tw, "fetch_full_classification", full)
+    monkeypatch.setattr(tw, "fetch_otu_id_for_taxon_name", otu)
+    with pytest.raises(ValueError, match="Compare again"):
+        asyncio.run(C.fetch_target(C._brief(TW[6])))
+
+
+def test_no_token_in_the_message_when_the_otu_lookup_fails(monkeypatch):
+    import httpx
+
+    async def full(_id):
+        return {"cached": TW[6]["cached"], "cached_is_valid": True}
+
+    async def otu(_id):
+        request = httpx.Request("GET", "https://x.org/otus?project_token=SECRET")
+        raise httpx.HTTPStatusError("for url 'https://x.org/otus?project_token=SECRET'", request=request,
+                                    response=httpx.Response(502, request=request))
+    monkeypatch.setattr(tw, "fetch_full_classification", full)
+    monkeypatch.setattr(tw, "fetch_otu_id_for_taxon_name", otu)
+    with pytest.raises(tw.TaxonWorksUnreachable) as exc:
+        asyncio.run(C.fetch_target(C._brief(TW[6])))
+    assert "SECRET" not in str(exc.value)
 
 
 def test_a_change_by_hand_settles_the_finding(world):
