@@ -22,6 +22,7 @@ from app.models import (
 from app.models.base import _utcnow
 from app.services import repositories
 from app.services.taxa import format_scientific_name
+from app.services.taxonomy import counted_tag
 
 # facet kind → (vocab model) for the geography facets (label is the row's name).
 _GEO_MODELS = {
@@ -182,6 +183,8 @@ def _resolve_groups(session: Session, groups: list[dict]) -> tuple[list[dict], i
             else:
                 f["stale"] = False
                 f["label"] = label
+                if f.get("counted"):
+                    f["tag"] = counted_tag(session, session.get(Taxon, int(f["key"])), f["counted"])
     return groups, stale
 
 

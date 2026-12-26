@@ -10,7 +10,7 @@ HEAD_HTML = """<script>
 (function(){
   // chose: since the last typing, the user went to a row by key or mouse. A highlight alone does
   // not say so: Quasar goes to the row of the old value by itself, sometimes late.
-  var chose = false, typed = 0;
+  var chose = false, typed = 0, wheeled = 0;
   function list(el){
     var qs = el && el.closest && el.closest('.q-select--with-input');
     // Quasar gives the element no id, so the component is found by its element.
@@ -37,22 +37,37 @@ HEAD_HTML = """<script>
   // first look, which takes the highlight away: looked at for a second.
   document.addEventListener('input', function(e){
     var l = list(e.target); if (!l) return;
-    chose = false;
+    chose = false; clearTimeout(wheeled);
     var mine = ++typed;
     [60, 150, 300, 600, 1000].forEach(function(ms){ setTimeout(function(){
       if (mine === typed && l.qs.contains(document.activeElement) && l.qs.querySelector('[aria-expanded=true]')) mark(l);
     }, ms); });
   }, true);
   document.addEventListener('keydown', function(e){
-    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) chose = true;
+    var l = list(document.activeElement);
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key) ||
+        (l && !textOf(l) && ['Home', 'End'].includes(e.key))) { chose = true; clearTimeout(wheeled); }
     // Quasar's Tab takes the highlighted row. Ours is no choice: Tab only completes when one row is
     // left (main.py).
-    var l = e.key === 'Tab' && !chose && list(document.activeElement);
-    if (l) l.q.setOptionIndex(-1);
+    if (l && e.key === 'Tab' && !chose) l.q.setOptionIndex(-1);
   }, true);
+  // The wheel brings another row under the resting mouse: that one is meant, not the one gone by.
+  // Not every browser sends a mousemove for it.
+  document.addEventListener('wheel', function(e){
+    if (!e.target.closest || !e.target.closest('.q-menu')) return;
+    clearTimeout(wheeled);
+    var look = function(again){
+      var l = list(document.activeElement), row = document.elementFromPoint(e.clientX, e.clientY);
+      row = l && row && row.closest('.q-menu .q-item');
+      var at = row && /_(\\d+)$/.exec(row.id);
+      if (at) { chose = true; l.q.setOptionIndex(+at[1]); }
+      if (again) wheeled = setTimeout(look, 60, again - 1);      // it may glide on
+    };
+    wheeled = setTimeout(look, 30, 8);
+  }, {capture: true, passive: true});
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
     if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;
-    if (e.movementX || e.movementY) chose = true;
+    if (e.movementX || e.movementY) { chose = true; clearTimeout(wheeled); }
     else if (list(document.activeElement)) e.stopPropagation();       // else Quasar goes to that row
   }, true);
   // Enter: take the highlighted row (else the best), then go on to the next field, the same

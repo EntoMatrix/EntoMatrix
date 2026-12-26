@@ -247,22 +247,24 @@ def build_taxonomy_tree(
 def specimens_facet(session: Session, node_id: str) -> dict | None:
     """Explore's filter for the specimens a node of the tree counts; None = the name is gone.
     Explore's usual taxon filter also finds specimens under the valid names of synonyms below the
-    taxon. The tree does not count those there, so where that makes a difference the filter says
-    ``counted``: evaluated like any other, but over `taxa.counted_taxon_scope`."""
-    taxon = session.get(Taxon, int(node_id.rpartition("-")[2]))
+    taxon, which the tree does not count there. ``counted`` says how this one is evaluated instead:
+    "name" = this very name (the row of a synonym), "tree" = over `taxa.counted_taxon_scope`."""
+    kind, _, taxon_id = node_id.rpartition("-")
+    taxon = session.get(Taxon, int(taxon_id))
     if taxon is None:
         return None
-    facet = {"kind": "taxon", "key": taxon.id, "label": format_scientific_name(taxon),
-             "tag": (taxon.taxon_rank or "taxon").capitalize()}
-    links = taxon_links(session)
-    wider = expand_taxon_scope(taxon.id, *links) - counted_taxon_scope(taxon.id, *links)
-    used = {i for (i,) in session.query(TaxonDetermination.taxon_id).filter(
-        TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None))}
-    if taxon.accepted_name_usage_id:
-        facet |= {"tag": "Identified as", "counted": True}
-    elif wider & used:
-        facet |= {"tag": f"{facet['tag']}, valid names only", "counted": True}
-    return facet
+    counted = "name" if kind == "syn" else "tree"
+    return {"kind": "taxon", "key": taxon.id, "label": format_scientific_name(taxon),
+            "tag": counted_tag(session, taxon, counted), "counted": counted}
+
+
+def counted_tag(session: Session, taxon: Taxon, counted: str) -> str:
+    """Says so where a ``counted`` filter finds less than the usual one for the same taxon."""
+    if counted == "name":
+        return "Identified as"
+    rank, links = (taxon.taxon_rank or "taxon").capitalize(), taxon_links(session)
+    same = expand_taxon_scope(taxon.id, *links) == counted_taxon_scope(taxon.id, *links)
+    return rank if same else f"{rank}, valid names only"
 
 
 def _build_node(

@@ -1524,10 +1524,8 @@ def counted_taxon_scope(
 ) -> set[int]:
     """The names whose specimens the Taxonomy list counts in the row of ``taxon_id``: every specimen
     in one place, under its valid name. So the valid names below it with their synonyms, but not
-    where a synonym below it is valid elsewhere. A synonym's own row counts that very name only."""
-    if accepted_of.get(taxon_id):
-        return {taxon_id}
-    out, stack = set(), [taxon_id]
+    where a synonym below it is valid elsewhere. Of a synonym: the row of its valid name."""
+    out, stack = set(), [accepted_of.get(taxon_id) or taxon_id]
     while stack:
         cur = stack.pop()
         if cur not in out:

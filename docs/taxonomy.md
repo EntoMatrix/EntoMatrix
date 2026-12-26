@@ -48,7 +48,7 @@ searching, or counting by *either* name must retrieve/count specimens determined
 is a silent wrong value (§2) by omission.
 
 The specimen count in the Taxonomy list is narrower: every specimen in one place, under its valid name
-(`taxa.counted_taxon_scope`). A click on it opens Explore with the same scope (`taxonomy.specimens_facet`, facet flag
+(`taxa.counted_taxon_scope`). A click on it opens Explore with the same scope (`taxonomy.specimens_facet`, filter flag
 `counted`), a live filter that can be saved as a favorite.
 
 - **The single shared primitive: `taxa.expand_taxon_scope(taxon_id, children, accepted_of,

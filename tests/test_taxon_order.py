@@ -258,6 +258,20 @@ def test_the_count_and_what_it_opens_agree(session):
     assert kept["stale"] == 0 and saved_searches.apply_groups(kept["groups"]) == genus
     rest = [{"op": "not", "facets": genus[0]["facets"]}]
     assert (len(explore.query_specimens(session, genus)), len(explore.query_specimens(session, rest))) == (1, 3)
+    # "Verbatim" too looks for the synonym's very name, not for its valid one.
+    for d in session.query(TaxonDetermination):
+        d.verbatim_identification = session.get(Taxon, d.taxon_id).scientific_name
+    session.flush()
+    name = [{"op": "and", "facets": [tax.specimens_facet(session, f"syn-{old.id}")]}]
+    assert len(explore.query_specimens(session, name, id_scope=("verbatim",))) == 2
+    # Valid again: the saved filter still means that name; the genus counts it and says so no more.
+    old.accepted_name_usage_id = None
+    session.flush()
+    assert len(explore.query_specimens(session, name)) == 2 and len(explore.query_specimens(session, genus)) == 3
+    again = saved_searches.resolve_by_id(session, saved_searches.list_searches(session)[0].id)
+    assert again["groups"][0]["facets"][0]["tag"] == "Genus"
+    old.accepted_name_usage_id = valid.id
+    session.flush()
     session.query(TaxonDetermination).filter_by(taxon_id=old.id).first().taxon_id = own.id
     session.flush()
     assert len(explore.query_specimens(session, genus)) == 2

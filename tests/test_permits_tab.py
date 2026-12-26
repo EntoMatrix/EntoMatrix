@@ -327,6 +327,7 @@ def test_changes_are_not_lost_unasked_and_delete(world):
     page.get_by_role("button", name="Edit").click()
     expect(page.get_by_label("issued by")).to_have_value("Office")
     page.get_by_role("button", name="Cancel").click()           # nothing changed: no question
+    expect(page.get_by_label("issued by")).to_have_count(0)
     page.get_by_role("button", name="Edit").click()
     page.get_by_label("issued by").fill("Another office")
     page.get_by_role("button", name="Weevil project").click()

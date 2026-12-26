@@ -219,8 +219,15 @@ def _taxon_index(session: Session) -> dict[int, Taxon]:
 
 
 def _taxon_ids(f: dict, *links) -> set[int]:
-    """The names a taxon filter finds; ``counted``: as the Taxonomy list counts them."""
+    """The names a taxon filter finds; ``counted``: see `taxonomy.specimens_facet`."""
+    if f.get("counted") == "name":
+        return {int(f["key"])}
     return (counted_taxon_scope if f.get("counted") else expand_taxon_scope)(int(f["key"]), *links)
+
+
+def _own_names(f: dict, accepted_of: dict, syn_map: dict) -> set[int]:
+    """The taxon itself with its synonyms, or this very name only."""
+    return {int(f["key"])} if f.get("counted") == "name" else synonym_group_ids(int(f["key"]), accepted_of, syn_map)
 
 
 def _descendant_ids(taxon_id: int, children: dict[int, list[int]],
@@ -395,7 +402,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
                 # Matched against every name in the picked taxon's OWN synonym group
                 # (#151) — not the full descendant expansion above, mirroring how this
                 # scope has always searched one node's name, never its children's.
-                names = [n for i in synonym_group_ids(int(key), accepted_of, syn_map)
+                names = [n for i in _own_names(f, accepted_of, syn_map)
                          if (t := idx.get(i)) and (n := t.scientific_name)]
                 if names:
                     tdv = aliased(TaxonDetermination)
@@ -485,7 +492,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
                 negs.append(~exists().where(and_(
                     td.collection_object_id == CollectionObject.id, td.taxon_id.in_(ids))))
             if "verbatim" in id_scope:
-                names = [n for i in synonym_group_ids(int(key), accepted_of, syn_map)
+                names = [n for i in _own_names(f, accepted_of, syn_map)
                          if (t := idx.get(i)) and (n := t.scientific_name)]
                 if names:
                     tdv = aliased(TaxonDetermination)
