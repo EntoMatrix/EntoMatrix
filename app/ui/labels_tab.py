@@ -19,6 +19,7 @@ import app.services.repositories as repo_svc
 import app.services.print_queue as pq_svc
 from app.config import get_config, printed_pdf_dir
 from app.services import file_manager
+from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button
 from app.ui.plain_det_labels import build_plain_det_labels_card
 from app.ui.event_locality_labels import build_event_locality_labels_card
@@ -65,8 +66,13 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 clear_btn  = ui.button("Clear", icon="delete_sweep").props("flat dense")
                 print_btn  = ui.button("Print all", icon="print").props("color=secondary")
                 ui.space()
-                boxed_button("Open folder with previous prints", "folder_open",
-                             lambda: asyncio.to_thread(_show_earlier_prints))
+                explain(boxed_button("Open folder with previous prints", "folder_open",
+                                     lambda: asyncio.to_thread(_show_earlier_prints)),
+                        "Previous prints",
+                        "Every sheet you print is also saved here as a PDF, named by date and time, so that "
+                        "you can print it again.",
+                        "If the folder grows large, you can delete old prints: the app does not need them, and "
+                        "your specimens and their labels are not affected.")
 
             # WYSIWYG sheet preview (#37): the REAL label markup + the scoped label
             # CSS (injected below), so what is shown is EXACTLY what prints — same

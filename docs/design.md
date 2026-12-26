@@ -1456,6 +1456,7 @@ sheet** (`labels.py::grouped_sheet`, fed by `print_queue.py::queued_groups`):
   (set at assign time), or stands alone if the code is reserved-but-unassigned (a pre-print
   identifier batch → an identifier-only group).
 - **Earlier prints:** "Open folder with previous prints", top right, opens that folder with the newest sheet selected.
+  Nothing in the app reads the PDFs again, so its "?" says that old ones can be deleted.
 - **Timestamp + archival:** the sheet prints a small "Printed: …" timestamp; on print, the
   PDF is saved to `config.printed_pdf_dir` (default `data/printed_labels/`,
   `config.printed_pdf_dir()` resolves + creates it) as `labels_<YYYYMMDD-HHMMSS>.pdf` before
