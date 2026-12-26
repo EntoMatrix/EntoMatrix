@@ -30,7 +30,7 @@ from __future__ import annotations
 import logging
 import shutil
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import text
@@ -98,9 +98,11 @@ def snapshot(engine, *, keep: int = DEFAULT_KEEP) -> Path | None:
         return None
     snap_dir = src.parent / "snapshots"
     snap_dir.mkdir(exist_ok=True)
-    # Microsecond resolution keeps the name unique even for back-to-back calls.
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    dest = snap_dir / f"{src.stem}-{stamp}.db"
+    # A name that is taken gets the next microsecond: the Windows clock ticks only every
+    # 16 ms, and a snapshot must never overwrite another.
+    now = datetime.now()
+    while (dest := snap_dir / f"{src.stem}-{now:%Y%m%d-%H%M%S-%f}.db").exists():
+        now += timedelta(microseconds=1)
     shutil.copy2(src, dest)
     _prune(snap_dir, src.stem, keep)
     return dest

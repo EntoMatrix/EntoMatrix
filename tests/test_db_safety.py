@@ -5,6 +5,7 @@ two outcomes that matter most: a healthy file is reported ok with a fresh
 snapshot, and a corrupted file is reported NOT ok so the UI banner fires.
 """
 import sqlite3
+from datetime import datetime
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -49,6 +50,22 @@ def test_snapshot_creates_copy_and_prunes(tmp_path):
     con = sqlite3.connect(last)
     assert con.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 3
     con.close()
+    engine.dispose()
+
+
+def test_snapshots_of_the_same_moment_do_not_overwrite_each_other(tmp_path, monkeypatch):
+    """The Windows clock ticks every 16 ms, so two calls can read the same time."""
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 31, 23, 59, 59, 999999)
+
+    monkeypatch.setattr(db_safety, "datetime", Stopped)
+    engine = _make_db(tmp_path / "c.db")
+    db_safety.checkpoint(engine)
+    paths = [db_safety.snapshot(engine, keep=3) for _ in range(3)]
+    assert len(set(paths)) == 3 and all(p.exists() for p in paths)
+    assert paths == sorted(paths)                    # the names still sort by age
     engine.dispose()
 
 
