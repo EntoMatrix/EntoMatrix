@@ -16,7 +16,7 @@ import json
 from sqlalchemy.orm import Session
 
 from app.models import (
-    SavedSearch, Taxon, Person, Repository, Disposition,
+    AnnotationTerm, SavedSearch, Taxon, Person, Repository, Disposition,
     Country, StateProvince, County, Island, AdministrativeRegion,
 )
 from app.models.base import _utcnow
@@ -52,6 +52,14 @@ def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
         raise ValueError(f"A favorite named “{name}” already exists.")
     if not any(g.get("facets") for g in groups):
         raise ValueError("Nothing to save — add at least one filter first.")
+    # What cannot be found again later would be dropped then, and the favorite show everything.
+    for g in _resolve_groups(session, json.loads(json.dumps(groups)))[0]:
+        for f in g["facets"]:
+            if f["stale"]:
+                why = "is a fixed list of specimens" if f["kind"] in ("co_ids", "catalog_numbers") else \
+                    "cannot be found again later"
+                raise ValueError(f"Not saved: the filter “{f.get('label') or f['kind']}” {why}, "
+                                 "so it cannot be part of a favorite.")
     last = (session.query(SavedSearch)
             .order_by(SavedSearch.sort_order.desc()).first())
     now = _utcnow()
@@ -124,6 +132,12 @@ def _resolve_facet(session: Session, kind: str, key) -> str | None:
         # key is a person full_name (UNIQUE); it is stale if no such person remains.
         p = session.query(Person).filter(Person.full_name == key).first()
         return p.full_name if p else None
+    if kind == "annotation_term":
+        t = session.get(AnnotationTerm, int(key))
+        return t.name if t else None
+    if kind == "annotation_value":
+        t = session.get(AnnotationTerm, int(key[0]))
+        return f"{t.name} = {key[1]}" if t else None
     if kind == "collection":
         r = session.get(Repository, int(key))
         if not r:
@@ -139,7 +153,11 @@ def resolve(session: Session, fav: SavedSearch) -> dict:
     ``label`` and a ``stale`` flag; ``stale`` is the count of facets whose target is gone.
     The label is refreshed so a renamed taxon shows its current name, not the saved one.
     """
-    groups = json.loads(fav.payload)
+    groups, stale = _resolve_groups(session, json.loads(fav.payload))
+    return {"groups": groups, "stale": stale}
+
+
+def _resolve_groups(session: Session, groups: list[dict]) -> tuple[list[dict], int]:
     stale = 0
     for g in groups:
         for f in g.get("facets", []):
@@ -164,7 +182,7 @@ def resolve(session: Session, fav: SavedSearch) -> dict:
             else:
                 f["stale"] = False
                 f["label"] = label
-    return {"groups": groups, "stale": stale}
+    return groups, stale
 
 
 def resolve_by_id(session: Session, search_id: int) -> dict | None:

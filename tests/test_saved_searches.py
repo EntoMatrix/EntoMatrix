@@ -61,6 +61,8 @@ def test_resolve_refreshes_label_and_flags_stale(session):
 def test_apply_groups_drops_stale_and_empty_groups(session):
     t1 = _taxon(session, "Carabidae")
     t2 = _taxon(session, "Curculionidae")
+    ghost = Person(full_name="Ghost", created_at=_utcnow(), updated_at=_utcnow())
+    session.add(ghost); session.flush()
     fav = ss.create(session, "Two", [
         {"op": "or", "facets": [
             {"kind": "taxon", "key": t1.id, "label": "Carabidae", "tag": "Family"},
@@ -68,7 +70,7 @@ def test_apply_groups_drops_stale_and_empty_groups(session):
         {"op": "and", "facets": [
             {"kind": "collector", "key": "Ghost", "label": "Ghost", "tag": "Collector"}]},
     ])
-    session.delete(t2); session.flush()                         # one facet + one whole group go stale
+    session.delete(t2); session.delete(ghost); session.flush()                         # one facet + one whole group go stale
     resolved = ss.resolve(session, fav)["groups"]
     applied = ss.apply_groups(resolved)
     assert len(applied) == 1                                     # the Ghost-only group dropped
@@ -83,3 +85,26 @@ def test_reorder(session):
     c = ss.create(session, "C", _groups(t.id))
     ss.reorder(session, [c.id, a.id, b.id])
     assert [f.name for f in ss.list_searches(session)] == ["C", "A", "B"]
+
+
+@pytest.mark.parametrize("kind", ["co_ids", "catalog_numbers"])
+def test_a_fixed_list_of_specimens_is_refused(session, kind):
+    """It would be dropped when applied, and the favorite show the whole collection."""
+    t = _taxon(session, "Xidae")
+    groups = _groups(t.id)
+    groups[0]["facets"].append({"kind": kind, "key": (1, 2), "label": "Curculio", "tag": "Fixed list"})
+    with pytest.raises(ValueError, match="fixed list"):
+        ss.create(session, "Mine", groups)
+    assert ss.list_searches(session) == []
+
+
+def test_an_annotation_filter_survives(session):
+    from app.models import AnnotationTerm
+    term = AnnotationTerm(name="Colour", kind="data_attribute", created_at=_utcnow(), updated_at=_utcnow())
+    session.add(term)
+    session.flush()
+    groups = [{"op": "and", "facets": [
+        {"kind": "annotation_term", "key": term.id, "label": "Colour", "tag": "Annotation"},
+        {"kind": "annotation_value", "key": [term.id, "red"], "label": "Colour = red", "tag": "Annotation"}]}]
+    res = ss.resolve(session, ss.create(session, "Red ones", groups))
+    assert res["stale"] == 0 and ss.apply_groups(res["groups"]) == groups

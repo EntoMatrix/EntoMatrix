@@ -418,6 +418,21 @@ def test_the_view_and_the_rank_are_remembered(world):
     expect(page.locator(".q-menu .q-manual-focusable--focused")).to_contain_text("Genus")
     page.keyboard.press("Enter")
     _shown(page, "Curculio", "Curculio armadillo")
+    field.fill("Curcul")
+    expect(page.locator(".q-menu .q-manual-focusable--focused")).to_contain_text("Family")
+    box = page.locator(".q-menu .q-item").nth(2).bounding_box()
+    page.mouse.move(box["x"] + 40, box["y"] + 8)
+    page.mouse.move(box["x"] + 60, box["y"] + 10)                    # a row chosen with the mouse
+    expect(page.locator(".q-menu .q-manual-focusable--focused")).to_contain_text("Species")
+    page.keyboard.press("Enter")
+    _shown(page, "Curculio armadillo")
+    field.fill("Curcul")
+    lit = page.locator(".q-menu .q-manual-focusable--focused")
+    expect(lit).to_contain_text("Family")
+    page.keyboard.press("ArrowDown")                                 # or with the keys, from there on
+    expect(lit).to_contain_text("Genus")
+    page.keyboard.press("Enter")
+    _shown(page, "Curculio", "Curculio armadillo")
     page.get_by_role("button", name="Flat").click()
     expect(_tree(page)).not_to_have_class(re.compile("indented"))
 

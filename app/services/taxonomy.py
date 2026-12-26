@@ -248,20 +248,20 @@ def specimens_facet(session: Session, node_id: str) -> dict | None:
     """Explore's filter for the specimens a node of the tree counts; None = the name is gone.
     Explore finds a taxon with all its synonyms, and the valid names of the synonyms below it. The
     tree counts a specimen only under its valid name, and in a synonym's own row only what is
-    identified under that very name. Where the two differ, the specimens are named one by one."""
+    identified under that very name. Where the two differ, the specimens are named one by one:
+    a fixed list, and it says so, because it does not follow later changes."""
     kind, _, taxon_id = node_id.rpartition("-")
     taxon = session.get(Taxon, int(taxon_id))
     if taxon is None:
         return None
     label = format_scientific_name(taxon)
-    tag, counted = "Identified as", {taxon.id}
+    counted = {taxon.id}
     links = taxon_links(session)
     used: dict[int, list[int]] = defaultdict(list)
     for name, co_id in session.query(TaxonDetermination.taxon_id, TaxonDetermination.collection_object_id).filter(
             TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None)):
         used[name].append(co_id)
     if kind != "syn":
-        tag = (taxon.taxon_rank or "taxon").capitalize()
         children, accepted_of, syn_map = links
         stack = [taxon.id]
         while stack:
@@ -269,9 +269,10 @@ def specimens_facet(session: Session, node_id: str) -> dict | None:
             counted |= {here, *syn_map.get(here, ())}
             stack.extend(c for c in children.get(here, ()) if not accepted_of.get(c))
         if not any(used.get(i) for i in expand_taxon_scope(taxon.id, *links) - counted):
-            return {"kind": "taxon", "key": taxon.id, "label": label, "tag": tag}
+            return {"kind": "taxon", "key": taxon.id, "label": label,
+                    "tag": (taxon.taxon_rank or "taxon").capitalize()}
     ids = {co_id for i in counted for co_id in used.get(i, ())}
-    return {"kind": "co_ids", "key": tuple(sorted(ids)), "label": label, "tag": tag}
+    return {"kind": "co_ids", "key": tuple(sorted(ids)), "label": label, "tag": "Fixed list"}
 
 
 def _build_node(
