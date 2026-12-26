@@ -1,4 +1,5 @@
 """Taxonomy tab and taxon window in a real browser, on a small database made for the test."""
+import json
 import re
 import socket
 import subprocess
@@ -17,7 +18,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
-from app.services import events, persons
+from app.services import events, explore, persons
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -95,6 +96,12 @@ def _fill(s: Session) -> dict:
     return ids
 
 
+# Not in _SERVER: other tests replace its lines with their own tab.
+_WITH_EXPLORE = _SERVER.replace("    told =", "    explored = ui.label().props('id=explored')\n    told =").replace(
+    "refreshers={'x'", "on_open_explore=lambda g: explored.set_text("
+    "__import__('json').dumps(g[0]['facets'][0])), refreshers={'x'")
+
+
 @pytest.fixture
 def world(tmp_path):
     db_url = f"sqlite:///{tmp_path / 'test.db'}"
@@ -108,7 +115,7 @@ def world(tmp_path):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     log = tmp_path / "log"
-    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path / "config.json")], cwd=REPO,
+    proc = subprocess.Popen([sys.executable, "-c", _WITH_EXPLORE, str(port), db_url, str(tmp_path / "config.json")], cwd=REPO,
                             stdout=subprocess.DEVNULL, stderr=log.open("w"))
     try:
         for _ in range(150):
@@ -338,6 +345,23 @@ def test_drawer_order_by_box_arrow_keys_and_buttons(world):
     page.locator(".q-dialog").get_by_role("button", name="Back to alphabetical").click()
     _shown(page, "Anthribidae", "Brentidae", "Curculionidae")
     expect(page.get_by_role("button", name="Back to alphabetical")).to_be_disabled()
+
+
+def test_the_count_opens_the_specimens_in_explore(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.get(Taxon, ids["Curculio armadillo"]).accepted_name_usage_id = ids["Otiorhynchus armadillo"]
+        s.get(Taxon, ids["Curculio armadillo"]).parent_name_usage_id = ids["Curculio"]
+    page.get_by_role("button", name="show ICZN", exact=True).click()
+    pills = _tree(page).get_by_role("button", name="2 specimens")
+    expect(pills).to_have_count(4)              # family, genus, species and the synonym
+    for i, kind in ((0, "taxon"), (3, "co_ids")):
+        pills.nth(i).click()
+        expect(page.locator("#explored")).to_contain_text(kind)
+        facet = json.loads(page.locator("#explored").inner_text())
+        with Session(engine) as s:
+            assert len(explore.query_specimens(s, [{"op": "and", "facets": [facet]}])) == 2
+    _shown(page, "Curculionidae", "Curculio", "Otiorhynchus", "Otiorhynchus armadillo", "=\u00a0Curculio armadillo")
 
 
 def test_only_ticked_groups_that_are_seen_move(world):

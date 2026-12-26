@@ -832,7 +832,10 @@ def index(raining: bool = False):
                         padding:1px 6px; border-radius:10px; vertical-align:middle; }
       /* The counts of the row the mouse is on; opacity keeps their place. */
       .checklist-tree .tax-stat-chip { opacity:0; transition:opacity .12s; }
-      .checklist-tree .q-tree__node-header:hover .tax-stat-chip { opacity:1; }
+      .checklist-tree .q-tree__node-header:hover .tax-stat-chip,
+      .checklist-tree .tax-stat-chip:focus-visible { opacity:1; }
+      button.tax-stat-chip { border:0; font-family:inherit; cursor:pointer; }
+      button.tax-stat-chip:hover { color:var(--tp-secondary); text-decoration:underline; }
       .tax-stat-spp   { background:rgba(3,105,161,.1);  color:var(--tp-secondary); }
       .tax-stat-spec  { background:var(--tp-base-muted); color:var(--tp-base-lighter); }
       .dark .tax-stat-spp  { background:rgba(14,165,233,.15); }
@@ -1103,13 +1106,13 @@ def index(raining: bool = False):
         # Its callbacks run on a click, long after the tabs below are built.
         with ui.tab_panel("overview"):
             with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-2 pb-16 gap-4"):
-                def _overview_open_explore(groups):
+                def _open_groups_in_explore(groups):
                     _explore_handle["open_groups"](groups)
                     main_tabs.set_value("explore")
 
                 _overview_handle = build_overview_tab(
                     _sf, _refreshers, on_open_specimen=lambda i: _explore_open_spec(i),
-                    on_open_explore=_overview_open_explore,
+                    on_open_explore=_open_groups_in_explore,
                     is_visible=lambda: main_tabs.value == "overview")
 
         # ================================================================
@@ -1249,7 +1252,7 @@ def index(raining: bool = False):
         # ================================================================
         with ui.tab_panel("taxonomy"):
             _taxonomy_handle = build_taxonomy_tab(
-                _sf, refreshers=_refreshers)
+                _sf, refreshers=_refreshers, on_open_explore=_open_groups_in_explore)
 
         # ================================================================
         # TAB: TAXONWORKS SYNC  (#149)

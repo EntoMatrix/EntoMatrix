@@ -27,7 +27,7 @@ from app.services.taxa import TAXON_RANKS as _TAXON_RANKS
 _TREE_RANK_LABELS: list[str] = _TAXON_RANKS[:_TAXON_RANKS.index("species")]
 
 
-def build_taxonomy_tab(session_factory, *, refreshers):
+def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda groups: None):
     # Same names the code below used while it lived inline in main.py.
     _sf = session_factory
     _refreshers = refreshers
@@ -223,10 +223,12 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                                 class="tax-stat-chip tax-stat-spp">
                             {{ props.node.spp_count }}&nbsp;spp.
                           </span>
-                          <span v-if="props.node.spec_count > 0"
-                                class="tax-stat-chip tax-stat-spec">
-                            {{ props.node.spec_count }}&nbsp;spec.
-                          </span>
+                          <button v-if="props.node.spec_count > 0" type="button"
+                                  class="tax-stat-chip tax-stat-spec" @keydown.stop @keypress.stop
+                                  @click.stop="_tpEmit('tax_specimens', props.node.id)">
+                            {{ props.node.spec_count }}&nbsp;{{ props.node.spec_count === 1 ? 'specimen' : 'specimens' }}
+                            <q-tooltip>Show in Explore</q-tooltip>
+                          </button>
                           <a v-if="props.node.tw_url"
                              :href="props.node.tw_url" target="_blank"
                              class="tax-row-action tax-tw-link" @click.stop>↗
@@ -249,6 +251,13 @@ def build_taxonomy_tab(session_factory, *, refreshers):
             tax_tree.add_slot("default-header", _NODE_SLOT)
             view = build_checklist_view(tax_tree)
             tax_tree.move(target_index=-1)       # below its bar
+
+            def _open_specimens(node_id: str) -> None:
+                facet = _with_session(lambda s: tax_svc.specimens_facet(s, node_id))
+                if facet:
+                    on_open_explore([{"op": "and", "facets": [facet]}])
+
+            ui.on("tax_specimens", lambda e: _open_specimens(e.args))
 
             def _nodes_for(key: str | None) -> list:
                 """The tree for the active nomenclatural code and filter key — the one

@@ -241,6 +241,23 @@ def build_taxonomy_tree(
     ]
 
 
+def specimens_facet(session: Session, node_id: str) -> dict | None:
+    """Explore's filter for the specimens a node of the tree counts; None = the name is gone.
+    Explore finds a taxon with all its synonyms, but a synonym's own row counts only what is
+    identified under that very name: those are named one by one."""
+    kind, _, taxon_id = node_id.rpartition("-")
+    taxon = session.get(Taxon, int(taxon_id))
+    if taxon is None:
+        return None
+    label = format_scientific_name(taxon)
+    if kind != "syn":
+        return {"kind": "taxon", "key": taxon.id, "label": label, "tag": (taxon.taxon_rank or "taxon").capitalize()}
+    ids = session.query(TaxonDetermination.collection_object_id).filter(
+        TaxonDetermination.taxon_id == taxon.id, TaxonDetermination.is_current == 1,
+        TaxonDetermination.collection_object_id.isnot(None))
+    return {"kind": "co_ids", "key": tuple(sorted(i for (i,) in ids)), "label": label, "tag": "Identified as"}
+
+
 def _build_node(
     taxon: Taxon,
     children_map: dict,
