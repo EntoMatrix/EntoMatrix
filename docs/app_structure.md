@@ -10,6 +10,9 @@
 
 ### App tabs
 
+The title at the top left is the name of the default collection (`header_title.py`), "Collection" until
+one is chosen.
+
 `app/ui/main.py` is the **page shell** — head scripts, the tab bar, the unsaved-changes
 banner — and calls one `build_…` function per tab. **Every tab's UI lives in its
 own module** (`digitize_tab.py`, `records_tab.py`, `explore.py`, `taxonomy_tab.py`,

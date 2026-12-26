@@ -40,6 +40,7 @@ from app.ui.tw_sync_tab import build_tw_sync_tab
 from app.ui.map_picker import add_map_assets
 from app.ui.digitize_tab import build_digitize_tab
 from app.ui.taxonomy_tab import build_taxonomy_tab
+from app.ui.header_title import build_header_title
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
@@ -961,11 +962,9 @@ def index(raining: bool = False):
     # ── header (two rows: title + tabs — both fixed via q-header) ──────────
     with ui.header().classes("app-header q-pa-none"):
         # Row 1: title + controls
-        with ui.row().classes("app-header-row items-center gap-4 w-full"):
+        with ui.row().classes("app-header-row items-center gap-4 w-full no-wrap"):
             ui.html('<span class="header-beetle"></span>')
-            ui.label("Collection").style(
-                "font-size:1.1rem; font-weight:300; letter-spacing:.12em;"
-            )
+            build_header_title(_sf)
             ui.space()
             (
                 ui.button(icon="help_outline")
