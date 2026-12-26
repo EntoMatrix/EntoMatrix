@@ -513,6 +513,7 @@ def test_recent_specimens_reorders_on_update(session):
     )
     session.flush()
 
+    time.sleep(0.03)             # the Windows clock ticks every 16 ms
     co1.updated_at = _utcnow()   # touch the older specimen after the newer one exists
     session.flush()
 
