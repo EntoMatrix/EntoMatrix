@@ -272,9 +272,18 @@ def test_a_confidential_taxon_covers_what_is_below_it(world):
 
 def test_the_code_buttons_choose_the_names(world):
     page = world[0]
-    tree = page.locator(".q-tree")
+    tree, options = page.locator(".q-tree"), page.locator(".q-menu .q-item")
+
+    def offered(count: int) -> None:
+        field = page.get_by_label("Filter by taxon")
+        field.fill("Otiorhynchus")
+        expect(options.filter(has_text="Otiorhynchus")).to_have_count(count)
+        field.fill("")
+        page.keyboard.press("Escape")
     expect(tree).to_contain_text("Otiorhynchus")
+    offered(2)
     page.get_by_role("button", name="show ICN", exact=True).click()
     expect(tree).not_to_contain_text("Otiorhynchus")                     # animals only in this one
+    offered(0)
     page.get_by_role("button", name="show ALL", exact=True).click()
     expect(tree).to_contain_text("Otiorhynchus")

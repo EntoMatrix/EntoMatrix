@@ -91,19 +91,17 @@ def get_stats(session: Session) -> TaxonomyStats:
 # Checklist filter options
 # ---------------------------------------------------------------------------
 
-def checklist_options(session: Session) -> dict[str, str]:
-    """Return {key: label} for the taxonomy filter select widget.
+def checklist_options(session: Session, nomenclatural_code: str | None = None) -> dict[str, str]:
+    """Return {key: label} for the taxonomy filter select widget: the names of the code, or all.
 
     Keys use format 'taxon:{id}' for all entries; the UI splits on ':' and
     routes to build_taxonomy_tree(filter_id=id).
     Labels: '{scientificName + authorship}  — {Rank}'.
     """
-    taxa = (
-        session.query(Taxon)
-        .filter(Taxon.accepted_name_usage_id.is_(None))
-        .order_by(Taxon.scientific_name)
-        .all()
-    )
+    query = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None))
+    if nomenclatural_code:
+        query = query.filter(Taxon.nomenclatural_code == nomenclatural_code)
+    taxa = query.order_by(Taxon.scientific_name).all()
     opts: dict[str, str] = {}
     for t in taxa:
         rank_label = (t.taxon_rank or "unknown").title()

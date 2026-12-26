@@ -213,10 +213,13 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 _collapse_btn.on_click(_toggle_collapse)
 
             # Filter select — searchable across all rank levels
-            checklist_opts = _with_session(tax_svc.checklist_options)
+            def _filter_options() -> dict[str, str]:
+                """Only names the tree can show: those of the chosen code."""
+                return _with_session(lambda s: tax_svc.checklist_options(s, _nomen_filter["code"]))
+
             filter_sel = (
                 ui.select(
-                    options=checklist_opts,
+                    options=_filter_options(),
                     with_input=True,
                     clearable=True,
                     label="Filter by taxon…",
@@ -391,16 +394,11 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 """"ICZN", "ICN" or "ALL"."""
                 _nomen_filter["code"] = None if tab == "ALL" else tab
                 filter_sel.value = None
-                code = _nomen_filter["code"]
-                new_nodes = _with_session(
-                    lambda s: tax_svc.build_taxonomy_tree(s, nomenclatural_code=code)
-                )
-                tax_tree._props['nodes'] = new_nodes
-                tax_tree.update()
+                _refresh_tree()
                 await _expand()
 
             def _refresh_tree():
-                opts = _with_session(tax_svc.checklist_options)
+                opts = _filter_options()
                 # The filtered taxon may be gone (deleted / merged / synonymised): drop
                 # the filter rather than keep showing a name that no longer exists.
                 if filter_sel.value and filter_sel.value not in opts:
