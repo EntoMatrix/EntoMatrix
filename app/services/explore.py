@@ -141,6 +141,16 @@ def search_facets(session: Session, term: str, limit: int = 25) -> list[Facet]:
         out.append(Facet("annotations", "NULL", None, "Annotations", null=True))
         return out
 
+    # Catalog numbers, first: with a digit in it, the text is hardly anything else. The one
+    # typed in full comes before longer ones.
+    if any(c.isdigit() for c in term):
+        nq = session.query(CollectionObject.catalog_number).distinct()
+        for tok in toks:
+            nq = nq.filter(CollectionObject.catalog_number.ilike(f"%{tok}%"))
+        for (number,) in nq.order_by(func.length(CollectionObject.catalog_number),
+                                     CollectionObject.catalog_number).limit(limit):
+            out.append(Facet("catalog_numbers", number, [number], "Catalog number"))
+
     # Taxa (accepted + synonyms) — tag with the rank.
     tq = session.query(Taxon)
     for tok in toks:
@@ -428,8 +438,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             # app (e.g. the TaxonWorks sync tab's "examine these in Explore", #149
             # follow-up) rather than something typed into the search bar — `key` is a
             # tuple of catalog numbers, never a single scalar like every other kind
-            # here. Never offered by `search_facets`; only ever constructed in code.
-            return CollectionObject.catalog_number.in_(key)
+            # here. `search_facets` offers single numbers, Explore's window takes a list.
+            return CollectionObject.catalog_number.in_(value_list(key))
         if kind == "co_ids":                       # the same, by id; code only (Permits)
             return CollectionObject.id.in_(id_list(key))
         if kind == "disposition":
@@ -513,7 +523,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "collection":
             return CollectionObject.repository_id.is_distinct_from(int(key))
         if kind == "catalog_numbers":
-            return CollectionObject.catalog_number.notin_(key)
+            return CollectionObject.catalog_number.notin_(value_list(key))
         if kind == "co_ids":
             return CollectionObject.id.notin_(id_list(key))
         if kind == "disposition":
@@ -703,9 +713,19 @@ class ChecklistGroup:
     species: list[ChecklistSpecies] = field(default_factory=list)
 
 
+def value_list(values):
+    """Values as one SQL value: "show 40000" must not meet SQLite's limit of variables."""
+    return select(func.json_each(json.dumps(list(values))).table_valued("value").c.value)
+
+
 def id_list(ids):
-    """Ids as one SQL value: "show 40000" must not meet SQLite's limit of variables."""
-    return select(func.json_each(json.dumps([int(i) for i in ids])).table_valued("value").c.value)
+    return value_list(int(i) for i in ids)
+
+
+def catalog_number_chip(numbers: list[str]) -> dict:
+    """The filter for these catalog numbers, in whatever collection they are."""
+    return {"kind": "catalog_numbers", "key": list(numbers), "tag": "Catalog number",
+            "label": numbers[0] if len(numbers) == 1 else f"{len(numbers)} numbers"}
 
 
 def _ancestor_chain(t: Taxon, idx: dict[int, Taxon]) -> list[Taxon]:

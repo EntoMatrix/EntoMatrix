@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Repository, Taxon
 from app.models.base import _utcnow
-from app.services.explore import id_list
+from app.services.explore import id_list, value_list
 from app.services.type_status import told_taxon_ids
 from app.services.taxa import taxon_links, confidential_taxa, expand_taxon_scope, format_scientific_name
 
@@ -119,6 +119,14 @@ def split_catalog_numbers(session: Session, text: str,
             out.append(" ".join(words[:n]))
             words = words[n:]
     return list(dict.fromkeys(out))
+
+
+def known_catalog_numbers(session: Session, text: str) -> tuple[list[str], list[str]]:
+    """Typed or pasted catalog numbers: (those some specimen has, those none has)."""
+    numbers = split_catalog_numbers(session, text)
+    known = {n for (n,) in session.query(CollectionObject.catalog_number)
+             .filter(CollectionObject.catalog_number.in_(value_list(numbers)))}
+    return [n for n in numbers if n in known], [n for n in numbers if n not in known]
 
 
 def by_collection(session: Session, co_ids: list[int]) -> dict[int, int]:

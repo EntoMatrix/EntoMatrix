@@ -87,6 +87,7 @@ def date_filter_bounds(dfrom: str | None, dto: str | None) -> tuple[str | None, 
 
 from app.services.identifiers import catalog_label
 import app.services.explore as ex_svc
+from app.services.batch_ops import known_catalog_numbers
 import app.services.saved_searches as fav_svc
 import app.services.vocabularies as vocabs
 
@@ -358,7 +359,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     # default; the user can add past determinations and/or the frozen verbatim text.
     state = {"groups": [{"op": "and", "facets": []}], "view": "taxa",
              "dash_compare": False, "dash_dates": None, "id_scope": {"current"}}
-    _PLACEHOLDER = "Search taxa, localities, collectors, collections, tags — or type NULL for missing values…"
+    _PLACEHOLDER = "Search taxa, localities, collectors, collections, tags, catalog numbers — or type NULL for missing values…"
 
     def _all_facets():
         return [f for g in state["groups"] for f in g["facets"]]
@@ -480,6 +481,52 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
+    def _open_numbers_dialog(g, text=""):
+        """A list of catalog numbers as one filter. Those no specimen has are named first;
+        only then can the rest be added."""
+        dlg = ui.dialog()
+        asked = {"text": None}
+
+        def _do():
+            found, missing = _with(lambda s: known_catalog_numbers(s, numbers_in.value or ""))
+            if not found and not missing:
+                ui.notify("Paste at least one catalog number.", type="warning")
+                return
+            if missing and asked["text"] != numbers_in.value:
+                asked["text"] = numbers_in.value
+                shown = ", ".join(missing[:30]) + (f" and {len(missing) - 30} more" if len(missing) > 30 else "")
+                problem.set_text(f"{len(missing)} not found: {shown}")
+                problem.set_visibility(True)
+                add_btn.set_text(f"Add the {len(found)} found")
+                add_btn.set_enabled(bool(found))
+                return
+            g["facets"].append(ex_svc.catalog_number_chip(found))
+            state["dash_dates"] = None
+            dlg.close()
+            _render_groups()
+            _refresh()
+
+        def _typed():
+            if asked["text"] is not None and asked["text"] != numbers_in.value:
+                asked["text"] = None
+                problem.set_visibility(False)
+                add_btn.set_text("Add filter")
+                add_btn.set_enabled(True)
+
+        with dlg, ui.card().classes("gap-2").style("width:480px"):
+            ui.label("Search a list of catalog numbers").classes("text-sm font-medium")
+            numbers_in = ui.textarea("Catalog numbers", value=text, on_change=_typed,
+                                     placeholder="One per line, or separated by spaces or commas") \
+                .props('outlined autofocus input-style="max-height:45vh"').classes("w-full")
+            problem = ui.label("").classes("text-sm").style("color:var(--tp-warning); overflow-wrap:anywhere")
+            problem.set_visibility(False)
+            with ui.row().classes("justify-end w-full gap-2"):
+                ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
+                add_btn = ui.button("Add filter", on_click=_do).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
+        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+        dlg.open()
+
     def _open_extra_dialog(g):
         dispositions = _with(lambda s: [(d.id, d.name)
                                         for d in vocabs.disposition_vocab.list(s)])
@@ -581,6 +628,13 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         .props("outlined dense clearable").classes("w-full")
                     drop = ui.element("div").classes("ex-drop").style("display:none")
                 inp.on_value_change(lambda e, gg=g, dd=drop: _refresh_dropdown(gg, dd, e.value or ""))
+                # A search box holds one line: a pasted list would run together into one word.
+                inp.on("paste", lambda e, gg=g: _open_numbers_dialog(gg, e.args), js_handler="""e => {
+                    const text = e.clipboardData.getData('text').trim();
+                    if (/[\\n\\t]/.test(text)) { e.preventDefault(); emit(text); } }""")
+                ui.button(icon="format_list_numbered", on_click=lambda _, gg=g: _open_numbers_dialog(gg)) \
+                    .props('flat dense round size=sm aria-label="Catalog numbers"') \
+                    .tooltip("Search a list of catalog numbers")
                 ui.button(icon="calendar_month", on_click=lambda _, gg=g: _open_date_dialog(gg)) \
                     .props("flat dense round size=sm") \
                     .tooltip("Add a date filter (collecting or identified date)")
