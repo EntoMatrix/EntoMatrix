@@ -191,6 +191,8 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
         matched: TwCandidate | None = None
         candidates: tuple[TwCandidate, ...] = ()
         status: str
+        if taxa.binomial_key(local_name) != local_name:
+            original = False            # found with its subgenus: not the name the importer looks for
 
         if not hits:
             # Subgenus fallback (mandatory per §3.1): subgenus placement is unstable
@@ -200,7 +202,8 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
             key = taxa.binomial_key(local_name)
             if key != local_name:
                 try:
-                    fallback_hits, _ = await _exact_candidates(key)
+                    # The importer looks a type's name up without its subgenus, too.
+                    fallback_hits, original = await _exact_candidates(key)
                 except tw.TaxonWorksUnreachable as exc:
                     return _error_check(
                         taxon, local_name=local_name, local_authorship=local_authorship,

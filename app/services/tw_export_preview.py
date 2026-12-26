@@ -5,8 +5,9 @@ request and reads no database, so every rule here is testable by building the in
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.services.annotation_export import TermCheck
@@ -44,6 +45,7 @@ class ExportPreview:
     exported_files: tuple[str, ...] = ()                     # earlier files, newest first
     n_earlier: int = 0                                       # specimens in them
     unreadable_files: tuple[tuple[str, str], ...] = ()       # (file name, error)
+    waiting: Mapping[int, int] = field(default_factory=dict)  # taxon id -> specimens its name blocks
 
     @property
     def n_blocking_names(self) -> int:
@@ -132,6 +134,7 @@ def build_export_preview(
     return ExportPreview(
         ready=ready,
         name_blocked=name_blocked,
+        waiting=Counter(t for cn, _ in name_blocked for t in blocked_by[cn]),
         rejected=tuple((cn, tuple(msgs)) for cn, msgs in refused.items()),
         blocking_names=blocking,
         term_problems=term_problems,

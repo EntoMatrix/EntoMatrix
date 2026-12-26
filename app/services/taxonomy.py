@@ -44,6 +44,13 @@ def order_key(t: Taxon):
             t.scientific_name or "")
 
 
+def _top_key(t: Taxon, kingdoms: dict[int, Taxon]):
+    """`order_key` for the top of the list, where the groups of several kingdoms meet: each
+    kingdom's stay together, because only they can change places with each other."""
+    kingdom = kingdoms.get(t.parent_name_usage_id)
+    return (kingdom is None, kingdom.scientific_name if kingdom else "", *order_key(t))
+
+
 def move_taxa(session: Session, taxon_ids: Iterable[int], direction: int) -> bool:
     """Move family-or-above taxa one step up (-1) / down (+1) among their siblings of these ranks,
     each with everything in it. Several move as they stand; one at the end stays. The first move
@@ -53,9 +60,10 @@ def move_taxa(session: Session, taxon_ids: Iterable[int], direction: int) -> boo
     parents = {p for (p,) in session.query(Taxon.parent_name_usage_id).filter(Taxon.id.in_(ids))}
     moved = False
     for parent in parents:
-        siblings = sorted(session.query(Taxon).filter(
+        under = session.query(Taxon).filter(
             Taxon.parent_name_usage_id == parent, Taxon.accepted_name_usage_id.is_(None),
-            Taxon.taxon_rank.in_(ORDERABLE_RANKS)), key=order_key)
+            Taxon.taxon_rank != "kingdom").all()
+        siblings = sorted((t for t in under if t.taxon_rank in ORDERABLE_RANKS), key=order_key)
         row = siblings[::-1] if direction > 0 else siblings[:]      # always towards the front
         before = list(row)
         for i in range(1, len(row)):
@@ -65,6 +73,9 @@ def move_taxa(session: Session, taxon_ids: Iterable[int], direction: int) -> boo
             moved = True
             for i, t in enumerate(row[::-1] if direction > 0 else row):
                 t.sort_order = i
+            for t in under:             # a genus beside families: numbered by an older version
+                if t.taxon_rank not in ORDERABLE_RANKS:
+                    t.sort_order = None
     session.flush()
     return moved
 
@@ -96,6 +107,7 @@ def orderable_groups(session: Session, nomenclatural_code: str | None = None) ->
     if nomenclatural_code:
         q = q.filter(Taxon.nomenclatural_code == nomenclatural_code)
     found = {t.id: t for t in q}
+    kingdoms = {i: t for i, t in found.items() if t.taxon_rank == "kingdom"}
     children: dict[int | None, list[Taxon]] = defaultdict(list)
     for t in found.values():
         parent = found.get(t.parent_name_usage_id)
@@ -105,9 +117,9 @@ def orderable_groups(session: Session, nomenclatural_code: str | None = None) ->
     out: list[OrderableGroup] = []
 
     def walk(parent: int | None, depth: int) -> None:
-        for t in sorted(children[parent], key=order_key):
+        for t in sorted(children[parent], key=order_key if parent else lambda t: _top_key(t, kingdoms)):
             out.append(OrderableGroup(t.id, depth, t.scientific_name, t.scientific_name_authorship, t.taxon_rank,
-                                      t.parent_name_usage_id is not None and siblings[t.parent_name_usage_id] > 1,
+                                      siblings[t.parent_name_usage_id] > 1,
                                       t.sort_order is not None))
             walk(t.id, depth + 1)
     walk(None, 0)
@@ -223,7 +235,7 @@ def build_taxonomy_tree(
 
     return [
         _build_node(t, children_map, spec_counts, syn_map)
-        for t in sorted(roots, key=order_key)
+        for t in sorted(roots, key=lambda t: _top_key(t, {i: taxa_by_id[i] for i in kingdom_ids}))
     ]
 
 

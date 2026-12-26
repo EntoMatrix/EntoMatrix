@@ -194,6 +194,8 @@ def test_an_original_combination_is_enough_for_a_type_but_not_for_an_identificat
     assert build({"A1": (1, 7)}).can_export
     p = build({"A1": (1, 7), "A2": (7,)})
     assert p.ready == ("A1",) and [c.taxon_id for c in p.blocking_names] == [7]
+    checks.append(_nc(2, "missing"))
+    assert build({"A1": (2, 7), "A2": (7,)}).waiting == {2: 1, 7: 1}        # 7 blocks only A2
 
 
 def test_the_check_sees_an_original_combination(monkeypatch):
@@ -210,3 +212,24 @@ def test_the_check_sees_an_original_combination(monkeypatch):
     assert ask() == ([], True)
     rows.append({**row, "id": 6})           # two of them: the importer cannot choose either
     assert ask() == ([], False)
+
+
+def test_a_type_name_with_subgenus_is_looked_up_without_it(session, monkeypatch):
+    import asyncio
+    from app.models import Taxon
+    from app.services import tw_sync
+    now = "2026-01-01"
+    parent = None
+    for element, rank in (("Curculio", "genus"), ("Curculio", "subgenus"), ("armadillo", "species")):
+        parent = Taxon(scientific_name=element, name_element=element, taxon_rank=rank, nomenclatural_code="ICZN",
+                       parent_name_usage_id=parent and parent.id, created_at=now, updated_at=now)
+        session.add(parent)
+        session.flush()
+
+    async def fetch(name):
+        return [{"id": 5, "cached": "Otiorhynchus armadillo", "cached_original_combination": "Curculio armadillo",
+                 "type": "Protonym", "rank": "species"}] if name == "Curculio armadillo" else []
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_exact", fetch)
+    (check,) = asyncio.run(tw_sync.check_names(session, [parent]))
+    assert (check.local_name, check.status, check.is_original_combination) == \
+        ("Curculio (Curculio) armadillo", "missing", True)

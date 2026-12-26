@@ -9,7 +9,6 @@ handlers are the page's (`tw_sync_tab`).
 from __future__ import annotations
 
 import html
-from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,13 +64,12 @@ def _name_fix(c: NameCheck, n: int) -> Fix:
     }[c.status]
 
 
-def problems(preview: ExportPreview, result: ExportResult, taxa_of: Mapping[str, tuple[int, ...]]) -> list[Fix]:
+def problems(preview: ExportPreview, result: ExportResult) -> list[Fix]:
     """Everything that blocks the export, in the order to fix it. Empty = nothing does."""
-    per_taxon = Counter(t for cn, _ in preview.name_blocked for t in taxa_of.get(cn, ()))
-    out = [_name_fix(c, per_taxon[c.taxon_id]) for c in preview.blocking_names]
+    out = [_name_fix(c, preview.waiting.get(c.taxon_id, 0)) for c in preview.blocking_names]
     if n := len(preview.unchecked_taxa):
         out.append(Fix(f"{n} name{'s were' if n > 1 else ' was'} not looked up",
-                       specimens(sum(per_taxon[t] for t in preview.unchecked_taxa))))
+                       specimens(sum(preview.waiting.get(t, 0) for t in preview.unchecked_taxa))))
     alike: dict[str, list[str]] = {}            # one line per problem, not per specimen
     for cn, messages in preview.rejected:
         for m in messages:

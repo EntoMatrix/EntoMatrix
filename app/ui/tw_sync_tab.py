@@ -481,7 +481,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                              else "Check again to export.").classes("text-sm").style(_SOFT)
             return
         preview, result = entry["preview"], entry["result"]
-        fixes = tw_export_view.problems(preview, result, entry["taxa_of"])
+        fixes = tw_export_view.problems(preview, result)
         if entry["exported"] is not None:
             path, at, n = entry["exported"]
             right, under = _headline(tw_export_view.exported_line(at, n), icon="check_circle",

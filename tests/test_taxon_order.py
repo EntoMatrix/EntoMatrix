@@ -128,3 +128,31 @@ def test_every_list_of_names_starts_with_the_highest_rank(session):
             Row(name="Curculio", rank="genus", bad=False), Row(name="Curculiox", rank="odd", bad=False)]
     assert [r.name for r in _highest_rank_first(rows, "curc", lambda r: r.bad)] == \
         ["Curculio", "Curculio alni", "Curculiox", "Curculionidae"]
+
+
+def test_the_groups_of_two_kingdoms_never_mix(session):
+    fungi, plants = _t(session, "Aafungi", "kingdom"), _t(session, "Zzplantae", "kingdom")
+    names = [("Basid", fungi), ("Ascom", fungi), ("Trach", plants), ("Bryo", plants)]
+    made = {n: _t(session, n, "phylum", k) for n, k in names}
+
+    def shown():
+        session.flush()
+        listed = [g.name for g in tax.orderable_groups(session) if g.name in made]
+        assert listed == [n["name"] for n in tax.build_taxonomy_tree(session) if n["name"] in made]
+        return listed
+    assert shown() == ["Ascom", "Basid", "Bryo", "Trach"]
+    tax.move_taxa(session, [made["Trach"].id], -1)
+    assert shown() == ["Ascom", "Basid", "Trach", "Bryo"]
+    tax.move_taxa(session, [made["Basid"].id], -1)
+    assert shown() == ["Basid", "Ascom", "Trach", "Bryo"]
+
+
+def test_families_without_a_parent_and_a_genus_beside_families(session):
+    x, y = _t(session, "Xidae", "family"), _t(session, "Yidae", "family")
+    assert all(g.movable for g in tax.orderable_groups(session) if g.taxon_id in (x.id, y.id))
+    assert tax.move_taxa(session, [y.id], -1) and _names(x, y) == ["Yidae", "Xidae"]
+    sf, a, b, c = _fams(session)
+    genus = _t(session, "Incertus", "genus", sf)
+    genus.sort_order = 1
+    tax.move_taxa(session, [c.id], -1)
+    assert genus.sort_order is None and _names(a, b, c, genus)[-1] == "Incertus"
