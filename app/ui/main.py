@@ -41,6 +41,7 @@ from app.ui.map_picker import add_map_assets
 from app.ui.digitize_tab import build_digitize_tab
 from app.ui.taxonomy_tab import build_taxonomy_tab
 from app.ui.header_title import build_header_title
+from app.ui.mode_row import build_mode_row
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
@@ -767,7 +768,7 @@ def index(raining: bool = False):
       .app-mode-row     { padding:.3rem 1.5rem;
                           background:var(--tp-base-foreground);
                           border-bottom:1px solid var(--tp-base-border); }
-      /* ── Digitize mode segmented control ─────────────────────────────── */
+      /* ── mode_row.py: Digitize modes, Import ─────────────────────────────── */
       .seg-toggle       { display:inline-flex; align-items:stretch;
                           border:1px solid var(--tp-base-border);
                           border-radius:9px; overflow:hidden;
@@ -1024,8 +1025,7 @@ def index(raining: bool = False):
                     if get_config().taxonworks_enabled:
                         ui.tab("twsync", label="TaxonWorks",           icon="cloud_sync")
                     ui.tab("vocab",    label="Controlled Vocabularies", icon="manage_accounts")
-        # Row 3: Digitize mode — segmented control, only visible on Digitize tab.
-        # Custom (not ui.toggle) so each segment gets its own accent colour + icon.
+        # Row 3: the ways of working of the open tab (Digitize, Import).
         _mode_defs = [
             ("standard", "Standard",                  icons.DIGITIZE, "var(--mode-standard)"),
             ("mounting", "Mounting Session",          "grid_view", "var(--mode-mounting)"),
@@ -1034,14 +1034,12 @@ def index(raining: bool = False):
         # has_content: aggregate "does the Digitize form hold unsaved data?",
         # set after the tab content is built (see _mode_state["has_content"] = …).
         _mode_state = {"value": "standard", "handler": None, "has_content": None}
-        _seg_btns: dict[str, object] = {}
 
         def _set_mode(val: str) -> None:
             if val == _mode_state["value"]:
                 return
             _mode_state["value"] = val
-            for v, b in _seg_btns.items():
-                b.classes(add="active") if v == val else b.classes(remove="active")
+            _mark_mode(val)
             if _mode_state["handler"]:
                 _mode_state["handler"](val)
 
@@ -1063,23 +1061,13 @@ def index(raining: bool = False):
                     return
             _set_mode(val)
 
-        # Full-width light bar so the grey header doesn't show through its sides (#142);
-        # the toggle stays aligned with the page content via the inner max-w wrapper.
-        with ui.row().classes("app-mode-row w-full") as _mode_row:
-          with ui.element("div").classes("w-full flex justify-center"):
-            with ui.element("div").classes("seg-toggle"):
-                for _val, _label, _icon, _color in _mode_defs:
-                    _b = (
-                        ui.element("div")
-                        .classes("seg-btn" + (" active" if _val == "standard" else ""))
-                        .style(f"--seg-color:{_color}")
-                        .on("click", lambda _e, v=_val: _request_mode(v))
-                    )
-                    with _b:
-                        ui.icon(_icon).classes("seg-ico")
-                        ui.label(_label)
-                    _seg_btns[_val] = _b
+        _mode_row, _mark_mode = build_mode_row(_mode_defs, "standard", _request_mode)
         _mode_row.bind_visibility_from(main_tabs, "value", lambda v: v == "digitize")
+        _import_row, _mark_import = build_mode_row([
+            ("assign", "Import & Assign", "upload_file", "var(--mode-standard)"),
+            ("bulk",   "Bulk import",     "library_add", "var(--mode-visiting)"),
+        ], "assign", lambda v: _import_sub.set_value(v))
+        _import_row.bind_visibility_from(main_tabs, "value", lambda v: v == "import")
 
     # ── DB integrity banner ──────────────────────────────────────────────
     # Surfaced loudly when the startup PRAGMA integrity_check (run in run.py
@@ -1276,16 +1264,9 @@ def index(raining: bool = False):
         with ui.tab_panel("import"):
             # Two ways to import share one tab: Import & Assign stamps one specimen at
             # a time (retroactive digitisation); Bulk import stages a whole name
-            # checklist (#39). A nested sub-tab picks between them.
-            _import_sub = (
-                ui.tabs(value="assign")
-                .props("dense indicator-color=secondary align=left no-caps")
-            )
-            with _import_sub:
-                ui.tab("assign", label="Import & Assign", icon="upload_file")
-                ui.tab("bulk",   label="Bulk import",     icon="library_add")
-
-            with ui.tab_panels(_import_sub, value="assign").classes("w-full"):
+            # checklist (#39). The buttons in the header pick between them.
+            with ui.tab_panels(value="assign").classes("w-full") as _import_sub:
+                _import_sub.on_value_change(lambda e: _mark_import(e.value))
                 with ui.tab_panel("assign"):
                     _import_handle = build_import_assign_tab(
                         _sf, _refreshers,

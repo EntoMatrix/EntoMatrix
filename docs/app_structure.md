@@ -10,6 +10,9 @@
 
 ### App tabs
 
+A tab with several ways of working (Digitize, Import) shows them as buttons in the bar below the tabs,
+always built with `mode_row.build_mode_row`.
+
 The title at the top left is the name of the default collection (`header_title.py`), "Collection" until
 one is chosen.
 
