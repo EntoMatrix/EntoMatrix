@@ -35,6 +35,7 @@ SOURCE_MOUNTING    = "Mounting Session"
 SOURCE_IDENTIFIERS = "New identifiers"
 SOURCE_REPRINT     = "Reprint"
 SOURCE_IDENTIFICATIONS = "Identification labels"
+SOURCE_NEW_IDENTIFICATIONS = "Updated identification"
 SOURCE_LOCALITY    = "Locality labels"
 
 # Upper bound on one plain-label batch — one queue row per label, and the preview

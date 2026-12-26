@@ -1515,13 +1515,25 @@ checks", with "last compared …" and the filled button at the top right.
   the first tile with something open is shown at the start.
 - **A list row** shows the names one under the other, labelled invalid / valid (synonym / accepted for
   plants), and has **one** button at the right. The decision is made in a window, never in the list.
+  Identifications under an invalid name have two: "Add updated identification" (below) and "Keep old
+  identification". Each has its text behind the "?" (`explain`).
 - **The window** has the sections "TaxonWorks says", "Source of the synonymy" and "What happens" (every
   step in words, before it is done), a warning if something has to be checked first, and "Keep mine"
   beside the main button. No Enter: it is a real either/or question.
-- **What was decided is not gone:** "… kept as you have it" / "… kept as identified" is a closed line below
+- **What was decided is not gone:** "… kept as you have it" / "… old identifications kept" is a closed line below
   the list, where the decision can be taken back. It does not count in the tile.
 - **Reminder:** when the app is opened and the last comparison is over 30 days old or there is none;
   "Later" is for the rest of the day (browser storage).
+
+### Updated identification
+
+`app/ui/new_identification.py` (#189): one identification for many specimens at once, at most 500. Opened
+from the Overview (the valid name is filled in) and from Explore (the specimens of the search).
+
+- Sections Name, Identified by, Specimens (all ticked; untick to leave out), What happens. The last says every
+  step for what is chosen right now and is hidden while there is no name or no specimen.
+- Name required; identifiedBy and dateIdentified recommended, never filled in by themselves.
+- Labels are queued only if the box is ticked, as one group.
 
 ### Taxon window
 

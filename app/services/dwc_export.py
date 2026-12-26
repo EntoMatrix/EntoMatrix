@@ -32,6 +32,7 @@ from app.config import get_config
 from app.models import CollectingEvent, CollectionObject, Person
 from app.services import annotation_export, taxa
 from app.services import taxonworks as tw_svc
+from app.services.type_status import SEPARATOR as TYPE_SEPARATOR, type_status_text
 
 
 # ── Eligibility ──────────────────────────────────────────────────────────────────
@@ -491,7 +492,11 @@ def occurrence_row(
     # sex/typeStatus live on the determination, not the specimen.
     row["sex"] = _s(det.sex) if det is not None else ""
     row["preparations"] = _s(co.preparation.name) if co.preparation is not None else ""
-    row["typeStatus"] = _s(det.type_status) if det is not None else ""
+    # The type of an earlier name: "Holotype of <name>", which attaches it to that name
+    # (occurrence.rb:1210 parse_typestatus @ 897f385; an unknown name fails the row). Without the
+    # author: TW takes the CURRENT name if its parser is not sure of the text (:1240-1247).
+    row["typeStatus"] = _s(type_status_text(co.determinations, det, authorship=False)) \
+        if det is not None else ""
     row["occurrenceRemarks"] = _s(co.occurrence_remarks)
 
     if "recordedBy" in decision.blank_fields:
@@ -591,6 +596,15 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
             column="sex",
             message=f"sex '{sex}' contains whitespace (TW accepts only a single "
                     f"word); fix it on the determination in Records before exporting.",
+        ))
+
+    # 8. occurrence.rb:1212 takes one type per specimen.
+    if TYPE_SEPARATOR in row["typeStatus"]:
+        problems.append(RowProblem(
+            catalog_number=cat_num,
+            column="typeStatus",
+            message=f"typeStatus '{row['typeStatus']}' names several types; TaxonWorks takes "
+                    f"one per specimen on import. Enter this specimen there by hand.",
         ))
 
     # 3. occurrence.rb:1394-1403 — unlike eventDate, dateIdentified rejects a range.

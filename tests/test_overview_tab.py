@@ -15,7 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import Taxon, TaxonomyCompare
+from app.models import PrintQueue, Taxon, TaxonDetermination, TaxonomyCompare
 from app.ui.overview_tab import _source_html, days_ago, when_text
 from tests.test_taxonomy_tab import REPO, _SERVER as _TAXONOMY_SERVER, _fill
 from tests.server_log import read_log
@@ -144,9 +144,9 @@ def test_specimens_can_stay_as_identified(world):
     page.reload()
     page.wait_for_function("window.did_handshake")
     expect(_tile(page, "invalid")).to_contain_text("2")
-    page.get_by_role("button", name="Keep as identified").click()
+    page.get_by_role("button", name="Keep old identification").click()
     expect(_tile(page, "invalid")).to_contain_text("OK")
-    page.get_by_text("2 kept as identified").click()
+    page.get_by_text("2 old identifications kept").click()
     page.get_by_role("button", name="List again").click()
     expect(_tile(page, "invalid")).to_contain_text("2")
 
@@ -215,3 +215,45 @@ def test_texts():
     assert [when_text(n) for n in (0, 1, 31)] == ["today", "yesterday", "31 days ago"]
     assert days_ago("2026-01-31T23:59:00", datetime(2026, 2, 1, 0, 1)) == 1
     assert _source_html("A & <i>B</i> <img src=x>") == "A &amp; <i>B</i> &lt;img src=x&gt;"
+
+
+def test_a_new_identification_for_the_specimens_of_an_invalid_name(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.get(Taxon, ids["Curculio armadillo"]).accepted_name_usage_id = ids["Otiorhynchus armadillo"]
+        s.query(TaxonDetermination).update({"type_status": "Paratype"})
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    page.get_by_role("button", name="Add updated identification").click()
+    w = page.locator(".ni-window")
+    for text in ("2 of 2 chosen", "Otiorhynchus armadillo", "2 recommended fields are empty",
+                 "2 specimens are types (paratype)", "stays as an earlier identification"):
+        expect(w).to_contain_text(text)
+    w.get_by_role("checkbox", name="OWN-2").click()
+    expect(w).to_contain_text("1 of 2 chosen")
+    w.get_by_role("checkbox", name="OWN-1").click()
+    expect(w).to_contain_text("No specimen is chosen")
+    expect(w.get_by_text("What happens")).to_be_hidden()
+    w.get_by_role("checkbox", name="OWN-1").click()
+    w.get_by_role("checkbox", name="Queue 1 identification label").click()
+    w.get_by_role("button", name="Identify 1 specimen").click()
+    expect(w).to_have_count(0)
+    expect(_tile(page, "invalid")).to_contain_text("1")
+    expect(page.locator("#told")).to_have_text("1")
+    with Session(engine) as s:
+        now = s.query(TaxonDetermination).filter_by(is_current=1, taxon_id=ids["Otiorhynchus armadillo"]).one()
+        assert now.collection_object.catalog_number == "OWN-1"
+        assert s.query(TaxonDetermination).count() == 3 and s.query(PrintQueue).count() == 1
+
+
+def test_the_two_buttons_are_explained(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.get(Taxon, ids["Curculio armadillo"]).accepted_name_usage_id = ids["Otiorhynchus armadillo"]
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    for name, words in (("Add updated identification", "stays as an earlier one"),
+                        ("Keep old identification", "Changes nothing on the specimens")):
+        button = page.get_by_role("button", name=name)
+        expect(button).to_have_attribute("data-help", name)
+        assert words in button.get_attribute("data-help-text")

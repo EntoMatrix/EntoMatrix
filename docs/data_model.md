@@ -244,3 +244,19 @@ updates the row. Push-pin `default_fn` closures in UI files open their own sessi
   because storing a derived value let it drift out of sync with `acceptedNameUsageID` (one
   row had already drifted). **Do not re-introduce the column** — derive it in the export
   instead (`tests/test_schema_integrity.py::test_taxon_status_column_dropped` guards this).
+
+## Type status outlives an identification (decided 2026-12-26, #189)
+
+`dwc:typeStatus` stands on the identification it was given with, because a type is the type of a *name*. It is
+permanent: a paratype or holotype can be identified as something else, the earlier identification stays as
+history and keeps the type status; a new one never copies it. (The sex is copied: it belongs to the animal.)
+
+Whoever tells the type status of a **specimen** asks `type_status.type_status_text`, never
+`determination.type_status` of the current one: "Holotype" if it is the type of its present name, otherwise
+"Holotype of <name>", several joined with " | ". Used by the Explore CSV, the permit report, the specimen
+sheet and the TaxonWorks export. An identification *label* prints only its own identification's.
+
+The export writes the name **without the author**. TaxonWorks attaches the type to the name after "of"
+(occurrence.rb:1210 `parse_typestatus` @ 897f385) and fails the row if it does not know it, but silently takes
+the *current* name when its parser is not sure of the text (:1240-1247); the bare name was parsed with the best quality
+for every form tried. A specimen that is the type of two names is refused, TaxonWorks takes one per row.

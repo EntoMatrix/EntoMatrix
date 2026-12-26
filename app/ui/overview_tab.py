@@ -22,12 +22,18 @@ import app.services.taxonomy_health as health
 import app.ui.record_summary as rs
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.ui import dialog_keys
+from app.ui.dwc_help import explain
+from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.form_section import boxed_button, form_section
 from app.ui.refresh_all import build_refresh_all
 from app.ui.taxon_editor import _word, open_taxon_window
 
 REMIND_AFTER_DAYS = 30
 _SHOWN = 25             # groups or rows at once; the tile gives the whole number
+KEEP = "Keep old identification"
+KEEP_HELP = ("Changes nothing on the specimens or their labels: they stay identified under the name they were "
+             "given. They are no longer counted here and move to a closed line below the list, where you can "
+             "take it back. They are listed again if their name or its valid name changes.")
 _SOFT = "color:var(--tp-base-soft)"
 _LATER = "tp-taxonomy-reminder"
 
@@ -156,7 +162,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 when.set_text("not compared yet")
         n_spec = sum(len(ids) for _, ids in d["invalid"])
         checks = [("invalid", "Identifications", n_spec,
-                   f"specimen{'s' * (n_spec != 1)} under an invalid name", "kept as identified" if d["as_identified"] and not n_spec else "all under valid names")]
+                   f"specimen{'s' * (n_spec != 1)} under an invalid name", "old identifications kept" if d["as_identified"] and not n_spec else "all under valid names")]
         if use_tw:
             checks += [("synonymy", "Synonymy", len(d["synonymy"]), "different in TaxonWorks", "as in TaxonWorks"),
                        ("classification", "Classification", len(d["classification"]),
@@ -202,7 +208,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
         invalid_groups(groups)
         if kept:
             n = sum(len(ids) for _, ids in kept)
-            with ui.expansion(f"{n} kept as identified").props("dense").classes("w-full text-sm"):
+            with ui.expansion(f"{n} old identification{'s' * (n != 1)} kept").props("dense").classes("w-full text-sm"):
                 invalid_groups(kept, kept=True)
 
     def set_kept(taxon_id: int, co_ids: list[int], keep: bool) -> None:
@@ -212,6 +218,12 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
             else:
                 health.list_again(s, co_ids)
         render()
+
+    def new_identification(valid_id: int, co_ids: list[int]) -> None:
+        def saved() -> None:
+            render()
+            refresh_all()
+        open_new_identification(session_factory, co_ids, taxon_id=valid_id, on_saved=saved)
 
     def invalid_groups(groups: list, *, kept: bool = False) -> None:
         with session_factory() as s:
@@ -227,10 +239,18 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                     ui.html(_pair([(bad, taxa_svc.render_full_name_of(t), False),
                                    (good, taxa_svc.render_full_name_of(valid), True)]))
                     with ui.row().classes("items-center gap-2 justify-end"):
-                        explore_button(co_ids, t.scientific_name)
-                        boxed_button("List again" if kept else "Keep as identified",
-                                     "undo" if kept else "done",
-                                     lambda _e, i=tid, c=co_ids: set_kept(i, c, not kept))
+                        if len(co_ids) > _SHOWN:        # otherwise all of them are listed right here
+                            explore_button(co_ids, t.scientific_name)
+                        if not kept:
+                            add_button_help(boxed_button(
+                                ADD, "playlist_add_check",
+                                lambda _e, v=valid.id, c=co_ids: new_identification(v, c)),
+                                f"The {good} name is filled in already.")
+                        title, icon, text = (
+                            "List again", "undo", "Lists these specimens above again, to look at them later.") \
+                            if kept else (KEEP, "done", KEEP_HELP)
+                        explain(boxed_button(title, icon,
+                                             lambda _e, i=tid, c=co_ids: set_kept(i, c, not kept)), title, text)
                     with ui.column().classes("hc-rows gap-0"):
                         for co in co_ids[:_SHOWN]:
                             if co in rows:

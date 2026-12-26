@@ -17,6 +17,8 @@ from app.ui import dialog_keys
 from nicegui import ui
 
 import app.ui.record_summary as rs
+from app.ui.new_identification import ADD, add_button_help, open_new_identification
+from app.ui.refresh_all import build_refresh_all
 from app.ui.specimen_map import build_specimen_map
 from app.ui.annotation_chips import add_chip_css, chip_html
 
@@ -309,7 +311,8 @@ def _carry(accum: list[tuple[int, int]], years: list[int]) -> list[int]:
     return out
 
 
-def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> dict:
+def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
+                        refreshers: dict | None = None) -> dict:
     ui.add_head_html(_CSS)
     ui.add_head_html(rs.CSS)
     add_chip_css()                       # annotation facets render as coloured term chips
@@ -362,6 +365,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
                         .tooltip("The matching specimens on a map")
                     dashboard_btn = ui.button("Dashboard", icon="insights") \
                         .props("dense no-caps flat").tooltip("Charts for the filtered set")
+                    identify_btn = ui.button(ADD, icon="playlist_add_check") \
+                        .props("flat dense no-caps")
+                    add_button_help(identify_btn, "It takes the specimens of your search.")
                     csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
                         .tooltip("Export the filtered set as CSV")
 
@@ -995,6 +1001,15 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event) -> 
         rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
         ui.download(ex_svc.to_csv(rows), filename="collection_export.csv", media_type="text/csv")
     csv_btn.on_click(_export)
+
+    refresh_all = build_refresh_all(refreshers if refreshers is not None else {"explore": lambda: _refresh()})
+
+    def _identify():
+        rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
+
+        # Explore is one of the refreshers itself.
+        open_new_identification(session_factory, [r.co_id for r in rows], on_saved=refresh_all)
+    identify_btn.on_click(_identify)
 
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import func, and_, or_, not_, false, true, exists
 from sqlalchemy.orm import Session, joinedload, aliased
 
+from app.services.type_status import type_status_text, typed_determinations
 from app.models import (
     CollectionObject, CollectingEvent, TaxonDetermination, Taxon, Person,
     Country, StateProvince, County, Island, AdministrativeRegion, Repository,
@@ -256,7 +257,7 @@ class SpecimenRow:
     needs_attention: bool = False   # not determined to species (indet.)
     sex: str | None = None
     count: int = 1
-    type_status: str | None = None
+    type_status: str | None = None     # of an earlier name: "Holotype of …" (type_status.py)
     event_id: int | None = None
     locality: str = ""         # composed one-line label (incl. associations, date, collector)
     locality_place: str = ""   # place only (locality + country) — for the specimen summary
@@ -590,6 +591,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
     rows: list[SpecimenRow] = []
     seen: set[int] = set()
     hidden = confidential_taxa(session)
+    typed = typed_determinations(session)
     for co, td, ev in q.all():
         # A specimen should have one current determination, but is_current
         # uniqueness isn't DB-enforced — guard against a stray second current row
@@ -643,7 +645,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             needs_attention=(t is None or rank not in ("species", "subspecies", "variety", "form")),
             sex=(td.sex if td else None),
             count=co.individual_count,
-            type_status=(td.type_status if td else None),
+            type_status=type_status_text(typed.get(co.id, ()), td),
             event_id=co.collecting_event_id,
             locality=loc,
             locality_place=place,

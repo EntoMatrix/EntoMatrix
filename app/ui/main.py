@@ -1267,6 +1267,7 @@ def index(raining: bool = False):
                     _sf,
                     on_open_specimen=_explore_open_spec,
                     on_open_event=_explore_open_event,
+                    refreshers=_refreshers,
                 )
                 _refreshers["explore"] = _explore_handle["refresh"]
 

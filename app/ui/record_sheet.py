@@ -36,6 +36,7 @@ from app.ui.annotation_chips import add_chip_css, annotations_html
 import app.services.print_queue as pq_svc
 from app.services import dwc_export
 from app.services.taxa import format_scientific_name
+from app.services.type_status import type_status_text
 from app.services.label_text import format_place, people_text
 from app.services.labels import format_elevation
 
@@ -130,7 +131,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
             "authorship": cur_t.scientific_name_authorship if cur_t else None,
             "sex": cur.sex if cur else None,
             "count": co.individual_count,
-            "type_status": cur.type_status if cur else None,
+            "type_status": type_status_text(dets, cur),
             "identified_by": cur.identified_by_person.full_name
                              if (cur and cur.identified_by_person) else None,
             "date_identified": cur.date_identified if cur else None,

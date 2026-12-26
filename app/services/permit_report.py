@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Permit, Taxon
 from app.services import biological, permits, taxa
+from app.services.type_status import type_status_text
 
 INSTALL_HINT = ("The Excel report needs the package openpyxl. Install it in the program's "
                 "environment: pip install \"openpyxl==3.*\"")
@@ -113,7 +114,7 @@ def _row(session: Session, co: CollectionObject, index: dict[int, Taxon]) -> dic
         accepted = index.get(tx.accepted_name_usage_id)
         lineage = _lineage(accepted or tx, index)
         row |= {
-            "sex": det.sex, "typeStatus": det.type_status,
+            "sex": det.sex, "typeStatus": type_status_text(co.determinations, det),
             # As determined, never resolved to the accepted name (CLAUDE.md §2).
             "scientificName": tx.scientific_name,
             "scientificNameAuthorship": tx.scientific_name_authorship,
