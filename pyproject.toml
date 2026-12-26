@@ -1,0 +1,50 @@
+# The packages the app needs, for uv. The exact versions of all of them, for Windows, Linux and
+# macOS, are in uv.lock, which uv writes: never edit that file by hand.
+#
+#   uv sync                                  install exactly what uv.lock says
+#   uv run run.py                            start the app
+#   uv lock --upgrade-package nicegui        take a newer version of one package, then test
+[project]
+name = "collection-database"
+version = "0.1.0"
+description = "Local database for an entomological specimen collection"
+readme = "readme.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "sqlalchemy==2.0.*",
+    "alembic==1.13.*",
+    "nicegui==2.*",
+    # Font advance widths for the identifier label's shrink-to-fit (labels._id_layout), and the
+    # one-line test of label texts (labels._fits_one_line; needs the system's Pango).
+    "fonttools==4.*",
+    "weasyprint==69.*",
+    # Exact: each version brings its own Chromium, and that prints the labels
+    # (app/services/pdf_backend.py). After a change, compare a printed sheet.
+    "playwright==1.60.0",
+    "qrcode[pil]==8.*",
+    "pycountry==26.*",
+    # NiceGUI and qrcode bring these along too, but the app imports them itself.
+    "fastapi",
+    "httpx",
+    "pillow",
+    # Permit areas, regions and the geo mirror for QGIS. pyogrio brings GDAL along.
+    "geopandas==1.*",
+    "pyogrio==0.*",
+    "shapely==2.*",
+    "pyproj==3.*",
+    "numpy==2.*",
+    # Reports as an Excel file (app/services/permit_report.py).
+    "openpyxl==3.*",
+]
+
+[dependency-groups]
+dev = ["pytest==8.2.*", "pytest-cov==5.*"]
+
+[tool.uv]
+package = false
+# uv lock fails if one of these systems would have no ready-made file of a package.
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]

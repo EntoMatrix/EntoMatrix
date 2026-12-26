@@ -13,6 +13,9 @@ data.test/
 __pycache__/
 *.py[cod]
 
+# Environment made by uv
+.venv/
+
 # Test cache
 .pytest_cache/
 
