@@ -140,7 +140,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
             hint(f"Everything you enter is on this computer, in {database.parent}")
             hint("collection.db is the database, “snapshots” holds its last ten backups. To look into the "
                  "database with another program, open it read-only; to copy it, close the app first. "
-                 "Do not pass on config.json: it can hold your TaxonWorks token.")
+                 "Do not pass on config.json: it can hold an access token.")
 
     def digitize() -> None:
         _, body = form_section("Layout", "view_agenda")

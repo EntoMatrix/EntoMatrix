@@ -20,6 +20,19 @@ REPO = Path(__file__).resolve().parents[1]
 NOW = "2026-01-01T00:00:00"
 
 
+def test_without_a_token_it_is_off_as_well():
+    """A new installation: the switch is on, but nothing is connected."""
+    assert AppConfig().tw_on and not AppConfig().taxonworks_enabled
+    assert not AppConfig(tw_token="t", tw_base=" ").taxonworks_enabled
+
+
+def test_the_help_texts_do_not_mention_it():
+    """They are shown whether it is on or off; only the text of its own tab may."""
+    from app.ui import dwc_help
+    texts = {k: v for k, v in dwc_help.TABS.items() if k != "TaxonWorks"}
+    assert not [k for k, v in texts.items() if "TaxonWorks" in v or "TaxonPages" in v]
+
+
 def test_the_switch_keeps_the_connection():
     cfg = AppConfig(tw_token="t", tw_on=False)
     assert not cfg.taxonworks_enabled and cfg.tw_token == "t"
@@ -81,7 +94,7 @@ def _mentions(client):
         if any('tw-only' in e._classes and not e.visible for e in el.ancestors(include_self=True)):
             continue
         for text in (getattr(el, '_text', ''), str(el._props), *(s.template or '' for s in el.slots.values())):
-            out += re.findall(r'.{0,60}(?:TaxonWorks|\\bTW\\b).{0,60}', str(text or ''))
+            out += re.findall(r'.{0,60}(?:TaxonWorks|\\bTW\\b|\\bOTU\\b).{0,60}', str(text or ''))
     return out
 
 @ui.page('/{tab}')
@@ -226,6 +239,10 @@ def test_no_mention_and_no_request(world, tab):
     look.dispatch_event("click")
     expect(page.locator("#mentions")).to_have_text("found []")
     _steps(page, tab)
+    # Links to TaxonPages, and what templates have really drawn.
+    assert page.evaluate("""() => [...document.body.querySelectorAll('a[href*="/otus/"], a[href*="taxonworks"], ' +
+        'a[href*="curculionoidea"]')].map(a => a.href)""") == []
+    assert "TaxonPages" not in page.locator("body").inner_text()
     look.dispatch_event("click")
     page.wait_for_timeout(300)
     expect(page.locator("#mentions")).to_have_text("found []")

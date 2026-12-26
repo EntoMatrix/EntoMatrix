@@ -77,8 +77,8 @@ CLASSES = {
 }
 # What each tab and Digitize mode is for, by its label.
 TABS = {
-    "Overview": "Your collection in figures, and health checks of your data: identifications under invalid names, and what TaxonWorks "
-        "says differently about your taxonomy.",
+    "Overview": "Your collection in figures, and health checks of your names: identifications under invalid "
+        "names, and broken links between names.",
     "Specimen Digitization": "Enter new specimens with their identification, collecting event "
         "and biological associations.",
     "Standard": "For specimens with no digital record, no identifier, but otherwise all labels. "
