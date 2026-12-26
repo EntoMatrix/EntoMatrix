@@ -407,7 +407,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         if (n) requestAnimationFrame(() => go(n - 1));
                         return;
                     }}
-                    q.focus(); q.showPopup();
+                    // Not q.focus() / q.showPopup(): while anything fades in or out (the button's
+                    // own tooltip), Quasar 2 puts those off. The list then stayed shut, and the
+                    // cursor was taken out of the field the user had gone on to.
+                    const box = q.$el.querySelector('input');
+                    box.focus(); q.filter(box.value);
                 }})(60)""")
 
             def _on_search_pick(eid) -> None:

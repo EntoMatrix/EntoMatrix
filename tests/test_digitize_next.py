@@ -102,7 +102,10 @@ def plants_page():
     chosen = ui.label().props('data-testid=chosen')
     ui.timer(0.1, lambda: chosen.set_text(f"chosen {state['taxon_id']}"))
 
-@ui.page('/{layout}')
+# As in the app: on a slow computer the browser may be away for a moment, and after the usual
+# 3 seconds NiceGUI would load the page anew, without what was entered.
+from app.services.session_resume import RECONNECT_SECONDS
+@ui.page('/{layout}', reconnect_timeout=RECONNECT_SECONDS)
 def page(layout: str):
     digitize_tab.get_config = lambda: dataclasses.replace(real(), digitize_layout=layout)
     add_map_assets()
@@ -433,6 +436,30 @@ def _replace_number(page, text_):
 
 def _locked(page):
     return page.locator(".field-locked:visible")
+
+
+def test_the_event_search_opens_its_list_and_takes_the_cursor_from_nobody(open_page):
+    """While the button's tooltip fades in, Quasar puts off its own focus(): the list stayed shut,
+    and the late cursor left the field the user had gone on to."""
+    page = open_page("normal")
+    button = page.get_by_role("button", name="Reuse existing event")
+    box = page.get_by_label("Search events to reuse")
+    button.click()
+    expect(page.locator(".q-menu .q-item").filter(has_text="Reused place")).to_be_visible()
+    expect(box).to_be_focused()
+    button.click()                                                   # closes the search
+    expect(box).to_be_hidden()
+
+    page.mouse.move(0, 0)
+    expect(page.locator(".q-tooltip")).to_have_count(0)
+    # On to another field as soon as the search box has been given the cursor.
+    page.evaluate("""() => { const run = window.requestAnimationFrame, field = [...document.querySelectorAll(
+            'input[aria-label="locality"]')].find(f => f.offsetParent);
+        (function look() { const box = document.querySelector('input[aria-label^="Search events to reuse"]');
+            box?.offsetParent ? setTimeout(() => field.focus(), 60) : run(look); })(); }""")
+    button.click()
+    page.wait_for_timeout(900)
+    expect(page.get_by_label("locality", exact=True)).to_be_focused()
 
 
 def test_nothing_is_carried_over_and_an_event_can_be_reused(open_page, server):

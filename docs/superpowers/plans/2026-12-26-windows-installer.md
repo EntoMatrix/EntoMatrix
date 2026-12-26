@@ -83,7 +83,7 @@ def test_migrations_and_app_use_the_same_database(installed): ...  # alembic's U
 **Interfaces:** Consumes Tasks 1 and 2. Produces `build.ps1 -Version 0.1.0` → `dist/<Name>-0.1.0-Windows-Setup.exe`.
 
 - [ ] `build.ps1` fills one folder: Python from `uv python install 3.12`; packages from `uv export --frozen --no-dev`; Chromium from `playwright install --no-shell chromium` with `PLAYWRIGHT_BROWSERS_PATH` inside the folder; Pango and the DLLs it needs from conda-forge, with their licence texts; `app/`, `alembic/`, `alembic.ini`, `run.py`; `installed.txt`.
-- [ ] `run.py`, if installed: set `PLAYWRIGHT_BROWSERS_PATH` and `WEASYPRINT_DLL_DIRECTORIES` before anything is imported. `ensure_chromium` then downloads nothing; a missing browser is a loud error.
+- [ ] `run.py`, if installed: set `PLAYWRIGHT_BROWSERS_PATH`, `WEASYPRINT_DLL_DIRECTORIES` and `PATH` (with the Pango folder; WeasyPrint finds the libraries only there) before anything is imported. `ensure_chromium` then downloads nothing; a missing browser is a loud error.
 - [ ] Restart button on Windows: `subprocess.Popen` and exit instead of `os.execv`, which splits a path at its spaces there. Test with a path that has one.
 - [ ] `setup.iss`: per user into `{localappdata}\Programs\<Name>`, Start menu entry `pythonw.exe run.py --auto-shutdown` with the icon, asks to close a running app, empties the program folder before an update, names the data folder on uninstall.
 - [ ] `check.ps1`, run at GitHub: install silently, start without internet, page answers on port 8080, print one label sheet, update over it, database unchanged, uninstall, data folder still there.

@@ -1,4 +1,5 @@
-# The test suite on the three systems the app has to run on (#106).
+# The test suite on the three systems the app has to run on (#106), with the package versions
+# of uv.lock, in three parts per system that run at the same time.
 name: tests
 
 on:
@@ -11,40 +12,52 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # On main every run finishes: pushes follow each other faster than the tests run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
+    name: ${{ matrix.os }} ${{ matrix.part }}/3
     strategy:
-      fail-fast: false          # a failure on one system must not hide the other two
+      fail-fast: false          # a failure on one system must not hide the others
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Not ubuntu-latest: Playwright 1.60 has no Chromium for Ubuntu 26.04.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        part: [1, 2, 3]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 40
     defaults:
       run:
-        shell: bash -el {0}
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          environment-file: environment.yml
-          activate-environment: collection
+      - uses: actions/checkout@v5
+      - run: pipx install uv==0.14.0
+      # uv's own Python, the one the Windows installer will carry.
+      - run: uv sync --frozen --managed-python
       # Many tests open the real forms in the browser the app itself installs.
-      - run: python -m playwright install chromium
+      - run: uv run --frozen playwright install chromium
       - if: runner.os == 'Linux'
-        run: python -m playwright install-deps chromium
-      # WeasyPrint measures the labels with Pango, which pip does not bring along.
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
-      - if: runner.os != 'Linux'
-        run: conda install -y -n collection -c conda-forge pango
+        run: uv run --frozen playwright install-deps chromium
+      # WeasyPrint measures the labels with Pango, which is not a Python package.
+      - name: Pango
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   sudo apt-get update
+                     sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 ;;
+            macOS)   brew install pango ;;
+            Windows) "$CONDA/Scripts/conda.exe" create -y -p "$RUNNER_TEMP/pango" \
+                       --override-channels -c conda-forge pango ;;
+          esac
       - name: Run the tests
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            export WEASYPRINT_DLL_DIRECTORIES="$(cygpath -w "$CONDA_PREFIX/Library/bin")"
+            # Both: the libraries are looked up on PATH, what they need themselves is not.
+            export WEASYPRINT_DLL_DIRECTORIES="$(cygpath -w "$RUNNER_TEMP/pango/Library/bin")"
+            export PATH="$PATH:$(cygpath -u "$RUNNER_TEMP/pango/Library/bin")"
           elif [ "$RUNNER_OS" = macOS ]; then
-            export DYLD_FALLBACK_LIBRARY_PATH="$CONDA_PREFIX/lib"
+            export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
           fi
-          python -c "import weasyprint"      # fail here, not as wrong label widths
-          python -m pytest tests -q
+          uv run --frozen python -c "import weasyprint"   # fail here, not as wrong label widths
+          files=$(ls tests/test_*.py | awk "NR % 3 == ${{ matrix.part }} - 1")
+          test -n "$files"
+          uv run --frozen python -m pytest $files -q --durations=10

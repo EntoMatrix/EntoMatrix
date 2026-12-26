@@ -133,6 +133,7 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
     expect(still).to_be_visible()
     expect(form.get_by_label("remarks")).to_have_value("seen")
     form.get_by_role("button", name="Save", exact=True).click()
+    expect(form).to_have_count(0)                # closing, it moves the button below it
     _saved(page)
     assert [current for _, current in _names(engine)] == [1, 0, 0]
     remarks = text('SELECT "dwc:identificationRemarks" FROM taxon_determination '
