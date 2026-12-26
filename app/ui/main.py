@@ -1000,11 +1000,11 @@ def index(raining: bool = False):
             )
         # Row 2: tab bar (light background, always visible via q-header fixed)
         with ui.element("div").classes("app-tabs w-full"):
-            with ui.row().classes("w-full max-w-5xl mx-auto"):
+            with ui.row().classes("w-full px-4"):
                 main_tabs = (
                     ui.tabs(value="overview")
-                    .props("dense indicator-color=secondary align=left no-caps")
-                    .classes("app-tabs")
+                    .props("dense indicator-color=secondary align=justify no-caps")
+                    .classes("app-tabs w-full")
                 )
                 with main_tabs:
                     ui.tab("overview", label="Overview",              icon="health_and_safety")
