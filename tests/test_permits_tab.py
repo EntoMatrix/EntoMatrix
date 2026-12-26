@@ -455,6 +455,18 @@ def test_batch_tools_follow_changes_on_other_pages(world):
     expect(page.locator("tbody tr")).to_have_count(1)
     expect(page.get_by_text("1 specimen in Museum: left out.")).to_be_visible()
 
+    with Session(engine) as s, s.begin():                            # to choose from, not in the set
+        s.add(Repository(collection_full_name="Zoo", is_default=0, created_at=NOW, updated_at=NOW))
+        permits.save_permit(s, None, PermitInput(title="Second project", kind="project", mode="manual"))
+    page.get_by_role("button", name="shown").click()
+    for part, field, option in (("Reassign collection", "Move to collection", "Zoo"),
+                                ("Add to permit / project", "Permit or project", "Second project")):
+        page.wait_for_timeout(300)
+        page.get_by_text(part).click()
+        page.get_by_label(field).click()
+        expect(page.locator(".q-menu .q-item").filter(has_text=option)).to_be_visible()
+        page.keyboard.press("Escape")
+
 
 def test_batch_tools_confidential_events(world):
     page, engine, _ = world

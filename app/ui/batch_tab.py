@@ -43,11 +43,6 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
     # "ids": the set as it was sent; "matched": those of it in the working collection.
     st: dict = {"ids": [], "repo_id": None, "repo_name": "", "matched": [], "others": []}
 
-    def _repo_options(exclude: int | None = None) -> dict:
-        with session_factory() as s:
-            return {r.id: repo_svc.display_label(r)
-                    for r in repo_svc.list_repositories(s) if r.id != exclude}
-
     def _load(repo_id: int | None) -> None:
         """Read the set anew, for the working collection ``repo_id`` (None: the home one)."""
         with session_factory() as s:
@@ -62,7 +57,9 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             st["matched"] = batch.fetch_by_ids(
                 s, repository_id=st["repo_id"], co_ids=st["ids"]) if repo else []
             # What there is to add them to.
-            st["any_permit"] = bool(permits_svc.list_permits(s))
+            st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
+            st["targets"] = {r.id: repo_svc.display_label(r)
+                             for r in repo_svc.list_repositories(s) if r.id != st["repo_id"]}
             found_loans = [
                 v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
                 and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
@@ -158,7 +155,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 # ── Apply ──
                 ui.separator().classes("my-3")
                 ui.label("Apply to these specimens").classes("text-sm font-semibold")
-                any_permit, open_loans = st["any_permit"], st["loans"]
+                any_permit, open_loans = bool(st["permits"]), st["loans"]
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
                                 "conf": "Confidential",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
@@ -174,7 +171,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as move_row:
                     target_sel = ui.select(
-                        options=_repo_options(exclude=st["repo_id"]),
+                        options=st["targets"],
                         label="Move to collection", with_input=True,
                     ).classes("flex-1")
                     ui.button("Reassign", icon="drive_file_move",

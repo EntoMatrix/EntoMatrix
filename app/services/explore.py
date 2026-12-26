@@ -523,7 +523,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "collection":
             return CollectionObject.repository_id.is_distinct_from(int(key))
         if kind == "catalog_numbers":
-            return CollectionObject.catalog_number.notin_(value_list(key))
+            col = CollectionObject.catalog_number     # one without a number has none of these
+            return or_(col.is_(None), col.notin_(value_list(key)))
         if kind == "co_ids":
             return CollectionObject.id.notin_(id_list(key))
         if kind == "disposition":
