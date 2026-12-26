@@ -79,7 +79,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 with ui.element("div").classes("pq-sheet-scale"):
                     preview_box = ui.html("").classes("w-full")
             zoom_slider.on_value_change(
-                lambda e: ui.run_javascript(f"window._pqZoom && window._pqZoom({e.value})"))
+                lambda e: ui.run_javascript(f"window._pqZoomSlider && window._pqZoomSlider({e.value})"))
 
             undo_log = pq_svc.UndoLog()
 

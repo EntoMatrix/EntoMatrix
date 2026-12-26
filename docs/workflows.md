@@ -239,6 +239,9 @@ changing the record**. The record stays master: substantial corrections are made
   distinct event rows (identity is content, not the event id).
 - **Leaving a box is not an edit:** the preview reports every blur, and `print_queue.edit_label`
   decides. Only a changed text is stored and announced (#148).
+- **Zoom slider:** the label the cursor is in (or was in last, if in view) goes to the middle, else
+  the middle of the preview stays (`_pqZoomSlider` in `main.py`). Ctrl + wheel keeps the point under
+  the pointer.
 - **Undo (#146, decided 2026-12-26)** takes back the last step on this page, one after the other:
   labels removed, edited, cleared or printed ("Print all" empties the queue, so a sheet that jammed
   can be brought back). `print_queue.UndoLog`; what was queued meanwhile stays as it is. In memory

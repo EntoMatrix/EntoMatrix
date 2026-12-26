@@ -473,6 +473,25 @@ def index(raining: bool = False):
         document.querySelectorAll('.pq-sheet-scale').forEach(function(s){
           s.style.setProperty('--pq-zoom', z); });
       };
+      // The slider: what you look at stays in the middle. That is the label the cursor is in,
+      // or was in last, if it is in view; else the middle of the preview.
+      var lastEdit = null;
+      document.addEventListener('focusin', function(e){
+        if(e.target.matches && e.target.matches('.pq-edit')) lastEdit = e.target; });
+      window._pqZoomSlider = function(z){
+        var wrap = document.querySelector('.pq-sheet-wrap'), page = document.querySelector('.pq-sheet-scale');
+        if(!wrap || !page) return;
+        var w = wrap.getBoundingClientRect(), x = w.left + wrap.clientWidth/2, y = w.top + wrap.clientHeight/2;
+        var l = lastEdit && lastEdit.isConnected && lastEdit.getBoundingClientRect();
+        var p = page.getBoundingClientRect(), ax = x, ay = y;
+        if(l && l.right > w.left && l.left < w.right && l.bottom > w.top && l.top < w.bottom){
+          ax = (l.left + l.right)/2; ay = (l.top + l.bottom)/2; }
+        var fx = (ax - p.left)/p.width, fy = (ay - p.top)/p.height;
+        window._pqZoom(z); window._pqCurZoom = z;
+        p = page.getBoundingClientRect();
+        wrap.scrollLeft += p.left + fx*p.width - x;
+        wrap.scrollTop  += p.top + fy*p.height - y;
+      };
       // Fit the A4 page to the preview width (210mm = 793.7 CSS px at 96dpi). Returns the
       // scale so Python can sync the slider.
       window._pqFit = function(){
