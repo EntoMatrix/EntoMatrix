@@ -13,6 +13,8 @@ lives in ``app/services/batch_ops.py`` (``_load_in_scope`` re-asserts it before 
 """
 from __future__ import annotations
 
+import logging
+
 from nicegui import ui
 
 import app.services.batch_ops as batch
@@ -26,6 +28,8 @@ from app.ui.loan_field import DIRECTIONS
 from app.ui.permit_field import PermitSelect
 from app.ui.taxon_search import build_taxon_search
 from app.ui.vocab_field import build_vocab_field
+
+_log = logging.getLogger(__name__)
 
 
 def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
@@ -127,6 +131,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
 
         # ── Results + apply ──────────────────────────────────────────────────
         results = ui.column().classes("w-full")
+        # Never cleared: a refresher may create a timer, which must outlive the redrawn results.
+        refresh_slot = ui.element("div").classes("hidden")
 
         def _guard_repo() -> bool:
             if st["repo_id"] is None:
@@ -283,9 +289,19 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
 
         def _after_apply() -> None:
             # Every tab, as after a save in Records: TaxonWorks too, whose prepared export
-            # may hold a specimen that has just been marked as confidential.
-            for fn in list(refreshers.values()):
-                fn()
+            # may hold a specimen that has just been marked as confidential. One tab that
+            # fails must not keep the others from hearing of it, nor be taken for a failed save.
+            failed = []
+            with refresh_slot:
+                for name, fn in list(refreshers.items()):
+                    try:
+                        fn()
+                    except Exception:
+                        _log.exception("Refresh of %s after a batch change failed", name)
+                        failed.append(name)
+            if failed:
+                ui.notify(f"The change is saved, but not shown everywhere yet ({', '.join(failed)}). "
+                          "Reload the page.", type="warning", timeout=8000)
 
         def _apply_disposition(disp_field) -> None:
             if not st["matched"]:
@@ -298,10 +314,11 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                         n = batch.apply_disposition(
                             s, source_repository_id=st["repo_id"],
                             co_ids=co_ids, disposition_id=disp_id)
-                ui.notify(f"Set disposition on {n} specimen(s).", type="positive")
-                _refetch(); _after_apply()
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
+                return
+            ui.notify(f"Set disposition on {n} specimen(s).", type="positive")
+            _after_apply(); _refetch()
 
         async def _apply_confidential(on: str, value: bool) -> None:
             """Asks first: a removed mark lets a record be exported, and the mark of an event
@@ -349,7 +366,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                 return
             ui.notify(f"Marked {what} as confidential." if value
                       else f"Removed the confidential mark from {what}.", type="positive")
-            _refetch(); _after_apply()
+            _after_apply(); _refetch()
 
         def _apply_permit(permit_sel) -> None:
             if not permit_sel.value:
@@ -399,12 +416,14 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                         n = batch.apply_repository(
                             s, source_repository_id=st["repo_id"], co_ids=co_ids,
                             target_repository_id=int(target_sel.value))
-                ui.notify(f"Moved {n} specimen(s) to the target collection.", type="positive")
-                # The moved specimens have left the working collection — clear the set.
-                st["matched"] = []; st["not_found"] = []; st["foreign"] = []
-                _render_results(); _after_apply()
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
+                return
+            ui.notify(f"Moved {n} specimen(s) to the target collection.", type="positive")
+            _after_apply()
+            # The moved specimens have left the working collection — clear the set.
+            st["matched"] = []; st["not_found"] = []; st["foreign"] = []
+            _render_results()
 
         def _refetch() -> None:
             """Re-pull the current set so the table reflects the applied change."""

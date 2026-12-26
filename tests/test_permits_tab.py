@@ -79,8 +79,11 @@ def records():
 @ui.page('/batch')
 def batch():
     from app.ui.batch_tab import build_batch_tab
+    import logging
+    logging.getLogger('app.ui.batch_tab').disabled = True     # 'broken' fails on purpose
     told = ui.label().props('id=told')
-    build_batch_tab(factory, {'twsync': lambda: told.set_text('export plan dropped')})
+    build_batch_tab(factory, {'broken': lambda: 1 / 0,
+                              'twsync': lambda: told.set_text('export plan dropped')})
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -399,6 +402,7 @@ def test_batch_tools_confidential_events(world):
     assert flags() == [(0, 1), (0, 1), (0, 1), (0, 0)]
     expect(page.get_by_role("cell", name="event", exact=True)).to_have_count(2)
     expect(page.locator("#told")).to_have_text("export plan dropped")    # a prepared file is outdated
+    expect(page.get_by_text("not shown everywhere yet (broken)")).to_be_visible()
 
 
 def test_records_keeps_a_mark_set_elsewhere_while_the_form_was_open(world):
@@ -419,12 +423,12 @@ def test_records_keeps_a_mark_set_elsewhere_while_the_form_was_open(world):
         co = s.get(CollectionObject, 5)
         co.confidential = co.collecting_event.confidential = 1
     page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Edit").first).to_be_visible()
+    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
     assert flags() == (1, 1, 7)
     page.get_by_role("button", name="Edit").click()                      # changed here: written
     page.get_by_role("checkbox", name="Confidential").last.click()
     page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Edit").first).to_be_visible()
+    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
     assert sum(flags()[:2]) == 1
 
 
