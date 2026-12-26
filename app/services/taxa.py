@@ -825,6 +825,7 @@ def _get_family(taxon: Taxon) -> str | None:
 def search_taxa_for_display(
     session: Session, query: str, limit: int = 10,
     nomenclatural_codes: list[str] | None = None,
+    ranks: list[str] | None = None,
 ) -> list[TaxonSearchResult]:
     """Search taxa for the search widget: accepted names first, synonyms flagged.
 
@@ -839,6 +840,8 @@ def search_taxa_for_display(
         q = q.filter(Taxon.scientific_name.ilike(f"%{token}%"))
     if nomenclatural_codes:
         q = q.filter(Taxon.nomenclatural_code.in_(nomenclatural_codes))
+    if ranks is not None:
+        q = q.filter(Taxon.taxon_rank.in_(ranks))
 
     order_valid_first = sa_case(
         (Taxon.accepted_name_usage_id.is_(None), 0), else_=1
@@ -1147,6 +1150,31 @@ def update_taxon(
         make_accepted(session, taxon_id)
     reparent(session, taxon_id=taxon_id, new_parent_id=parent_name_usage_id)
     return t
+
+
+def taxon_usage(session: Session, taxon_id: int) -> list[str]:
+    """What keeps a taxon from being deleted, in words ("14 specimens", "1 synonym").
+    Empty = `delete_taxon` accepts it: both look at the same references."""
+    from sqlalchemy import or_
+
+    from app.models import BiologicalAssociation, PermitTaxon, PrintQueue, TaxonDetermination as Det
+    subjects = session.query(Det.collection_object_id, Det.field_occurrence_id).filter(
+        Det.taxon_id == taxon_id).all()
+    counts = (
+        (len({c for c, _ in subjects if c}), "specimen"),
+        (len({f for _, f in subjects if f}), "observation"),
+        (session.query(Taxon).filter(Taxon.parent_name_usage_id == taxon_id).count(), "name below it"),
+        (session.query(Taxon).filter(Taxon.accepted_name_usage_id == taxon_id).count(), "synonym"),
+        (session.query(BiologicalAssociation).filter(or_(
+            BiologicalAssociation.subject_taxon_id == taxon_id,
+            BiologicalAssociation.object_taxon_id == taxon_id)).count(), "association"),
+        (session.query(PrintQueue).filter(PrintQueue.taxon_id == taxon_id).count(), "label to print"),
+        (session.query(PermitTaxon.permit_id).filter(PermitTaxon.taxon_id == taxon_id)
+         .distinct().count(), "permit or project"),
+    )
+    plural = {"name below it": "names below it", "label to print": "labels to print",
+              "permit or project": "permits or projects"}
+    return [f"{n} {word if n == 1 else plural.get(word, word + 's')}" for n, word in counts if n]
 
 
 def delete_taxon(session: Session, taxon_id: int) -> None:

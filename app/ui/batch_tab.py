@@ -13,8 +13,6 @@ lives in ``app/services/batch_ops.py`` (``_load_in_scope`` re-asserts it before 
 """
 from __future__ import annotations
 
-import logging
-
 from nicegui import ui
 
 import app.services.batch_ops as batch
@@ -26,10 +24,10 @@ from app.services.vocabularies import disposition_vocab
 from app.ui.confirm_dialog import confirm
 from app.ui.loan_field import DIRECTIONS
 from app.ui.permit_field import PermitSelect
+from app.ui.refresh_all import build_refresh_all
 from app.ui.taxon_search import build_taxon_search
 from app.ui.vocab_field import build_vocab_field
 
-_log = logging.getLogger(__name__)
 
 
 def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
@@ -131,8 +129,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
 
         # ── Results + apply ──────────────────────────────────────────────────
         results = ui.column().classes("w-full")
-        # Never cleared: a refresher may create a timer, which must outlive the redrawn results.
-        refresh_slot = ui.element("div").classes("hidden")
+        _after_apply = build_refresh_all(refreshers)
 
         def _guard_repo() -> bool:
             if st["repo_id"] is None:
@@ -286,22 +283,6 @@ def build_batch_tab(session_factory, refreshers: dict | None = None) -> None:
                     conf_row.set_visibility(op.value == "conf")
                 op.on_value_change(lambda _: _sync_op())
                 _sync_op()
-
-        def _after_apply() -> None:
-            # Every tab, as after a save in Records: TaxonWorks too, whose prepared export
-            # may hold a specimen that has just been marked as confidential. One tab that
-            # fails must not keep the others from hearing of it, nor be taken for a failed save.
-            failed = []
-            with refresh_slot:
-                for name, fn in list(refreshers.items()):
-                    try:
-                        fn()
-                    except Exception:
-                        _log.exception("Refresh of %s after a batch change failed", name)
-                        failed.append(name)
-            if failed:
-                ui.notify(f"The change is saved, but not shown everywhere yet ({', '.join(failed)}). "
-                          "Reload the page.", type="warning", timeout=8000)
 
         def _apply_disposition(disp_field) -> None:
             if not st["matched"]:

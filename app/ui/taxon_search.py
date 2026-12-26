@@ -20,6 +20,7 @@ import asyncio
 import html as _html_mod
 import re
 from types import SimpleNamespace
+from typing import Callable
 
 from app.ui import dialog_keys
 from nicegui import context as _nicegui_context, ui
@@ -208,6 +209,7 @@ _TW_CSS = """
 
 /* ── selected display (replaces the input in Selected state) ───────── */
 .tw-selected-display {
+  position: relative;
   display: none;
   align-items: center;
   gap: 8px;
@@ -227,6 +229,9 @@ _TW_CSS = """
 .tw-selected-display:hover { border-color: rgba(0,0,0,0.38); }
 .dark .tw-selected-display:hover { border-color: rgba(255,255,255,0.38); }
 .tw-selected-content     { flex: 1; min-width: 0; }
+.tw-selected-label       { position:absolute; top:3px; left:12px; right:28px; font-size:10px;
+                           line-height:12px; opacity:.6; white-space:nowrap; overflow:hidden; }
+.tw-selected-label + .tw-selected-content { font-size:.9rem; line-height:18px; padding-top:12px; }
 .tw-clear-btn            { cursor:pointer; color:rgb(156,163,175); font-size:.85rem;
                            padding:2px 4px; border-radius:2px; flex-shrink:0;
                            line-height:1; }
@@ -449,11 +454,17 @@ def build_taxon_search(
     initial_taxon_id: int | None = None,
     initial_label: str = "",
     autofocus: bool = False,
+    label: str = "",
+    ranks: Callable[[], list[str]] | None = None,
+    on_clear: Callable[[], None] | None = None,
 ) -> dict:
     """Build the taxon-search widget in the current NiceGUI context.
 
     ``autofocus``: in a dialog, put the cursor here when it opens (not with an initial
     taxon: the search field is hidden then).
+
+    ``label``: small label above the chosen name, for a form with several such fields.
+    ``ranks``: asked at every search, limits the names of the database to these ranks.
 
     Returns {'taxon_id': int|None, 'label': str, 'clear': callable}.
 
@@ -491,6 +502,8 @@ def build_taxon_search(
 
         selected_display = ui.element("div").classes("tw-selected-display")
         with selected_display:
+            if label:
+                label_el = ui.label(label).classes("tw-selected-label")
             selected_html = ui.html("").classes("tw-selected-content tw-result")
             clear_span    = ui.html('<span class="tw-clear-btn" title="Clear">✕</span>')
 
@@ -545,6 +558,8 @@ def build_taxon_search(
         search_inp.style(remove="display:none;")
         search_inp.value = ""
         search_inp.run_method("focus")
+        if on_clear:
+            on_clear()
 
     clear_span.on("click", lambda _: _clear())
 
@@ -1088,6 +1103,7 @@ def build_taxon_search(
                         lambda s: svc_taxa.search_taxa_for_display(
                             s, term, limit=10,
                             nomenclatural_codes=nomenclatural_codes or None,
+                            ranks=ranks() if ranks else None,
                         )
                     )
                     with dropdown:
@@ -1149,13 +1165,23 @@ def build_taxon_search(
 
     search_inp.on("focus", _on_focus)
 
+    def _set_label(text: str) -> None:
+        """Rename a field that has a ``label``."""
+        label_el.set_text(text)
+        search_inp.props(f'placeholder="{text}"')
+
+    state["set_label"] = _set_label
     state["clear"] = _clear
     # Typed but no name picked (yet): what a form must not drop silently.
     state["unpicked"] = lambda: ((search_inp.value or "").strip()
                                  if state["taxon_id"] in (None, -1) else "")
 
     if initial_taxon_id and initial_label:
-        _enter_selected(_html_mod.escape(initial_label), label=initial_label)
+        with session_factory() as s:        # as a name, in italics, like one just chosen
+            known = s.get(svc_taxa.Taxon, initial_taxon_id)
+            html = (svc_taxa.render_full_name_frozen(initial_label, taxon_rank=known.taxon_rank)
+                    if known else _html_mod.escape(initial_label))
+        _enter_selected(html, label=initial_label)
         state["taxon_id"] = initial_taxon_id
 
     return state

@@ -80,7 +80,7 @@ def records():
 def batch():
     from app.ui.batch_tab import build_batch_tab
     import logging
-    logging.getLogger('app.ui.batch_tab').disabled = True     # 'broken' fails on purpose
+    logging.getLogger('app.ui.refresh_all').disabled = True     # 'broken' fails on purpose
     told = ui.label().props('id=told')
     build_batch_tab(factory, {'broken': lambda: 1 / 0,
                               'twsync': lambda: told.set_text('export plan dropped')})

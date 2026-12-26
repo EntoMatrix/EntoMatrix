@@ -1,0 +1,219 @@
+"""Taxonomy tab and taxon window in a real browser, on a small database made for the test."""
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
+from app.services import events, persons
+
+REPO = Path(__file__).resolve().parents[1]
+NOW = "2026-01-01T00:00:00"
+
+_SERVER = """
+import sys
+from nicegui import ui
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app import config
+config._instance = config.AppConfig(tw_token='t')
+from app.ui import dialog_keys, form_section, ready_button, record_summary, step_keys, theme_tokens
+from app.ui.taxonomy_tab import build_taxonomy_tab
+factory = sessionmaker(create_engine(sys.argv[2]))
+
+@ui.page('/')
+def page(dark: bool = False):
+    ui.dark_mode(dark)
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    for css in (form_section.CSS, ready_button.CSS, record_summary.CSS, step_keys.HEAD_HTML,
+                dialog_keys.HEAD_HTML):
+        ui.add_head_html(css)
+    ui.add_head_html('<style>body{background:var(--tp-base-background)}.q-card{background:var(--tp-base-foreground)}'
+                     '.section-label{font-size:.75rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}</style>'
+                     '<script>window._tpEmit = (n, v) => emitEvent(n, v)</script>')
+    ui.query('body').classes('dark' if dark else '')
+    told = ui.label('0').props('id=told')
+    handle = build_taxonomy_tab(factory, refreshers={'x': lambda: told.set_text(str(int(told.text) + 1))})
+    ui.timer(0.2, handle['on_shown'], once=True)
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+def _fill(s: Session) -> dict:
+    ids = {t.scientific_name: t.id for t in s.query(Taxon)}
+    zoo = ids.get("Animalia")
+    if zoo is None:
+        t = Taxon(scientific_name="Animalia", name_element="Animalia", taxon_rank="kingdom",
+                  nomenclatural_code="ICZN", created_at=NOW, updated_at=NOW)
+        s.add(t)
+        s.flush()
+        ids["Animalia"] = t.id
+    for name, rank, parent, author in (
+            ("Curculionidae", "family", "Animalia", "Latreille, 1802"),
+            ("Otiorhynchus", "genus", "Curculionidae", "Germar, 1822"),
+            ("Curculio", "genus", "Curculionidae", "Linnaeus, 1758"),
+            ("Otiorhynchus armadillo", "species", "Otiorhynchus", "(Rossi, 1792)"),
+            ("Curculio armadillo", "species", "Curculio", "Rossi, 1792")):
+        t = Taxon(scientific_name=name, name_element=name.split()[-1], taxon_rank=rank,
+                  scientific_name_authorship=author, nomenclatural_code="ICZN",
+                  parent_name_usage_id=ids[parent], created_at=NOW, updated_at=NOW)
+        s.add(t)
+        s.flush()
+        ids[name] = t.id
+    s.query(Repository).update({"is_default": 0})
+    repo = Repository(collection_full_name="Own", collection_code="OWN", is_default=1,
+                      created_at=NOW, updated_at=NOW)
+    s.add(repo)
+    s.flush()
+    ev = events.create_collecting_event(s, event_date="2024-06-15", locality="Here",
+                                        **persons.recorded_by_ids(s, "Ann Holder"))
+    for i in (1, 2):
+        co = CollectionObject(catalog_number=f"OWN-{i}", repository_id=repo.id, individual_count=1,
+                              basis_of_record="PreservedSpecimen", collecting_event_id=ev.id,
+                              created_at=NOW, updated_at=NOW)
+        s.add(co)
+        s.flush()
+        s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=ids["Curculio armadillo"],
+                                 is_current=1, created_at=NOW, updated_at=NOW))
+    return ids
+
+
+@pytest.fixture
+def world(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    with Session(engine) as s, s.begin():
+        ids = _fill(s)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    log = tmp_path / "log"
+    proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url], cwd=REPO,
+                            stdout=subprocess.DEVNULL, stderr=log.open("w"))
+    try:
+        for _ in range(150):
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chromium")
+            page = browser.new_page(viewport={"width": 1200, "height": 900})
+            page.set_default_timeout(8000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{port}/")
+            page.wait_for_function("window.did_handshake")
+            yield page, engine, ids
+            browser.close()
+            assert errors == []
+        assert "Traceback" not in log.read_text(), log.read_text()[-3000:]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def _taxon(engine, name: str):
+    with Session(engine) as s:
+        return s.query(Taxon).filter(Taxon.scientific_name == name).first()
+
+
+def _edit(page, taxon_id: int):
+    page.wait_for_timeout(500)
+    page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{taxon_id}')")
+    window = page.locator(".taxon-window")
+    expect(window).to_be_visible()
+    return window
+
+
+def _pick(window, placeholder: str, term: str, wanted: str) -> None:
+    window.get_by_placeholder(placeholder).fill(term)
+    window.locator(".tw-dropdown-item").filter(has_text=wanted).first.click()
+
+
+def test_new_taxon_says_what_is_missing_and_takes_the_code_of_the_parent(world):
+    page, engine, ids = world
+    page.get_by_role("button", name="New taxon").click()
+    window = page.locator(".taxon-window")
+    expect(window).to_contain_text("Missing: name · parent")
+    window.get_by_label("authorship").focus()
+    window.get_by_role("button", name="Save").click()
+    expect(window.get_by_label("name element *")).to_be_focused()
+    window.get_by_label("name element *").fill("rugosostriatus")
+    window.get_by_label("authorship").fill("(Goeze, 1777)")
+    # a parent has a higher rank: no species is offered for a species
+    window.get_by_placeholder("parent taxon *").fill("otiorh")
+    expect(window.locator(".tw-dropdown-item")).to_have_count(1)
+    window.locator(".tw-dropdown-item").click()
+    expect(window).to_contain_text("ICZN, from the parent")
+    expect(window).to_contain_text("Valid name")
+    expect(window.locator(".te-name i")).to_have_text("Otiorhynchus rugosostriatus")
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    new = _taxon(engine, "Otiorhynchus rugosostriatus")
+    assert (new.nomenclatural_code, new.taxon_rank, new.parent_name_usage_id) == (
+        "ICZN", "species", ids["Otiorhynchus"])
+    expect(page.locator("#told")).to_have_text("1")
+
+
+def test_a_name_becomes_a_synonym_and_valid_again(world):
+    page, engine, ids = world
+    window = _edit(page, ids["Curculio armadillo"])
+    expect(window).to_contain_text("in use: 2 specimens")
+    expect(window.get_by_role("button", name="Delete")).to_be_disabled()
+    window.get_by_role("button", name="Synonym of …").click()
+    expect(window).to_contain_text("The valid name is needed")
+    window.get_by_role("button", name="Save").click()
+    expect(window.get_by_placeholder("valid name *")).to_be_focused()
+    _pick(window, "valid name *", "otiorhynchus arm", "armadillo")
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    assert _taxon(engine, "Curculio armadillo").accepted_name_usage_id == ids["Otiorhynchus armadillo"]
+
+    window = _edit(page, ids["Otiorhynchus armadillo"])
+    expect(window).to_contain_text("Synonyms of this name:")
+    expect(window).to_contain_text("in use: 1 synonym")
+    window.get_by_role("button", name="Cancel").click()
+
+    window = _edit(page, ids["Curculio armadillo"])
+    window.get_by_role("button", name="Valid name").click()
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    assert _taxon(engine, "Curculio armadillo").accepted_name_usage_id is None
+
+
+def test_a_wrong_otu_id_is_refused_not_dropped(world):
+    page, engine, ids = world
+    window = _edit(page, ids["Otiorhynchus"])
+    window.get_by_role("button", name="TaxonWorks").click()
+    window.get_by_label("OTU id").fill("12x")
+    expect(window).to_contain_text("The OTU id must be a number")
+    window.get_by_label("OTU id").fill("12")
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    assert _taxon(engine, "Otiorhynchus").taxonworks_otu_id == 12
+
+
+def test_delete_an_unused_name(world):
+    page, engine, ids = world
+    window = _edit(page, ids["Otiorhynchus armadillo"])
+    window.get_by_role("button", name="Delete").click()
+    page.get_by_role("button", name="Delete").last.click()
+    expect(window).to_have_count(0)
+    assert _taxon(engine, "Otiorhynchus armadillo") is None
+    expect(page.locator("#told")).to_have_text("1")

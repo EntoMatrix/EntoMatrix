@@ -1502,6 +1502,19 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
   `build_association_entry` (Digitize, Records).
 
+### Taxon window
+
+Owner: `app/ui/taxon_editor.py` (`open_taxon_window`), for "New taxon", the pencil of the
+checklist and the manual add of Import & Assign.
+
+- One form for new and existing names; the full name is shown on top while you type.
+- **"Valid name" / "Synonym of …"** is a switch, not a field to leave empty. Plants say "accepted".
+- The parent field offers only higher ranks (`build_taxon_search(ranks=…)`); the code is shown,
+  never entered.
+- A name in use says by what (`taxa.taxon_usage`), beside the disabled Delete.
+- No "select a taxon" list: a name is edited where it is seen.
+- Changes run every refresher (`refresh_all.build_refresh_all`, shared with Batch tools).
+
 ### Keyboard order in a section with an "Add" button
 
 Enter in a dropdown moves to the next focusable element **in page order**. A section whose

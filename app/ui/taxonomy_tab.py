@@ -12,7 +12,8 @@ from app.ui import dialog_keys
 from nicegui import ui
 import app.services.taxonomy as tax_svc
 from app.ui.taxon_search import build_taxon_search
-from app.ui.taxon_editor import build_taxon_editor
+from app.ui.refresh_all import build_refresh_all
+from app.ui.taxon_editor import open_taxon_window
 
 from app.services.taxa import TAXON_RANKS as _TAXON_RANKS
 
@@ -86,10 +87,10 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 )
                 _reorder_btn.on_click(_toggle_reorder)
 
-                def _on_saved_taxon():
-                    _refresh_tree()
+                refresh_all = build_refresh_all(_refreshers)
 
-                _taxon_editor = build_taxon_editor(_sf, _on_saved_taxon)
+                ui.button("New taxon", icon="add", on_click=lambda: open_taxon_window(
+                    _sf, on_saved=lambda _i: refresh_all())).props("flat dense no-caps")
 
                 # The tree's per-row pencil (see _NODE_SLOT) emits the node id —
                 # 'taxon-<id>' for a name, 'syn-<id>' for a synonym row (itself a
@@ -101,7 +102,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                         ui.notify(f"Cannot edit: unrecognised row {node_id!r}.",
                                   type="warning")
                         return
-                    _taxon_editor["open_edit"](int(raw))
+                    open_taxon_window(_sf, taxon_id=int(raw), on_saved=lambda _i: refresh_all())
 
                 ui.on("tax_edit", _on_tax_edit)
 
@@ -149,7 +150,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                                     "synonymisation. It permanently DELETES one row and "
                                     "moves its specimens, associations and children onto "
                                     "the other. If one name is a synonym of the other, "
-                                    "cancel and record that in the taxon editor instead."
+                                    "cancel and record that with the pencil beside the name instead."
                                 ).classes("text-xs").style("color:#b45309")
 
                         ui.label("Keep this name").classes(
@@ -210,7 +211,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                             return
                         ui.notify("Names merged.", type="positive")
                         dlg.close()
-                        _refresh_tree()
+                        refresh_all()
 
                     merge_btn.on_click(_do_merge)
                     dlg.on_value_change(

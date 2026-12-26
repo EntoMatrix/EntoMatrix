@@ -1,22 +1,27 @@
-"""Taxon curation dialogs: New Taxon and Edit Taxon."""
+"""The taxon window: one form for a new and for an existing name (#184).
+
+See docs/design.md "Taxon window".
+"""
 from __future__ import annotations
 
-from app.ui import dialog_keys
-from app.ui.tw_only import tw_only
 from nicegui import ui
-from sqlalchemy import or_
 
-from app.services.taxa import (
-    TAXON_RANKS,
-    _compose_transient,
-    create_taxon_direct,
-    delete_taxon,
-    element_from_name,
-    ranks_for,
-    search_taxa,
-    update_taxon,
-)
-from app.models import BiologicalAssociation, Taxon, TaxonDetermination
+import app.services.taxa as taxa_svc
+from app.models import Taxon
+from app.services.taxa import TAXON_RANKS, ranks_for
+from app.ui import dialog_keys
+from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
+from app.ui.ready_button import field_outlines, focus_field, summary
+from app.ui.taxon_search import build_taxon_search
+from app.ui.tw_only import tw_only
+
+_SOFT = "color:var(--tp-base-soft)"
+_NAME, _PARENT, _RANK, _ACCEPTED = "name element *", "parent taxon *", "rank *", "{} name *"
+_CSS = """<style>
+.te-toggle { border: 1px solid var(--tp-base-border); border-radius: 4px; }
+.te-toggle .q-btn { min-height: 36px; }
+.te-name { font-size: 1.1rem; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+</style>"""
 
 
 def rank_options(init_rank: str | None, nomenclatural_code: str | None = None) -> list[str]:
@@ -40,478 +45,233 @@ def rank_options(init_rank: str | None, nomenclatural_code: str | None = None) -
     return opts
 
 
-def _taxon_opts(session_factory) -> dict:
+def _above(rank: str | None) -> list[str]:
+    """The ranks a parent of ``rank`` can have."""
+    return TAXON_RANKS[:TAXON_RANKS.index(rank)] if rank in TAXON_RANKS else list(TAXON_RANKS)
+
+
+def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: dict | None = None,
+                      on_saved=None) -> None:
+    """New name, or the name ``taxon_id``. ``prefill`` (new only) seeds the fields from an
+    imported row (`taxa.build_manual_taxon_prefill`). ``on_saved(id)`` runs after a save,
+    ``on_saved(None)`` after a delete.
+
+    The nomenclatural code is never entered: it is the parent's."""
+    init, synonyms, usage = dict(prefill or {}), [], []
     with session_factory() as s:
-        taxa = search_taxa(s, "", limit=500)
-    return {t.id: t.label for t in taxa}
+        if taxon_id:
+            t = s.get(Taxon, taxon_id)
+            if t is None:
+                ui.notify("This name no longer exists.", type="warning")
+                return
+            init = {k: getattr(t, k) for k in (
+                "taxon_rank", "scientific_name_authorship", "parent_name_usage_id",
+                "accepted_name_usage_id", "nomenclatural_code", "taxonworks_otu_id")}
+            init["name_element"] = t.name_element or taxa_svc.element_from_name(
+                t.scientific_name or "", t.taxon_rank or "")
+            synonyms = [taxa_svc.render_full_name_of(x) for x in s.query(Taxon).filter(
+                Taxon.accepted_name_usage_id == taxon_id).order_by(Taxon.scientific_name)]
+            usage = taxa_svc.taxon_usage(s, taxon_id)
 
+        def label_of(tid: int | None) -> str:
+            row = s.get(Taxon, tid) if tid else None
+            return taxa_svc.format_scientific_name(row) if row else ""
+        parent_label = label_of(init.get("parent_name_usage_id"))
+        accepted_label = label_of(init.get("accepted_name_usage_id"))
+    is_root = bool(taxon_id) and not init.get("parent_name_usage_id")
+    fields: dict = {}
 
-def _build_taxon_form(
-    container, session_factory, *, taxon: Taxon | None = None, prefill: dict | None = None
-):
-    """Render all taxon fields into *container*. Returns {get_fields, validate}.
+    ui.add_head_html(_CSS)
+    with ui.dialog() as dialog, ui.card().classes("w-[540px] max-w-full gap-2 taxon-window"):
+        ui.label("Edit taxon" if taxon_id else "New taxon").classes("section-label")
+        with ui.row().classes("items-center gap-2 no-wrap w-full").style("min-height:28px"):
+            zoo = ui.icon("pest_control", size="20px").style(_SOFT)
+            plant = ui.label("🌿")
+            preview = ui.html().classes("te-name")
+        with ui.element("div").classes("ce-form"):
+            _, body = form_section("Name", "edit_note")
+            with body, field_grid("ce-g11"):
+                fields["name"] = text_field(_NAME, value=init.get("name_element") or "")
+                fields["author"] = text_field(
+                    "authorship", value=init.get("scientific_name_authorship") or "")
+            header, body = form_section("Placement", "account_tree")
+            with header:
+                code_lbl = ui.label().classes("text-sm").style(_SOFT)
+            with body, field_grid("ce-g32"):
+                fields["parent"] = build_taxon_search(
+                    session_factory, sources=("local",), label=_PARENT, placeholder=_PARENT,
+                    initial_taxon_id=init.get("parent_name_usage_id"), initial_label=parent_label,
+                    ranks=lambda: _above(fields["rank"].value),
+                    on_select=lambda _i: check(), on_clear=lambda: check()) \
+                    if not is_root else None
+                rank0 = init.get("taxon_rank") or ("species" if not taxon_id else None)
+                fields["rank"] = ui.select(rank_options(rank0), label=_RANK, value=rank0) \
+                    .props("outlined dense")
+            _, body = form_section("Synonymy", "compare_arrows")
+            with body:
+                status = ui.toggle({"valid": "", "synonym": "Synonym of …"},
+                                   value="synonym" if init.get("accepted_name_usage_id") else "valid") \
+                    .props("no-caps unelevated spread").classes("w-full te-toggle")
+                with ui.column().classes("w-full gap-1") as accepted_box:
+                    fields["accepted"] = build_taxon_search(
+                        session_factory, sources=("local",), label="valid name *",
+                        placeholder="valid name *",
+                        initial_taxon_id=init.get("accepted_name_usage_id"),
+                        initial_label=accepted_label,
+                        on_select=lambda _i: check(), on_clear=lambda: check())
+                    ui.label("Identifications keep the name they were given. Search and counts treat "
+                             "both names as one.").classes("text-sm").style(_SOFT)
+                if synonyms:
+                    with ui.row().classes("items-baseline gap-x-2 gap-y-0"):
+                        ui.label("Synonyms of this name:").classes("text-sm").style(_SOFT)
+                        ui.html(", ".join(synonyms)).classes("text-sm")
+            with ui.element("div") as tw_box:
+                otu0 = init.get("taxonworks_otu_id")
+                body, show_otu = collapsed_section(
+                    "TaxonWorks", "cloud_sync",
+                    lambda: f"OTU id {fields['otu'].value}" if (fields["otu"].value or "").strip()
+                    else "no OTU id")
+                with body:
+                    fields["otu"] = text_field("OTU id", value=str(otu0) if otu0 else "")
+                show_otu()
+            tw_only(tw_box)
+        with ui.row().classes("w-full items-center gap-2 mt-1 no-wrap"):
+            if taxon_id:
+                delete_btn = ui.button("Delete", icon="delete_outline", on_click=lambda: ask_delete()) \
+                    .props("flat no-caps dense")
+                delete_btn.set_enabled(not usage)
+                if usage:
+                    ui.label("in use: " + ", ".join(usage)).classes("text-sm").style(_SOFT)
+            ui.space()
+            missing = ui.label().classes("text-sm text-right").style("color:var(--tp-danger)")
+            ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
+            save_btn = ui.button("Save", on_click=lambda: save()) \
+                .props("no-caps unelevated").classes("btn-save " + dialog_keys.ENTER)
+    outlines = field_outlines(".taxon-window")
 
-    taxon=None  → new-taxon mode  → parent is required.
-    taxon set with parent_name_usage_id=None  → editing a root taxon → parent optional.
-    taxon set with parent_name_usage_id set   → editing non-root → parent required.
-
-    prefill (new-taxon mode only) seeds the fields from a parsed DwC row:
-    name_element / taxon_rank / scientific_name_authorship / parent_name_usage_id /
-    accepted_name_usage_id. Every value is a starting point the user can change; the
-    nomenclatural code is still inherited from whichever parent is chosen.
-
-    The name field holds the atomic *element* only (this rank's own epithet or
-    uninomial, e.g. ``crypticus`` or ``Otiorhynchus``); the full scientific name
-    is composed from that element + the parent chain and shown in a live preview.
-    """
-    editing_root = taxon is not None and taxon.parent_name_usage_id is None
-    pf = prefill or {}
-
-    with session_factory() as s:
-        all_taxa_raw = search_taxa(s, "", limit=500)
-        _all_taxa = [
-            (t.id, t.label, t.taxon_rank, t.nomenclatural_code)
-            for t in all_taxa_raw
-        ]
-
-    def _make_parent_opts(rank: str | None) -> dict:
-        opts = {}
-        for tid, label, t_rank, _t_code in _all_taxa:
-            if rank and rank in TAXON_RANKS and t_rank in TAXON_RANKS:
-                if TAXON_RANKS.index(t_rank) >= TAXON_RANKS.index(rank):
-                    continue
-            opts[tid] = label
-        return opts
-
-    all_taxon_opts = {tid: label for tid, label, _, _ in _all_taxa}
-    # Nomenclatural code is inherited from the chosen parent, never entered by
-    # hand: the code must always equal the parent's (a child cannot be governed
-    # by a different code than its lineage). Look it up from the loaded taxa.
-    code_by_id = {tid: code for tid, _, _, code in _all_taxa}
-
-    if taxon:
-        init_name = taxon.name_element or element_from_name(
-            taxon.scientific_name or "", taxon.taxon_rank or ""
-        )
-    else:
-        init_name = pf.get("name_element", "")
-
-    with container:
-        name_in = ui.input(
-            "Name element — this rank's own epithet / uninomial *",
-            value=init_name,
-            placeholder="e.g. crypticus  ·  Otiorhynchus  ·  Curculionidae",
-        ).classes("w-full")
-        # Live preview of the full composed name (element + parent chain).
-        preview_lbl = ui.label("").classes("text-sm text-secondary italic -mt-1")
-
-        # Authorship sits with the name — it is part of the name — directly after the element
-        # and before the placement (parent/rank).
-        auth_in = ui.input(
-            "Authorship, e.g. Linnaeus, 1758 or (Linnaeus, 1758)",
-            value=(taxon.scientific_name_authorship or "") if taxon
-            else (pf.get("scientific_name_authorship") or ""),
-        ).classes("w-full")
-
-        _init_rank = taxon.taxon_rank if taxon else pf.get("taxon_rank")
-
-        # Parent BEFORE rank: a rank belongs to a nomenclatural code (TaxonWorks models the
-        # four codes as four hierarchies), and the code is inherited from the parent — so the
-        # parent is what tells us which ranks may even be offered. Picking the parent first is
-        # also the natural order: say where the name goes, then what it is.
-        init_parent_opts = _make_parent_opts(_init_rank)
-        if editing_root:
-            init_parent_opts = {None: "(root — no parent)", **init_parent_opts}
-            parent_val = None
-        else:
-            parent_val = taxon.parent_name_usage_id if taxon else pf.get("parent_name_usage_id")
-
-        parent_sel = ui.select(
-            options=init_parent_opts,
-            with_input=True,
-            clearable=not editing_root,
-            label="Parent taxon *" if not editing_root else "Parent taxon",
-            value=parent_val,
-        ).classes("w-full")
-
-        def _current_code() -> str | None:
-            """The code governing this taxon: inherited from the selected parent; for an
-            existing taxon (incl. a root, which has no parent) its own stored code."""
-            pid = parent_sel.value or None
-            if pid and code_by_id.get(pid):
-                return code_by_id[pid]
-            return taxon.nomenclatural_code if taxon else None
-
-        # Includes the taxon's current rank even when it is outside our vocabulary (or not
-        # valid for its code), so a bad rank can be corrected here rather than making the row
-        # uneditable — see rank_options() above.
-        rank_sel = ui.select(
-            rank_options(_init_rank, _current_code()),
-            label="Rank *",
-            value=_init_rank,
-        ).classes("w-full")
-        rank_warn = ui.label("").classes("text-xs -mt-1").style("color:var(--tp-danger)")
-        # Synonymy is controlled solely by the accepted-name link below: a taxon
-        # is a synonym iff an accepted name is set. There is no separate status
-        # field (taxonomicStatus is derived from the link at DwC export time).
-
-        # Accepted-name link — all taxa, no rank filter. Setting this is what
-        # makes the taxon a synonym (there is no separate status field).
-        accepted_sel = ui.select(
-            options={None: "(none — this is an accepted name)", **all_taxon_opts},
-            with_input=True,
-            clearable=True,
-            label="Accepted name (set to mark this taxon a synonym)",
-            value=taxon.accepted_name_usage_id if taxon else pf.get("accepted_name_usage_id"),
-        ).classes("w-full")
-
-        tw_in = ui.input(
-            "TaxonWorks OTU ID",
-            value=str(taxon.taxonworks_otu_id) if taxon and taxon.taxonworks_otu_id else "",
-            placeholder="paste OTU id…",
-        ).classes("w-full")
-        tw_only(tw_in)
-
-    def _refresh_parent_opts():
-        new_opts = _make_parent_opts(rank_sel.value)
-        if editing_root:
-            new_opts = {None: "(root — no parent)", **new_opts}
-        cur = parent_sel.value
-        if cur and cur not in new_opts:
-            parent_sel.value = None
-            ui.notify("Parent cleared: no longer valid for the selected rank.", type="warning")
-        parent_sel.options = new_opts
-        parent_sel.update()
-
-    def _refresh_rank_opts():
-        """The parent supplies the nomenclatural code, and the code decides which ranks exist —
-        so re-filter the rank list whenever the parent changes. A rank that the new code does
-        not have is kept in the list but flagged, never silently swapped for a lookalike."""
-        code = _current_code()
-        cur = rank_sel.value
-        rank_sel.options = rank_options(cur, code)
-        rank_sel.update()
-        if cur and code and cur not in ranks_for(code):
-            rank_warn.set_text(
-                f"“{cur}” is not a rank under {code} — pick one this code has."
-            )
-        elif cur and cur not in TAXON_RANKS:
-            rank_warn.set_text(
-                f"“{cur}” is not a rank this database models — pick the correct one."
-            )
-        else:
-            rank_warn.set_text("")
-
-    def _update_preview():
-        element = (name_in.value or "").strip()
-        rank = rank_sel.value or ""
-        parent_id = parent_sel.value or None
-        if not element or not rank:
-            preview_lbl.set_text("")
-            return
-        nomen_code = code_by_id.get(parent_id) if parent_id else (
-            taxon.nomenclatural_code if taxon else None
-        )
+    def values() -> dict:
+        parent_id = fields["parent"]["taxon_id"] if fields["parent"] else None
         with session_factory() as s:
-            composed = _compose_transient(
-                s, name_element=element, taxon_rank=rank,
-                parent_id=parent_id, nomenclatural_code=nomen_code,
-            )
-        preview_lbl.set_text(f"→  {composed}" if composed else "")
+            parent = s.get(Taxon, parent_id) if parent_id else None
+            code = parent.nomenclatural_code if parent else init.get("nomenclatural_code")
+            parent_rank = parent.taxon_rank if parent else None
+        otu = (fields["otu"].value or "").strip()
+        return {"name_element": (fields["name"].value or "").strip(),
+                "taxon_rank": fields["rank"].value or "",
+                "scientific_name_authorship": (fields["author"].value or "").strip() or None,
+                "parent_name_usage_id": parent_id,
+                "accepted_name_usage_id": fields["accepted"]["taxon_id"] if status.value == "synonym" else None,
+                "nomenclatural_code": code,
+                "_parent_rank": parent_rank, "_otu": otu,
+                "taxonworks_otu_id": int(otu) if otu.isascii() and otu.isdigit() else None}
 
-    rank_sel.on_value_change(lambda _: (_refresh_parent_opts(), _update_preview()))
-    name_in.on_value_change(lambda _: _update_preview())
-    parent_sel.on_value_change(lambda _: (_refresh_rank_opts(), _update_preview()))
-    _refresh_rank_opts()  # seed the code-specific list + any rank/code warning
-    _update_preview()  # seed for edit mode / prefill
+    def blockers(v: dict) -> list[dict]:
+        """What stops Save; ``field`` is the label of the field to outline."""
+        out, rank, code = [], v["taxon_rank"], v["nomenclatural_code"]
+        def add(field: str, what: str, text: str) -> None:
+            out.append({"field": field, "what": what, "text": text})
+        if not v["name_element"]:
+            add(_NAME, "name", "A name is needed")
+        if not is_root and not v["parent_name_usage_id"]:
+            add(_PARENT, "parent", "A parent is needed")
+        if not rank:
+            add(_RANK, "rank", "A rank is needed")
+        elif code and rank not in ranks_for(code):
+            add(_RANK, "rank", f"{code} has no rank “{rank}”")
+        elif v["_parent_rank"] and v["_parent_rank"] not in _above(rank):
+            add(_RANK, "rank", f"The parent is a {v['_parent_rank']}: it must rank above {rank}")
+        if status.value == "synonym" and not v["accepted_name_usage_id"]:
+            word = _word(code)
+            add(_ACCEPTED.format(word), f"{word} name", f"The {word} name is needed")
+        if v["_otu"] and v["taxonworks_otu_id"] is None:
+            add("OTU id", "OTU id", "The OTU id must be a number")
+        return out
 
-    def get_fields() -> dict:
-        try:
-            raw_otu = (tw_in.value or "").strip()
-            otu_id = int(raw_otu) if raw_otu else None
-        except ValueError:
-            otu_id = None
-        parent_id = parent_sel.value or None
-        if parent_id:
-            # Normal case: inherit the code from the chosen parent.
-            nomen_code = code_by_id.get(parent_id)
-        else:
-            # No parent → editing a seeded root; preserve its existing code.
-            nomen_code = taxon.nomenclatural_code if taxon else None
-        return {
-            "name_element": (name_in.value or "").strip(),
-            "taxon_rank": rank_sel.value or "",
-            "scientific_name_authorship": (auth_in.value or "").strip() or None,
-            "parent_name_usage_id": parent_id,
-            "accepted_name_usage_id": accepted_sel.value or None,
-            "nomenclatural_code": nomen_code,
-            "taxonworks_otu_id": otu_id,
-        }
+    shown: dict = {"code": None}
 
-    def validate(fields: dict) -> str | None:
-        if not fields["name_element"]:
-            return "Name element is required."
-        if not fields["taxon_rank"]:
-            return "Rank is required."
-        if not editing_root and not fields["parent_name_usage_id"]:
-            return "Parent taxon is required (select a root taxon if top-level)."
-        # Code is inherited from the parent; a NULL here means the parent itself
-        # has no code (a data-integrity problem, not a missing user input).
-        if not fields["nomenclatural_code"]:
-            return "Cannot determine nomenclatural code: the selected parent has none."
-
-        # A rank belongs to a code. The dropdown already only offers the code's ranks, but an
-        # existing row can carry a rank its code does not have (a pre-split record, or a bad
-        # import) and that row stays editable — so refuse it here rather than let the save
-        # through and freeze the mismatch. Loud, not silent (§2).
-        _code = fields["nomenclatural_code"]
-        _rank = fields["taxon_rank"]
-        if _rank not in ranks_for(_code):
-            return (
-                f"Rank {_rank!r} does not exist under {_code}. "
-                f"Pick a rank this code has."
-            )
-
-        parent_id  = fields.get("parent_name_usage_id")
-        child_rank = fields.get("taxon_rank", "")
-        if parent_id and child_rank:
+    def check() -> None:
+        v = values()
+        code, rank = v["nomenclatural_code"], v["taxon_rank"]
+        full = ""
+        if v["name_element"] and rank and (v["parent_name_usage_id"] or is_root):
             with session_factory() as s:
-                parent = s.get(Taxon, parent_id)
-            if parent:
-                if child_rank in TAXON_RANKS and parent.taxon_rank in TAXON_RANKS:
-                    if TAXON_RANKS.index(parent.taxon_rank) >= TAXON_RANKS.index(child_rank):
-                        return (
-                            f"Rank conflict: '{parent.scientific_name}' is "
-                            f"{parent.taxon_rank!r}, which is not above {child_rank!r}."
-                        )
-        return None
+                full = taxa_svc._compose_transient(
+                    s, name_element=v["name_element"], taxon_rank=rank,
+                    parent_id=v["parent_name_usage_id"], nomenclatural_code=code)
+        preview.set_content(
+            taxa_svc.render_full_name(full, authorship=v["scientific_name_authorship"], taxon_rank=rank)
+            if full else f'<span class="text-sm" style="{_SOFT}">The full name appears here</span>')
+        zoo.set_visibility(bool(full) and code == "ICZN")
+        plant.set_visibility(bool(full) and code == "ICN")
+        if shown["code"] != (code or ""):
+            shown["code"] = code or ""
+            code_lbl.set_text(("" if is_root else "code from the parent") if not code
+                              else code if is_root else f"{code}, from the parent")
+            fields["rank"].set_options(rank_options(fields["rank"].value, code))
+            word = _word(code)
+            status.set_options({"valid": f"{word.capitalize()} name", "synonym": "Synonym of …"})
+            fields["accepted"]["set_label"](_ACCEPTED.format(word))
+        accepted_box.set_visibility(status.value == "synonym")
+        found = blockers(v)
+        missing.set_text(summary(found, [])[1])
+        save_btn.classes(**{"add" if found else "remove": "btn-required"})
+        outlines([b["field"] for b in found], [])
 
-    return {"get_fields": get_fields, "validate": validate}
+    for field in ("name", "author", "rank", "otu"):
+        fields[field].on_value_change(check)
+    status.on_value_change(check)
+    check()
 
-
-def open_new_taxon_dialog(
-    session_factory, *, prefill: dict | None = None, on_created=None
-) -> None:
-    """Open a one-off New Taxon dialog and create the taxon on save.
-
-    The single new-taxon dialog shared by every caller (Taxonomy tab's
-    "New Taxon" button and Import & Assign's manual add). ``prefill`` seeds the
-    form (see _build_taxon_form); ``on_created(new_id)`` runs after a successful
-    create — callers use it to refresh a view or route the new taxon back into a
-    determination. The code is inherited from the chosen parent, never entered.
-    """
-    dialog = ui.dialog()
-    with dialog:
-        with ui.card().classes("min-w-[480px] max-w-[600px]"):
-            ui.label("New Taxon").classes("section-label mb-3")
-            ui.separator().classes("mb-3")
-            form_col = ui.column().classes("w-full gap-2")
-            form_api = _build_taxon_form(form_col, session_factory, prefill=prefill)
-            with ui.row().classes("mt-4 gap-2 justify-end w-full"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                save_btn = ui.button("Save", icon="save").props("color=secondary").classes(dialog_keys.ENTER)
-
-    def _save():
-        fields = form_api["get_fields"]()
-        err = form_api["validate"](fields)
-        if err:
-            ui.notify(err, type="negative")
+    def save() -> None:
+        v = values()
+        found = blockers(v)
+        if found:
+            focus_field(found[0]["field"])
             return
+        data = {k: x for k, x in v.items() if not k.startswith("_")}
         try:
-            with session_factory() as s:
-                with s.begin():
-                    new_id = create_taxon_direct(s, **fields).id
-            dialog.close()
-            ui.notify("Taxon created.", type="positive")
-            if on_created:
-                on_created(new_id)
+            with session_factory() as s, s.begin():
+                saved = taxa_svc.update_taxon(s, taxon_id, **data) if taxon_id \
+                    else taxa_svc.create_taxon_direct(s, **data)
+                saved_id = saved.id
         except Exception as exc:
-            ui.notify(f"Failed: {exc}", type="negative")
+            ui.notify(f"Not saved: {exc}", type="negative", multi_line=True)
+            return
+        ui.notify("Taxon saved." if taxon_id else "Taxon added.", type="positive")
+        dialog.close()
+        if on_saved:
+            on_saved(saved_id)
 
-    save_btn.on_click(_save)
-    # Per-action dialog: delete it (not just close) when dismissed so any timers
-    # the form's selects install don't leak (CLAUDE.md dialog-timer note).
+    def ask_delete() -> None:
+        with ui.dialog() as sure, ui.card().classes("gap-3"):
+            ui.html("Delete " + preview.content + "?")
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=sure.close).props("flat no-caps")
+                ui.button("Delete", icon="delete", on_click=lambda: delete(sure)) \
+                    .props("no-caps unelevated color=negative")
+        sure.on_value_change(lambda e: sure.delete() if not e.value else None)
+        sure.open()
+
+    def delete(sure) -> None:
+        sure.close()
+        try:
+            with session_factory() as s, s.begin():
+                taxa_svc.delete_taxon(s, taxon_id)
+        except Exception as exc:
+            ui.notify(f"Not deleted: {exc}", type="negative", multi_line=True)
+            return
+        ui.notify("Taxon deleted.", type="positive")
+        dialog.close()
+        if on_saved:
+            on_saved(None)
+
+    # Built per opening: deleted on close, or its parts stay behind for the session.
     dialog.on_value_change(lambda e: dialog.delete() if not e.value else None)
     dialog.open()
+    if not taxon_id:
+        ui.timer(0.25, lambda: focus_field(_NAME), once=True)
 
 
-def build_taxon_editor(session_factory, on_saved: callable) -> dict:
-    """Render New Taxon and Edit Taxon buttons + their dialogs in the current container.
-
-    Returns ``{"open_edit": fn(taxon_id)}`` so another widget — the checklist tree's
-    per-row pencil — can open the same dialog on a given taxon.
-    """
-
-    def _open_new():
-        open_new_taxon_dialog(session_factory, on_created=lambda _id: on_saved())
-
-    # ── Edit Taxon dialog ───────────────────────────────────────────────────
-    edit_dialog = ui.dialog()
-    _edit_state: dict = {"taxon_id": None}
-
-    with edit_dialog:
-        with ui.card().classes("min-w-[480px] max-w-[600px]"):
-            ui.label("Edit Taxon").classes("section-label mb-3")
-            ui.separator().classes("mb-3")
-
-            edit_sel = ui.select(
-                options=_taxon_opts(session_factory),
-                with_input=True,
-                clearable=True,
-                label="Select taxon to edit…",
-            ).classes("w-full mb-3")
-
-            edit_form_col = ui.column().classes("w-full gap-2")
-            edit_form_api: dict = {}
-
-            def _on_edit_select(e):
-                tid = e.value
-                if not tid:
-                    edit_form_col.clear()
-                    edit_form_api.clear()
-                    _edit_state["taxon_id"] = None
-                    delete_btn.disable()
-                    return
-                _edit_state["taxon_id"] = tid
-                with session_factory() as s:
-                    taxon = s.get(Taxon, tid)
-                    if taxon is None:
-                        ui.notify("Taxon not found.", type="warning")
-                        return
-                    s.expunge(taxon)
-                edit_form_col.clear()
-                edit_form_api.clear()
-                edit_form_api.update(
-                    _build_taxon_form(edit_form_col, session_factory, taxon=taxon)
-                )
-                # Mirror the guards in delete_taxon() (services/taxa.py): a taxon still
-                # referenced by children, synonyms, determinations or biological
-                # associations cannot be deleted.
-                with session_factory() as s:
-                    has_children = s.query(Taxon).filter(Taxon.parent_name_usage_id == tid).count() > 0
-                    has_synonyms = s.query(Taxon).filter(Taxon.accepted_name_usage_id == tid).count() > 0
-                    has_dets = s.query(TaxonDetermination).filter(
-                        TaxonDetermination.taxon_id == tid
-                    ).count() > 0
-                    has_assocs = s.query(BiologicalAssociation).filter(
-                        or_(BiologicalAssociation.subject_taxon_id == tid,
-                            BiologicalAssociation.object_taxon_id == tid)
-                    ).count() > 0
-                if has_children or has_synonyms or has_dets or has_assocs:
-                    delete_btn.disable()
-                    reasons = [
-                        label for label, present in (
-                            ("children", has_children),
-                            ("synonyms", has_synonyms),
-                            ("determinations", has_dets),
-                            ("biological associations", has_assocs),
-                        ) if present
-                    ]
-                    delete_btn.tooltip("Cannot delete: taxon has " + " and ".join(reasons))
-                else:
-                    delete_btn.enable()
-                    delete_btn.tooltip("Delete this taxon permanently")
-
-            edit_sel.on_value_change(_on_edit_select)
-
-            with ui.row().classes("mt-4 gap-2 justify-end w-full"):
-                delete_btn = (
-                    ui.button("Delete", icon="delete")
-                    .props("flat color=negative")
-                )
-                delete_btn.disable()
-                ui.button("Cancel", on_click=edit_dialog.close).props("flat")
-                save_edit_btn = ui.button("Save changes", icon="save").props("color=secondary") \
-                    .classes(dialog_keys.ENTER)
-
-    def _open_edit():
-        edit_form_col.clear()
-        edit_form_api.clear()
-        _edit_state["taxon_id"] = None
-        edit_sel.options = _taxon_opts(session_factory)
-        edit_sel.value = None
-        edit_sel.update()
-        delete_btn.disable()
-        edit_dialog.open()
-        ui.timer(0.2, lambda: edit_sel.run_method("showPopup"), once=True)
-
-    def _save_edit():
-        tid = _edit_state.get("taxon_id")
-        if not tid or not edit_form_api:
-            ui.notify("Select a taxon first.", type="warning")
-            return
-        fields = edit_form_api["get_fields"]()
-        err = edit_form_api["validate"](fields)
-        if err:
-            ui.notify(err, type="negative")
-            return
-        try:
-            with session_factory() as s:
-                with s.begin():
-                    update_taxon(s, tid, **fields)
-            edit_dialog.close()
-            ui.notify("Taxon updated.", type="positive")
-            on_saved()
-        except Exception as exc:
-            ui.notify(f"Failed: {exc}", type="negative")
-
-    def _delete_taxon():
-        tid = _edit_state.get("taxon_id")
-        if not tid:
-            return
-        confirm_dlg = ui.dialog()
-        with confirm_dlg:
-            with ui.card():
-                ui.label("Delete this taxon permanently?").classes("font-medium mb-3")
-                with ui.row().classes("gap-2 justify-end"):
-                    ui.button("Cancel", on_click=confirm_dlg.close).props("flat")
-
-                    def _confirmed():
-                        try:
-                            with session_factory() as s:
-                                with s.begin():
-                                    delete_taxon(s, tid)
-                            confirm_dlg.close()
-                            edit_dialog.close()
-                            ui.notify("Taxon deleted.", type="positive")
-                            on_saved()
-                        except Exception as exc:
-                            confirm_dlg.close()
-                            ui.notify(f"Failed: {exc}", type="negative")
-
-                    ui.button("Delete", icon="delete", on_click=_confirmed).props("color=negative")
-        # #65: built fresh on every Delete click, so it must be removed on close — otherwise
-        # each click leaves a hidden dialog behind for the life of the session.
-        confirm_dlg.on_value_change(
-            lambda e: confirm_dlg.delete() if not e.value else None)
-        confirm_dlg.open()
-
-    def _open_edit_for(taxon_id: int) -> None:
-        """Open the Edit dialog with *taxon_id* already selected — the entry point for
-        the checklist tree's per-row pencil, so a taxon can be corrected where it is
-        seen instead of being hunted for again in the select."""
-        edit_form_col.clear()
-        edit_form_api.clear()
-        _edit_state["taxon_id"] = None
-        edit_sel.options = _taxon_opts(session_factory)
-        edit_sel.value = None          # so re-opening the SAME taxon still fires the change
-        edit_sel.update()
-        delete_btn.disable()
-        edit_dialog.open()
-        edit_sel.value = taxon_id      # → _on_edit_select builds the form
-
-    save_edit_btn.on_click(_save_edit)
-    delete_btn.on_click(_delete_taxon)
-
-    # ── Render buttons ──────────────────────────────────────────────────────
-    with ui.row().classes("items-center gap-2"):
-        (
-            ui.button("New Taxon", icon="add", on_click=_open_new)
-            .props("flat color=secondary")
-        )
-        (
-            ui.button("Edit Taxon", icon="edit", on_click=_open_edit)
-            .props("flat")
-        )
-
-    return {"open_edit": _open_edit_for}
+def _word(code: str | None) -> str:
+    """Botany and mycology speak of accepted names, zoology of valid ones."""
+    return "accepted" if code == "ICN" else "valid"

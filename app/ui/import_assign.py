@@ -41,7 +41,7 @@ from app.ui.live_select import set_options_if_changed
 from app.ui.date_input import attach_date_validation
 from app.ui.event_completeness import confirm_incomplete_event
 from app.ui.taxon_search import build_taxon_search, _render_tw_label
-from app.ui.taxon_editor import open_new_taxon_dialog
+from app.ui.taxon_editor import open_taxon_window
 from app.ui.choice_field import build_choice_field
 from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS
 from app.ui.vocab_field import build_vocab_field
@@ -746,9 +746,9 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                 ui.notify(f"Taxonomy mismatch: {msg}", type="warning", timeout=8000)
 
         def _open_manual_dialog(row: dict):
-            """Open the shared New Taxon dialog, prefilled from this DwC row.
+            """Open the shared taxon window, prefilled from this DwC row.
 
-            Same dialog as the Taxonomy tab's "New Taxon"; the parent (and its
+            Same window as the Taxonomy tab's "New taxon"; the parent (and its
             inherited nomenclatural code) is pre-resolved from the parsed name when
             the genus/subgenus/species already exists locally. If it doesn't, the
             user creates that ancestor first (it appears as a parent option once
@@ -757,9 +757,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             """
             with session_factory() as s:
                 prefill = taxa_svc.build_manual_taxon_prefill(s, row)
-            open_new_taxon_dialog(
-                session_factory, prefill=prefill, on_created=_on_manual_created
-            )
+            open_taxon_window(session_factory, prefill=prefill, on_saved=_on_manual_created)
 
         def _on_manual_created(tid: int):
             _set_taxon(tid, "added manually")
