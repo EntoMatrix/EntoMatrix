@@ -137,6 +137,20 @@ def test_a_new_synonymy_is_shown_reviewed_and_added(world):
     expect(page.locator("#opened")).to_contain_text("specimen")
 
 
+def test_specimens_can_stay_as_identified(world):
+    page, engine, ids = world
+    with Session(engine) as s, s.begin():
+        s.get(Taxon, ids["Curculio armadillo"]).accepted_name_usage_id = ids["Otiorhynchus armadillo"]
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    expect(_tile(page, "invalid")).to_contain_text("2")
+    page.get_by_role("button", name="Keep as identified").click()
+    expect(_tile(page, "invalid")).to_contain_text("OK")
+    page.get_by_text("2 kept as identified").click()
+    page.get_by_role("button", name="List again").click()
+    expect(_tile(page, "invalid")).to_contain_text("2")
+
+
 def test_a_name_with_valid_names_below_says_so_first(world):
     page, engine, ids = world
     with Session(engine) as s, s.begin():

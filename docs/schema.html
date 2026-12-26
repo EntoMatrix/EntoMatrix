@@ -436,6 +436,7 @@ erDiagram
     permit ||--o{ permit_document : "scans"
     loan ||--o{ loan_specimen : "contains"
     taxon ||--o{ taxonomy_finding : "TaxonWorks says"
+    collection_object ||--o| identification_kept : "stays as identified"
     loan ||--o{ loan_document : "scans"
     repository |o--o{ loan : "other side"
     person |o--o{ loan : "other side"
@@ -985,6 +986,20 @@ erDiagram
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">id</td><td><span class="tag tag-PK">PK</span></td></tr>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">loan_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → loan, deleted with it</td></tr>
       <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">media_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → media</td></tr>
+      <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="table-card">
+  <h2>identification_kept</h2>
+  <div class="desc">Specimens that stay under a name that is a synonym today: the health check does not count them. Holds for this name and this valid name; any other shows the specimen again. Never exported. STRICT. Migration 0083.</div>
+  <table>
+    <thead><tr><th>Type</th><th>Column</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">collection_object_id</td><td><span class="tag tag-PK">PK</span> <span class="tag tag-FK">FK</span> → collection_object, deleted with it</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">taxon_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → taxon: the name it was identified as</td></tr>
+      <tr><td><span class="badge badge-INTEGER">INTEGER</span></td><td class="col-local">valid_taxon_id</td><td><span class="tag tag-NN">NN</span> <span class="tag tag-FK">FK</span> → taxon: its valid name at that time</td></tr>
       <tr><td><span class="badge badge-TEXT">TEXT</span></td><td class="col-local">created_at / updated_at</td><td><span class="tag tag-NN">NN</span></td></tr>
     </tbody>
   </table>

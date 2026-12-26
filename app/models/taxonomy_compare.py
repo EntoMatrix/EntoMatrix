@@ -1,6 +1,8 @@
-"""The last comparison of the taxonomy with TaxonWorks, and what it found (#185).
+"""The health checks of the taxonomy (#185): the last comparison with TaxonWorks and what it
+found, and the identifications that stay under an older name.
 
-DDL (STRICT): migration 0081. Rules: ``app/services/tw_taxonomy_compare.py``.
+DDL (STRICT): migrations 0081, 0083. Rules: ``app/services/tw_taxonomy_compare.py``,
+``app/services/taxonomy_health.py``.
 """
 from __future__ import annotations
 
@@ -42,3 +44,15 @@ class TaxonomyFinding(Base, TimestampMixin):
                         name="ck_taxonomy_finding_kind"),
         CheckConstraint("kept IN (0, 1)", name="ck_taxonomy_finding_kept"),
     )
+
+
+class IdentificationKept(Base, TimestampMixin):
+    """This specimen stays under this name although it is invalid. Holds for this pair of names."""
+    __tablename__ = "identification_kept"
+
+    collection_object_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("collection_object.id", ondelete="CASCADE"), primary_key=True)
+    taxon_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("taxon.id", ondelete="CASCADE"), nullable=False)
+    valid_taxon_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("taxon.id", ondelete="CASCADE"), nullable=False)

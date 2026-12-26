@@ -18,6 +18,7 @@ import app.services.taxa as taxa_svc
 import app.services.taxonworks as tw
 import app.services.tw_sync as tw_sync
 import app.services.tw_taxonomy_compare as compare
+import app.services.taxonomy_health as health
 import app.ui.record_summary as rs
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.ui import dialog_keys
@@ -59,18 +60,6 @@ _ISSUES = {"PARENT_NAME_USAGE_ID_INVALID": "its parent does not exist",
 
 
 # ── data ──────────────────────────────────────────────────────────────────────
-
-def specimens_under_invalid_names(session) -> list[tuple[int, list[int]]]:
-    """(taxon, its specimens) for every synonym that is a current identification."""
-    groups: dict[int, list[int]] = {}
-    for tid, co in session.query(TaxonDetermination.taxon_id, CollectionObject.id).join(
-            CollectionObject, CollectionObject.id == TaxonDetermination.collection_object_id).join(
-            Taxon, Taxon.id == TaxonDetermination.taxon_id).filter(
-            TaxonDetermination.is_current == 1, Taxon.accepted_name_usage_id.isnot(None)).order_by(
-            Taxon.scientific_name, CollectionObject.catalog_number, CollectionObject.id):
-        groups.setdefault(tid, []).append(co)
-    return list(groups.items())
-
 
 def days_ago(stamp: str, now: datetime | None = None) -> int:
     return ((now or datetime.now()).date() - datetime.fromisoformat(stamp).date()).days
@@ -144,7 +133,8 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
             last = last_here(s) if use_tw else None
             found = compare.open_findings(s) if last else []
             data = {
-                "invalid": specimens_under_invalid_names(s),
+                "invalid": health.specimens_under_invalid_names(s),
+                "as_identified": health.specimens_under_invalid_names(s, kept=True),
                 "issues": taxa_svc.verify_taxon_consistency(s),
                 "last": (last.compared_at, last.name_count) if last else None,
                 "synonymy": [f for f in found if f.kind == "synonymy"],
@@ -166,7 +156,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 when.set_text("not compared yet")
         n_spec = sum(len(ids) for _, ids in d["invalid"])
         checks = [("invalid", "Identifications", n_spec,
-                   f"specimen{'s' * (n_spec != 1)} under an invalid name", "all under valid names")]
+                   f"specimen{'s' * (n_spec != 1)} under an invalid name", "kept as identified" if d["as_identified"] and not n_spec else "all under valid names")]
         if use_tw:
             checks += [("synonymy", "Synonymy", len(d["synonymy"]), "different in TaxonWorks", "as in TaxonWorks"),
                        ("classification", "Classification", len(d["classification"]),
@@ -208,7 +198,22 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
     # ── lists ─────────────────────────────────────────────────────────────────
 
     def list_invalid() -> None:
-        groups = state["data"]["invalid"]
+        groups, kept = state["data"]["invalid"], state["data"]["as_identified"]
+        invalid_groups(groups)
+        if kept:
+            n = sum(len(ids) for _, ids in kept)
+            with ui.expansion(f"{n} kept as identified").props("dense").classes("w-full text-sm"):
+                invalid_groups(kept, kept=True)
+
+    def set_kept(taxon_id: int, co_ids: list[int], keep: bool) -> None:
+        with session_factory() as s, s.begin():
+            if keep:
+                health.keep_as_identified(s, taxon_id, co_ids)
+            else:
+                health.list_again(s, co_ids)
+        render()
+
+    def invalid_groups(groups: list, *, kept: bool = False) -> None:
         with session_factory() as s:
             shown = groups[:_SHOWN]
             ids = tuple(i for _, co_ids in shown for i in co_ids)
@@ -221,7 +226,11 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 with ui.element("div").classes("hc-item"):
                     ui.html(_pair([(bad, taxa_svc.render_full_name_of(t), False),
                                    (good, taxa_svc.render_full_name_of(valid), True)]))
-                    explore_button(co_ids, t.scientific_name)
+                    with ui.row().classes("items-center gap-2 justify-end"):
+                        explore_button(co_ids, t.scientific_name)
+                        boxed_button("List again" if kept else "Keep as identified",
+                                     "undo" if kept else "done",
+                                     lambda _e, i=tid, c=co_ids: set_kept(i, c, not kept))
                     with ui.column().classes("hc-rows gap-0"):
                         for co in co_ids[:_SHOWN]:
                             if co in rows:

@@ -1515,6 +1515,8 @@ checks", with "last compared …" and the filled button at the top right.
 - **The window** has the sections "TaxonWorks says", "Source of the synonymy" and "What happens" (every
   step in words, before it is done), a warning if something has to be checked first, and "Keep mine"
   beside the main button. No Enter: it is a real either/or question.
+- **What was decided is not gone:** "… kept as you have it" / "… kept as identified" is a closed line below
+  the list, where the decision can be taken back. It does not count in the tile.
 - **Reminder:** when the app is opened and the last comparison is over 30 days old or there is none;
   "Later" is for the rest of the day (browser storage).
 

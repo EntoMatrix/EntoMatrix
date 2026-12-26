@@ -130,7 +130,9 @@ reviewed and followed ("Add synonymy", "Update classification") or kept ("Keep m
 - **Stored** (`taxonomy_compare`, `taxonomy_finding`) only when every request was answered. "Keep mine"
   holds while TaxonWorks says the same. What was settled by hand meanwhile is not shown any more.
 - **Identifications keep their name** throughout (`verbatimIdentification`, CLAUDE.md §2); the first tile
-  lists the specimens under a name that is invalid now.
+  lists the specimens under a name that is invalid now. That is no mistake by itself, so each can be
+  "kept as identified" and is no longer counted (`identification_kept`, `taxonomy_health.py`). It is
+  listed again when the specimen gets another name or the synonym another valid name.
 
 ### Offline name sources — WCVP and user-added datasets (decided 2026-07-11, **experimental**)
 
