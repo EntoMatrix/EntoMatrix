@@ -42,6 +42,8 @@ class ExportPreview:
     # anyway after confirming. Never True while any other reason blocks.
     can_export_anyway: bool = False
     exported_files: tuple[str, ...] = ()                     # earlier files, newest first
+    n_earlier: int = 0                                       # specimens in them
+    unreadable_files: tuple[tuple[str, str], ...] = ()       # (file name, error)
 
     @property
     def n_blocking_names(self) -> int:
@@ -135,4 +137,5 @@ def build_export_preview(
         unchecked_taxa=unchecked,
         can_export_anyway=not reasons and bool(archive),
         exported_files=tuple(f for f, _ in files),
+        n_earlier=len(earlier), unreadable_files=tuple(archive_errors),
     )

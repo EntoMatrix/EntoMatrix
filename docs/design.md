@@ -1650,62 +1650,66 @@ is the `sell` icon (`annotation_panel.py`, same bound / staged structure as the 
 
 ---
 
-## TaxonWorks tab — the classification flow diagram
+## TaxonWorks tab — the page (#184)
 
-The Collections step shows **only the working collection** (TaxonWorks takes one namespace
-per upload); changing the working collection redraws it. That collection's compare result is
-drawn as a fixed-layout SVG flow diagram (`tw_sync_tab.flow_diagram_svg`), with the plain
-`ui.table` kept as a switchable fallback:
+Reworked 2026-12-26. One page instead of three steps: a line of choices, the graph, and below it
+the specimens of the box chosen in the graph (`app/ui/tw_sync_tab.py`). The eye should find what
+matters at once, so:
+
+- **Everything comes from one Check.** Before the first one the graph has the "Check now" box and
+  the page no second button; then "Check again" stands at the top right. It never starts by itself,
+  except on coming back to a page that was checked already. After a Check the first box that has
+  something is open: Leaked, Not uploaded, Diverged, …
+- **Line of choices:** collection, taxon ("All taxa" or its name with an ✕), and the state as a dot
+  with a few words: green "Checked 10:42", orange "Changed since the check", red "Not checked".
+- **Explanations are behind the "?"** (`dwc_help.explain`): why one collection, what the taxon
+  restricts, what to do before uploading, what cannot be exported. Their wording is the user's;
+  do not edit it. On the page there is only what is the case and what to do.
+- **A warning is one sentence, what it is about, and the button that helps** (`tw_export_view.warn`).
+  A problem many specimens share is said once.
+
+### The graph (`app/ui/tw_flow.py`)
 
 ```
-Total ─┬─ Not eligible ── Leaked
-       └─ Eligible ─┬─ Not uploaded
-                    └─ Uploaded ─┬─ Synced
-                                 ├─ Diverged
-                                 └─ Not fully checked   (only when non-zero)
+specimens ─┬─ Not eligible ── Leaked
+           └─ Eligible ─┬─ Not uploaded
+                        └─ Uploaded ─┬─ Synced
+                                     ├─ Diverged
+                                     └─ Not fully checked
 ```
 
-The Uploaded boxes count by `tw_divergence.build_divergence_report` (`docs/taxonworks.md`
-§5c, "The compare report"), each specimen in exactly one of them. *Not fully checked* is red
-and re-runs the Check on click. *Leaked* counts by the same report and holds both causes
-(confidential here, or no longer eligible), so it matches the report's Leaked heading.
+- **Box size never encodes the count**: to scale, a single leaked specimen would be a sliver.
+- A box with nothing in it is left out; before a Check the later ones are unknown, not 0.
+- Colour only on what is to be done or is done: blue not uploaded, orange diverged, red leaked,
+  green synced. The surface is the page's own (`--tp-*`), so it reads the same in light and dark.
+- Children are centred on their parent; "Not eligible" stands above all that hangs on "Eligible"
+  (`tests/test_tw_flow.py` draws every combination: no two boxes touch).
+- A click or Enter opens a box's list below; each list has **Show in Explore**. "Uploaded" only groups.
 
-- **Box size never encodes the count.** Every box is `_FLOW_BOX_H` tall whatever its number;
-  only the label carries the value. A proportional diagram would render a single leaked
-  specimen — the most urgent thing on the page — as an invisible sliver.
-- **Fixed hex, not `--tp-*` vars.** A segment must read as the same saturated colour on a
-  light and a dark page background; the theme vars flip meaning between the two. This is the
-  exception to the usual rule, and it applies only to the diagram — the icons and badges
-  around it sit on a plain surface and use the vars normally.
-- **Red means "needs attention now"**: `Diverged`, `Leaked` and `Not fully checked` share it. Everything else is
-  its own hue with no severity ordering implied.
-- **A column of children straddles its own parent's midpoint**, not the canvas centre — only
-  the first column may use the centre, since every later parent is itself off-centre whenever
-  *its* column holds two boxes.
-- **`_FLOW_C2_GAP` is wider than `_FLOW_GAP` for the Not-eligible/Eligible split alone.** It
-  is the one split where *both* branches grow their own subtree, so the default 8 px would
-  let the two subtrees touch. Guarded by `tests/test_tw_sync_flow_diagram.py`, which asserts
-  no two rects ever overlap.
-- **Every box is a click-through** to the same catalog-number list in Explore that the plain
-  table's numeric column opens. The table is a *fallback, not a lesser view*: a state added to
-  the diagram gets a column too (this is why `Leaked` has both).
-- `pending=True` (no Check run yet) draws only the first split — the later counts are not
-  merely zero, they are unknown, and drawing them as 0 would be a claim.
+### Not uploaded: the export
 
-Pure function of its inputs: no NiceGUI or Vue beyond the literal markup, so it is testable
-on its own. Note the Vue-directive constraint that shapes how it is mounted — `ui.element`
-silently drops the `add_slot` directive, so the SVG rides inside a one-row headerless
-`ui.table` (the one mechanism verified to work here).
+`tw_export_preview` decides, `tw_export_view.problems` words it. Three situations:
+
+1. **Something is in the way:** "3 things to fix before the export", Export grey, one line each with
+   its button: Create there, Edit here, Edit terms, Check again … What is ready is a closed line.
+2. **Nothing is:** "28 specimens ready", **Export**, and the specimens (25, then "n more").
+3. **Exported:** "File with 28 specimens saved at 10:45", the file name (shows it in the file manager)
+   and **Upload in TaxonWorks**. They stay "Not uploaded" until a Check finds them there.
+
+An earlier file with the same specimens that is not uploaded yet is in the way too; "Export anyway"
+asks first. After any change of data or scope the plan is dropped and only a new Check brings Export
+back. OTU ids of another server are a warning that does not block. "About this file" (closed) holds
+removed collector names, notes on names and the annotation columns.
 
 ## TaxonWorks tab — the compare report
 
-Below the flow diagram, a Check renders which specimens differ (`app/ui/tw_divergence_view.py`,
+For the boxes Leaked, Diverged, Not fully checked and Synced: which specimens differ (`app/ui/tw_divergence_view.py`,
 drawing a `tw_divergence.DivergenceReport`). Reworked 2026-12-26: what needs doing is open and
 comes first, what is fine is one line. Top to bottom:
 
 1. **One red line per sub-check that could not run** ("Associations could not be checked: … — run
    Check again."), never repeated per specimen.
-2. **One heading per state** that has specimens (`headline`), each with **Show in Explore**: "2
+2. **The heading of the chosen state** (`headline`), each with **Show in Explore**: "2
    specimens should not be on TaxonWorks" (confidential ones named and first), "1 specimen differs",
    "3 specimens not fully checked. Run Check again."
 3. **A specimen is listed once**, with everything about it: number and name, then one line per
@@ -1727,51 +1731,3 @@ The report has no Names block: names block the export, not the compare, so they 
 Export step (below). Not yet uploaded, orphans, moved specimens and namespace mismatches are
 not rendered (the last three wait for #178).
 
-## TaxonWorks tab — the Export step
-
-Step 2 previews **step 1's Check**; it has no check of its own (`tw_sync_tab.py` draws the
-header and action column, `app/ui/tw_export_view.py` the preview of a
-`tw_export_preview.ExportPreview`; spec `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`).
-Opening the step (or returning to the TaxonWorks tab with it selected) clears it and re-runs
-the Check (the same `_on_check_repo` call), showing
-its progress in the status line; if a Check is already running, it shows "Checking…" and
-renders when that Check ends — never a second Check, never an "already running" toast.
-
-1. **Header, two columns that never wrap under each other** (`flex-nowrap`, left
-   `flex-1 min-w-0`).
-   - *Left:* the `section-label`; the working collection and the taxon scope (or "Whole
-     collection") as **chips** in `--tp-secondary` (outline, rounded) with a small "change in
-     step 1" link; "Checked HH:MM · **Re-run Check**"; the four "Before uploading in
-     TaxonWorks" notes, `text-xs` muted, item 2 listing the Check's preparations.
-   - *Right, top- and right-aligned (the action column):* before export, **Export spreadsheet
-     (.tsv)** (`no-caps color=secondary`, icon `save`), enabled only when the preview allows
-     it; a disabled button's tooltip sits on a wrapping div. Under it each block reason in red,
-     the blocking terms (muted) with the "Fix them in Controlled Vocabularies → Tags & data
-     attributes (Verify), then run Check again." hint, then "Open TaxonWorks → DwC-A Import".
-     After export the same spot shows **Next: upload in TaxonWorks** (opens the DwC-A Import
-     page in a new tab), "✓ Exported HH:MM · n specimens · *file name*" (the file name is a
-     link that reveals the file in the file manager; tooltip = full path) and "Export again?
-     Re-run the Check first." When the only block is an earlier, not yet uploaded export
-     file (or an unreadable one), a low-emphasis **Export again anyway** button sits under the
-     reasons; it opens a confirm dialog naming the files ("Export anyway", `negative`). After a
-     failed Check: a disabled button and "Check failed — Re-run Check"; after a Check during
-     which data changed, "Data changed during the Check — Re-run Check"; with no current plan
-     (e.g. after Reconcile once the plan was dropped), "No current Check — Re-run Check".
-2. **Summary badges** (`_status_badge`): `n ready to export` (primary), `n already on
-   TaxonWorks` (grey), `n withheld` (grey), and only when non-zero `n names block the export`
-   (blocking plus unchecked names) and `n values TaxonWorks would reject` (negative; counts
-   values, like the block reason, not specimens). Then the redacted-collector note.
-3. **Names block**, only when something is wrong there: a neutral `section-label` "Names
-   blocking export (n)", one line per name of *this export* — "name (rank) — reason", the
-   reason from `NAME_REASON`, never "missing" unless it is — with candidates, and for a missing
-   name "Open TaxonWorks → New taxon name"; a red line when names of the export were not
-   checked at all ("re-run the Check"); then the amber OTU-provenance warning with
-   **Reconcile OTU ids by name** (the button comes only with the warning) and the stored OTU
-   ids that could not be vouched for.
-4. **Three headings, always in their slot**: *Ready to export* (no bar), *Name blocks export*
-   and *Value TaxonWorks would reject* (red heading, 3px `var(--q-negative)` left bar, the
-   reason or the `_validate_row` messages in red under each row). Rows are the shared full
-   Explore row (`record_summary.explore_row_html`), loaded by specimen id. An empty heading is
-   one line: green `check_circle`, the heading muted, "none". Withheld and
-   already-on-TaxonWorks specimens are counts only. Advisory name notes, the annotation
-   columns and local-only annotations follow as muted information.

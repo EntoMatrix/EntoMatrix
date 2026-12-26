@@ -194,25 +194,22 @@ def _item(spec: SpecimenDivergence, summary: SpecimenRow | None, report: Diverge
 def render_divergence_report(
     report: DivergenceReport, *, session_factory,
     on_open_catalog_numbers: Callable[[list[str], str], None], label: str,
-    on_open_specimen: Callable[[int], None] | None = None,
+    on_open_specimen: Callable[[int], None] | None = None, state: str,
 ) -> None:
-    """Draw `report` into the current NiceGUI container."""
-    ui.add_head_html(CSS)
+    """Draw the specimens of ``state``, the box chosen in the graph, into the current container."""
     for name, cause in report.failed:
         tab._status_line(tab._ICON_DIVERGED, "negative",
                          f"{name} could not be checked: {cause} — run Check again.",
                          classes=f"text-sm font-semibold {_RED_TEXT}")
     if not report.specimens:
-        ui.label(EMPTY_TEXT).classes("text-sm mt-3").style(_SOFT)
+        ui.label(EMPTY_TEXT).classes("text-sm").style(_SOFT)
 
     summaries = _load_summaries(session_factory, report)
-    for state in ("leaked", "diverged", "not_fully_checked"):
-        rows = [s for s in report.specimens if s.state == state]
-        if state == "leaked":
-            rows.sort(key=lambda s: not _confidential([s]))
-        if not rows:
-            continue
-        with ui.row().classes("w-full items-center gap-2 mt-3 no-wrap"):
+    rows = [s for s in report.specimens if s.state == state]
+    if state == "leaked":
+        rows.sort(key=lambda s: not _confidential([s]))
+    if rows and state != "synced":
+        with ui.row().classes("w-full items-center gap-2 no-wrap pb-3"):
             ui.icon("error_outline", size="22px").style(
                 f"color:var({'--tp-danger' if state == 'leaked' else '--tp-warning'})")
             ui.label(headline(state, len(rows), confidential=_confidential(rows))) \
@@ -226,20 +223,22 @@ def render_divergence_report(
                 if spec.problems:           # none: only a check of all specimens failed, see above
                     _item(spec, summaries.get(spec.collection_object_id), report, on_open_specimen)
 
-    synced = [s for s in report.specimens if s.state == "synced"]
-    fine = [headline("synced", len(synced))] if synced else []
-    checks = clean_checks(report)
-    if checks and len(synced) < len(report.specimens):
-        fine.append(", ".join([checks[0], *(c[0].lower() + c[1:] for c in checks[1:])]) + ": no differences")
-    for text in fine:
+    if rows and state == "synced":
+        with ui.row().classes("w-full items-center gap-2 no-wrap"):
+            ui.icon("check_circle", size="22px").props("color=positive")
+            ui.label(headline("synced", len(rows))).classes("text-lg font-semibold")
+            ui.space()
+            boxed_button("Show in Explore", "travel_explore", lambda _e: on_open_catalog_numbers(
+                [s.catalog_number for s in rows], f"{label} — matches TaxonWorks"))
+        noted = [s for s in rows if s.problems]
+        if noted:
+            with ui.expansion(headline("synced", len(noted)) + ", with a note", icon="info_outline") \
+                    .props("dense").classes("w-full"):
+                for spec in noted:
+                    _item(spec, summaries.get(spec.collection_object_id), report, on_open_specimen)
+    elif rows and (checks := clean_checks(report)):
         with ui.row().classes("w-full items-center gap-2 mt-2 no-wrap"):
             ui.icon("check_circle", size="22px").props("color=positive")
-            ui.label(text)
-    noted = [s for s in synced if s.problems]
-    if noted:
-        with ui.expansion(headline("synced", len(noted)) + ", with a note", icon="info_outline") \
-                .props("dense").classes("w-full"):
-            for spec in noted:
-                _item(spec, summaries.get(spec.collection_object_id), report, on_open_specimen)
+            ui.label(", ".join([checks[0], *(c[0].lower() + c[1:] for c in checks[1:])]) + ": no differences")
     for note in report.notes:
         ui.label(note).classes("text-sm mt-1").style(_SOFT)

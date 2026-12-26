@@ -9,6 +9,7 @@ stylesheets/base/help.scss @ 897f385): shaded page, bright fields with a bubble 
 text at a time, a click beside the fields or Alt+Shift+/ ends it. ``LABELS`` maps a field's
 label to its term, ``SHEET_LABELS`` a row of the read-only Records pages, ``CLASSES`` a panel
 heading to its class; a value shown without a label carries its term itself (``mark``).
+``explain`` gives any other element a text of its own.
 ``app/static/dwc_terms.json`` holds the official texts (rebuild it with
 ``scripts/build_dwc_terms.py`` after adding a term here).
 """
@@ -111,6 +112,14 @@ _UNLABELLED = {"scientificName"}
 USED = {*LABELS.values(), *SHEET_LABELS.values(), *CLASSES.values(), *_UNLABELLED}
 
 
+def explain(element, title: str, *paragraphs: str):
+    """Give an element of the page its own text behind the "?", for what is no Darwin Core term."""
+    element._props["data-help"] = title
+    element._props["data-help-text"] = "\n".join(paragraphs)
+    element.update()
+    return element
+
+
 def mark(term: str, html: str) -> str:
     """``html`` — a value shown without a label — carrying its term; nothing stays nothing."""
     if term not in USED:
@@ -165,6 +174,7 @@ window.dwcHelp = (function(){
       const t = Object.keys(DATA.tabs).find(k => e.textContent.trim().endsWith(k));
       if (t) found.set(e, 'tab:' + t); });
     document.querySelectorAll('[data-dwc-term]').forEach(e => found.set(e, e.dataset.dwcTerm));
+    document.querySelectorAll('[data-help]').forEach(e => found.set(e, 'help:'));
     document.querySelectorAll(PLACEHOLDERS).forEach(i => put(i, 'scientificName'));
     found.delete(null);
     return found;
@@ -249,7 +259,7 @@ window.dwcHelp = (function(){
   function leave(){ clearTimeout(hideTimer); hideTimer = setTimeout(hide, 250); }
   function show(f){
     const b = bubbles.get(f), term = b.dataset.dwc, d = DATA.terms[term],
-          tab = term.startsWith('tab:') && term.slice(4);
+          own = term === 'help:', tab = own ? f.dataset.help : term.startsWith('tab:') && term.slice(4);
     hide();
     if (!pop) {
       pop = document.createElement('div'); pop.id = 'dwc-pop'; document.body.append(pop);
@@ -260,7 +270,9 @@ window.dwcHelp = (function(){
       e.textContent = text; if (cls) e.className = cls; pop.append(e); return e; };
     pop.replaceChildren();
     line('b', tab || d.prefix + ':' + term + (/^[A-Z]/.test(term) ? ' (class)' : ''));
-    line('p', tab ? DATA.tabs[tab] : d.definition);
+    if (own) f.dataset.helpText.split('\\n').forEach(t => line('p', t));
+    else line('p', tab ? DATA.tabs[tab] : d.definition);
+    pop.style.width = own ? '460px' : '';
     if (!tab && d.examples) {
       const all = d.examples.split(/; (?=`)/);
       line('p', 'Examples: ' + all.slice(0, 4).join('; ').replaceAll('`', '')

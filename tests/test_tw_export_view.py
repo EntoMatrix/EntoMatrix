@@ -1,65 +1,79 @@
-"""Pure helpers of the TaxonWorks Export step (no DB, no NiceGUI page)."""
+"""What the export says is in its way (pure), and that nothing is lost."""
 from datetime import datetime
 
+from app.services.dwc_export import ExportResult
 from app.services.tw_export_preview import ExportPreview
-from app.ui.tw_export_view import exported_line, heading_slots, plan_is_current
+from app.services.tw_sync import NameCheck, TwCandidate
+from app.ui.tw_export_view import exported_line, plan_is_current, problems
 
 
-def _preview(*, ready=(), name_blocked=(), rejected=()):
-    return ExportPreview(
-        ready=tuple(ready), name_blocked=tuple(name_blocked), rejected=tuple(rejected),
-        blocking_names=(), term_problems=(), terms_error=None, already_on_tw=0,
-        withheld=0, can_export=bool(ready), block_reasons=())
+def _preview(**kw):
+    d = dict(ready=(), name_blocked=(), rejected=(), blocking_names=(), term_problems=(), terms_error=None,
+             already_on_tw=0, withheld=0, can_export=False, block_reasons=())
+    return ExportPreview(**{**d, **kw})
 
 
-def test_heading_slots_always_three_in_order():
-    # Spec D6 variety B: every heading keeps its slot, even when empty.
-    assert heading_slots(_preview()) == (("ready", 0), ("names", 0), ("rejected", 0))
+def _result(**kw):
+    d = dict(tsv="", written=(), withheld=(), redacted=(), refused=(), preparations_used=(), row_count=0)
+    return ExportResult(**{**d, **kw})
 
 
-def test_heading_slots_counts():
-    p = _preview(ready=("A", "B"), name_blocked=(("C", "missing on TaxonWorks"),),
-                 rejected=(("D", ("sex: x",)), ("E", ("sex: y",)), ("F", ("sex: z",))))
-    assert heading_slots(p) == (("ready", 2), ("names", 1), ("rejected", 3))
+def _check(tid, status, *candidates):
+    return NameCheck(tid, "Curculio glandium", "Marsham, 1802", "species", status, None, tuple(candidates), (), None, None)
+
+
+def _cand(author):
+    return TwCandidate(taxon_name_id=1, cached="Curculio glandium", authorship=author, rank="species", is_valid=True,
+                       valid_taxon_name_id=None, nomenclatural_code="iczn")
+
+
+def _all(preview, result=None, taxon_of=None):
+    return problems(preview, result or _result(), taxon_of or {})
+
+
+def test_names_say_what_is_wrong_and_how_many_specimens_wait():
+    p = _preview(name_blocked=(("A", "x"), ("B", "x"), ("C", "x")),
+                 blocking_names=(_check(1, "missing"), _check(2, "ambiguous", _cand("Marsham, 1802"), _cand("Fabricius, 1792"))))
+    one, two = _all(p, taxon_of={"A": 1, "B": 1, "C": 2})
+    assert one.text == "<i>Curculio glandium</i> Marsham, 1802 is not on TaxonWorks"
+    assert (one.sub, one.action) == ("2 specimens", "create")
+    assert "has 2 matches" in two.text and "Fabricius, 1792" in two.sub
+    assert (two.action, two.target) == ("taxon", 2)
+
+
+def test_a_failed_lookup_is_never_called_missing():
+    (fix,) = _all(_preview(blocking_names=(_check(1, "error"),)))
+    assert "could not be looked up" in fix.text and "not on TaxonWorks" not in fix.text
+    assert fix.action == "recheck"
+
+
+def test_every_other_reason_has_its_own_line():
+    p = _preview(rejected=(("X-1", ("sex: whitespace",)),), term_problems=(("Habitat", "not verified"),),
+                 terms_error="no answer", unchecked_taxa=(7,), n_earlier=2, exported_files=("old.tsv",),
+                 unreadable_files=(("bad.tsv", "broken"),))
+    fixes = _all(p, _result(annotation_blocked=(("Trap", "wrong server"),)))
+    assert [f.action for f in fixes] == ["recheck", "specimen", "terms", "terms", "recheck", "earlier", "earlier"]
+    assert fixes[1].target == "X-1" and fixes[1].sub == "sex: whitespace"
+    assert "old.tsv" in fixes[5].sub and "bad.tsv" in fixes[6].text
+
+
+def test_a_problem_many_share_is_said_once():
+    fixes = _all(_preview(rejected=(("A", ("occurrenceID: the collection has no institutionCode; set it", "sex: x")),
+                                    ("B", ("occurrenceID: the collection has no institutionCode; set it", "sex: x")))))
+    assert [(f.text, f.action) for f in fixes] == [
+        ("The collection has no institutionCode", "collection"),
+        ("2 specimens have a value TaxonWorks would reject", "specimens")]
+    assert fixes[0].sub == "2 specimens" and fixes[1].target == ("A", "B")
+
+
+def test_an_unknown_reason_is_shown_as_it_is_and_none_is_none():
+    assert [f.text for f in _all(_preview(block_reasons=("Nothing new to export",)))] == ["Nothing new to export"]
+    assert _all(_preview(ready=("A",), can_export=True)) == []
 
 
 def test_exported_line():
-    at = datetime(2026, 10, 23, 9, 5, 41)
-    assert exported_line(at, 12, "taxonworks_export_20261023_0905.tsv") == \
-        "✓ Exported 09:05 · 12 specimens · taxonworks_export_20261023_0905.tsv"
-    assert exported_line(at, 1, "f.tsv") == "✓ Exported 09:05 · 1 specimen · f.tsv"
+    assert exported_line(datetime(2026, 10, 23, 9, 5), 1) == "File with 1 specimen saved at 09:05"
 
 
 def test_plan_is_current_only_when_nothing_changed_during_the_check():
-    # A scope/collection change or a save during the Check bumps the generation; the
-    # finished Check's plan must then not arm the Export button.
-    assert plan_is_current(3, 3)
-    assert not plan_is_current(3, 4)
-
-
-def test_render_states_every_heading_and_a_vanished_row():
-    """Smoke: renders without a DB, keeps all three slots, puts the reason and the
-    rejected message under their rows, and states a row it could not load."""
-    from nicegui import ui
-    from app.services.dwc_export import ExportResult
-    from app.ui.tw_export_view import render_export_preview, render_summary
-
-    p = ExportPreview(
-        ready=(), name_blocked=(("C-1", "missing on TaxonWorks"),),
-        rejected=(("C-2", ("sex: whitespace",)),), blocking_names=(), term_problems=(),
-        terms_error=None, already_on_tw=4, withheld=2, can_export=False,
-        block_reasons=("x",))
-    result = ExportResult(tsv="", written=(), withheld=(), redacted=(), refused=(),
-                          preparations_used=(), row_count=0)
-    with ui.card() as card:
-        render_summary(p, result)
-        render_export_preview(p, rows={})
-    texts = [getattr(e, "text", "") for e in card.descendants()]
-    assert "Ready to export" in texts and "none" in texts
-    assert "Name blocks export (1)" in texts
-    assert "Value TaxonWorks would reject (1)" in texts
-    assert "missing on TaxonWorks" in texts and "sex: whitespace" in texts
-    assert "C-1 — no longer in the local database" in texts
-    assert "4 already on TaxonWorks" in texts and "2 withheld" in texts
-    assert "1 value TaxonWorks would reject" in texts
-    assert not any(t.startswith("1 values") or t.startswith("1 names") for t in texts)
+    assert plan_is_current(3, 3) and not plan_is_current(3, 4)

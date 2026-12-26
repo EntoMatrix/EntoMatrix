@@ -1337,7 +1337,8 @@ def index(raining: bool = False):
 
                     _twsync_handle = build_tw_sync_tab(
                         _sf, _refreshers, open_explore=_twsync_open_explore,
-                        open_specimen=lambda i: _explore_open_spec(i))
+                        open_specimen=lambda i: _explore_open_spec(i),
+                        open_terms=lambda: main_tabs.set_value("vocab"))
 
         # ================================================================
         # TAB: CONTROLLED VOCABULARIES
@@ -1457,7 +1458,7 @@ def index(raining: bool = False):
             if refresh_persons:
                 refresh_persons()
         elif e.value == "twsync" and _twsync_handle is not None:
-            # Opening the TaxonWorks tab with its Export step selected re-runs the Check.
+            # Coming back to a checked TaxonWorks page checks again.
             await _twsync_handle["on_shown"]()
         elif e.value == "labels":
             # Rebuild the print-queue preview now that the panel is visible, so the

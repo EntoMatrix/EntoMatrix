@@ -17,10 +17,10 @@ def _report(*specimens, failed=(), notes=()):
 
 @pytest.fixture
 def draw(engine):
-    def _draw(report):
+    def _draw(report, state="diverged"):
         opened = []
         with ui.card() as card:
-            render_divergence_report(report, session_factory=sessionmaker(engine), label="Coll",
+            render_divergence_report(report, session_factory=sessionmaker(engine), label="Coll", state=state,
                                      on_open_catalog_numbers=lambda c, l: opened.append((c, l)))
         els = list(card.descendants())
         return [t for e in els for t in (getattr(e, "text", ""), getattr(e, "content", ""),
@@ -45,19 +45,20 @@ def test_a_failed_check_is_not_among_the_clean_ones(draw):
     assert "Associations, tags and data attributes: no differences" in texts
 
 
-def test_every_problem_is_shown_and_a_specimen_once(draw):
+def test_a_box_shows_its_specimens_with_every_problem(draw):
     kinds = ("duplicate", "field", "association", "annotation", "media", "not_checked", "confirmed_note")
-    texts = draw(_report(_spec("A", *kinds), _spec("B", "leaked", state="leaked"),
-                         _spec("C", "not_checked", state="not_fully_checked"),
-                         _spec("D", "confirmed_note", state="synced"), _spec("E", state="synced"),
-                         notes=("a note",)))
-    for k in kinds:
-        assert f"{k} line" in texts
-    for cn in "ABCD":
-        assert texts.count(f"{cn} — no longer in the local database") == 1
-    for t in ("1 specimen differs", "1 specimen should not be on TaxonWorks", "2 specimens match",
-              "1 specimen not fully checked. Run Check again.", "1 specimen matches, with a note", "a note"):
-        assert t in texts
+    r = _report(_spec("A", *kinds), _spec("B", "leaked", state="leaked"),
+                _spec("C", "not_checked", state="not_fully_checked"),
+                _spec("D", "confirmed_note", state="synced"), _spec("E", state="synced"), notes=("a note",))
+    for state, cn, head in (("diverged", "A", "1 specimen differs"),
+                            ("leaked", "B", "1 specimen should not be on TaxonWorks"),
+                            ("not_fully_checked", "C", "1 specimen not fully checked. Run Check again."),
+                            ("synced", "D", "2 specimens match")):
+        texts = draw(r, state)
+        assert head in texts and "a note" in texts
+        assert [c for c in "ABCDE" if f"{c} — no longer in the local database" in texts] == [cn]
+    assert all(f"{k} line" in draw(r) for k in kinds)
+    assert "1 specimen matches, with a note" in draw(r, "synced")
 
 
 def test_a_field_shows_both_values_and_is_escaped(draw):

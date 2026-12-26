@@ -105,7 +105,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `annotation_export.py` | `TW:Tag` / `TW:DataAttribute` columns for the DwC export, plus the term pre-flight that blocks the export. |
 | `tw_annotation_compare.py` | Compare for annotations (TaxonWorks tab). |
 | `tw_association_compare.py` | Read-only association compare (#149): TaxonWorks associations per specimen (`/basic` + plain, joined), host OTU → taxon name, matching and divergence groups, association tags / data attributes |
-| `tw_export_preview.py` | The Export step's decision, pure (#149): `build_export_preview` sorts the Check's export plan into ready / name blocks / rejected, and says whether the export may run and why not (`docs/taxonworks.md` §5c). |
+| `tw_export_preview.py` | The export's decision, pure (#149): `build_export_preview` sorts the Check's export plan into ready / name blocks / rejected, and says whether the export may run and why not (`docs/taxonworks.md` §5c). |
 | `file_manager.py` | `reveal(path)`: show a file selected in the OS file manager (best effort; Windows/macOS untested). |
 | `tw_divergence.py` | The per-specimen divergence report (#149): `build_divergence_report` merges a Check's four results into one state per specimen (leaked / diverged / not fully checked / synced) and its problems by kind. Pure; the single owner of a checked specimen's state (`docs/taxonworks.md` §5c). |
 | `biological.py` | Biological-association CRUD plus the biological-relationship vocabulary: `relationship_vocab`, `create_` / `rename_` / `merge_relationships` (merge refuses a linked absorbed entry). The launch sync is removed; linking and verifying live in `tw_links.py`. |
@@ -123,9 +123,10 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 
 | Module | Role |
 |--------|------|
-| `tw_sync_tab.py` | The tab: Collections (flow diagram, the one Check), Export (header, action column, Names block), What cannot be exported. |
-| `tw_divergence_view.py` | Renders a Check's divergence report as one grouped specimen list (design.md "TaxonWorks tab — the compare report"). |
-| `tw_export_view.py` | Renders the Export step's preview: summary badges and the three specimen headings (design.md "TaxonWorks tab — the Export step"). |
+| `tw_sync_tab.py` | The page: choices, the one Check, the graph and the list of the chosen box, the export (design.md "TaxonWorks tab — the page"). |
+| `tw_divergence_view.py` | What differs, for the box chosen in the graph (design.md "TaxonWorks tab — the compare report"). |
+| `tw_flow.py` | The graph of the TaxonWorks page, pure (design.md "TaxonWorks tab — the page"). |
+| `tw_export_view.py` | What blocks the export, in words with a button each, and the specimens that are ready (same section). |
 
 ### Data safety (crash recovery + unsaved-changes guard) — decided
 
