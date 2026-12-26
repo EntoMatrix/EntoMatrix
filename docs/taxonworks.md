@@ -226,6 +226,10 @@ own sandbox upload, OTU 1707966, `name: "cf."` on *Dodecastichus geniculatus*. A
 Hence `identificationQualifier` is **not** a `tw_compare._DIFF_FIELDS` entry — it could only
 ever report a difference, never agreement (the `occurrenceID` / `stateProvince` rule again).
 
+`scientificNameAuthorship` is compared only if `scientificName` is not reported: the name contains
+its author, so a second line would only repeat it. For a synonym that TaxonWorks shows as its valid
+name, the author is compared with the valid name's.
+
 A **further constraint for any future `TW:` column work**: `occurrence.rb:74`'s
 `OTU_ID_INCOMPATIBLE_FIELDS` lists `identificationQualifier` alongside `scientificName`,
 `scientificNameAuthorship`, `typeStatus`, `nomenclaturalCode` and the classification terms — so

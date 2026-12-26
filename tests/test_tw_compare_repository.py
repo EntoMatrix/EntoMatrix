@@ -552,3 +552,55 @@ def test_a_life_stage_shown_as_sex_is_a_note_not_a_difference(session, sex, stag
     diffs = [f for d in r.diverged for f in d.field_diffs]
     assert any(f.startswith("sex:") for f in diffs) == differs, diffs
     assert bool(r.field_notes) == noted
+
+
+# ── The authorship is part of the name ──────────────────────────────────────────
+
+def _diverged_fields(session, **theirs):
+    """The names of the fields reported for a specimen of "Otiorhynchus crypticus Smith, 1900"."""
+    sp = _species(session)
+    sp.scientific_name_authorship = "Smith, 1900"
+    co = _specimen(session, "JJPC-00091")
+    row = dwc_export.occurrence_row(session, co) | theirs
+    r = compare_repository(
+        session, {"JJPC-00091": [_occurrence("JJPC-00091", 591, **{
+            k: v for k, v in row.items() if k != "catalogNumber"})]},
+        repository_id=_repo_id(session), index=_index(("JJPC-00091", 591, "JJPC")))
+    return [f.split(":")[0] for d in r.diverged for f in d.field_diffs]
+
+
+@pytest.mark.parametrize("name, author, reported", [
+    ("Otiorhynchus armadillo (Rossi, 1792)", "(Rossi, 1792)", ["scientificName"]),   # another name
+    ("Otiorhynchus crypticus Jones, 1950", "Jones, 1950", ["scientificName"]),       # only the author
+    ("Otiorhynchus crypticus Smith, 1900", "Jones, 1950", ["scientificNameAuthorship"]),
+    ("Otiorhynchus crypticus Smith, 1900", "Smith, 1900", []),
+])
+def test_the_authorship_is_reported_only_if_the_names_are_the_same(session, name, author, reported):
+    """`scientificName` contains the author on both sides, so a second line would repeat it."""
+    assert _diverged_fields(session, scientificName=name, scientificNameAuthorship=author) == reported
+
+
+def test_a_synonym_shown_as_its_valid_name_does_not_differ_in_the_authorship(session):
+    """TaxonWorks gives the valid name and that name's author: no difference in either."""
+    sp = _species(session)
+    valid = Taxon(name_element="validus", scientific_name="Otiorhynchus validus", taxon_rank="species",
+                  scientific_name_authorship="Jones, 1950", parent_name_usage_id=sp.parent_name_usage_id,
+                  nomenclatural_code="ICZN", created_at=_utcnow(), updated_at=_utcnow())
+    session.add(valid)
+    session.flush()
+    sp.accepted_name_usage_id = valid.id
+    assert _diverged_fields(session, scientificName="Otiorhynchus validus Jones, 1950",
+                            scientificNameAuthorship="Jones, 1950") == []
+
+
+def test_another_author_of_the_valid_name_of_a_synonym_is_reported(session):
+    """The author is compared with the valid name's, not skipped."""
+    sp = _species(session)
+    valid = Taxon(name_element="validus", scientific_name="Otiorhynchus validus", taxon_rank="species",
+                  parent_name_usage_id=sp.parent_name_usage_id,
+                  nomenclatural_code="ICZN", created_at=_utcnow(), updated_at=_utcnow())
+    session.add(valid)
+    session.flush()
+    sp.accepted_name_usage_id = valid.id
+    assert _diverged_fields(session, scientificName="Otiorhynchus validus",
+                            scientificNameAuthorship="Jones, 1950") == ["scientificNameAuthorship"]

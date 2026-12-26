@@ -579,11 +579,18 @@ def _diff_one(session: Session, co: CollectionObject, tw_row: dict) -> tuple[str
     `dwc_occurrences.scientificName` reports "Entimus sastrei". That is TW resolving the
     name for its own API projection, not TW disagreeing with the identification, so it
     must not read as "diverged".
+
+    `scientificNameAuthorship` is compared only if `scientificName` is not reported: the name
+    contains its author, so a second line would repeat it. Where TaxonWorks gives the valid name
+    of a synonym, its author is compared with the valid name's.
     """
     local_row = dwc_export.occurrence_row(session, co)
     taxon = _current_taxon(co)
     diffs: list[str] = []
-    for field_name in _DIFF_FIELDS:
+    name_reported = False
+    for field_name in _DIFF_FIELDS:         # the name comes before its authorship
+        if field_name == "scientificNameAuthorship" and name_reported:
+            continue                        # part of the name
         local_val = (local_row.get(field_name) or "").strip()
         tw_val = str(tw_row.get(field_name) or "").strip()
         if local_val.casefold() == tw_val.casefold():
@@ -599,7 +606,9 @@ def _diff_one(session: Session, co: CollectionObject, tw_row: dict) -> tuple[str
             if accepted is not None:
                 accepted_full = taxa.compose_full_name(session, accepted).strip()
                 if accepted_full.casefold() == tw_val.casefold():
+                    local_row["scientificNameAuthorship"] = accepted.scientific_name_authorship
                     continue
+        name_reported = name_reported or field_name == "scientificName"
         diffs.append(f"{field_name}: local='{local_val}' vs TW='{tw_val}'")
     return tuple(diffs)
 
