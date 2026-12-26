@@ -21,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false          # a failure on one system must not hide the others
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Not ubuntu-latest: Playwright 1.60 has no Chromium for Ubuntu 26.04.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         part: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -29,7 +30,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pipx install uv==0.14.0
       # uv's own Python, the one the Windows installer will carry.
       - run: uv sync --frozen --managed-python
