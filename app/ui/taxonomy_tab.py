@@ -2,7 +2,8 @@
 filters, the taxon editor entry points and "Merge names".
 
 Moved out of main.py. Returns a handle: ``on_shown()`` rebuilds and expands the tree,
-called by main.py's tab-change handler.
+called by main.py's tab-change handler; ``show_code("ICZN" | "ICN" | "ALL")`` is behind the buttons
+in the header.
 """
 from __future__ import annotations
 
@@ -35,23 +36,13 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
     with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
 
-        # ── nomenclatural code tabs + manage buttons ──────────────
-        # Current code filter: None = all, "ICZN", "ICN", etc.
+        # Current code filter: None = all, "ICZN", "ICN". Its buttons are in the page's header.
         _nomen_filter: dict = {"code": "ICZN"}
 
         with ui.card().classes("w-full shadow-sm"):
-            with ui.row().classes("items-center gap-0 w-full"):
-                # Nomenclatural code sub-tabs
-                _nomen_tabs = (
-                    ui.tabs(value="ICZN")
-                    .props("dense indicator-color=secondary align=left no-caps")
-                    .style("flex:1; border-bottom:none;")
-                )
-                with _nomen_tabs:
-                    ui.tab("ICZN", label="ICZN").classes("iczn-tab")
-                    ui.tab("ICN",  label="🌿 ICN")
-                    ui.tab("ALL",  label="All codes")
-
+            _collapsed = {"on": False}   # tree starts fully expanded
+            with ui.row().classes("items-center gap-2 mb-3 w-full"):
+                ui.label("Checklist").classes("section-label")
                 ui.space()
 
                 # Reorder mode — arranging the taxonomic sequence is an
@@ -81,7 +72,7 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
                 _reorder_btn = (
                     ui.button("Reorder", icon="swap_vert")
-                    .props("flat dense")
+                    .props("flat dense no-caps")
                     .tooltip("Arrange family-and-above ranks into the "
                              "collection's taxonomic sequence")
                 )
@@ -198,20 +189,14 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                     dlg.open()
 
                 ui.button("Merge names", icon="merge_type") \
-                  .props("flat dense") \
+                  .props("flat dense no-caps") \
                   .tooltip("Merge two duplicate names (typos / exact duplicates) "
                            "into one — not for synonymising") \
                   .on_click(_open_merge_dialog)
 
-        # ── checklist card ───────────────────────────────────────
-        with ui.card().classes("w-full shadow-sm"):
-            _collapsed = {"on": False}   # tree starts fully expanded
-            with ui.row().classes("items-center gap-2 mb-3 w-full"):
-                ui.label("Checklist").classes("section-label")
-                ui.space()
                 _collapse_btn = (
                     ui.button("Collapse all", icon="unfold_less")
-                    .props("flat dense")
+                    .props("flat dense no-caps")
                 )
 
                 async def _toggle_collapse():
@@ -401,8 +386,8 @@ def build_taxonomy_tab(session_factory, *, refreshers):
 
             filter_sel.on_value_change(_on_filter_change)
 
-            async def _on_nomen_tab_change(e):
-                tab = e.value
+            async def _show_code(tab: str):
+                """"ICZN", "ICN" or "ALL"."""
                 _nomen_filter["code"] = None if tab == "ALL" else tab
                 filter_sel.value = None
                 code = _nomen_filter["code"]
@@ -412,8 +397,6 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 tax_tree._props['nodes'] = new_nodes
                 tax_tree.update()
                 await _expand()
-
-            _nomen_tabs.on_value_change(_on_nomen_tab_change)
 
             def _refresh_tree():
                 opts = _with_session(tax_svc.checklist_options)
@@ -436,4 +419,4 @@ def build_taxonomy_tab(session_factory, *, refreshers):
                 _refresh_tree()
                 await _expand()
 
-    return {"on_shown": _on_shown}
+    return {"on_shown": _on_shown, "show_code": _show_code}

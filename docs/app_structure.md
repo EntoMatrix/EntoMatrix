@@ -10,7 +10,7 @@
 
 ### App tabs
 
-A tab with several ways of working (Digitize, Import) shows them as buttons in the bar below the tabs,
+A tab with several ways of working (Digitize, Import) or lists (Taxonomy: ICZN, ICN, all codes) shows them as buttons in the bar below the tabs,
 always built with `mode_row.build_mode_row`.
 
 The title at the top left is the name of the default collection (`header_title.py`), "Collection" until
@@ -36,7 +36,7 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 | **Digitize** | Main specimen entry form: collecting event (search/create), taxon (local-first search + TW fallback), sex, count, preparations, notes. Saves to DB. Standard/Visiting modes queue **no** labels (see "Print-queue policy by create mode"); only Mounting queues a sheet. Two layouts (see "Digitize layout modes"). |
 | **Records** | View/edit a single specimen or collecting event (search → detail edit form). The shared `specimen_form` / `collecting_event_form` widgets. Reached directly or drilled into from Explore (`open_specimen` / `open_event` handle). |
 | **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. Service: `app/services/explore.py`. A **map** view shows one dot per matching specimen (`app/ui/specimen_map.py`, also on the Records sheets). |
-| **Taxonomy** | Checklist tree (family → synonyms). Filter by rank. Links to TaxonPages. Rebuilds on every tab switch and on every save (via `_refreshers["taxonomy_tree"]`). |
+| **Taxonomy** | Checklist tree (family → synonyms). Filter by rank and by code (the buttons in the header). Links to TaxonPages. Rebuilds on every tab switch and on every save (via `_refreshers["taxonomy_tree"]`). |
 | **Labels** | Generate identifier label batches (4-char codes). Preview + download PDF. Reprint a whole batch if unused. Staged-codes dashboard. Also queues **plain identification labels** (no specimen) — N copies of a chosen name + determiner/date/sex/type status/qualifier. |
 | **Print queue** | Preview and print all staged labels in one grouped PDF (per queue addition; data/identifier/determination column-aligned per specimen). Saves the PDF to `printed_pdf_dir` on print, then clears the queue. |
 | **Import** | Two sub-tabs under one tab. **Import & Assign** — the row-by-row retroactive-digitisation flow (upload a DwC CSV; live-filter rows; assign taxon + per-specimen fields; save). **Bulk import** — wholesale, staged import of specimen **records** (#39), modelled on TaxonWorks' Import Dataset: upload → stage every row (writes nothing) → status grid + per-reason blocker list → import the `ready` rows, resumable via a cursor. Service: `app/services/bulk_import.py`. See "Bulk import" below. |

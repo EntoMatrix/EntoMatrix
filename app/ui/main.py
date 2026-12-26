@@ -768,7 +768,7 @@ def index(raining: bool = False):
       .app-mode-row     { padding:.45rem 1.5rem;
                           background:var(--tp-base-foreground);
                           border-bottom:1px solid var(--tp-base-border); }
-      /* ── mode_row.py: Digitize modes, Import ─────────────────────────────── */
+      /* ── mode_row.py: Digitize modes, Import, Taxonomy ─────────────────────────────── */
       .seg-toggle       { display:inline-flex; align-items:stretch;
                           border:1px solid var(--tp-base-border);
                           border-radius:9px; overflow:hidden;
@@ -793,6 +793,13 @@ def index(raining: bool = False):
       .app-tabs .q-tab  { color:var(--tp-base-soft) !important; font-size:.9rem; min-height:44px; }
       .app-tabs .q-tab--active      { color:var(--tp-secondary) !important; }
       .app-tabs .q-tabs__indicator  { background:var(--tp-secondary) !important; }
+      /* Eleven tabs: tighter in a narrow window, then in two lines, before any has to scroll. */
+      @media (max-width:1360px) { .app-tabs .q-tab { padding:0 7px; font-size:.8rem; } }
+      @media (max-width:1040px) {
+        .app-tabs .q-tab { padding:0 3px; min-width:0; }
+        .app-tabs .q-tab__label { font-size:.7rem; line-height:1.15; white-space:normal; text-align:center; }
+        .app-tabs .q-tab__icon { font-size:20px; width:20px; height:20px; }
+      }
       .section-label    { font-size:.75rem; font-weight:700; letter-spacing:.1em;
                           text-transform:uppercase; color:var(--tp-base-soft); }
       /* Quasar dense input / select — make field text and labels readable */
@@ -904,20 +911,6 @@ def index(raining: bool = False):
       ::-webkit-scrollbar-track { background:var(--tp-base-muted); }
       ::-webkit-scrollbar-thumb { background:var(--tp-base-faint); border-radius:3px; }
             /* ── Beetle (ICZN) icon — from Scan230308213350-0001.svg via potrace */
-      .iczn-tab .q-tab__label::before {
-        content: '';
-        display: inline-block;
-        width: 1.7em; height: 1.7em;
-        background-image: url('/static/beetle_blue.svg');
-        background-size: contain;
-        background-repeat: no-repeat;
-        background-position: center;
-        vertical-align: text-bottom;
-        margin-right: 3px;
-      }
-      .dark .iczn-tab .q-tab__label::before {
-        background-image: url('/static/beetle_blue_dark.svg');
-      }
       /* Reusable inline beetle — <span class="beetle-icon"></span> */
       .beetle-icon {
         display: inline-block;
@@ -1069,6 +1062,17 @@ def index(raining: bool = False):
             ("bulk",   "Bulk import",     "library_add", "var(--mode-visiting)"),
         ], "assign", lambda v: _import_sub.set_value(v))
         _import_row.bind_visibility_from(main_tabs, "value", lambda v: v == "import")
+
+        def _pick_code(code: str):
+            _mark_code(code)
+            return _taxonomy_handle["show_code"](code)      # returned, so that NiceGUI awaits it
+
+        _code_row, _mark_code = build_mode_row([
+            ("ICZN", "ICZN",      "pest_control", "var(--mode-standard)"),
+            ("ICN",  "🌿 ICN",    "",             "var(--mode-visiting)"),
+            ("ALL",  "All codes", "account_tree", "var(--mode-standard)"),
+        ], "ICZN", _pick_code)
+        _code_row.bind_visibility_from(main_tabs, "value", lambda v: v == "taxonomy")
 
     # ── DB integrity banner ──────────────────────────────────────────────
     # Surfaced loudly when the startup PRAGMA integrity_check (run in run.py
@@ -1290,7 +1294,7 @@ def index(raining: bool = False):
                     ui.timer(1.0, _sync_imp_dirty)
 
                 with ui.tab_panel("bulk"):
-                    with ui.column().classes("w-full max-w-5xl mx-auto pt-2 pb-16 gap-4"):
+                    with ui.column().classes("w-full max-w-[88rem] mx-auto pt-2 pb-16 gap-4"):
                         build_bulk_import_tab(_sf, _refreshers)
 
         # ================================================================
@@ -1333,7 +1337,7 @@ def index(raining: bool = False):
         # TAB: CONTROLLED VOCABULARIES
         # ================================================================
         with ui.tab_panel("vocab"):
-            with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-6 pb-16 gap-4"):
+            with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-6 pb-16 gap-4"):
                 build_controlled_vocab_tab(
                     _sf,
                     on_person_changed=lambda: _refreshers.get("person_opts") and _refreshers["person_opts"](),

@@ -47,6 +47,8 @@ def page(dark: bool = False):
     told = ui.label('0').props('id=told')
     handle = build_taxonomy_tab(factory, refreshers={'x': lambda: told.set_text(str(int(told.text) + 1))})
     ui.timer(0.2, handle['on_shown'], once=True)
+    for code in ('ICZN', 'ICN', 'ALL'):
+        ui.button('show ' + code, on_click=lambda c=code: handle['show_code'](c))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -266,3 +268,13 @@ def test_a_confidential_taxon_covers_what_is_below_it(world):
     page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Curculio armadillo']}')")
     expect(window).to_contain_text("Confidential through Curculio")
     expect(window.get_by_role("checkbox", name="Confidential")).to_be_hidden()
+
+
+def test_the_code_buttons_choose_the_names(world):
+    page = world[0]
+    tree = page.locator(".q-tree")
+    expect(tree).to_contain_text("Otiorhynchus")
+    page.get_by_role("button", name="show ICN", exact=True).click()
+    expect(tree).not_to_contain_text("Otiorhynchus")                     # animals only in this one
+    page.get_by_role("button", name="show ALL", exact=True).click()
+    expect(tree).to_contain_text("Otiorhynchus")

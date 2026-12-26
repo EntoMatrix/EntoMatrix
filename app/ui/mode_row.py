@@ -1,5 +1,5 @@
 """The buttons in the bar below the tabs, for a tab with several ways of working (Specimen
-Digitization, Import). One control for all of them; its look is `.seg-toggle` in `main.py`."""
+Digitization, Import, Taxonomy). One control for all of them; its look is `.seg-toggle` in `main.py`."""
 from __future__ import annotations
 
 from typing import Callable
@@ -24,7 +24,8 @@ def build_mode_row(modes: list[tuple[str, str, str, str]], active: str, on_pick:
                 for value, label, icon, colour in modes:
                     with ui.element("div").classes("seg-btn").props("tabindex=0 role=button") \
                             .style(f"--seg-color:{colour}") as buttons[value]:
-                        ui.icon(icon).classes("seg-ico")
+                        if icon:
+                            ui.icon(icon).classes("seg-ico")
                         ui.label(label)
                     for event in ("click", "keydown.enter", "keydown.space.prevent"):
                         buttons[value].on(event, lambda _, v=value: on_pick(v))
