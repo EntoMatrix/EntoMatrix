@@ -29,6 +29,13 @@ HEAD_HTML = """<script>
       return (String(o.label).trim().toLowerCase() + ' ').startsWith(text + ' '); }));
   }
   function light(l){ l.q.setOptionIndex(0); l.q.scrollTo(0); }       // Quasar shows the old value's row
+  // Quasar drops a scroll that meets another one, so later looks ask again.
+  function inSight(l){
+    var row = document.getElementById(l.qs.getAttribute('for') + '_0'), menu = row && row.closest('.q-menu');
+    if (!menu) return false;
+    var r = row.getBoundingClientRect(), m = menu.getBoundingClientRect();
+    return r.top >= m.top - 1 && r.bottom <= m.bottom + 1;
+  }
   function mark(l){
     var options = l.comp.filteredOptions, now = l.q.getOptionIndex();
     if (!options.length || chose || (now >= 0 && !(l.exact && textOf(l)))) return;
@@ -36,7 +43,7 @@ HEAD_HTML = """<script>
     if (row) {                          // the very name goes to the top, however long the list
       l.comp.filteredOptions = [options[row]].concat(options.filter(function(o, i){ return i !== row; }));
       l.comp.$nextTick(function(){ if (!chose && isOpen(l)) light(l); });
-    } else if (now !== 0) light(l);
+    } else if (now !== 0 || !inSight(l)) light(l);
   }
   // Highlight the row Enter will take. The list may be drawn, or drawn again, later than the
   // first look, which takes the highlight away: looked at for a second.
@@ -73,7 +80,10 @@ HEAD_HTML = """<script>
     };
     wheeled = setTimeout(look, 30, 8);
   }, {capture: true, passive: true});
-  document.addEventListener('mousedown', function(){ clearTimeout(wheeled); }, true);
+  document.addEventListener('mousedown', function(e){
+    clearTimeout(wheeled);
+    if (e.target.closest && e.target.closest('.q-menu')) typed++;       // the scroll bar: no more looks
+  }, true);
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
     if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;
     if (e.movementX || e.movementY) { chose = true; clearTimeout(wheeled); }

@@ -131,6 +131,17 @@ def test_the_row_enter_takes_is_in_sight(page):
         page.wait_for_function("window.did_handshake")
 
 
+def test_a_lost_scroll_is_asked_for_again(page):
+    _type(page, "Exact", "Bigidae 0", "Bigidae 0000")
+    page.evaluate("""() => { const q = Object.values(mounted_app.$refs).find(c => c && c.$el ===
+        document.querySelector('.exact-first')).$refs.qRef; q.scrollTo(700); }""")      # after the first look
+    expect(page.locator(".q-menu .q-item", has_text="Bigidae 0000")).to_be_in_viewport()
+    page.wait_for_function("""() => { const r = document.querySelector('.q-menu .q-manual-focusable--focused');
+        if (!r) return false;
+        const a = r.getBoundingClientRect(), m = r.closest('.q-menu').getBoundingClientRect();
+        return a.top >= m.top - 1 && a.bottom <= m.bottom + 1; }""")
+
+
 def test_a_list_opening_under_a_resting_mouse(page):
     _type(page, "Plain", "Name 08", "Name 0800")
     page.locator(".q-menu .q-item").nth(3).evaluate(
