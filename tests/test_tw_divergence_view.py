@@ -70,6 +70,9 @@ def test_names_in_a_sentence_are_italic(draw):
     p = Problem("association", "host differs: Feeds on → here Quercus robur L., TaxonWorks Quercus <x>",
                 names=("Quercus robur L.", "Quercus"))
     html = " ".join(draw(_report(SpecimenDivergence("A", 1, 10, "diverged", (p,)))))
+    from app.ui.tw_divergence_view import _name_html
+    assert _name_html("Curculionidae Latreille, 1802") == "Curculionidae Latreille, 1802"
+    assert _name_html("Otiorhynchus (Arammichnus) hystrix (Gyllenhal, 1834)").endswith("</i> (Gyllenhal, 1834)")
     assert "<i>Quercus robur</i> L." in html and "&lt;x&gt;" in html
 
 

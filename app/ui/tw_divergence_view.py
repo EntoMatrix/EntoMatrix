@@ -130,10 +130,18 @@ def _prepare_button(gap) -> None:
         .props("flat dense no-caps size=sm")
 
 
+def _name_html(text: str) -> str:
+    """A name as one string (what TaxonWorks gives), its author roman. The rank is not known;
+    a single word with the ending of a family group is not italic."""
+    name, author = taxa_svc.split_scientific_name_authorship(text)
+    family = re.fullmatch(r"\w+(idae|inae|ini|ina|oidea|aceae|oideae|ales)", name)
+    return taxa_svc.scientific_name_html(name, "family" if family else "species", author)
+
+
 def _value(field: str, value: str) -> str:
     if not value:
         return '<span class="dv-none">empty</span>'
-    text = taxa_svc.scientific_name_html(value) if field == "scientificName" else html.escape(value)
+    text = _name_html(value) if field == "scientificName" else html.escape(value)
     return f'<span class="dv-x">{text}</span>'
 
 
@@ -143,7 +151,7 @@ def _text(p: Problem) -> str:
     if not names:
         return html.escape(p.text)
     parts = re.split("(" + "|".join(map(re.escape, names)) + ")", p.text)
-    return "".join(taxa_svc.scientific_name_html(x) if x in names else html.escape(x) for x in parts)
+    return "".join(_name_html(x) if x in names else html.escape(x) for x in parts)
 
 
 def _line(p: Problem) -> None:
