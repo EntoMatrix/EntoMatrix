@@ -1,4 +1,4 @@
-"""Error messages stay and are logged; the others are left alone."""
+"""Error messages are logged; how they are shown does not change."""
 import logging
 
 import pytest
@@ -13,14 +13,10 @@ def shown(monkeypatch):
     return out
 
 
-def test_an_error_stays_until_closed(shown):
-    error_notice.notify("Not saved: x", type="negative", timeout=8000)
-    assert shown == [("Not saved: x", {"type": "negative", "timeout": 0, "close_button": "Close"})]
-
-
-def test_other_messages_are_unchanged(shown):
-    error_notice.notify("Saved.", type="positive", timeout=8000)
-    assert shown == [("Saved.", {"type": "positive", "timeout": 8000})]
+@pytest.mark.parametrize("kind", ["negative", "positive"])
+def test_messages_are_shown_as_they_are(shown, kind):
+    error_notice.notify("x", type=kind, timeout=8000)
+    assert shown == [("x", {"type": kind, "timeout": 8000})]
 
 
 def test_an_error_is_logged_without_a_token(shown, caplog):

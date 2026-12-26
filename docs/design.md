@@ -1600,8 +1600,9 @@ on an event, at the end of the left column on a specimen; also for the area of a
 
 ### Error messages
 
-A red message (`type="negative"`) is shown at the bottom like all others, stays until it is closed, and is
-written to the log without access tokens (`error_notice.py`, installed once in `main.py`). Call `ui.notify` as usual.
+Messages are shown at the bottom and fade; pointing at one holds it. A red one (`type="negative"`)
+is also written to the log, without access tokens (`error_notice.py`, installed once in `main.py`).
+Call `ui.notify` as usual.
 
 ### Enter and Esc in dialogs
 
