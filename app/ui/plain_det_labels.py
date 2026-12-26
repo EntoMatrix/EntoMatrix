@@ -15,6 +15,7 @@ import app.services.print_queue as pq_svc
 from app.ui.choice_field import build_choice_field
 from app.ui.date_input import attach_date_validation, append_today_pin
 from app.services.persons import USED_AS_IDENTIFIED_BY
+from app.ui.labels_help import help_for
 from app.ui.person_field import build_person_field
 from app.ui.taxon_search import build_taxon_search
 from app.ui.type_status_field import build_type_status_field
@@ -29,7 +30,7 @@ def build_plain_det_labels_card(session_factory, *, on_queued: callable | None =
             return pd_svc.get_defaults(s)[0]
 
     with ui.card().classes("w-full shadow-sm"):
-        ui.label("Identification labels").classes("section-label mb-2")
+        help_for(ui.label("Identification labels").classes("section-label mb-2"), "Identification labels")
         ui.label(
             "Print identification labels that are not tied to a specimen record — "
             "e.g. for a series you identify at the bench. No identification is "

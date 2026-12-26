@@ -1586,6 +1586,8 @@ visible labels, so **a new or renamed one needs a line in the matching dict**:
 | row of the read-only Records pages | `SHEET_LABELS` | the same |
 | value shown without a label (name, date, collector …) | wrap it in `mark(term, html)` | the same |
 | tab, sub-tab, Digitize mode | `TABS` | our own: what it is for |
+| the Labels page: headings, buttons, the sheet | `labels_help.TEXTS`, set with `help_for` | our own: what cannot be seen by looking at it |
+| any other button or panel | `explain(element, title, …)` | our own |
 
 The Darwin Core texts are the standard's own (CC BY 4.0), stored in
 `app/static/dwc_terms.json` and built by `scripts/build_dwc_terms.py`, so they work offline.

@@ -74,9 +74,11 @@ from nicegui import ui
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.ui.labels_tab import build_labels_tab
+from app.ui import dwc_help
 
 @ui.page('/')
 def page():
+    ui.add_head_html(dwc_help.HEAD_HTML)
     # As in main.py's head script.
     ui.add_head_html('''<script>document.addEventListener('blur', e => {
         const el = e.target;
@@ -200,4 +202,27 @@ def test_undo_in_the_print_queue(server):
         expect(undo).to_be_disabled()
         with Session(engine) as s:
             assert _stored(s) == {None}
+        browser.close()
+
+
+def test_every_help_text_can_be_read(server):
+    from app.ui.labels_help import TEXTS
+    url, _ = server
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 1300, "height": 2400})      # all of it in sight
+        page.goto(url)
+        page.wait_for_function("window.did_handshake")
+        page.keyboard.press("Alt+Shift+Slash")
+        bubbles, box, read = page.locator('.dwc-bubble[data-dwc="help:"]'), page.locator("#dwc-pop"), set()
+        expect(bubbles).to_have_count(len(TEXTS))
+        for i in range(len(TEXTS)):
+            bubbles.nth(i).hover()
+            expect(box).to_be_visible()
+            title = box.locator("b").inner_text()
+            assert [x.inner_text() for x in box.locator("p").all()] == list(TEXTS[title])
+            read.add(title)
+            page.mouse.move(1, 1)
+            expect(box).to_be_hidden()
+        assert read == set(TEXTS)
         browser.close()

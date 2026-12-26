@@ -19,8 +19,8 @@ import app.services.repositories as repo_svc
 import app.services.print_queue as pq_svc
 from app.config import get_config, printed_pdf_dir
 from app.services import file_manager
-from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button
+from app.ui.labels_help import help_for
 from app.ui.plain_det_labels import build_plain_det_labels_card
 from app.ui.event_locality_labels import build_event_locality_labels_card
 
@@ -46,7 +46,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
         # ── Print queue ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("w-full items-center gap-2 mb-2"):
-                ui.label("Print queue").classes("section-label")
+                help_for(ui.label("Print queue").classes("section-label"), "Print queue")
                 queue_count_lbl = ui.label("").classes("text-sm") \
                     .style("color:var(--tp-base-soft)")
                 # Zoom: transform:scale on the sheet (post-layout, never re-wraps).
@@ -65,14 +65,11 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     undo_tip = ui.tooltip("")
                 clear_btn  = ui.button("Clear", icon="delete_sweep").props("flat dense")
                 print_btn  = ui.button("Print all", icon="print").props("color=secondary")
+                for button, title in ((undo_btn, "Undo"), (clear_btn, "Clear"), (print_btn, "Print all")):
+                    help_for(button, title)
                 ui.space()
-                explain(boxed_button("Open folder with previous prints", "folder_open",
-                                     lambda: asyncio.to_thread(_show_earlier_prints)),
-                        "Previous prints",
-                        "Every sheet you print is also saved here as a PDF, named by date and time, so that "
-                        "you can print it again.",
-                        "If the folder grows large, you can delete old prints: the app does not need them, and "
-                        "your specimens and their labels are not affected.")
+                help_for(boxed_button("Open folder with previous prints", "folder_open",
+                                      lambda: asyncio.to_thread(_show_earlier_prints)), "Previous prints")
 
             # WYSIWYG sheet preview (#37): the REAL label markup + the scoped label
             # CSS (injected below), so what is shown is EXACTLY what prints — same
@@ -92,7 +89,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
             refusal_lbl = ui.label("").classes("text-sm text-negative mt-1") \
                 .style("white-space:normal")
             refusal_lbl.set_visibility(False)
-            with ui.element("div").classes("pq-sheet-wrap mt-1"):
+            with help_for(ui.element("div").classes("pq-sheet-wrap mt-1"), "The sheet"):
                 with ui.element("div").classes("pq-sheet-scale"):
                     preview_box = ui.html("").classes("w-full")
             zoom_slider.on_value_change(
@@ -281,9 +278,8 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 refusal_lbl.set_visibility(False)
                 if not summary.total:
                     preview_box.set_content(
-                        '<div class="pq-prev-empty">Nothing queued yet — labels are '
-                        'added automatically when you save specimens or generate '
-                        'identifier codes.</div>')
+                        '<div class="pq-prev-empty">Nothing queued. A Mounting Session '
+                        'adds labels by itself; others are added below.</div>')
                     return
                 # The REAL label sheet (same builder as the print PDF), editable and
                 # scoped. What is shown is exactly what prints.
@@ -390,7 +386,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
         with ui.element("div").classes("w-full grid grid-cols-1 lg:grid-cols-2 gap-4"):
             # ── Mode A: identifier-only labels ───────────────────────
             with ui.card().classes("w-full shadow-sm"):
-                ui.label("Identifier labels").classes("section-label mb-2")
+                help_for(ui.label("Identifier labels").classes("section-label mb-2"), "Identifier labels")
                 ui.label(
                     "Pre-print blank identifier labels to pin onto undigitised "
                     "specimens. Each label carries a unique sequential code "
@@ -400,7 +396,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
 
                 # Batch statistics — folded into this card (they describe
                 # identifier codes only), refreshed by _refresh_batch_stats.
-                with ui.row().classes("w-full gap-6 mb-4"):
+                with help_for(ui.row().classes("gap-6 mb-4"), "The four numbers"):
                     for label, value in [
                         ("Batches",     stats.total_batches),
                         ("Total codes", stats.total_codes),
@@ -422,7 +418,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     id_status = ui.label("").classes("text-sm").style("color:var(--tp-base-soft)")
 
                 with ui.row().classes("mt-4 gap-3 items-end"):
-                    gen_btn = ui.button("Generate", icon="queue")
+                    gen_btn = help_for(ui.button("Generate", icon="queue"), "Generate")
 
                 def _generate_id_labels():
                     n = int(count_input.value or 1)
@@ -461,7 +457,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
         # ── Reserved codes viewer ────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-2"):
-                ui.label("Reserved codes").classes("section-label")
+                help_for(ui.label("Reserved codes").classes("section-label"), "Reserved codes")
                 ui.space()
                 reserved_count = ui.label("").classes("text-sm").style("color:var(--tp-base-soft)")
                 _reserved_count_ref[0] = reserved_count

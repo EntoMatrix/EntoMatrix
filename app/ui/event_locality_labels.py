@@ -6,6 +6,7 @@ behind them — e.g. labels for material that is not mounted yet. The write is
 """
 from __future__ import annotations
 
+from app.ui.labels_help import help_for
 from app.ui import dialog_keys
 from nicegui import ui
 
@@ -36,7 +37,7 @@ def build_event_locality_labels_card(session_factory, *, on_queued=None) -> None
             return {o.id: o.summary for o in svc.search_collecting_events(s, "")}
 
     with ui.card().classes("w-full shadow-sm"):
-        ui.label("Locality labels").classes("section-label mb-2")
+        help_for(ui.label("Locality labels").classes("section-label mb-2"), "Locality labels")
         ui.label(
             "Print locality labels for an existing collecting event, without a specimen "
             "record — e.g. for material that is not mounted yet. Nothing is recorded."
