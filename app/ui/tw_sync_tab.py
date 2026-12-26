@@ -463,13 +463,14 @@ def flow_diagram_svg(
 
 
 def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
-                       open_explore=None) -> dict:
+                       open_explore=None, open_specimen=None) -> dict:
     """`open_explore(groups)` — hand a facet-group list (Explore's own `state["groups"]`
     shape) to Explore and switch the app to it, exactly the `on_open_specimen`/
     `on_open_event` "drill into another tab" pattern Explore itself already uses toward
     Records, just in the other direction (#149 follow-up: "let me examine these in
     Explore"). `None` when the caller hasn't wired it — every click site degrades to a
     no-op rather than raising, so this file still renders standalone (e.g. in a test).
+    `open_specimen(id)` opens one in Records, for "Edit here" in the report.
 
     Returns the tab's handle: `{"on_shown": async callable}` for main.py to await when the
     TaxonWorks main tab becomes active."""
@@ -1366,7 +1367,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None,
                         tw_divergence_view.render_divergence_report(
                             data["report"], session_factory=session_factory,
                             on_open_catalog_numbers=_open_catalog_numbers,
-                            label=data["label"])
+                            label=data["label"], on_open_specimen=open_specimen)
 
                         # Names moved to the Export step (spec 2026-10-23, D5): they
                         # block the export, not the compare.

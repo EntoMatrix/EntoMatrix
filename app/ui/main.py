@@ -1317,7 +1317,8 @@ def index(raining: bool = False):
                         main_tabs.set_value("explore")
 
                     _twsync_handle = build_tw_sync_tab(
-                        _sf, _refreshers, open_explore=_twsync_open_explore)
+                        _sf, _refreshers, open_explore=_twsync_open_explore,
+                        open_specimen=lambda i: _explore_open_spec(i))
 
         # ================================================================
         # TAB: CONTROLLED VOCABULARIES

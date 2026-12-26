@@ -16,6 +16,9 @@ The distinction is the whole point, and it is a data-safety one (CLAUDE.md §5c)
 - **The orphan sweep** *is* namespace-scoped, or every other collection in the project
   counts as this one's orphan.
 """
+import pytest
+
+import app.services.dwc_export as dwc_export
 import app.services.specimens as spec_svc
 from app.models import Taxon
 from app.models.base import _utcnow
@@ -528,3 +531,24 @@ def test_scope_excluded_specimen_on_taxonworks_is_not_reported_as_moved(session)
         == [("JJPC-00040", "JJPC")]
     assert result.moved == ()
     assert result.orphaned == ()
+
+
+@pytest.mark.parametrize("sex, stage, theirs, differs, noted", [
+    (None, "adult", "Adult", False, True),            # a class in the wrong group there
+    ("female", "adult", "Female, Adult", False, True),
+    ("female", "adult", "Adult", True, False),        # the sex itself is missing there
+    (None, "adult", "Female, Adult", True, False),    # or here
+    (None, "larva", "Adult", True, False),
+    (None, None, "Adult", True, False),
+    ("female", "adult", "Female", False, False),
+])
+def test_a_life_stage_shown_as_sex_is_a_note_not_a_difference(session, sex, stage, theirs, differs, noted):
+    co = _specimen(session, "JJPC-00070", life_stage=stage)
+    co.determinations[0].sex = sex
+    session.flush()
+    row = _occurrence("JJPC-00070", 570, **{**dwc_export.occurrence_row(session, co), "sex": theirs})
+    r = compare_repository(session, {"JJPC-00070": [row]}, repository_id=_repo_id(session),
+                           index=_index(("JJPC-00070", 570, "JJPC")))
+    diffs = [f for d in r.diverged for f in d.field_diffs]
+    assert any(f.startswith("sex:") for f in diffs) == differs, diffs
+    assert bool(r.field_notes) == noted

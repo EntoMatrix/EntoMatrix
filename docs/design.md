@@ -1697,45 +1697,31 @@ on its own. Note the Vue-directive constraint that shapes how it is mounted — 
 silently drops the `add_slot` directive, so the SVG rides inside a one-row headerless
 `ui.table` (the one mechanism verified to work here).
 
-## TaxonWorks tab — the compare report (layout B)
+## TaxonWorks tab — the compare report
 
-Below the flow diagram, a Check renders **one grouped list of the specimens that need
-attention on TaxonWorks** (`app/ui/tw_divergence_view.py`, drawing a
-`tw_divergence.DivergenceReport`; spec `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md`).
-Top to bottom:
+Below the flow diagram, a Check renders which specimens differ (`app/ui/tw_divergence_view.py`,
+drawing a `tw_divergence.DivergenceReport`). Reworked 2026-12-26: what needs doing is open and
+comes first, what is fine is one line. Top to bottom:
 
-1. **State badges** (`_status_badge`): leaked / diverged / not fully checked ("— re-run
-   the Check") in `negative`, synced in `positive`, each only when non-zero. A specimen is counted
-   once. Leaked counts both causes and names the confidential subset when non-zero
-   ("3 leaked — 1 confidential"); so does its heading ("Leaked (3) — 1 confidential").
-2. **One red line per sub-check that could not run** ("Associations could not be checked:
-   … — run Check again."), never repeated per specimen. No toast states it as well.
-3. **One heading per kind, most urgent first**: Duplicate catalog numbers on TaxonWorks ·
-   Leaked · Field differs · Associations · Tags and data attributes · Media · Not fully
-   checked — re-run the Check · Confirmed with notes. A `section-label` with the
-   `sync_problem` icon, red; only *Confirmed with notes* is muted (`hourglass_empty`, grey).
-   Headings are open, not expansions: the list is the point of the report. Each heading has a
-   **Show in Explore** button for its specimens.
-4. Under a heading, each specimen is **the shared specimen row** (`record_summary.specimen_html`
-   fed by `record_sheet._co_summary`, all rows loaded in one session) with a **3px left bar**
-   (`var(--q-negative)`; `var(--tp-base-border)` under the muted heading), an **Open in
-   TaxonWorks** link at its right (per record for a duplicate), and one `.text-xs` line per
-   difference under it. A specimen with two kinds of problem is under both headings. Leaked
-   rows (privacy first) state their cause, also show the specimen's field differences and,
-   for a privacy leak, the `lock_open` icon. Media rows keep **Prepare files** (stage the files for drag-and-drop).
-5. **Every kind keeps its heading slot** (`slot_states`): a slot kind (duplicate, leaked,
-   field, association, annotation, media) with nothing to report is one muted line in its own
-   position: a `check_circle` (`positive`), the heading text in `section-label` style
-   (`var(--tp-base-soft)`) and a small "no differences"; if its check failed, the
-   `_ICON_PENDING` icon (grey) and "not checked" instead, never a false "no differences". No
-   rows, no Show in Explore. Then the report's
-   muted notes (unverified terms, ambiguous catalog numbers, what was not compared).
-   When no specimen in scope is on TaxonWorks, these lines are replaced by "No specimens in
-   scope are on TaxonWorks yet — nothing was compared." — an empty compare must not read as
-   "no differences" (#166).
+1. **One red line per sub-check that could not run** ("Associations could not be checked: … — run
+   Check again."), never repeated per specimen.
+2. **One heading per state** that has specimens (`headline`), each with **Show in Explore**: "2
+   specimens should not be on TaxonWorks" (confidential ones named and first), "1 specimen differs",
+   "3 specimens not fully checked. Run Check again."
+3. **A specimen is listed once**, with everything about it: number and name, then one line per
+   difference (what it is about · here · TaxonWorks). Either side can be the wrong one, so there are
+   two buttons: **Edit here** (Records) and **TaxonWorks**; **Prepare files** when media are missing
+   there. A duplicate has a link per TaxonWorks record instead.
+4. **What is fine:** "12 specimens match", and the checks that found nothing in one line
+   (`clean_checks`). A check that failed is never in it.
+5. **"3 specimens match, with a note"**, closed: matches with something worth knowing, e.g. a life stage that
+   TaxonWorks shows as sex. Then the report's muted notes.
+
+When no specimen in scope is on TaxonWorks, it says "No specimens in scope are on TaxonWorks yet —
+nothing was compared.": an empty compare must not read as "no differences" (#166).
 
 **Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
-surface where 600 falls under ~3:1. Bars and icons use Quasar `negative`.
+surface where 600 falls under ~3:1.
 
 The report has no Names block: names block the export, not the compare, so they live in the
 Export step (below). Not yet uploaded, orphans, moved specimens and namespace mismatches are

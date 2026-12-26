@@ -99,6 +99,12 @@ constraint is only that the value contains no whitespace. This means our local `
 will always be accepted, but TW may create duplicate biocuration classes if capitalisation
 varies (e.g. "Male" vs "male").
 
+On the way back, `sex` is the list of all biocuration classes tagged for sex
+(`collection_object/dwc_extensions.rb`, `dwc_sex`, joined with ", "). Where a project has "Adult"
+tagged so, TaxonWorks reports sex = "Adult". The compare takes our own life stage out of that list
+before comparing and says it as a note (`tw_compare._life_stage_as_sex`); the cure is the tag of
+that class in TaxonWorks, nothing on the specimen.
+
 ### No update or delete via DwC or v1 API
 
 The DwC importer is CREATE-ONLY (`occurrence.rb:310`). The v1 REST API has no `PATCH` or

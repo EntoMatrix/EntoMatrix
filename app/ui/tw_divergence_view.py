@@ -1,115 +1,92 @@
-"""The TaxonWorks compare report as ONE grouped list of specimens (layout "B").
+"""The TaxonWorks compare report: which specimens differ, and in what.
 
-Renders a `tw_divergence.DivergenceReport` and nothing else: which specimens diverge, under
-which kind, and why, is decided by `tw_divergence.build_divergence_report` (the single
-owner); this module only draws it (CLAUDE.md §6 — UI thin).
+Renders a `tw_divergence.DivergenceReport` and nothing else: what differs, and why, is decided
+by `tw_divergence.build_divergence_report` (the single owner).
 
-Layout, top to bottom (spec `docs/superpowers/specs/2026-10-22-tw-compare-gui-design.md`):
+What needs doing comes first and is all that is open: records that should not be on TaxonWorks,
+then specimens that differ, each **once** with everything about it, then those not fully checked.
+What is fine is one line. A field shows its two values side by side, because either side may be
+the wrong one: every specimen has "Edit here" and "TaxonWorks". Build detail: docs/design.md.
 
-- one badge per non-zero state (each specimen counted once, D11);
-- one red line per sub-check that could not run (D10) — never repeated per specimen;
-- one heading per kind of problem, most urgent first (`KINDS`), each specimen drawn as the
-  shared specimen row (`record_summary.explore_row_html`) with a 3px left bar and its problem
-  lines under it (a specimen with two kinds sits under both headings, D2/D11);
-- a kind with nothing to report keeps its heading slot as one muted line ("no differences",
-  or "not checked" when its check failed), then the report-level notes.
-
-The icon/colour vocabulary is the TaxonWorks tab's own (`tw_sync_tab._ICON_*`,
-`_status_badge`, `_status_line`). The two modules import each other as *modules* (attribute
-access at call time), so neither needs the other fully initialised at import.
+This module and `tw_sync_tab` import each other as *modules* (attribute access at call time), so
+neither needs the other fully initialised at import.
 """
 from __future__ import annotations
 
 import asyncio
+import html
+import re
 from collections.abc import Callable
 
 from nicegui import ui
 
+import app.services.taxa as taxa_svc
 import app.services.tw_compare as tw_compare
 import app.services.tw_media_compare as tw_media_compare
 import app.ui.record_summary as rs
 import app.ui.tw_sync_tab as tab
-from app.services.tw_divergence import KINDS, DivergenceReport, SpecimenDivergence
 from app.services.explore import SpecimenRow, specimen_rows_by_id
+from app.services.tw_divergence import DivergenceReport, Problem, SpecimenDivergence
+from app.ui.form_section import boxed_button
 
-# Heading text per kind, without its count (also the name `report.failed` uses).
+# What each check is called, in the lines of a specimen and where it found nothing.
 _KIND_NAME = {
-    "duplicate": "Duplicate catalog numbers on TaxonWorks",
-    "leaked": "Leaked",
-    "field": "Field differs",
-    "association": "Associations",
-    "annotation": "Tags and data attributes",
-    "media": "Media",
-    "not_checked": "Not fully checked",
-    "confirmed_note": "Confirmed with notes",
+    "duplicate": "Catalog number", "leaked": "Reason", "field": "Fields", "association": "Associations",
+    "annotation": "Tags and data attributes", "media": "Media", "not_checked": "Not checked",
+    "confirmed_note": "Note",
 }
-_HEADING_SUFFIX = {"not_checked": " — re-run the Check"}
-
-# Which problem lines a row shows under each heading. Leaked also shows the specimen's field
-# differences, so one trip to TaxonWorks fixes both (spec D5.2).
-_LINES_UNDER = {"leaked": ("leaked", "field")}
-
-# State badges, STATES order (D11 counts each specimen once).
-_STATE_BADGE = (
-    ("leaked", "negative", "{n} leaked"),
-    ("diverged", "negative", "{n} diverged"),
-    ("not_fully_checked", "negative", "{n} not fully checked — re-run the Check"),
-    ("synced", "positive", "{n} synced"),
-)
+_CHECKS = ("field", "association", "annotation", "media")
 
 _SOFT = "color:var(--tp-base-soft)"
 # #166 — nothing on TaxonWorks is not the same as "nothing differs"; the two must never
 # share one message, or an empty compare reads as a positive result.
 EMPTY_TEXT = "No specimens in scope are on TaxonWorks yet — nothing was compared."
 # Red text: the tab's own `text-red-600`, lifted to red-400 on the dark surface where 600
-# falls under ~3:1 contrast (the app's `dark:` variant pattern). Bars and icons use the
-# Quasar `negative` colour, as everywhere in this tab.
+# falls under ~3:1 contrast (the app's `dark:` variant pattern).
 _RED_TEXT = "text-red-600 dark:text-red-400"
 
+CSS = """<style>
+.dv-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; align-items:center;
+    width:100%; border-top:1px solid var(--tp-base-muted); padding:10px 0; }
+.dv-lines { grid-column:1/-1; display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 20px;
+    align-items:baseline; }
+.dv-k { font-size:.85rem; color:var(--tp-base-soft); }
+.dv-v { display:flex; flex-wrap:wrap; gap:2px 28px; align-items:baseline; min-width:0; overflow-wrap:anywhere; }
+.dv-s { font-size:.8rem; color:var(--tp-base-soft); margin-right:6px; }
+.dv-x { font-weight:600; } .dv-none { color:var(--tp-base-soft); font-style:italic; }
+</style>"""
 
-def heading_text(kind: str, n: int, *, confidential: int = 0) -> str:
-    """The heading over one kind's specimens, with its count. Leaked counts both causes
-    and names the confidential subset when there is one."""
-    extra = f" — {confidential} confidential" if kind == "leaked" and confidential else ""
-    return f"{_KIND_NAME[kind]} ({n}){extra}{_HEADING_SUFFIX.get(kind, '')}"
+
+def _s(n: int) -> str:
+    return f"{n} specimen{'s' * (n != 1)}"
+
+
+def headline(state: str, n: int, *, confidential: int = 0) -> str:
+    if state == "leaked":
+        return f"{_s(n)} should not be on TaxonWorks" + (
+            f", {confidential} of them confidential" if confidential and confidential < n
+            else ", confidential here" if confidential else "")
+    if state == "diverged":
+        return f"{_s(n)} differ{'s' * (n == 1)}"
+    if state == "not_fully_checked":
+        return f"{_s(n)} not fully checked. Run Check again."
+    return f"{_s(n)} match{'es' * (n == 1)}"
 
 
 def _confidential(rows) -> int:
     """How many of `rows` leaked for a privacy reason (the rest: no longer eligible)."""
-    return sum(1 for s in rows if any(p.kind == "leaked" and p.privacy for p in s.problems))
+    return sum(any(p.kind == "leaked" and p.privacy for p in s.problems) for s in rows)
 
 
-_SLOT_KINDS = ("duplicate", "leaked", "field", "association", "annotation", "media")
-
-
-def slot_states(report: DivergenceReport) -> tuple[tuple[str, str], ...]:
-    """`(kind, "listed" | "clean" | "not_checked")` for the six slot kinds in KINDS order.
-
-    Every slot keeps its heading position so the order never changes. A kind whose check
-    failed (`report.failed`, named by its heading text) and has no specimens is
-    "not_checked" — "no differences" would be a false claim. Nothing compared: `()`."""
-    if not report.specimens:          # nothing compared: no "no differences" claim (#166)
-        return ()
+def clean_checks(report: DivergenceReport) -> list[str]:
+    """The checks that ran and found nothing. One that failed is never among them (D10)."""
     failed = {name for name, _cause in report.failed}
-    out = []
-    for k in KINDS:
-        if k not in _SLOT_KINDS:
-            continue
-        if report.under(k):
-            out.append((k, "listed"))
-        elif _KIND_NAME[k] in failed:
-            out.append((k, "not_checked"))
-        else:
-            out.append((k, "clean"))
-    return tuple(out)
-
-
-def _is_red(kind: str) -> bool:
-    return kind != "confirmed_note"
+    return [_KIND_NAME[k] for k in _CHECKS
+            if report.specimens and not report.under(k) and _KIND_NAME[k] not in failed]
 
 
 def _load_summaries(session_factory, report: DivergenceReport) -> dict[int, SpecimenRow]:
-    """Every listed specimen's full Explore row, in ONE session for the whole report."""
+    """Every listed specimen, in ONE session for the whole report."""
     ids = {s.collection_object_id for s in report.specimens
            if s.problems and s.collection_object_id is not None}
     if not ids:
@@ -153,96 +130,108 @@ def _prepare_button(gap) -> None:
         .props("flat dense no-caps size=sm")
 
 
-def _render_row(spec: SpecimenDivergence, kind: str, summary: SpecimenRow | None,
-                report: DivergenceReport) -> None:
-    red = _is_red(kind)
-    bar = "var(--q-negative)" if red else "var(--tp-base-border)"
-    line_cls = _RED_TEXT if red else ""
-    line_style = "" if red else _SOFT
-    kinds = _LINES_UNDER.get(kind, (kind,))
-    problems = [p for p in spec.problems if p.kind in kinds]
-    with ui.column().classes("w-full gap-0 py-1 pl-2") \
-            .style(f"border-left:3px solid {bar}"):
-        with ui.row().classes("w-full items-center gap-2 no-wrap"):
-            if summary is not None:
-                ui.html(rs.explore_row_html(summary)).classes("flex-1 min-w-0")
-            else:                         # vanished since the Check — say so, never drop it
-                ui.label(f"{spec.catalog_number} — no longer in the local database") \
-                    .classes("flex-1 min-w-0 text-sm")
-            if kind == "leaked" and any(p.privacy for p in problems):
-                ui.icon(tab._ICON_PRIVACY).props("color=negative size=18px") \
-                    .tooltip("Confidential here — TaxonWorks still shows it")
-            if kind == "media" and spec.catalog_number in report.media_gaps \
-                    and any(p.tw_url for p in problems):
+def _value(field: str, value: str) -> str:
+    if not value:
+        return '<span class="dv-none">empty</span>'
+    text = taxa_svc.scientific_name_html(value) if field == "scientificName" else html.escape(value)
+    return f'<span class="dv-x">{text}</span>'
+
+
+def _text(p: Problem) -> str:
+    """The sentence as HTML, taxon names in italics. In one pass: a name may contain another."""
+    names = sorted((n for n in p.names if n), key=len, reverse=True)
+    if not names:
+        return html.escape(p.text)
+    parts = re.split("(" + "|".join(map(re.escape, names)) + ")", p.text)
+    return "".join(taxa_svc.scientific_name_html(x) if x in names else html.escape(x) for x in parts)
+
+
+def _line(p: Problem) -> None:
+    if p.field:
+        ui.label(p.field).classes("dv-k")
+        ui.html(f'<span><span class="dv-s">here</span>{_value(p.field, p.here)}</span>'
+                f'<span><span class="dv-s">TaxonWorks</span>{_value(p.field, p.there)}</span>').classes("dv-v")
+        return
+    ui.label(_KIND_NAME[p.kind]).classes("dv-k")
+    with ui.element("div").classes("dv-v"):
+        ui.html(_text(p)).classes(_RED_TEXT if p.kind == "leaked" else "")
+        if p.kind == "duplicate" and p.tw_url:              # one record each
+            ui.link("Open", p.tw_url, new_tab=True)
+
+
+def _item(spec: SpecimenDivergence, summary: SpecimenRow | None, report: DivergenceReport,
+          on_open_specimen: Callable[[int], None] | None) -> None:
+    with ui.element("div").classes("dv-item"):
+        if summary is not None:
+            ui.html(f'<span class="rs-cat">{html.escape(spec.catalog_number)}</span>&nbsp; ' + rs.name_html(
+                summary.taxon_name or summary.taxon_label, summary.taxon_rank, summary.authorship,
+                summary.identification_qualifier)).classes("text-base min-w-0")
+        else:                               # vanished since the Check — say so, never drop it
+            ui.label(f"{spec.catalog_number} — no longer in the local database")
+        with ui.row().classes("items-center gap-2 justify-end"):
+            if spec.catalog_number in report.media_gaps and any(
+                    p.kind == "media" and p.tw_url for p in spec.problems):
                 _prepare_button(report.media_gaps[spec.catalog_number])
+            if on_open_specimen and summary is not None:
+                boxed_button("Edit here", "edit",
+                             lambda _e, i=spec.collection_object_id: on_open_specimen(i))
             if spec.tw_object_id is not None:
-                ui.link("Open in TaxonWorks", tw_compare.edit_url(spec.tw_object_id),
-                        new_tab=True).classes("text-xs whitespace-nowrap")
-        for p in problems:
-            with ui.row().classes("items-center gap-2 flex-wrap"):
-                ui.label(p.text).classes(f"text-xs {line_cls}").style(line_style)
-                if spec.tw_object_id is None and p.tw_url:   # duplicates: one per record
-                    ui.link("Open in TaxonWorks", p.tw_url, new_tab=True) \
-                        .classes("text-xs")
+                boxed_button("TaxonWorks", "open_in_new", lambda _e, i=spec.tw_object_id:
+                             ui.navigate.to(tw_compare.edit_url(i), new_tab=True))
+        with ui.element("div").classes("dv-lines"):
+            for p in spec.problems:
+                _line(p)
 
 
 def render_divergence_report(
     report: DivergenceReport, *, session_factory,
     on_open_catalog_numbers: Callable[[list[str], str], None], label: str,
+    on_open_specimen: Callable[[int], None] | None = None,
 ) -> None:
     """Draw `report` into the current NiceGUI container."""
-    present = [(st, color, text.format(n=report.count(st)))
-               for st, color, text in _STATE_BADGE if report.count(st)]
-    # Leaked counts both causes (confidential / no longer eligible); the badge names the
-    # confidential subset, the most urgent part, when there is one.
-    n_conf = _confidential(report.under("leaked"))
-    if n_conf:
-        present = [(st, c, f"{t} — {n_conf} confidential" if st == "leaked" else t)
-                   for st, c, t in present]
-    if present:
-        with ui.row().classes("gap-3 items-center flex-wrap"):
-            for st, color, text in present:
-                icon = tab._ICON_SYNCED if st == "synced" else tab._ICON_DIVERGED
-                tab._status_badge(icon, color, text)
-
+    ui.add_head_html(CSS)
     for name, cause in report.failed:
         tab._status_line(tab._ICON_DIVERGED, "negative",
                          f"{name} could not be checked: {cause} — run Check again.",
                          classes=f"text-sm font-semibold {_RED_TEXT}")
+    if not report.specimens:
+        ui.label(EMPTY_TEXT).classes("text-sm mt-3").style(_SOFT)
 
     summaries = _load_summaries(session_factory, report)
-    states = dict(slot_states(report))
-    for kind in KINDS:
-        rows = report.under(kind)
+    for state in ("leaked", "diverged", "not_fully_checked"):
+        rows = [s for s in report.specimens if s.state == state]
+        if state == "leaked":
+            rows.sort(key=lambda s: not _confidential([s]))
         if not rows:
-            state = states.get(kind)
-            if state is not None:             # "clean" / "not_checked": keep the slot
-                clean = state == "clean"
-                with ui.row().classes("w-full items-center gap-2 mt-3 no-wrap"):
-                    ui.icon("check_circle" if clean else tab._ICON_PENDING) \
-                        .props(f"color={'positive' if clean else 'grey'} size=18px")
-                    ui.label(_KIND_NAME[kind]).classes("section-label").style(_SOFT)
-                    ui.label("no differences" if clean else "not checked") \
-                        .classes("text-xs").style(_SOFT)
             continue
-        red = _is_red(kind)
         with ui.row().classes("w-full items-center gap-2 mt-3 no-wrap"):
-            ui.icon(tab._ICON_DIVERGED if red else tab._ICON_PENDING) \
-                .props(f"color={'negative' if red else 'grey'} size=18px")
-            # `section-label` sets its own muted colour; `!` lets the red win on red kinds.
-            ui.label(heading_text(kind, len(rows), confidential=_confidential(rows))) \
-                .classes(
-                "section-label" + (" !text-red-600 dark:!text-red-400" if red else ""))
+            ui.icon("error_outline", size="22px").style(
+                f"color:var({'--tp-danger' if state == 'leaked' else '--tp-warning'})")
+            ui.label(headline(state, len(rows), confidential=_confidential(rows))) \
+                .classes("text-lg font-semibold")
             ui.space()
-            ui.button("Show in Explore", icon="open_in_new",
-                      on_click=lambda _=None, k=kind, rs_=rows: on_open_catalog_numbers(
-                          [s.catalog_number for s in rs_], f"{label} — {_KIND_NAME[k]}")) \
-                .props("flat dense no-caps size=sm")
-        with ui.column().classes("w-full gap-1"):
+            boxed_button("Show in Explore", "travel_explore", lambda _e, r=rows, st=state:
+                         on_open_catalog_numbers([s.catalog_number for s in r],
+                                                 f"{label} — {headline(st, len(r))}"))
+        with ui.column().classes("w-full gap-0"):
             for spec in rows:
-                _render_row(spec, kind, summaries.get(spec.collection_object_id), report)
+                if spec.problems:           # none: only a check of all specimens failed, see above
+                    _item(spec, summaries.get(spec.collection_object_id), report, on_open_specimen)
 
-    if not report.specimens:
-        ui.label(EMPTY_TEXT).classes("text-xs mt-3").style(_SOFT)
+    synced = [s for s in report.specimens if s.state == "synced"]
+    fine = [headline("synced", len(synced))] if synced else []
+    checks = clean_checks(report)
+    if checks and len(synced) < len(report.specimens):
+        fine.append(", ".join([checks[0], *(c[0].lower() + c[1:] for c in checks[1:])]) + ": no differences")
+    for text in fine:
+        with ui.row().classes("w-full items-center gap-2 mt-2 no-wrap"):
+            ui.icon("check_circle", size="22px").props("color=positive")
+            ui.label(text)
+    noted = [s for s in synced if s.problems]
+    if noted:
+        with ui.expansion(headline("synced", len(noted)) + ", with a note", icon="info_outline") \
+                .props("dense").classes("w-full"):
+            for spec in noted:
+                _item(spec, summaries.get(spec.collection_object_id), report, on_open_specimen)
     for note in report.notes:
-        ui.label(note).classes("text-xs mt-1").style(_SOFT)
+        ui.label(note).classes("text-sm mt-1").style(_SOFT)

@@ -48,6 +48,10 @@ class Problem:
     text: str
     tw_url: str | None = None # deep link for this problem, when it has its own record
     privacy: bool = False     # leaked: confidential (True) vs no longer eligible
+    field: str = ""           # a compared field, with its two values ("" = empty)
+    here: str = ""
+    there: str = ""
+    names: tuple[str, ...] = ()   # taxon names inside `text`, for italics
 
 
 @dataclass(frozen=True)
@@ -84,12 +88,13 @@ class DivergenceReport:
         return tuple(rows)
 
 
-def _field_text(diff: str) -> str:
+def _field_problem(diff: str) -> Problem:
     parts = split_field_diff(diff)
     if parts is None:
-        return diff
+        return Problem("field", diff)
     field, x, y = parts
-    return f"{field} — here: {x or '(empty)'} · TaxonWorks: {y or '(empty)'}"
+    return Problem("field", f"{field} — here: {x or '(empty)'} · TaxonWorks: {y or '(empty)'}",
+                   field=field, here=x, there=y)
 
 
 def _annotation_text(where: str, f: AnnotationFinding) -> str:
@@ -137,11 +142,13 @@ def build_divergence_report(
         add(lk.catalog_number, Problem("leaked", f"{cause} — {'; '.join(lk.reasons)}",
                                        privacy=lk.privacy))
         for d in lk.field_diffs:
-            add(lk.catalog_number, Problem("field", _field_text(d)))
+            add(lk.catalog_number, _field_problem(d))
     for d in compare.diverged:
         fallback_tw[d.catalog_number] = d.tw_object_id
         for diff in d.field_diffs:
-            add(d.catalog_number, Problem("field", _field_text(diff)))
+            add(d.catalog_number, _field_problem(diff))
+    for cn, note in compare.field_notes:
+        add(cn, Problem("confirmed_note", note))
     for cn in compare.on_tw_not_compared:
         add(cn, Problem("not_checked", "fields not compared — TaxonWorks returned no field values"))
 
@@ -154,8 +161,8 @@ def build_divergence_report(
                 + (f" ({r.reason})" if r.reason else ""))),
         ):
             for r in rows:
-                add(r.catalog_number, Problem("association", fmt(r),
-                                              tw_url=edit_url(r.tw_specimen_id)))
+                add(r.catalog_number, Problem("association", fmt(r), tw_url=edit_url(r.tw_specimen_id),
+                                              names=tuple({r.host, r.tw_host} - {None, ""})))
                 # The row's own tags / data attributes and notes, listed with it.
                 for line in r.annotations:
                     add(r.catalog_number, Problem("association", "  with " + line))
@@ -164,11 +171,11 @@ def build_divergence_report(
         for r in associations.cant_compare:
             add(r.catalog_number, Problem(
                 "not_checked",
-                f"association not compared: {r.relationship} → {r.host} — {r.reason}"))
+                f"association not compared: {r.relationship} → {r.host} — {r.reason}", names=(r.host,)))
         for r in associations.confirmed_with_notes:
             add(r.catalog_number, Problem(
                 "confirmed_note",
-                f"confirmed: {r.relationship} → {r.host} — {'; '.join(r.notes)}"))
+                f"confirmed: {r.relationship} → {r.host} — {'; '.join(r.notes)}", names=(r.host,)))
         for af in associations.annotation_findings:
             add(af.catalog_number, Problem(
                 "annotation", _annotation_text(f"association {af.association}", af.finding),

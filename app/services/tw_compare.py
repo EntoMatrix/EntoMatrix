@@ -509,6 +509,8 @@ class CompareResult:
     # direction was never looked at. Declared for the same reason as
     # `media_not_compared`: a report that silently omits a whole class reads as complete.
     orphans_not_compared: bool = True
+    # (catalog number, sentence): not a difference, but worth knowing (`_field_note`).
+    field_notes: tuple[tuple[str, str], ...] = ()
     media_not_compared: bool = True
 
     @property
@@ -586,6 +588,8 @@ def _diff_one(session: Session, co: CollectionObject, tw_row: dict) -> tuple[str
         tw_val = str(tw_row.get(field_name) or "").strip()
         if local_val.casefold() == tw_val.casefold():
             continue
+        if field_name == "sex" and _life_stage_as_sex(co, tw_row):
+            continue                        # said as a note, see there
         if (
             field_name == "scientificName"
             and taxon is not None
@@ -598,6 +602,28 @@ def _diff_one(session: Session, co: CollectionObject, tw_row: dict) -> tuple[str
                     continue
         diffs.append(f"{field_name}: local='{local_val}' vs TW='{tw_val}'")
     return tuple(diffs)
+
+
+def _life_stage_as_sex(co: CollectionObject, tw_row: dict) -> str:
+    """The life stage we have, as TaxonWorks spells it, when it stands in its `sex`; else "".
+
+    TaxonWorks has no field for either: `dwc_sex` lists the names of the biocuration classes
+    tagged for sex, joined with ", " (collection_object/dwc_extensions.rb `dwc_sex` @ 897f385). In
+    a project where "Adult" is tagged so, sex reads "Adult" or "Female, Adult". The record is right
+    on both sides, so that is no difference, but only if the rest is exactly our sex: a sex that
+    one side lacks is still one."""
+    det = next((d for d in co.determinations if d.is_current == 1), None)
+    ours, stage = ((det.sex if det else "") or "").strip().casefold(), (co.life_stage or "").strip().casefold()
+    parts = [p.strip() for p in str(tw_row.get("sex") or "").split(",") if p.strip()]
+    found = [p for p in parts if stage and p.casefold() == stage]
+    rest = [p.casefold() for p in parts if p not in found]
+    return found[0] if found and rest == ([ours] if ours else []) else ""
+
+
+def _field_note(co: CollectionObject, tw_row: dict) -> str:
+    stage = _life_stage_as_sex(co, tw_row)
+    return (f"TaxonWorks shows the life stage “{stage}” as sex, because its biocuration class is in the "
+            "group for sex there. Nothing to change on the specimen.") if stage else ""
 
 
 def _current_taxon(co: CollectionObject) -> Taxon | None:
@@ -724,6 +750,7 @@ def compare_repository(
     duplicates: list[DuplicateGroup] = []
     leaked: list[LeakedRow] = []
     collection_mismatch: list[CollectionMismatch] = []
+    field_notes: list[tuple[str, str]] = []
     eligible_n = 0
     ineligible_n = 0
     local_cats_here = {co.catalog_number for co in cos}
@@ -735,6 +762,8 @@ def compare_repository(
         matches = tw_by_cat.get(cat, [])
         entries = index.get(cat) if index is not None else ()
         on_tw = index.has(cat) if index is not None else bool(matches)
+        if on_tw and matches and (note := _field_note(co, matches[0])):
+            field_notes.append((cat, note))
 
         if decision.eligible:
             eligible_n += 1
@@ -825,6 +854,7 @@ def compare_repository(
         orphaned=orphaned,
         collection_mismatch=tuple(collection_mismatch),
         orphans_not_compared=index is None or not local_code,
+        field_notes=tuple(field_notes),
     )
 
 
