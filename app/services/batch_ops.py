@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
 from app.models.base import _utcnow
 from app.services.repositories import display_label
+from app.services.type_status import told_taxon_ids
 from app.services.taxa import taxon_links, confidential_taxa, expand_taxon_scope, format_scientific_name
 
 
@@ -94,7 +95,6 @@ def _current_taxon_label(co: CollectionObject, idx: dict[int, Taxon]) -> str:
 
 
 def _to_match(co: CollectionObject, idx: dict[int, Taxon], hidden: dict[int, str]) -> SpecimenMatch:
-    current = next((d.taxon_id for d in co.determinations if d.is_current), None)
     return SpecimenMatch(
         co_id=co.id,
         catalog=co.catalog_number,
@@ -103,7 +103,7 @@ def _to_match(co: CollectionObject, idx: dict[int, Taxon], hidden: dict[int, str
         confidential=", ".join(
             [label for label, record in (("specimen", co), ("event", co.collecting_event))
             if record is not None and record.confidential]
-            + ["taxon"] * (current in hidden)),
+            + ["taxon"] * bool(told_taxon_ids(co.determinations) & hidden.keys())),
     )
 
 

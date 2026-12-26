@@ -1533,13 +1533,18 @@ def confidential_taxa(session: Session) -> dict[int, str]:
 
 
 def specimens_under(session: Session, taxon_id: int) -> int:
-    """How many specimens a flag on this name covers (current identifications)."""
+    """How many specimens a flag on this name covers: identified as it now, or the type of it."""
     from app.models import TaxonDetermination
+    from app.services.type_status import told_taxon_ids, typed_determinations
     links = taxon_links(session)
     scope = expand_taxon_scope(taxon_id, *links)
-    return session.query(TaxonDetermination).filter(
-        TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None),
-        TaxonDetermination.taxon_id.in_(scope)).count()
+    current = {d.collection_object_id: d for d in session.query(TaxonDetermination).filter(
+        TaxonDetermination.is_current == 1, TaxonDetermination.collection_object_id.isnot(None))}
+    typed = typed_determinations(session)
+    return sum(d.taxon_id in scope for d in current.values()) + sum(
+        bool(told_taxon_ids({*dets, *filter(None, [current.get(co_id)])}) & scope)
+        for co_id, dets in typed.items()
+        if co_id not in current or current[co_id].taxon_id not in scope)
 
 
 def _rank_requires_parent(rank: str | None) -> bool:

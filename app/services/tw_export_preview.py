@@ -70,11 +70,17 @@ def build_export_preview(
     holding that specimen (already matched on namespace by the caller); `archive_errors`:
     earlier files that could not be read."""
     # Only names of this export's specimens count; a check for any other taxon is ignored.
-    in_export = {t for named in taxa_of.values() for t in named}
-    blocking = tuple(c for c in name_checks if c.blocks_export and c.taxon_id in in_export)
+    check_of = {c.taxon_id: c for c in name_checks}
+    blocked_by: dict[str, list[int]] = {}
+    for cn, named in taxa_of.items():
+        for i, t in enumerate(named):       # the first is the identification, the others are of a type
+            c = check_of.get(t)
+            if c is None or (c.blocks_export and not (i and c.is_original_combination)):
+                blocked_by.setdefault(cn, []).append(t)
+    in_the_way = {t for ts in blocked_by.values() for t in ts}
+    blocking = tuple(c for c in name_checks if c.taxon_id in in_the_way)
     reason_of = {c.taxon_id: NAME_REASON[c.status] for c in blocking}
-    checked = {c.taxon_id for c in name_checks}
-    unchecked = tuple(sorted(t for t in in_export if t not in checked))
+    unchecked = tuple(sorted(in_the_way - check_of.keys()))
     reason_of.update({t: UNCHECKED_REASON for t in unchecked})
 
     refused: dict[str, list[str]] = {}
@@ -83,8 +89,7 @@ def build_export_preview(
 
     eligible = list(result.written) + [cn for cn in refused if cn not in result.written]
     name_blocked = tuple(
-        (cn, next(reason_of[t] for t in taxa_of[cn] if t in reason_of))
-        for cn in eligible if any(t in reason_of for t in taxa_of.get(cn, ())))
+        (cn, reason_of[blocked_by[cn][0]]) for cn in eligible if cn in blocked_by)
     blocked_cns = {cn for cn, _ in name_blocked}
     ready = tuple(cn for cn in result.written if cn not in blocked_cns)
 

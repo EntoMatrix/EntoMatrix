@@ -182,3 +182,31 @@ def test_a_type_is_blocked_by_the_name_it_is_the_type_of():
                              name_checks=[_nc(1, "match"), _nc(7, "missing")], term_checks=[],
                              terms_error=None, already_on_tw=0)
     assert p.ready == ("A2",) and [cn for cn, _ in p.name_blocked] == ["A1"] and not p.can_export
+
+
+def test_an_original_combination_is_enough_for_a_type_but_not_for_an_identification():
+    from dataclasses import replace
+    checks = [_nc(1, "match"), replace(_nc(7, "missing"), is_original_combination=True)]
+
+    def build(taxa_of):
+        return build_export_preview(_result(written=tuple(taxa_of)), taxa_of=taxa_of, name_checks=checks,
+                                    term_checks=[], terms_error=None, already_on_tw=0)
+    assert build({"A1": (1, 7)}).can_export
+    p = build({"A1": (1, 7), "A2": (7,)})
+    assert p.ready == ("A1",) and [c.taxon_id for c in p.blocking_names] == [7]
+
+
+def test_the_check_sees_an_original_combination(monkeypatch):
+    import asyncio
+    from app.services import tw_sync
+    row = {"id": 5, "cached": "Otiorhynchus armadillo", "cached_original_combination": "Curculio armadillo",
+           "type": "Protonym", "rank": "species"}
+    rows = [row]
+
+    async def fetch(_name):
+        return rows
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_exact", fetch)
+    ask = lambda: asyncio.run(tw_sync._exact_candidates("Curculio armadillo"))      # noqa: E731
+    assert ask() == ([], True)
+    rows.append({**row, "id": 6})           # two of them: the importer cannot choose either
+    assert ask() == ([], False)

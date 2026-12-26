@@ -247,6 +247,9 @@ project's nomenclature. With it set, the row errors instead. Recommend setting i
   already exists — manufacturing the homonym duplicate the check exists to prevent. So a
   **subgenus-only** difference is a match-with-note, never "missing" (placement is unstable
   and often omitted; see `taxa.binomial_key`).
+- The **name of a type** ("Holotype of <old name>") is checked too, but may also be the original
+  combination of exactly one TaxonWorks name: the importer looks there first
+  (`parse_typestatus`, `occurrence.rb:1260`).
 - **Authorship is the homonym tiebreaker, not decoration.** TW disambiguates same-spelling
   protonyms on `scientificNameAuthorship`, including whether it is parenthesised (a subsequent
   combination) and `year_of_publication` (`occurrence.rb:126-145`). A difference is reported

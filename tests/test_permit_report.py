@@ -124,7 +124,28 @@ def test_confidential_taxa_are_not_named_anywhere(session, permit, names):  # no
 
     def text(**kw):
         return str(_sheets(session, permit, **kw)[1])
+    assert permit_report.confidential_taxa_named(session, permit.id) == 2      # a condition and a host
     hidden = text()
     assert "Curculio" not in hidden and "Otiora" not in hidden
     assert "feeds on x: (a confidential taxon, not named)" in hidden
     assert "feeds on x: Curculioa oldname" in text(include_confidential=True)
+    from app.services import loan_report, loans
+    loan = loans.save_loan(session, None, loans.LoanInput(direction=loans.OUT, person_id=persons.get_or_create_person(session, full_name="Ann Holder").id,
+                                                      date_start="2026-01-02"))
+    loans.add_specimens(session, loan.id, [co.id])
+    session.flush()
+    assert loan_report.confidential_hosts(session, loan.id) == 1
+
+    def listed(**kw):
+        wb = load_workbook(BytesIO(loan_report.build(session, loan.id, **kw)))
+        return str([list(ws.iter_rows(values_only=True)) for ws in wb])
+    assert "Curculioa" not in listed() and "not named" in listed()
+    assert "Curculioa oldname" in listed(include_confidential=True)
+
+
+def test_what_the_dialog_says():
+    say = permit_report.confidential_text
+    assert say(False, 0) == "Nothing confidential here."
+    assert say(False, 2, people=1, taxa=2) == ("2 confidential records left out. 1 confidential person and "
+                                               "2 confidential taxa not named. The file says so.")
+    assert say(True, 0, taxa=1) == "1 confidential taxon will be named."

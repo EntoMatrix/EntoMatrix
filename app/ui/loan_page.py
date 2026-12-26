@@ -255,6 +255,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
 def _export_dialog(session_factory, v: svc.LoanView) -> None:
     with session_factory() as s:
         hidden = loan_report.confidential_count(s, v.id)
+        hosts = loan_report.confidential_hosts(s, v.id)
 
     def _file(include: bool):
         with session_factory() as s:
@@ -266,10 +267,9 @@ def _export_dialog(session_factory, v: svc.LoanView) -> None:
         ui.label("Export loan list").classes("section-label")
         ui.label("An Excel file with one row per specimen.").classes("text-sm")
         conf = ui.checkbox("Include confidential specimens", value=False).props("dense")
-        conf.set_visibility(bool(hidden))
+        conf.set_visibility(bool(hidden or hosts))
         ui.label().classes("text-sm pm-soft").bind_text_from(conf, "value", lambda on: (
-            "" if not hidden else f"{hidden} confidential, with place and collector." if on else
-            f"{hidden} confidential left out. The list says so."))
+            permit_report.confidential_text(on, hidden, taxa=hosts)))
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
             ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
 

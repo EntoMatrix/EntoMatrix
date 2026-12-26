@@ -30,6 +30,12 @@ def confidential_count(session: Session, loan_id: int) -> int:
     return sum(report.is_confidential(co, taxa_hidden) for co, _ in _load(session, loan_id)[1])
 
 
+def confidential_hosts(session: Session, loan_id: int) -> int:
+    """How many confidential taxa the list would name as hosts."""
+    return len(report.confidential_hosts(session, [co for co, _ in _load(session, loan_id)[1]],
+                                         confidential_taxa(session)))
+
+
 def build(session: Session, loan_id: int, *, include_confidential: bool = False) -> bytes:
     try:
         from openpyxl import Workbook
@@ -63,9 +69,10 @@ def build(session: Session, loan_id: int, *, include_confidential: bool = False)
             report._append(sheet, [label, value])
             sheet.cell(sheet.max_row, 1).font = Font(bold=True)
     sheet.column_dimensions["A"].width, sheet.column_dimensions["B"].width = 20, 80
+    unnamed = frozenset() if include_confidential else frozenset(taxa_hidden)
     table = []
     for co, back in shown:
-        row = report._row(session, co, index)
+        row = report._row(session, co, index, unnamed)
         table.append([*(row.get(c) for c in report.COLUMNS), back])
     report._table(wb.create_sheet("Specimens"),
                   [*map(report._heading, report.COLUMNS), "returned"], table)

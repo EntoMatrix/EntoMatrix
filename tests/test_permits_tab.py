@@ -358,7 +358,7 @@ def test_wkt_and_report(world):
     expect(page.get_by_text("pasted WKT")).to_be_visible()
     page.get_by_role("button", name="Save").click()
     page.get_by_role("button", name="Export report").click()
-    expect(page.get_by_text("No confidential specimens here.")).to_be_visible()
+    expect(page.get_by_text("Nothing confidential here.")).to_be_visible()
     page.get_by_role("button", name="Export", exact=True).click()
     expect(page.get_by_text("Saved as Alps, beetles")).to_be_visible()
     assert len(list((tmp / "reports").glob("*.xlsx"))) == 1

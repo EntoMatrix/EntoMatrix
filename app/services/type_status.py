@@ -42,6 +42,13 @@ def named_taxa(determinations: Iterable, current=None) -> list:
                  if current is None or d.taxon_id != current.taxon_id}.values())
 
 
+def told_taxon_ids(determinations: Iterable) -> set[int]:
+    """Every taxon a specimen's record names as its own: the current one and those of its types."""
+    determinations = list(determinations)
+    current = next((d for d in determinations if d.is_current), None)
+    return {t.id for t in named_taxa(determinations, current)} | ({current.taxon_id} if current else set())
+
+
 def type_status_text(determinations: Iterable, current=None, *, authorship: bool = True) -> str | None:
     """"Holotype" if it is the type of the name it has now, else "Holotype of <that name>".
 

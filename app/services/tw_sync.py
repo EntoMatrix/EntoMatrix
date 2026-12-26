@@ -97,6 +97,9 @@ class NameCheck:
     otu_id: int | None           # the OTU id resolved on THIS instance (None if unresolved)
     # "absent" | "mismatch" | "confirmed" | "unchecked" (no stored id, or the lookup failed).
     stored_otu_verdict: str = "unchecked"
+    # One protonym has it as its original combination. That is all the importer needs for the name
+    # in "Holotype of <name>" (`parse_typestatus`, occurrence.rb:1260 @ 897f385).
+    is_original_combination: bool = False
 
     @property
     def blocks_export(self) -> bool:
@@ -141,8 +144,9 @@ def _error_check(
     )
 
 
-async def _exact_candidates(query_name: str) -> list[TwCandidate]:
-    """Run the exact filter and reduce to genuine `cached` equality.
+async def _exact_candidates(query_name: str) -> tuple[list[TwCandidate], bool]:
+    """Run the exact filter and reduce to genuine `cached` equality; and whether exactly one
+    protonym has the name as its original combination.
 
     TW's `name_exact` also matches `cached_original_combination` (per the documented
     filter), so a result set is filtered down to real `cached` equality here — anything
@@ -160,7 +164,10 @@ async def _exact_candidates(query_name: str) -> list[TwCandidate]:
             f"as a lookup failure rather than trusting an unfiltered dump."
         )
     target = _collapse_ws(query_name)
-    return [c for c in (_candidate_from(item) for item in raw) if _collapse_ws(c.cached) == target]
+    original = {item["id"] for item in raw if item.get("type") in (None, "Protonym")
+                and _collapse_ws(item.get("cached_original_combination")) == target}
+    return ([c for c in (_candidate_from(item) for item in raw) if _collapse_ws(c.cached) == target],
+            len(original) == 1)
 
 
 # ── Classification (§3) ─────────────────────────────────────────────────────────
@@ -173,7 +180,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
 
     async with sem:
         try:
-            hits = await _exact_candidates(local_name)
+            hits, original = await _exact_candidates(local_name)
         except tw.TaxonWorksUnreachable as exc:
             return _error_check(
                 taxon, local_name=local_name, local_authorship=local_authorship,
@@ -193,7 +200,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
             key = taxa.binomial_key(local_name)
             if key != local_name:
                 try:
-                    fallback_hits = await _exact_candidates(key)
+                    fallback_hits, _ = await _exact_candidates(key)
                 except tw.TaxonWorksUnreachable as exc:
                     return _error_check(
                         taxon, local_name=local_name, local_authorship=local_authorship,
@@ -304,6 +311,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
         stored_otu_id=stored_otu_id,
         otu_id=otu_id,
         stored_otu_verdict=stored_otu_verdict,
+        is_original_combination=original,
     )
 
 

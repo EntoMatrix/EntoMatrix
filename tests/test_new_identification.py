@@ -5,7 +5,7 @@ import app.services.explore as explore
 import app.services.print_queue as pq
 from app.models import CollectionObject, PrintQueue, Taxon, TaxonDetermination
 import app.config as config
-from app.services import dwc_export, permit_report, taxa, tw_sync
+from app.services import batch_ops, dwc_export, permit_report, taxa, tw_sync
 from app.services.new_identification import identify
 from app.services.type_status import type_status_text
 from tests.test_taxonomy_tab import _fill
@@ -71,7 +71,7 @@ def test_a_type_stays_a_type_of_its_old_name_everywhere(world):
     assert (row.type_status, other.type_status) == (full, None)
     assert full.encode() in explore.to_csv([row])
     index = {t: s.get(type(co.determinations[0].taxon), t) for t in ids.values()}
-    assert permit_report._row(s, co, index)["typeStatus"] == full
+    assert permit_report._row(s, co, index, frozenset())["typeStatus"] == full
     out = dwc_export.occurrence_row(s, co)
     assert out["typeStatus"] == "Holotype of Curculio armadillo"            # without the author, see there
     assert out["scientificName"].startswith("Otiorhynchus armadillo")
@@ -112,6 +112,8 @@ def test_the_old_name_of_a_type_is_protected_and_checked(world):
     rows = explore.specimen_rows_by_id(s, cos)
     assert [rows[i].confidential_taxon for i in cos] == ["Curculio armadillo", ""]
     hidden = taxa.confidential_taxa(s)
+    assert taxa.specimens_under(s, old) == 1 and taxa.specimens_under(s, new) == 2
+    assert [batch_ops._to_match(co, {}, hidden).confidential for co in (a, b)] == ["taxon", ""]
     assert [permit_report.is_confidential(co, hidden) for co in (a, b)] == [True, False]
     result = dwc_export.export_occurrences(s, [a, b])
     assert "Curculio" not in result.tsv and [cn for cn, _ in result.withheld] == ["OWN-1"]

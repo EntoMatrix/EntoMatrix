@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Permit, Taxon
 from app.services import biological, permits, taxa
-from app.services.type_status import named_taxa, type_status_text
+from app.services.type_status import told_taxon_ids, type_status_text
 
 INSTALL_HINT = ("The Excel report needs the package openpyxl. Install it in the program's "
                 "environment: pip install \"openpyxl==3.*\"")
@@ -74,9 +74,7 @@ def is_confidential(co: CollectionObject, hidden_taxa: dict[int, str]) -> bool:
     """The specimen, its event, one of its collectors or its taxon is confidential.
     ``hidden_taxa``: `taxa.confidential_taxa`."""
     ev = co.collecting_event
-    det = next((d for d in co.determinations if d.is_current), None)
-    named = {det.taxon_id, *(t.id for t in named_taxa(co.determinations, det))} if det else set()
-    return bool(co.confidential or named & hidden_taxa.keys() or (ev is not None and (
+    return bool(co.confidential or told_taxon_ids(co.determinations) & hidden_taxa.keys() or (ev is not None and (
         ev.confidential or any(p.confidential for p in ev.collectors))))
 
 
@@ -103,8 +101,7 @@ def _associated(session: Session, co: CollectionObject, unnamed) -> str | None:
     return " | ".join(texts) or None
 
 
-def _row(session: Session, co: CollectionObject, index: dict[int, Taxon],
-         unnamed=frozenset()) -> dict:
+def _row(session: Session, co: CollectionObject, index: dict[int, Taxon], unnamed) -> dict:
     """``unnamed``: taxa whose name must not be told."""
     name = lambda obj: obj.name if obj is not None else None        # noqa: E731
     row: dict = {
@@ -159,6 +156,39 @@ def confidential_count(session: Session, permit_id: int) -> int:
 def confidential_people(session: Session, permit_id: int) -> int:
     permit = session.get(Permit, permit_id)
     return sum(bool(p.person.confidential) for p in permit.people) if permit else 0
+
+
+def confidential_hosts(session: Session, cos, hidden_taxa: dict[int, str]) -> set[int]:
+    """The confidential taxa told only as a host, of specimens that are not confidential."""
+    hosts = {t.id for co in cos if not is_confidential(co, hidden_taxa)
+             for a in co.subject_associations if (t := biological.host_taxon(session, a)[0])}
+    return hosts & hidden_taxa.keys()
+
+
+def confidential_taxa_named(session: Session, permit_id: int) -> int:
+    """How many confidential taxa the report would name beside its confidential specimens."""
+    hidden = taxa.confidential_taxa(session)
+    if not hidden:
+        return 0
+    view, cos = _load(session, permit_id)
+    c = view.conditions
+    shown = [cos[e.facts.co_id] for e in view.entries if e.group != permits.EXCLUDED]
+    return len({*c.taxa, *c.excepted} & hidden.keys() | confidential_hosts(session, shown, hidden))
+
+
+def confidential_text(included: bool, records: int, *, people: int = 0, taxa: int = 0) -> str:
+    """What the export dialogs say about the confidential part of the file."""
+    names = " and ".join(f"{n} confidential {one if n == 1 else many}" for n, one, many in
+                         ((people, "person", "people"), (taxa, "taxon", "taxa")) if n)
+    out = []
+    if records:
+        n = f"{records} confidential record{'s' * (records != 1)}"
+        out.append(f"{n} will be in the file, with place and collector." if included else f"{n} left out.")
+    if names:
+        out.append(f"{names} {'will be' if included else 'not'} named.")
+    if not out:
+        return "Nothing confidential here."
+    return " ".join(out if included else [*out, "The file says so."])
 
 
 def _load(session: Session, permit_id: int, unnamed=frozenset()):
@@ -255,7 +285,7 @@ def _totals(counted, index) -> list[list]:
 
 
 def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_hidden, *,
-              shows_unclear, unnamed=frozenset()) -> None:
+              shows_unclear, unnamed) -> None:
     def names(ids):
         return ", ".join(UNNAMED if i in unnamed else index[i].scientific_name for i in ids) or None
 
