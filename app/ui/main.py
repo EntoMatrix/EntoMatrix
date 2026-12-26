@@ -699,6 +699,7 @@ def index(raining: bool = False):
       .app-header-row   { padding:.35rem 1.5rem;
                           background:rgb(82,82,91); color:var(--tp-primary-content); }
       .dark .app-header-row { background:var(--tp-primary); }
+      body .app-header-row { --q-primary:#5898d4; }         /* on the dark bar: the light blue */
       .app-mode-row     { padding:.45rem 1.5rem;
                           background:var(--tp-base-foreground);
                           border-bottom:1px solid var(--tp-base-border); }
@@ -753,16 +754,16 @@ def index(raining: bool = False):
       .q-table tbody tr:hover td { background:var(--tp-base-background) !important; }
       .q-table__bottom           { color:var(--tp-base-soft); }
       .q-expansion-item__toggle-icon { color:var(--tp-secondary) !important; }
+      /* Quasar's own black and white */
+      .q-field__native, .q-field__input { color:var(--tp-base-content) !important; }
+      .q-item, .q-checkbox__label, .q-table__card, .q-tree__node-header-content { color:var(--tp-base-content); }
+      .q-menu, .q-table__card, .q-date, .q-uploader { background:var(--tp-base-foreground) !important; }
+      .q-tab-panels             { background:var(--tp-base-foreground); }
       /* dark: Quasar input / select */
       .dark .q-field__control   { background:var(--tp-base-foreground) !important; }
       .dark .q-field__label     { color:var(--tp-base-soft) !important; }
       .dark input[type=number]  { color-scheme:dark; }     /* the up / down arrows */
-      .dark .q-field__native,
-      .dark .q-field__input     { color:var(--tp-base-content) !important; }
       .dark .q-separator        { background:var(--tp-base-border); }
-      .dark .q-item             { color:var(--tp-base-content); }
-      .dark .q-menu             { background:var(--tp-base-foreground) !important; }
-      .dark .q-checkbox__label  { color:var(--tp-base-content); }
       /* dark: tab panel background */
       .dark .q-tab-panels        { background:var(--tp-base-background) !important; }
       .dark .q-tab-panel         { background:var(--tp-base-background) !important; }

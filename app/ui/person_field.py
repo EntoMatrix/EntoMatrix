@@ -153,7 +153,7 @@ _CSS = """<style>
 /* ── person field ── */
 .pf-dropdown {
     position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 9999;
-    background: rgb(255,255,255); border: 1px solid rgb(203,213,225);
+    background: var(--tp-base-foreground); border: 1px solid var(--tp-base-border);
     border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.10);
     max-height: 240px; overflow-y: auto;
 }
@@ -167,7 +167,7 @@ _CSS = """<style>
 }
 .dark .pf-item { border-color: rgb(48,48,48); }
 .pf-item:last-child { border-bottom: none; }
-.pf-item:hover { background: rgb(245,247,251); }
+.pf-item:hover { background: var(--tp-base-background); }
 .dark .pf-item:hover { background: rgb(48,48,48); }
 .pf-item.dropdown-item--active { background: rgb(219,234,254) !important; }
 .dark .pf-item.dropdown-item--active { background: rgb(30,41,59) !important; }

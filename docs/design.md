@@ -277,11 +277,16 @@ SpeciesFileGroup/taxonpages). Grey text uses one of two tokens, by purpose:
 
 | Token | Light | For |
 |---|---|---|
-| `--tp-base-soft` | `107,114,128` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
-| `--tp-base-faint` | `156,163,175` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, rank labels, separators, ✕, scrollbar |
+| `--tp-base-soft` | `98,105,119` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
+| `--tp-base-faint` | `148,155,167` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, rank labels, separators, ✕, scrollbar |
 
 A note that tells the user what to do or what will happen is `soft`, even beside an empty
 list. In dark mode both are the same grey. Never hard-code a grey for text.
+
+**Light mode has no black and no white.** Text is `--tp-base-content` (dark grey, about 10:1), cards
+and fields are `--tp-base-foreground` (nearly white), page and sections `--tp-base-background`.
+Quasar's own black and white (fields, tables, menus, tab areas) are overridden in `main.py`. White
+stays only as text on a filled colour, on maps, and on the label sheet, which shows paper.
 
 ### Auto-fill tiers
 
