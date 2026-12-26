@@ -12,7 +12,7 @@ from app.config import loan_lists_dir
 from app.models import Loan
 from app.services import explore, file_manager, loan_report, permit_report
 from app.services import loans as svc
-from app.ui import dialog_keys
+from app.ui import dialog_keys, icons
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
@@ -139,7 +139,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
             boxed_button("Undo return", "undo", lambda: _write(lambda s: svc.reopen(s, v.id)))
         elif incoming:
             boxed_button("All returned", "check", _all_returned)
-            ui.button("Digitize this loan", icon="biotech", on_click=lambda: on_digitize(v.id)) \
+            ui.button("Digitize this loan", icon=icons.DIGITIZE, on_click=lambda: on_digitize(v.id)) \
                 .props("no-caps").classes(main)
         else:
             ui.button("All returned", icon="check", on_click=_all_returned) \

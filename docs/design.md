@@ -194,6 +194,12 @@ or widget that needs it.
 
 ## 3. UI conventions
 
+**Drawn icons** — `app/ui/icons.py` holds the app's own icons, for places where no Material icon
+says what is meant; a name from there goes wherever a Material icon name does and takes the text
+colour. `icons.DIGITIZE` (a weevil with a plus) means entering specimens: the Specimen Digitization
+tab, its Standard mode, "Digitize this loan". `biotech` (the microscope) stays for identification
+and for sequence files.
+
 ### Automatic change indicator
 
 Any time the application changes a value without the user explicitly typing the result —

@@ -14,7 +14,7 @@ import os
 import sys
 
 from app.ui import dwc_help, error_notice, form_section, ready_button, specimen_map, step_keys
-from app.ui import dialog_keys
+from app.ui import dialog_keys, icons
 from nicegui import ui, app, run
 from fastapi.responses import HTMLResponse
 
@@ -1009,7 +1009,7 @@ def index(raining: bool = False):
                 )
                 with main_tabs:
                     ui.tab("overview", label="Overview",              icon="health_and_safety")
-                    ui.tab("digitize", label="Specimen Digitization", icon="biotech")
+                    ui.tab("digitize", label="Specimen Digitization", icon=icons.DIGITIZE)
                     ui.tab("records",  label="Records",               icon="edit_note")
                     ui.tab("explore",  label="Explore",               icon="travel_explore")
                     ui.tab("import",   label="Import",                icon="upload_file")
@@ -1028,7 +1028,7 @@ def index(raining: bool = False):
         # Row 3: Digitize mode — segmented control, only visible on Digitize tab.
         # Custom (not ui.toggle) so each segment gets its own accent colour + icon.
         _mode_defs = [
-            ("standard", "Standard",                  "biotech",   "var(--mode-standard)"),
+            ("standard", "Standard",                  icons.DIGITIZE, "var(--mode-standard)"),
             ("mounting", "Mounting Session",          "grid_view", "var(--mode-mounting)"),
             ("visiting", "Digitize other Collection", "museum",    "var(--mode-visiting)"),
         ]
