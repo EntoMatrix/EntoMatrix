@@ -1389,6 +1389,8 @@ def index(raining: bool = False):
             _overview_handle["on_shown"]()
         elif e.value == "taxonomy":
             _taxonomy_handle["on_shown"]()
+        elif e.value == "batch":
+            _batch_handle["on_shown"]()
         elif e.value == "permits":
             _permits_handle["on_shown"]()
         elif e.value == "digitize":

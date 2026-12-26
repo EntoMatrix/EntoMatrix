@@ -38,7 +38,7 @@ def _n(n: int) -> str:
 
 def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                     open_explore: Callable[[], None]) -> dict:
-    """Returns ``set_specimens(co_ids)``: replaces the set."""
+    """Returns ``set_specimens(co_ids)``, which replaces the set, and ``on_shown``."""
     refreshers = refreshers or {}
     # "ids": the set as it was sent; "matched": those of it in the working collection.
     st: dict = {"ids": [], "repo_id": None, "repo_name": "", "matched": [], "others": []}
@@ -61,6 +61,13 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             if r.id in found and r.id != st["repo_id"]]
             st["matched"] = batch.fetch_by_ids(
                 s, repository_id=st["repo_id"], co_ids=st["ids"]) if repo else []
+            # What there is to add them to.
+            st["any_permit"] = bool(permits_svc.list_permits(s))
+            found_loans = [
+                v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
+                and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
+            names = loans_svc.option_names(found_loans)
+            st["loans"] = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found_loans}
 
     def set_specimens(co_ids: list[int]) -> None:
         st["ids"] = list(dict.fromkeys(co_ids))
@@ -73,7 +80,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                  "move them to another collection, or add them to a permit, project or loan.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full items-center gap-3 mt-1"):
-            ui.label(f"The set of specimens is built in Explore: search there, then press “{SEND}”.") \
+            ui.label(f"The set of specimens is built in Explore: search there, also for a list of catalog "
+                     f"numbers, then press “{SEND}”.") \
                 .classes("text-sm")
             ui.button("Open Explore", icon="travel_explore", on_click=lambda: open_explore()) \
                 .props("flat dense no-caps")
@@ -150,13 +158,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 # ── Apply ──
                 ui.separator().classes("my-3")
                 ui.label("Apply to these specimens").classes("text-sm font-semibold")
-                with session_factory() as s:
-                    any_permit = bool(permits_svc.list_permits(s))
-                    found = [
-                        v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
-                        and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
-                    names = loans_svc.option_names(found)
-                    open_loans = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found}
+                any_permit, open_loans = st["any_permit"], st["loans"]
                 op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
                                 "conf": "Confidential",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
@@ -334,12 +336,24 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 return
             ui.notify(f"Moved {n} specimen(s) to the target collection.", type="positive")
             _after_apply()
-            set_specimens([])           # they have left the working collection
+            # They have left the working collection; what was left out is still to do.
+            st["ids"] = [i for i in st["ids"] if i not in co_ids]
+            _refetch()
 
         def _refetch() -> None:
             """Re-read the set so the table reflects the applied change."""
             _load(st["repo_id"])
             _render_results()
 
+        def on_shown() -> None:
+            """Specimens, loans and permits may have been changed on other pages. Drawn anew
+            only then, or a choice made here would be lost."""
+            if not st["ids"]:
+                return
+            before = {k: v for k, v in st.items() if k != "ids"}
+            _load(st["repo_id"])
+            if before != {k: v for k, v in st.items() if k != "ids"}:
+                _render_results()
+
         _render_results()
-    return {"set_specimens": set_specimens}
+    return {"set_specimens": set_specimens, "on_shown": on_shown}

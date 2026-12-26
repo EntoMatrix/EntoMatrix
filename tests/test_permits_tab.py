@@ -104,6 +104,7 @@ def batch():
     handle = build_batch_tab(factory, {'broken': lambda: 1 / 0,
                                        'twsync': lambda: told.set_text('export plan dropped')},
                              open_explore=lambda: told.set_text('Explore'))
+    ui.button('shown', on_click=lambda: handle['on_shown']())
     ui.button('send 1 2', on_click=lambda: handle['set_specimens']([1, 2]))
     ui.button('send all', on_click=lambda: handle['set_specimens']([1, 2, 3, 99]))
 
@@ -430,9 +431,29 @@ def test_batch_tools_works_on_one_collection_of_the_set(world):
     with Session(engine) as s:
         assert s.get(CollectionObject, 3).repository_id != s.get(CollectionObject, 1).repository_id
     dialog.get_by_role("button", name="Reassign").click()
-    expect(page.get_by_text("No specimens in the set yet.")).to_be_visible()
+    expect(page.get_by_text("Moved 1 specimen(s)")).to_be_visible()
+    expect(page.get_by_text("2 specimens in TST — Test: left out.")).to_be_visible()  # still to do
     with Session(engine) as s:
         assert s.get(CollectionObject, 3).repository_id == s.get(CollectionObject, 1).repository_id
+
+
+def test_batch_tools_follow_changes_on_other_pages(world):
+    page, engine, _ = world
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send 1 2").click()
+    expect(page.locator("tbody tr")).to_have_count(2)
+    page.get_by_text("Reassign collection").click()
+    page.get_by_role("button", name="shown").click()                 # nothing new: the choice stays
+    page.wait_for_timeout(400)
+    expect(page.get_by_label("Move to collection")).to_be_visible()
+    with Session(engine) as s, s.begin():
+        museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
+        s.add(museum)
+        s.flush()
+        s.get(CollectionObject, 2).repository_id = museum.id
+    page.get_by_role("button", name="shown").click()
+    expect(page.locator("tbody tr")).to_have_count(1)
+    expect(page.get_by_text("1 specimen in Museum: left out.")).to_be_visible()
 
 
 def test_batch_tools_confidential_events(world):
