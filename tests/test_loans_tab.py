@@ -136,9 +136,7 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     expect(page.get_by_text("Lent to Bea Borrower")).to_contain_text("still out · due back 2999-01-01")
 
     page.goto(page.url.replace("records", "batch"))
-    page.get_by_text("Paste catalog numbers", exact=True).click()
-    page.get_by_label("Catalog numbers").fill("TST-4 TST-5")
-    page.get_by_role("button", name="Match").click()
+    page.get_by_role("button", name="send 4 5").click()      # as Explore does
     page.get_by_text("Add to loan").click()
     page.get_by_label("Open loan").click()
     page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()

@@ -105,6 +105,7 @@ def batch():
                                        'twsync': lambda: told.set_text('export plan dropped')},
                              open_explore=lambda: told.set_text('Explore'))
     ui.button('shown', on_click=lambda: handle['on_shown']())
+    ui.button('send 4 5', on_click=lambda: handle['set_specimens']([4, 5]))
     ui.button('send 1 2', on_click=lambda: handle['set_specimens']([1, 2]))
     ui.button('send all', on_click=lambda: handle['set_specimens']([1, 2, 3, 99]))
 

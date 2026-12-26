@@ -608,6 +608,8 @@ def test_a_number_typed_before_the_server_answers_is_kept(open_page, server, how
     page.get_by_label("Collection *").click()
     page.keyboard.type("Example")
     row = page.locator(".pf-item:visible")
+    # The list for the whole word: the one for "Exampl" has two rows as well.
+    expect(page.locator(".pf-dropdown:visible")).to_have_attribute("data-term", "Example")
     expect(row).to_have_count(2)
     _slow_answers(page, ms)
     if how == "enter":
