@@ -16,9 +16,11 @@ class Figures:
     specimens: int                  # records, as Explore counts them, not individuals
     species: int                    # a subspecies counts for its species, a synonym for its valid name
     not_to_species: list[int]       # specimen ids: no identification, a higher rank, or a qualifier (cf., sp. …)
-    no_coordinates: list[int]       # specimen ids: no event, or one without latitude and longitude
+    no_coordinates: list[int]       # specimen ids: their event has no latitude and longitude
+    no_event: list[int]             # specimen ids
     events: int
     events_with_coordinates: int
+    events_to_place: int            # those of no_coordinates; an event without specimens is not among them
 
 
 def percent(part: int, whole: int) -> str:
@@ -54,6 +56,8 @@ def collection_figures(session: Session) -> Figures:
         specimens=len(specimens),
         species=len({species_of(t) for t in named.values()}),
         not_to_species=[co for co, _ in specimens if co not in named],
-        no_coordinates=[co for co, ev in specimens if ev not in located],
+        no_coordinates=[co for co, ev in specimens if ev is not None and ev not in located],
+        no_event=[co for co, ev in specimens if ev is None],
         events=session.query(CollectingEvent.id).count(),
-        events_with_coordinates=len(located))
+        events_with_coordinates=len(located),
+        events_to_place=len({ev for _, ev in specimens if ev is not None and ev not in located}))

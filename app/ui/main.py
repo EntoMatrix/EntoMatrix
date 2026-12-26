@@ -1106,8 +1106,8 @@ def index(raining: bool = False):
         # Its callbacks run on a click, long after the tabs below are built.
         with ui.tab_panel("overview"):
             with ui.column().classes("w-full max-w-5xl mx-auto px-4 pt-2 pb-16 gap-4"):
-                def _open_groups_in_explore(groups):
-                    _explore_handle["open_groups"](groups)
+                def _open_groups_in_explore(groups, view="specimens"):
+                    _explore_handle["open_groups"](groups, view)
                     main_tabs.set_value("explore")
 
                 _overview_handle = build_overview_tab(

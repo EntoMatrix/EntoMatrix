@@ -123,8 +123,12 @@ def _step(icon: str, text: str) -> None:
 
 # ── the tab ───────────────────────────────────────────────────────────────────
 
+def _n(n: int, one: str) -> str:
+    return f"{n} {one}{'s' * (n != 1)}"
+
+
 def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: Callable[[int], None],
-                       on_open_explore: Callable[[list], None],
+                       on_open_explore: Callable[[list, str], None],
                        is_visible: Callable[[], bool] = lambda: True) -> dict:
     """Returns ``{"on_shown", "remind"}``."""
     ui.add_head_html(CSS)
@@ -168,7 +172,9 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
         return data
 
     def figure(number: str, title: str, *, below: str = "", bar: tuple[int, int] | None = None,
-               show: list[int] = (), label: str = "") -> None:
+               show: list[tuple] = (), rest: str = "") -> None:
+        """``show``: (text, specimen ids, name of the filter, view of Explore), one link each when there
+        are any. ``rest``: what is missing too, but cannot be listed."""
         with ui.element("div").classes("ov-fig"):
             ui.html(number).classes("hc-n")
             ui.html(title).classes("hc-t")
@@ -176,26 +182,37 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 ui.html(f'<div class="ov-bar"><i style="width:{100 * bar[0] / bar[1]:.1f}%"></i></div>')
                 with ui.row().classes("items-baseline gap-x-2 gap-y-0"):
                     ui.label(below).classes("hc-d")
-                    if show:
-                        with ui.element("button").classes("ov-show").props("type=button") \
-                                .on("click", lambda: open_in_explore(show, label)):
-                            ui.label(f"show {len(show)}")
+                    for text, co_ids, label, view in show:
+                        if co_ids:
+                            with ui.element("button").classes("ov-show").props("type=button") \
+                                    .on("click", lambda _e, c=co_ids, n=label, v=view: open_in_explore(c, n, v)):
+                                ui.label(text)
+                    if rest:
+                        ui.label(rest).classes("hc-d")
 
     def render_figures(f: Figures) -> None:
         specimens, events = mark("MaterialEntity", "specimens"), mark("Event", "collecting events")
-        named, placed = f.specimens - len(f.not_to_species), f.specimens - len(f.no_coordinates)
+        named, placed = f.specimens - len(f.not_to_species), \
+            f.specimens - len(f.no_coordinates) - len(f.no_event)
+        empty = f.events - f.events_with_coordinates - f.events_to_place
         figures.clear()
         with figures:
             figure(str(f.specimens), mark("MaterialEntity", "Specimens"))
             figure(str(f.species), "Species")
             figure(percent(named, f.specimens), "Identified to species", bar=(named, f.specimens),
-                   below=f"{named} of {f.specimens} specimens", show=f.not_to_species, label="Not identified to species")
+                   below=f"{named} of {f.specimens} specimens", show=[
+                       (f"show {len(f.not_to_species)}", f.not_to_species, "Not identified to species", "specimens")])
             figure(f"{percent(placed, f.specimens)} <small>{specimens}</small>"
                    f"{percent(f.events_with_coordinates, f.events)} <small>{events}</small>",
                    "With coordinates", bar=(placed, f.specimens),
                    below=f"{placed} of {f.specimens} specimens, "
                          f"{f.events_with_coordinates} of {f.events} collecting events",
-                   show=f.no_coordinates, label="Without coordinates")
+                   show=[
+                       # The coordinates are entered once per event, so the events are what is to do.
+                       (f"show {_n(f.events_to_place, 'event')}", f.no_coordinates, "Without coordinates", "events"),
+                       (f"show {_n(len(f.no_event), 'specimen')} without an event", f.no_event,
+                        "Without a collecting event", "specimens")],
+                   rest=f"{_n(empty, 'event')} without specimens" if empty else "")
 
     def render() -> None:
         state["stale"] = False
@@ -313,9 +330,9 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
         boxed_button(f"Show {n} specimen{'s' * (n != 1)}", "travel_explore",
                      lambda: open_in_explore(co_ids, label))
 
-    def open_in_explore(co_ids: list[int], label: str) -> None:
+    def open_in_explore(co_ids: list[int], label: str, view: str = "specimens") -> None:
         on_open_explore([{"op": "and", "facets": [
-            {"kind": "co_ids", "key": tuple(co_ids), "tag": "Overview", "label": label}]}])
+            {"kind": "co_ids", "key": tuple(co_ids), "tag": "Overview", "label": label}]}], view)
 
     def list_issues() -> None:
         issues = state["data"]["issues"]

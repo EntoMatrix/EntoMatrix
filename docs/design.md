@@ -1533,7 +1533,9 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 
 - **Collection:** four figures over all collections, no colour of judgement; what is counted is in
   `app/services/collection_figures.py`. A share has a thin bar, "n of m", and "show n", which opens the specimens
-  that are missing in Explore. "Specimens" and "collecting events" carry their Darwin Core class for the "?" (`mark`).
+  that are missing in Explore. For coordinates it is "show n events", in the Events view: they are entered once per
+  event. Specimens without an event have their own link, and events without specimens (Explore cannot list them) are
+  only counted. "Specimens" and "collecting events" carry their Darwin Core class for the "?" (`mark`).
 - **A tile per check:** a number in the warning colour, or a green "OK"; under it the check and what the
   number counts. Not asked yet is a grey "–", never "OK". A click shows its list below, one at a time;
   the first tile with something open is shown at the start.

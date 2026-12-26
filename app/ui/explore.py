@@ -1032,16 +1032,16 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _render_groups()
         _refresh()
 
-    def _open_groups(groups):
+    def _open_groups(groups, view="specimens"):
         """Replace the current search with an ad-hoc filter built elsewhere in the app
         (e.g. the TaxonWorks sync tab's "examine these in Explore", #149 follow-up) and
-        switch to the flat specimen list — the most useful view for a just-handed-in
-        set someone wants to look through, unlike `_apply_favorite`'s default of
+        switch to the view the link asks for — by default the flat specimen list, the most
+        useful one for a just-handed-in set someone wants to look through, unlike `_apply_favorite`'s default of
         whatever view the favorite was saved under. Sets the view directly (not via
         `_set_view`, which would refresh once against the about-to-be-replaced old
         groups) and lets `_load_search`'s own refresh do the one real query.
         """
-        _open_view("specimens")
+        _open_view(view)
         state["id_scope"] = {"current"}      # what the sender counted by
         _load_search(groups)
 

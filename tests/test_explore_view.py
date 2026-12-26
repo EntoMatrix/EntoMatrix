@@ -38,6 +38,7 @@ def page():
         ui.tab('explore')
     with ui.tab_panels(tabs, value='first').classes('w-full'):
         with ui.tab_panel('first'):
+            ui.button('events link', on_click=lambda: (handle['open_groups']([], 'events'), tabs.set_value('explore')))
             ui.button('link', on_click=lambda: (handle['open_groups']([]), tabs.set_value('explore')))
         with ui.tab_panel('explore'):
             handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
@@ -113,7 +114,7 @@ def explore(world):
         page.goto(url)
         page.wait_for_function("window.did_handshake")
         (page.get_by_role("tab", name="explore") if by == "tab"
-         else page.get_by_role("button", name="link")).click()
+         else page.get_by_role("button", name=by, exact=True)).click()
         page.get_by_role("button", name="Dashboard").wait_for()
         return page
 
@@ -164,6 +165,13 @@ def test_each_view_is_drawn_when_explore_starts_with_it(explore, kept, name, dra
 def test_a_link_to_the_specimen_list_is_not_remembered(explore, world):
     page = explore("map", by="link")
     assert _open_view(page) == "Specimens"
+    assert json.loads(world[2].read_text())["explore_view"] == "map"
+
+
+def test_a_link_can_open_another_view(explore, world):
+    page = explore("map", by="events link")
+    assert _open_view(page) == "Events"
+    page.get_by_text("Karwendel").first.wait_for()
     assert json.loads(world[2].read_text())["explore_view"] == "map"
 
 
