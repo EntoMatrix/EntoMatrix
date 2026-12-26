@@ -18,6 +18,7 @@ HEAD_HTML = """<script>
     var q = comp && comp.$refs && comp.$refs.qRef;
     return q && q.setOptionIndex ? {qs: qs, comp: comp, q: q, exact: qs.classList.contains('exact-first')} : null;
   }
+  function isOpen(l){ return !!l.qs.querySelector('[aria-expanded=true]'); }
   // The first row, or with `exact-first` (taxon names, sorted by rank) the very name typed:
   // "Curculio" must not give Curculionidae.
   function textOf(l){ return ((l.qs.querySelector('input') || {}).value || '').trim().toLowerCase(); }
@@ -31,7 +32,10 @@ HEAD_HTML = """<script>
     var options = l.comp.filteredOptions, now = l.q.getOptionIndex();
     if (!options.length || chose || (now >= 0 && !(l.exact && textOf(l)))) return;
     var row = best(l, options);
-    if (now !== row) { l.q.setOptionIndex(row); if (row) l.q.scrollTo(row); }
+    if (row) {                          // the very name goes to the top, however long the list
+      l.comp.filteredOptions = [options[row]].concat(options.filter(function(o, i){ return i !== row; }));
+      l.comp.$nextTick(function(){ if (!chose && isOpen(l)) l.q.setOptionIndex(0); });
+    } else if (now !== 0) l.q.setOptionIndex(0);
   }
   // Highlight the row Enter will take. The list may be drawn, or drawn again, later than the
   // first look, which takes the highlight away: looked at for a second.
@@ -40,13 +44,14 @@ HEAD_HTML = """<script>
     chose = false; clearTimeout(wheeled);
     var mine = ++typed;
     [60, 150, 300, 600, 1000].forEach(function(ms){ setTimeout(function(){
-      if (mine === typed && l.qs.contains(document.activeElement) && l.qs.querySelector('[aria-expanded=true]')) mark(l);
+      if (mine === typed && l.qs.contains(document.activeElement) && isOpen(l)) mark(l);
     }, ms); });
   }, true);
   document.addEventListener('keydown', function(e){
+    clearTimeout(wheeled);
     var l = list(document.activeElement);
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key) ||
-        (l && !textOf(l) && ['Home', 'End'].includes(e.key))) { chose = true; clearTimeout(wheeled); }
+        (l && !textOf(l) && ['Home', 'End'].includes(e.key))) chose = true;
     // Quasar's Tab takes the highlighted row. Ours is no choice: Tab only completes when one row is
     // left (main.py).
     if (l && e.key === 'Tab' && !chose) l.q.setOptionIndex(-1);
@@ -58,13 +63,16 @@ HEAD_HTML = """<script>
     clearTimeout(wheeled);
     var look = function(again){
       var l = list(document.activeElement), row = document.elementFromPoint(e.clientX, e.clientY);
-      row = l && row && row.closest('.q-menu .q-item');
-      var at = row && /_(\\d+)$/.exec(row.id);
-      if (at) { chose = true; l.q.setOptionIndex(+at[1]); }
+      if (!l || !isOpen(l)) return;                   // chosen or closed meanwhile
+      row = row && row.closest('.q-menu .q-item');
+      var mine = l.qs.getAttribute('for') + '_';      // a row of this list, not of one fading out
+      var at = row && row.id.startsWith(mine) ? parseInt(row.id.slice(mine.length), 10) : -1;
+      if (at >= 0) { chose = true; l.q.setOptionIndex(at); }
       if (again) wheeled = setTimeout(look, 60, again - 1);      // it may glide on
     };
     wheeled = setTimeout(look, 30, 8);
   }, {capture: true, passive: true});
+  document.addEventListener('mousedown', function(){ clearTimeout(wheeled); }, true);
   document.addEventListener('mousemove', function(e){       // not when only the list moves under the mouse
     if (!e.target.closest || !e.target.closest('.q-menu .q-item')) return;
     if (e.movementX || e.movementY) { chose = true; clearTimeout(wheeled); }
@@ -75,7 +83,7 @@ HEAD_HTML = """<script>
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Enter') return;
     var l = list(document.activeElement);
-    if (!l || !l.qs.querySelector('[aria-expanded=true]')) return;
+    if (!l || !isOpen(l)) return;
     var now = l.q.getOptionIndex(), options = l.comp.filteredOptions;
     if (now < 0 || (l.exact && !chose && textOf(l))) {      // by the text as it is now
       options = l.comp.findFilteredOptions();
@@ -84,6 +92,7 @@ HEAD_HTML = """<script>
     if (!options[now]) return;
     e.preventDefault(); e.stopPropagation();
     var mine = ++typed;
+    chose = false;
     l.q.toggleOption(options[now]);
     setTimeout(function(){
       if (mine !== typed) return;         // typing again already
