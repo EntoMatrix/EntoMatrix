@@ -2,10 +2,17 @@
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+import app.config as config
 import app.services.taxa as taxa
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.services import batch_ops, dwc_export, explore, permit_report
 from tests.test_taxonomy_tab import NOW, _fill
+
+
+@pytest.fixture(autouse=True)
+def default_settings(monkeypatch):
+    """Not the settings of whoever runs the tests: consent is not what is tested here."""
+    monkeypatch.setattr(config, "_instance", config.AppConfig())
 
 
 @pytest.fixture
