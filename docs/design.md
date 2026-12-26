@@ -1161,6 +1161,10 @@ highlighted, so click + Enter takes the last used entry.
 records pointing at the entry, queried when the field opens. For persons it counts per field.
 Closed standard lists (sex, qualifier, typeStatus) keep their fixed order.
 
+**Taxon names** go by rank instead, highest first, in every list that offers them
+(`taxa.rank_key`). Only the very name typed goes before: Enter takes the first row, and typing
+"Curculio" must not give Curculionidae.
+
 ### Label of a filled field
 
 The selected display carries the field's name in small type (`.pf-selected-label`), as a

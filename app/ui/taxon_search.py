@@ -392,6 +392,11 @@ def _build_change_html(rec: TaxonChangeRecord) -> str:
     )
 
 
+def _highest_rank_first(rows, term: str, refused) -> list:
+    """A name source's matches; what cannot be taken over stays last."""
+    return sorted(rows, key=lambda r: (bool(refused(r)), *svc_taxa.rank_key(r.name, r.rank, term)))
+
+
 async def _show_import_preview_dialog(
     changes: list[TaxonChangeRecord],
     source_name: str,
@@ -690,9 +695,13 @@ def build_taxon_search(
             if not results:
                 return
 
+        def _rank_key(r: dict):
+            found = detail_cache.get(r["id"], {})
+            return svc_taxa.rank_key(found.get("cached"), found.get("rank"), term)
+
         with tw_sec:
             ui.label("TaxonWorks").classes("tw-section-label")
-            for r in results:
+            for r in sorted(results, key=_rank_key):
                 vid = r.get("valid_taxon_name_id")
                 valid_name = (
                     detail_cache.get(vid, {}).get("cached", "")
@@ -808,7 +817,7 @@ def build_taxon_search(
             return
 
         try:
-            results = wcvp_svc.search(db, term, limit=8)
+            results = _highest_rank_first(wcvp_svc.search(db, term, limit=8), term, lambda r: r.is_refused)
             if not results:
                 return
             rendered = [
@@ -882,7 +891,7 @@ def build_taxon_search(
 
     async def _fill_col_section(term: str, sec, waiting) -> None:
         try:
-            results = await col_svc.search(term)
+            results = _highest_rank_first(await col_svc.search(term), term, lambda r: r.is_refused)
         except col_svc.ColError as exc:
             waiting.set_text(str(exc))
             return
@@ -978,7 +987,8 @@ def build_taxon_search(
             except (ns_svc.NameSourceError, OSError):
                 continue
             try:
-                results = ns_svc.search(db, term, spec, limit=8)
+                results = _highest_rank_first(ns_svc.search(db, term, spec, limit=8), term,
+                                              lambda r: r.is_refused(spec))
                 if not results:
                     continue
                 rendered = [

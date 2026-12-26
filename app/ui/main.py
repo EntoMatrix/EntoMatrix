@@ -898,6 +898,9 @@ def index(raining: bool = False):
       /* count chips */
       .tax-stat-chip  { display:inline-block; font-size:.7rem; font-weight:600;
                         padding:1px 6px; border-radius:10px; vertical-align:middle; }
+      /* The counts of the row the mouse is on; opacity keeps their place. */
+      .checklist-tree .tax-stat-chip { opacity:0; transition:opacity .12s; }
+      .checklist-tree .q-tree__node-header:hover .tax-stat-chip { opacity:1; }
       .tax-stat-spp   { background:rgba(3,105,161,.1);  color:var(--tp-secondary); }
       .tax-stat-spec  { background:var(--tp-base-muted); color:var(--tp-base-lighter); }
       .dark .tax-stat-spp  { background:rgba(14,165,233,.15); }

@@ -822,12 +822,28 @@ def _get_family(taxon: Taxon) -> str | None:
     return None
 
 
+def rank_key(name: str | None, rank: str | None, query: str = "") -> tuple[bool, int]:
+    """The order of every list that offers taxon names: highest rank first. Only the very name
+    typed goes before: Enter takes the first row, and "Curculio" must not give Curculionidae."""
+    rank = (rank or "").lower()
+    return ((name or "").casefold() != " ".join(query.split()).casefold(),
+            TAXON_RANKS.index(rank) if rank in TAXON_RANKS else len(TAXON_RANKS))
+
+
+def rank_order(query: str = "") -> tuple:
+    """`rank_key` for ORDER BY."""
+    from sqlalchemy import case, func
+    return (case((func.lower(Taxon.scientific_name) == " ".join(query.split()).lower(), 0), else_=1),
+            case({r: i for i, r in enumerate(TAXON_RANKS)}, value=Taxon.taxon_rank, else_=len(TAXON_RANKS)))
+
+
 def search_taxa_for_display(
     session: Session, query: str, limit: int = 10,
     nomenclatural_codes: list[str] | None = None,
     ranks: list[str] | None = None,
 ) -> list[TaxonSearchResult]:
-    """Search taxa for the search widget: accepted names first, synonyms flagged.
+    """Search taxa for the search widget: highest rank first (`rank_key`), within a rank the
+    accepted names first, synonyms flagged.
 
     Splits query on whitespace so multi-token input like "Sit lin" matches
     "Sitona lineatus" (each token must appear somewhere in the name).
@@ -846,7 +862,7 @@ def search_taxa_for_display(
     order_valid_first = sa_case(
         (Taxon.accepted_name_usage_id.is_(None), 0), else_=1
     )
-    q = q.order_by(order_valid_first, Taxon.scientific_name).limit(limit)
+    q = q.order_by(*rank_order(query), order_valid_first, Taxon.scientific_name).limit(limit)
 
     out = []
     for t in q:

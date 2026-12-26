@@ -24,7 +24,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Taxon, TaxonDetermination
-from app.services.taxa import format_scientific_name
+from app.services.taxa import format_scientific_name, rank_order
 from app.services.taxonworks import is_configured, taxonpages_url
 
 # Ranks the user may manually re-order (the collection's taxonomic sequence):
@@ -147,7 +147,7 @@ def checklist_options(session: Session, nomenclatural_code: str | None = None) -
     query = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None))
     if nomenclatural_code:
         query = query.filter(Taxon.nomenclatural_code == nomenclatural_code)
-    taxa = query.order_by(Taxon.scientific_name).all()
+    taxa = query.order_by(*rank_order(), Taxon.scientific_name).all()
     opts: dict[str, str] = {}
     for t in taxa:
         rank_label = (t.taxon_rank or "unknown").title()

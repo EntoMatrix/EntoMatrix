@@ -29,7 +29,7 @@ from app.models import (
 from app.services import dwc_export, repositories
 from app.services.taxa import (
     confidential_taxa,
-    format_scientific_name, parse_scientific_name, TAXON_RANKS,
+    format_scientific_name, parse_scientific_name, rank_order, TAXON_RANKS,
     expand_taxon_scope, synonym_group_ids,
 )
 from app.services.events import collected_by
@@ -143,7 +143,7 @@ def search_facets(session: Session, term: str, limit: int = 25) -> list[Facet]:
     tq = session.query(Taxon)
     for tok in toks:
         tq = tq.filter(Taxon.scientific_name.ilike(f"%{tok}%"))
-    for t in tq.order_by(Taxon.scientific_name).limit(limit).all():
+    for t in tq.order_by(*rank_order(term), Taxon.scientific_name).limit(limit).all():
         out.append(Facet("taxon", format_scientific_name(t), t.id,
                          (t.taxon_rank or "taxon").capitalize()))
 

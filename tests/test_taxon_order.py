@@ -100,3 +100,31 @@ def test_groups_to_arrange_and_back_to_alphabetical(session):
     assert c.sort_order is not None
     tax.reset_order(session, "ICZN")
     assert _names(a, b, c) == ["Anthribidae", "Brentidae", "Curculionidae"] and c.sort_order is None
+
+
+def test_every_list_of_names_starts_with_the_highest_rank(session):
+    from app.services import explore, taxa
+    from app.ui.taxon_search import _highest_rank_first
+    from types import SimpleNamespace as Row
+    fam = _t(session, "Curculionidae", "family")
+    gen = _t(session, "Curculio", "genus", fam)
+    _t(session, "Curculio alni", "species", gen)
+    sub = _t(session, "Curculioninae", "subfamily", fam)
+    old = _t(session, "Curculiolus", "genus", fam)
+    old.accepted_name_usage_id = gen.id
+    session.flush()
+
+    def names(query):
+        found = [r.scientific_name for r in taxa.search_taxa_for_display(session, query)]
+        assert [f.label for f in explore.search_facets(session, query) if f.kind == "taxon"] == \
+            [n for n in found]
+        return found
+    by_rank = ["Curculionidae", "Curculioninae", "Curculio", "Curculiolus", "Curculio alni"]
+    assert names("curcul") == by_rank
+    assert names("Curculio ")[:2] == ["Curculio", "Curculionidae"]          # the very name: Enter takes it
+    options = list(tax.checklist_options(session, "ICZN"))
+    assert options.index(f"taxon:{fam.id}") < options.index(f"taxon:{sub.id}") < options.index(f"taxon:{gen.id}")
+    rows = [Row(name="Curculio alni", rank="Species", bad=False), Row(name="Curculionidae", rank="family", bad=True),
+            Row(name="Curculio", rank="genus", bad=False), Row(name="Curculiox", rank="odd", bad=False)]
+    assert [r.name for r in _highest_rank_first(rows, "curc", lambda r: r.bad)] == \
+        ["Curculio", "Curculio alni", "Curculiox", "Curculionidae"]
