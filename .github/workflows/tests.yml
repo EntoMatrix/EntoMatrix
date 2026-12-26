@@ -17,13 +17,13 @@ concurrency:
 
 jobs:
   test:
-    name: diag ${{ matrix.os }} ${{ matrix.recon }} ${{ matrix.part }}
+    name: ${{ matrix.os }} ${{ matrix.part }}/3
     strategy:
       fail-fast: false          # a failure on one system must not hide the others
       matrix:
-        os: [ubuntu-24.04, windows-latest]
-        part: [1, 2]
-        recon: [3, 600]
+        # Not ubuntu-latest: Playwright 1.60 has no Chromium for Ubuntu 26.04.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        part: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -58,8 +58,6 @@ jobs:
             export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"
           fi
           uv run --frozen python -c "import weasyprint"   # fail here, not as wrong label widths
-          export RECON=${{ matrix.recon }} PYTHONIOENCODING=utf-8
-          ids=$(grep -oE "^def test_[a-z_]+" tests/diag_next.py | sed 's/def //' | awk '{print} /test_nothing_is_carried/{exit}' | sed "s#^#tests/diag_next.py::#")
-          bad=0
-          for n in 1 2 3 4; do uv run --frozen python -m pytest -s -q --tb=line -W ignore $ids || bad=1; done
-          exit $bad
+          files=$(ls tests/test_*.py | awk "NR % 3 == ${{ matrix.part }} - 1")
+          test -n "$files"
+          uv run --frozen python -m pytest $files -q --durations=10
