@@ -793,10 +793,13 @@ def index(raining: bool = False):
       .app-tabs .q-tab  { color:var(--tp-base-soft) !important; font-size:.9rem; min-height:44px; }
       .app-tabs .q-tab--active      { color:var(--tp-secondary) !important; }
       .app-tabs .q-tabs__indicator  { background:var(--tp-secondary) !important; }
+      /* The same space above the icon as between the text and the line below. */
+      .app-tabs .q-tab__content     { position:relative; top:3px; }
       /* Eleven tabs: tighter in a narrow window, then in two lines, before any has to scroll. */
       @media (max-width:1360px) { .app-tabs .q-tab { padding:0 7px; font-size:.8rem; } }
       @media (max-width:1040px) {
         .app-tabs .q-tab { padding:0 3px; min-width:0; }
+        .app-tabs .q-tab__content { top:-1px; }
         .app-tabs .q-tab__label { font-size:.7rem; line-height:1.15; white-space:normal; text-align:center; }
         .app-tabs .q-tab__icon { font-size:20px; width:20px; height:20px; }
       }
