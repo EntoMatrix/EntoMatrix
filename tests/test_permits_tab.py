@@ -232,7 +232,7 @@ def test_page_groups_and_decisions(world):
     expect(page.locator(".pm-row").nth(0)).to_contain_text("circle (3 km) crosses the border")
     expect(page.locator(".pm-row").nth(1)).to_contain_text("No identification")
     page.locator(".pm-row").nth(0).get_by_role("button", name="Count it").click()
-    page.get_by_role("button", name="To check 1").click()
+    expect(page.get_by_role("button", name="To check 1")).to_be_visible()     # redrawn; still open
     page.locator(".pm-row").get_by_role("button", name="Exclude").click()
     expect(page.get_by_role("button", name="Added by you 1")).to_be_visible()
     _expect_decisions(engine, [(3, "added"), (4, "excluded")])
