@@ -68,6 +68,9 @@ class AppConfig:
     checklist_view: str = "flat"
     checklist_rank: str = "species"
 
+    # The view Explore was left in: "taxa" | "specimens" | "events" | "map" | "dashboard".
+    explore_view: str = "taxa"
+
     # Nomenclatural codes shown in the biological-association object search by default.
     # DwC values: "ICN" (plants/fungi), "ICZN" (animals).
     bio_assoc_default_codes: list[str] = field(default_factory=lambda: ["ICN"])
