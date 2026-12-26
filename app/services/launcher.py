@@ -125,7 +125,7 @@ def _sandboxed(exe: str | None) -> bool:
         return False
     path = Path(exe)
     try:
-        if "/snap/" in str(path) or path.resolve().name == "snap":
+        if "/snap/" in path.as_posix() or path.resolve().name == "snap":
             return True
         return path.stat().st_size < 10_000 and b"/snap/" in path.read_bytes()
     except OSError:

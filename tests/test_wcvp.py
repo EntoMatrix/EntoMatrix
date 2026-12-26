@@ -417,7 +417,7 @@ def test_install_readme_records_the_real_source_not_the_download_url(tmp_path):
     archive = _archive(tmp_path, [_row("1", "Quercus robur")])
     folder = tmp_path / "wcvp"
     wcvp.install(folder, archive=archive)
-    readme = (folder / "README.md").read_text()
+    readme = (folder / "README.md").read_text(encoding="utf-8")
     assert "a local file" in readme
     assert wcvp.WCVP_DWCA_URL not in readme.split("## Replacing it")[0]
 
@@ -426,7 +426,7 @@ def test_install_readme_records_release_licence_and_archive_hash(tmp_path):
     archive = _archive(tmp_path, [_row("1", "Quercus robur")])
     folder = tmp_path / "wcvp"
     wcvp.install(folder, archive=archive)
-    readme = (folder / "README.md").read_text()
+    readme = (folder / "README.md").read_text(encoding="utf-8")
     assert "WCVP v16.0 (2026-06-04)" in readme
     assert "CC BY 3.0" in readme
     assert wcvp.sha256_of(folder / "wcvp_dwca.zip") in readme

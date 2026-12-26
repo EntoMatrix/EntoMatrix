@@ -34,4 +34,17 @@ jobs:
       - run: python -m playwright install chromium
       - if: runner.os == 'Linux'
         run: python -m playwright install-deps chromium
-      - run: python -m pytest tests -q
+      # WeasyPrint measures the labels with Pango, which pip does not bring along.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+      - if: runner.os != 'Linux'
+        run: conda install -y -n collection -c conda-forge pango
+      - name: Run the tests
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export WEASYPRINT_DLL_DIRECTORIES="$(cygpath -w "$CONDA_PREFIX/Library/bin")"
+          elif [ "$RUNNER_OS" = macOS ]; then
+            export DYLD_FALLBACK_LIBRARY_PATH="$CONDA_PREFIX/lib"
+          fi
+          python -c "import weasyprint"      # fail here, not as wrong label widths
+          python -m pytest tests -q

@@ -33,7 +33,7 @@ def test_parent_and_accepted_writes_are_centralised():
     offenders = [
         f"{p}:{n}: {line.strip()}"
         for p in app.rglob("*.py") if p != allowed
-        for n, line in enumerate(p.read_text().splitlines(), 1)
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
         if pat.search(line)
     ]
     assert not offenders, (
