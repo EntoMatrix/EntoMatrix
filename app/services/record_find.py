@@ -56,15 +56,20 @@ def _numbered(word: str):
                CollectionObject.id.in_(select(CollectionObject.id).join(Repository).where(_contains(shown, word))))
 
 
-def numbered(session: Session, text: str, *, repository_id: int | None = None) -> list[int]:
-    """The collection objects this number can mean: as stored, or with the code of its collection
-    ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"). More than one: not to be guessed."""
-    co, code = CollectionObject, Repository.collection_code
-    wanted = select(co.id).join(Repository, co.repository_id == Repository.id).where(or_(
-        co.catalog_number == text, code + " " + co.catalog_number == text, code + "-" + co.catalog_number == text))
+def numbers(session: Session, *, repository_id: int | None = None) -> dict[str, list[int]]:
+    """Every catalog number with the collection objects it can mean: as stored, and with the code of its
+    collection ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"). Read once for a
+    whole list: one search per number held up the app."""
+    co = CollectionObject
+    wanted = select(co.id, co.catalog_number, Repository.collection_code) \
+        .join(Repository, co.repository_id == Repository.id).where(co.catalog_number.is_not(None)).order_by(co.id)
     if repository_id is not None:
         wanted = wanted.where(co.repository_id == repository_id)
-    return list(session.scalars(wanted.order_by(co.id)))
+    out: dict[str, list[int]] = {}
+    for id_, number, code in session.execute(wanted):
+        for text in (number, f"{code} {number}", f"{code}-{number}") if code else (number,):
+            out.setdefault(text, []).append(id_)
+    return out
 
 
 def words_of(text: str) -> list[str]:

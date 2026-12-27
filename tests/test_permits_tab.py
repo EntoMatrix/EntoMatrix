@@ -345,6 +345,7 @@ def test_new_permit_with_everything(world):
     expect(page.get_by_label("title *")).to_be_focused()
     expect(page.get_by_text("Title is missing")).to_be_visible()
     save.click()
+    expect(page.get_by_label("title *")).to_be_focused()         # Save goes to what is missing
     page.get_by_label("title *").fill("Everything")
     expect(page.get_by_text("Without a condition nothing is found")).to_be_visible()
     page.get_by_label("from", exact=True).fill("2024")           # a year is not a day

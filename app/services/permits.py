@@ -703,12 +703,16 @@ def find_catalog_numbers(session: Session, text: str, *,
     A number is unique only within its collection, so one found twice is not guessed;
     ``repository_id`` looks only in that collection. "EXC-12" is taken as shown, too."""
     from app.services import record_find
+    known = record_find.numbers(session, repository_id=repository_id)
+    whole = (text or "").strip()
+    if len(known.get(whole, ())) == 1:
+        return list(known[whole]), []           # "2024,12" may be one number
     found, problems = [], []
-    for piece in filter(None, (p.strip(" |") for p in re.split(r"[,;\t\r\n]+", text or ""))):
+    for piece in filter(None, (p.strip(" |") for p in re.split(r"[,;\t\r\n]+", whole))):
         # Whole first: "EXC 2024 12" is one number, and its "12" may be somebody else's.
-        ids = record_find.numbered(session, piece, repository_id=repository_id)
-        for number in [piece] if ids else batch_ops.split_catalog_numbers(session, piece, repository_id):
-            ids = record_find.numbered(session, number, repository_id=repository_id)
+        for number in [piece] if piece in known or " " not in piece else \
+                batch_ops.split_catalog_numbers(session, piece, repository_id):
+            ids = known.get(number, ())
             if len(ids) == 1:
                 found.append(ids[0])
             else:
