@@ -9,6 +9,14 @@ from app.services.tw_sync import eligible_taxon_ids, taxa_to_export
 from tests.helpers import ensure_repo
 
 
+@pytest.fixture(autouse=True)
+def own_config(tmp_path, monkeypatch):
+    """A clean run of `reconcile_otu_ids` writes config.json: never the real one."""
+    import app.config as config
+    monkeypatch.setattr(config, "_CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(config, "_instance", config.AppConfig(tw_token="t"))
+
+
 def _species(session):
     genus = Taxon(name_element="Otiorhynchus", scientific_name="Otiorhynchus",
                   taxon_rank="genus", nomenclatural_code="ICZN",
