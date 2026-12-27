@@ -11,7 +11,7 @@ from app.models import (
     Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Person, Taxon,
     TaxonDetermination,
 )
-from app.services import biological, export_templates, permit_report, persons, table_export as te
+from app.services import biological, dwc_export, export_templates, permit_report, persons, table_export as te
 from app.services.table_export import Column
 from tests.test_permits import names, world  # noqa: F401
 
@@ -21,6 +21,7 @@ def consent(monkeypatch):
     """The setting on collectors nobody asked; "name_removed" as in a new installation."""
     config = SimpleNamespace(tw_export_nonconsent="name_removed", export_confidential_collector="left_out")
     monkeypatch.setattr(te, "get_config", lambda: config)
+    monkeypatch.setattr(dwc_export, "get_config", lambda: config)
     return config
 
 
@@ -302,7 +303,21 @@ def test_a_confidential_collector_without_the_name(session, specimens, consent):
 
 def test_names_of_taxa_are_not_taken_for_the_person():
     row = {"scientificName": "Carabus Müller, 1821", "scientificNameAuthorship": "Müller, 1821",
-           "verbatimLocality": "Garten Müller", "TW:DataAttribute:CollectionObject:x": "von müller", "country": "Austria"}
+           "verbatimLocality": "Müller", "otherCatalogNumbers": "Müller 1234", "fieldNumber": "Müller_2021_04", "TW:Tag:x:leg. Müller": "true", "TW:DataAttribute:CollectionObject:x": "von müller", "country": "Austria"}
     out = te.take_out_names(row, ["Eva Müller"])
-    assert [k for k, v in out.items() if not v] == ["verbatimLocality", "TW:DataAttribute:CollectionObject:x"]
+    assert [k for k, v in out.items() if not v] == ["otherCatalogNumbers", "fieldNumber", "TW:Tag:x:leg. Müller",
+                                                   "TW:DataAttribute:CollectionObject:x"]
+    for name in ("Müller E.", "Müller, E.", "Eva Müller jun.", "Eva Müller (Wien)", "E. v. Müller"):
+        assert te.take_out_names({"eventRemarks": "Light trap of Müller", "habitat": "E. of Wien"}, [name]) == \
+            {"eventRemarks": "", "habitat": "E. of Wien"}
     assert te.take_out_names(row, []) is row
+
+
+def test_the_overview_counts_a_nameless_one_where_it_is_kept_out(session, specimens, consent):
+    consent.export_confidential_collector = "name_removed"
+    assert te.privacy_steps(session)["collector"] == 1
+    session.query(Taxon).filter_by(scientific_name="Carabusa auronitens").one().confidential = 1
+    session.flush()
+    session.expire_all()
+    steps = te.privacy_steps(session)
+    assert steps["collector"] == 0 and steps["taxon"] == te.select(session, None).left_out

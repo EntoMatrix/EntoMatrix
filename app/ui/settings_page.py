@@ -45,7 +45,7 @@ _PRIVACY_STEPS = (
     ("collection object", "Is the collection object marked confidential?", ""),
     ("collecting event", "Is its collecting event confidential?", "Goes for all its collection objects."),
     ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons. “Without the name” also takes out the "
-     "label text, links, and remarks or identifiers that name them; initials are not found. Pictures and files are "
+     "label text, links, and whatever names the person, except in names of taxa and places; initials are not found. Pictures and files are "
      "not exported."),
     ("taxon", "Is its taxon confidential?", "Marked itself, below a marked taxon, or a synonym of one."),
     ("unasked", "Has one of its collectors not agreed to be named?", "All without “Agreed to be named” in Controlled Vocabularies, Persons."),
@@ -188,7 +188,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         with body:
             # The two steps about persons are a choice (AppConfig); the other marks could not be
             # switched off here without meaning nothing (docs/export.md "Privacy").
-            hint("Checked from top to bottom; a collection object is counted where the first answer is yes. It holds for "
+            hint("Checked from top to bottom; a collection object is counted at the step that decides about it. This holds for "
                  "the tables, pictures and files of Import / Export"
                  + (" and for TaxonWorks" if get_config().taxonworks_enabled else "") + ". The Export page can include "
                  "confidential records in a file, never by itself."
@@ -383,6 +383,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         load()
         on_saved(changed)
         ui.notify("Settings saved.", type="positive")
+        ui.timer(0, count_privacy, once=True)
 
     with ui.row().classes("w-full items-center justify-end gap-2 mt-4") as bar:
         ui.label("Not saved yet").classes("text-sm").style("color:var(--tp-warning)")

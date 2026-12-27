@@ -12,7 +12,7 @@ from app.services import annotations as ann
 from app.services.annotations import AnnotationItem
 from app.services.taxonworks import TaxonWorksUnreachable
 from app.services.tw_annotation_compare import TwDatum, TwTag
-from tests.annotation_helpers import SANDBOX, SFG, make_event, make_specimen, make_term
+from tests.annotation_helpers import SANDBOX, SFG, hidden_collector, make_event, make_specimen, make_term
 
 
 @pytest.fixture
@@ -169,3 +169,12 @@ def test_fetch_data_attributes_refuses_malformed_internal_attribute(cfg, monkeyp
         _serve(monkeypatch, lambda r, bad=bad: httpx.Response(200, json=[{**base, **bad}]))
         with pytest.raises(TaxonWorksUnreachable):
             asyncio.run(cmp.fetch_data_attributes("CollectionObject", [501]))
+
+
+def test_what_the_export_empties_is_not_missing_on_tw(session, monkeypatch):
+    da = make_term(session, "data_attribute", "donated by", tw_id=3, tw_name="donated by", tw_host=SFG)
+    ev = make_event(session)
+    hidden_collector(session, monkeypatch, ev)
+    co = make_specimen(session, "ANNX-00290", event_id=ev.id)
+    ann.set_annotations(session, "specimen", co.id, [AnnotationItem(da.id, "von Müller")])
+    assert _run(session, [(co.catalog_number, co.id, 501)], event_of={501: None}).findings == ()

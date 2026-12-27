@@ -22,7 +22,7 @@ import csv
 import re
 import io
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy.orm import Session, object_session
 
@@ -84,22 +84,45 @@ class ExportDecision:
 
 # These can always tell who the collector was: the label by "leg. …", a link by its page.
 _TELLS_THE_COLLECTOR = ("recordedBy", "verbatimLabel", "externalLinks")
-# Written freely, so a family name in them is taken for the person. Not in names of taxa
-# ("Müller, 1821") or places, where it is mostly somebody or something else.
-_FREE_TEXT = re.compile(r".*Remarks|verbatim(?!Identification).*|georeference.*|fieldNumber|tags|attribute:.*|TW:.*")
+# Where a family name is mostly somebody or something else ("Müller, 1821", the village of Berg):
+# there only the full name counts. Everywhere else a single word of the name is enough.
+_NAMES_OF_OTHERS = frozenset("""scientificName scientificNameAuthorship genericName specificEpithet
+    infraspecificEpithet acceptedNameUsage higherClassification kingdom phylum class order superfamily family
+    subfamily tribe genus subgenus typeStatus verbatimIdentification previousIdentifications associatedTaxa
+    higherGeography continent country stateProvince administrativeRegion county municipality island locality
+    verbatimLocality""".split())
+_NO_NAME = frozenset("jr sen jun von van der den de del di da la le du dr prof and und".split())
 
 
-def take_out_names(row: dict, people) -> dict:
-    """``row`` without what tells a confidential collector (`people`: full names): each value that
-    names one is emptied as a whole. Initials alone are not found, which Settings says."""
-    if not people:
+def _name_words(name: str) -> set[str]:
+    """The words of a person's name that can tell the person; no initials, titles or "(Wien)"."""
+    words = re.findall(r"[^\W\d_]{2,}(?!\w*\.)", re.sub(r"\(.*?\)", " ", name))
+    return {w for w in words if w.casefold() not in _NO_NAME}
+
+
+def names_to_hide(event: CollectingEvent | None) -> tuple[str, ...]:
+    """All names of the event's confidential collectors, if Settings export their records without the name."""
+    if get_config().export_confidential_collector != "name_removed":
+        return ()
+    return tuple(n for p in _recorded_by(event) if p.confidential for n in (p.full_name, p.abbreviated_name) if n)
+
+
+def take_out_names(row: dict, names) -> dict:
+    """``row`` without what tells a confidential collector (`names_to_hide`): each value that names
+    one is emptied as a whole; of a tag column of TaxonWorks, the heading is the value. Initials
+    alone are not found, which Settings says."""
+    if not names:
         return row
-    def found(names, text) -> bool:
-        return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.I) for n in names)
-    families = {p.split(",")[0].strip() if "," in p else p.split()[-1] for p in people if p.strip()}
-    return {key: "" if key in _TELLS_THE_COLLECTOR or (isinstance(value, str) and (
-        found(people, value) or (_FREE_TEXT.fullmatch(key) and found(families, value)))) else value
-        for key, value in row.items()}
+
+    def pattern(texts):                     # the end of a word, but "Müller_2021" and "Müller12" name Müller
+        return re.compile("|".join(rf"(?<![^\W\d_]){re.escape(x)}(?![^\W\d_])" for x in texts) or r"(?!)", re.I)
+    full, words = pattern(names), pattern(set().union(*map(_name_words, names)))
+
+    def tells(key: str, value) -> bool:
+        text = f"{key} {value}" if key.startswith("TW:") else str(value or "")
+        return bool(full.search(text) or (key not in _NAMES_OF_OTHERS and words.search(text)))
+    return {key: "" if value and (key in _TELLS_THE_COLLECTOR or tells(key, value)) else value
+            for key, value in row.items()}
 
 
 def _recorded_by(event: CollectingEvent | None) -> list[Person]:
@@ -265,7 +288,7 @@ def export_decision(
         blank_fields.append("recordedBy")
         blank_notes.extend(f"recordedBy: {name} is confidential" for name in confidential)
         blank_notes.extend(f"recordedBy: {name} has not consented" for name in unasked)
-        hidden_people = tuple(confidential)
+        hidden_people = names_to_hide(event)
         recorded_by_state = "redacted"
 
     det = determination if determination is not _UNSET else _current_determination(co)
@@ -586,6 +609,10 @@ def occurrence_row(
     return take_out_names(row, decision.hidden_people)
 
 
+def _emptied_notes(keys) -> tuple[str, ...]:
+    return tuple(f"{key}: names the confidential collector, not exported" for key in keys)
+
+
 def _validate_row(row: dict[str, str]) -> list[RowProblem]:
     """Every reason a would-be-eligible row must not reach the file.
 
@@ -721,7 +748,7 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
     nothing is silently dropped."""
     written: list[str] = []
     withheld: list[tuple[str, tuple[str, ...]]] = []
-    redacted: list[tuple[str, tuple[str, ...]]] = []
+    redacted: list[tuple[CollectionObject, tuple[str, ...]]] = []
     refused: list[RowProblem] = []
     preparations_used: set[str] = set()
     rows: list[dict[str, str]] = []
@@ -735,14 +762,16 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
             withheld.append((co.catalog_number, decision.reasons))
             continue
 
-        row = occurrence_row(session, co, decision=decision)
+        full = occurrence_row(session, co, decision=replace(decision, hidden_people=()))
+        row = take_out_names(full, decision.hidden_people)
+        emptied = [key for key in row if row[key] != full[key]]
         problems = _validate_row(row)
         if problems:
             refused.extend(problems)
             continue
 
         if decision.blank_notes:
-            redacted.append((co.catalog_number, decision.blank_notes))
+            redacted.append((co, decision.blank_notes + _emptied_notes(emptied)))
         if row["preparations"]:
             preparations_used.add(row["preparations"])
         rows.append(row)
@@ -753,11 +782,14 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
     plan = annotation_export.annotation_columns(
         session, written_cos,
         host=tw_svc.configured_host() if host is None else host)
-    headers = DWC_COLUMNS + tuple(c.header for c in plan.columns)
+    cells = {co.id: take_out_names(plan.cells.get(co.id, {}), hidden_people[co.id]) for co in written_cos}
+    # A heading can name the person too, so a column nobody has any more is not written.
+    columns = tuple(c for c in plan.columns if any(row.get(c.header) for row in cells.values()))
+    headers = DWC_COLUMNS + tuple(c.header for c in columns)
     for co, row in zip(written_cos, rows):
-        for c in plan.columns:
-            row[c.header] = ""
-        row.update(take_out_names(plan.cells.get(co.id, {}), hidden_people[co.id]))
+        row.update({c.header: cells[co.id].get(c.header, "") for c in columns})
+    redacted = [(co.catalog_number, notes + _emptied_notes(
+        k for k, v in cells[co.id].items() if v != plan.cells[co.id][k])) for co, notes in redacted]
 
     return ExportResult(
         tsv="" if plan.blocked else _write_tsv(rows, headers),
@@ -767,7 +799,7 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
         refused=tuple(refused),
         preparations_used=tuple(sorted(preparations_used)),
         row_count=len(written),
-        annotation_columns=plan.columns,
+        annotation_columns=columns,
         annotation_blocked=plan.blocked,
         annotation_local_only=plan.local_only,
     )

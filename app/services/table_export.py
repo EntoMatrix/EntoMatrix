@@ -22,7 +22,7 @@ from app.models import (
 )
 from app.models.life_stage import LifeStageRecord
 from app.services import biological, permit_report, taxa
-from app.services.dwc_export import take_out_names
+from app.services.dwc_export import names_to_hide, take_out_names
 from app.services.permit_report import UNNAMED
 from app.services.type_status import told_taxon_ids
 
@@ -185,12 +185,16 @@ def _unasked(record) -> bool:
 
 
 def privacy_steps(session: Session) -> dict[str, int]:
-    """For the overview in Settings: every collection object once, at the first step that applies to it
+    """For the overview in Settings: every collection object once, at the step that decides about it
     (`confidential_reasons`, consent, `_named_besides`); "full" is the rest."""
-    hidden = taxa.confidential_taxa(session)
+    hidden, cfg = taxa.confidential_taxa(session), get_config()
+    without_name = cfg.export_confidential_collector == "name_removed"
+    only_consented = (cfg.tw_export_nonconsent or "name_removed") != "name_removed"
     out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "besides", "full"), 0)
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
+        if own[:1] == ["collector"] and without_name and (taxon or (only_consented and _unasked(record))):
+            own = []                                    # a later step keeps it out all the same
         first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
         out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
     return out
@@ -364,7 +368,7 @@ class _Values:
                 texts[key].append(text)
         row |= {key: SEPARATOR.join(found) for key, found in texts.items()}
         if blank_name == "confidential":
-            row = take_out_names(row, [p.full_name for p in event.collectors if p.confidential])
+            row = take_out_names(row, names_to_hide(event))
         return {key: int(v) if isinstance(v, float) and v.is_integer() else v for key, v in row.items()}   # 50, not 50.0
 
 
