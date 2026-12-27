@@ -53,7 +53,7 @@ Search taxon names, import them with synonymy status, authorship and their paren
 - Enrich collecting events with a habitat classification, by intersecting the coordinates with a habitat map. More metadata, e.g. plant lists for localities etc etc
 
 ## How to get it running
-Tested mostly on Linux. The tests also run on Windows and macOS, but few people use it there yet, so please report what does not work.
+Tested mostly on Linux. Windows and macOS is not tested as part of development, so please report if something does not work.
 
 ### Windows
 Once there is a release: download `CollectionDatabase-…-Windows-Setup.exe` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *Collection Database* from the Start menu.
@@ -87,4 +87,4 @@ The app creates its database at the first start and migrates it at every later o
 With conda instead of uv: `conda env create -f environment.yml`, `conda activate collection`, `python run.py`. `Collection.vbs` (Windows) and `Collection.command` (macOS) start the app in that environment without a console.
 
 ## First steps
-At the first start an assistant asks for your name, your collection with its abbreviation (every catalog number begins with it), and whether you want to connect to TaxonWorks. All of it can be changed later. If you record host plants, download the World Checklist of Vascular Plants from the settings as well.
+At the first start an assistant asks for your name, your collection with its abbreviation (every catalog number begins with it), and whether you want to connect to TaxonWorks. All of it can be changed later.
