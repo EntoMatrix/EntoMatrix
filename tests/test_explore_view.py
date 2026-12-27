@@ -226,3 +226,17 @@ def test_a_list_of_catalog_numbers_is_pasted(explore):
 
 def test_an_unknown_view_opens_the_first_one(explore):
     assert _open_view(explore("drawers")) == "Taxa"
+
+
+def test_count_and_view_buttons_share_a_row_and_the_buttons_stay_put(explore):
+    page = explore("taxa")
+    page.set_viewport_size({"width": 1500, "height": 900})
+    places = []
+    for view in ("Taxa", "Map", "Specimens"):
+        page.get_by_role("button", name=view, exact=True).click()
+        page.wait_for_timeout(600)
+        places.append(page.get_by_role("button", name="Taxa", exact=True).bounding_box())
+    switch = page.get_by_role("switch", name="Field observations").bounding_box()
+    assert switch["x"] + switch["width"] < places[0]["x"]
+    assert places[0]["y"] < switch["y"] + switch["height"] / 2 < places[0]["y"] + places[0]["height"]
+    assert places[0] == places[1] == places[2]

@@ -372,28 +372,32 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             # ── search groups + toolbar ───────────────────────────────────
             with ui.card().classes("w-full shadow-sm"):
                 groups_box = ui.column().classes("w-full gap-0")
-                with ui.row().classes("items-center gap-x-4 gap-y-1 mt-2 w-full"):
-                    count_lbl = ui.label("").classes("text-sm") \
-                        .style("color:var(--tp-base-soft)")
-                    observations_sw = ui.switch("Field observations", value=state["observations"]) \
-                        .props("dense").classes("text-sm") \
-                        .tooltip("Also show what was seen, but not collected")
-                with ui.row().classes("items-center gap-x-1 gap-y-2 w-full"):
-                    taxa_btn = ui.button("Taxa", icon="account_tree").props("dense no-caps")
-                    specimens_btn = ui.button("Specimens", icon="list") \
-                        .props("dense no-caps flat").tooltip("Flat list of matching specimens")
-                    events_btn = ui.button("Events", icon="place").props("dense no-caps flat")
-                    map_btn = ui.button("Map", icon="map").props("dense no-caps flat") \
-                        .tooltip("The matching specimens on a map")
-                    dashboard_btn = ui.button("Dashboard", icon="insights") \
-                        .props("dense no-caps flat").tooltip("Charts for the filtered set")
-                    batch_btn = ui.button(SEND, icon="checklist").props("flat dense no-caps")
-                    explain(batch_btn, SEND, "Opens Batch tools with the specimens of your search. There you can "
-                            "give them an updated identification, set their disposition, mark them as confidential, move them to another collection, "
-                            "or add them to a permit, project or loan.",
-                            "Nothing is changed by sending them. A set that is there already is replaced.")
-                    csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
-                        .tooltip("Export the filtered set as CSV")
+                # One row while there is room. The left part takes what is left and wraps inside, so
+                # a longer count never moves the buttons.
+                with ui.row().classes("items-center gap-x-4 gap-y-2 w-full"):
+                    with ui.row().classes("items-center gap-x-4 gap-y-1 no-wrap") \
+                            .style("flex:1 1 300px; min-width:0"):
+                        count_lbl = ui.label("").classes("text-sm") \
+                            .style("color:var(--tp-base-soft)")
+                        observations_sw = ui.switch("Field observations", value=state["observations"]) \
+                            .props("dense").classes("text-sm shrink-0") \
+                            .tooltip("Also show what was seen, but not collected")
+                    with ui.row().classes("items-center gap-x-1 gap-y-2"):
+                        taxa_btn = ui.button("Taxa", icon="account_tree").props("dense no-caps")
+                        specimens_btn = ui.button("Specimens", icon="list") \
+                            .props("dense no-caps flat").tooltip("Flat list of matching specimens")
+                        events_btn = ui.button("Events", icon="place").props("dense no-caps flat")
+                        map_btn = ui.button("Map", icon="map").props("dense no-caps flat") \
+                            .tooltip("The matching specimens on a map")
+                        dashboard_btn = ui.button("Dashboard", icon="insights") \
+                            .props("dense no-caps flat").tooltip("Charts for the filtered set")
+                        batch_btn = ui.button(SEND, icon="checklist").props("flat dense no-caps")
+                        explain(batch_btn, SEND, "Opens Batch tools with the specimens of your search. There you can "
+                                "give them an updated identification, set their disposition, mark them as confidential, move them to another collection, "
+                                "or add them to a permit, project or loan.",
+                                "Nothing is changed by sending them. A set that is there already is replaced.")
+                        csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
+                            .tooltip("Export the filtered set as CSV")
 
         fav_rail = ui.column().classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1 order-last")
 
