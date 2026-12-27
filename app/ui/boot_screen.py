@@ -58,6 +58,7 @@ PROBE_URL = APP_URL + "static/beetle_white.png"
 # The small page the splash switches to (`start_document`), and where that gets the app from:
 # the app's page without the overlay, because the rain is there already.
 START_PATH = "/start"
+START_URL = APP_URL.rstrip("/") + START_PATH
 APP_PATH = "/?raining=1"
 
 # After this long without an answer the splash says so (and keeps checking). Matches
@@ -502,7 +503,7 @@ def splash_document(theme: str, genera: Sequence[str] = (),
         "</style>\n"
         + _STYLE
         + "</head>\n<body>\n" + _MARKUP
-        + _script({"mode": "splash", "startUrl": APP_URL.rstrip("/") + START_PATH,
+        + _script({"mode": "splash", "startUrl": START_URL,
                    "probeUrl": PROBE_URL, "timeoutMs": SPLASH_TIMEOUT_MS,
                    "usualMs": usual_ms}, genera)
         + "</body>\n</html>\n"

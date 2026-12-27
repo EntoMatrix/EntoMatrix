@@ -192,18 +192,26 @@ import sys
 from pathlib import Path
 from app import paths
 tmp = Path(sys.argv[2])
+early = None
+if len(sys.argv) > 4:
+    import time
+    from app.services import early_server
+    from app.ui import boot_screen
+    early = early_server.start(int(sys.argv[1]), boot_screen.START_PATH, boot_screen.start_document())
+    early_server.expect(early)
 paths.pointer_path = lambda: tmp / 'data_folder.txt'
 paths.suggested = lambda: tmp / 'My collection'
 from app.ui import data_folder_dialog as d, theme_tokens
 from nicegui import ui
 d.restart = lambda: (tmp / 'restarted').touch()
-if len(sys.argv) > 3:
+if len(sys.argv) > 3 and sys.argv[3]:
     @ui.page('/settings')
     def page(dirty: int = 0):
         ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
         async def unsaved(): return dirty
         ui.button('Change', on_click=lambda: d.open_data_folder_dialog(Path(sys.argv[3]), unsaved=unsaved))
-d.run_first('', auto_shutdown=False, port=int(sys.argv[1]), open_window=False)
+d.run_first('', auto_shutdown=False, port=int(sys.argv[1]), open_window=False,
+            before_serving=lambda: early and (time.sleep(2), early_server.stop(early)))
 """
 
 
@@ -245,6 +253,20 @@ def _wait_for(path: Path) -> None:
     while not path.exists():
         assert time.monotonic() < deadline, f"{path.name} did not come"
         time.sleep(0.1)
+
+
+def test_first_start_shows_something_before_the_app_can(tmp_path, open_page):
+    """The browser is there at once with the start screen (run.py), the question comes under it.
+    After an installation this took so long that nothing seemed to happen (user, 0.1.0)."""
+    from playwright.sync_api import expect
+    page = open_page("start", "", "early")
+    expect(page.locator("#tp-boot")).to_be_visible()
+    expect(page.get_by_role("button", name="Start a new collection here")).to_be_enabled(timeout=20000)
+    expect(page.locator("#tp-boot")).to_have_count(0, timeout=20000)
+    page.screenshot(path=str(tmp_path / "question.png"))
+    page.get_by_role("button", name="Start a new collection here").click()
+    _wait_for(tmp_path / "restarted")
+    expect(page.get_by_text("EntoMatrix is starting …")).to_be_visible()
 
 
 def test_first_start(tmp_path, open_page):

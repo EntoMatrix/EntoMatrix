@@ -32,7 +32,9 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from app.paths import APP_NAME
 from app.services import notify as _notify
+from app.services import window_front as _window_front
 
 _log = logging.getLogger(__name__)
 
@@ -186,6 +188,12 @@ def wait_for_turn(lock_path: Path, serving: Callable[[], bool]) -> bool:
     return False
 
 
+def _address(url: str) -> str:
+    """What to type to get to the app, whatever page of it was opened."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}/"
+
+
 def open_ui(url: str, mode: str = "tab") -> None:
     """Open *url* in the browser per *mode* (``"tab"`` | ``"app"``). Never raises."""
     global app_mode_fallback
@@ -234,5 +242,7 @@ def open_ui(url: str, mode: str = "tab") -> None:
                 "one, or switch to Browser-tab mode in Settings to silence this notice.")
     try:
         webbrowser.open(url)
+        _window_front.bring(APP_NAME, nothing_came=lambda: _notify.notify(
+            APP_NAME, f"{APP_NAME} is running. If you do not see it, open {_address(url)} in your browser."))
     except Exception as exc:  # headless / no browser at all — just tell the user
         _log.warning("Could not open a browser (%s). Open %s manually.", exc, url)

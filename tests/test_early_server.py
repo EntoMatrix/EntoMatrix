@@ -75,6 +75,7 @@ def test_imports_nothing_heavy():
 
 def test_run_py_hands_the_port_over_last():
     src = (REPO / "run.py").read_text(encoding="utf-8")
+    src = src[src.index("import app.ui.boot_screen as _boot_screen\n\n"):]      # after the question for the folder
     assert (src.index("wait_for_turn(") < src.index("_early_server.start(")
             < src.index("from nicegui import") < src.index("_early_server.stop(")
             < src.index("\nui.run("))
@@ -89,3 +90,23 @@ def test_a_splash_on_its_way_still_gets_the_start_page(port):
     assert _get(port, "/start")[0] == 200
     stopping.join(1)
     assert not stopping.is_alive() and not early_server.app_is_serving(port)
+
+
+def test_a_browser_opened_at_the_start_page_gets_it(port):
+    """No splash that asks again: the port is not given away before the browser has asked."""
+    server = early_server.start(port, "/start", "x")
+    early_server.expect(server)
+    stopping = Thread(target=early_server.stop, args=(server,))
+    stopping.start()
+    time.sleep(2.5)                                             # a browser that starts slowly
+    assert _get(port, "/start")[0] == 200
+    stopping.join(1)
+    assert not stopping.is_alive()
+
+
+def test_a_browser_that_never_asks_does_not_stop_the_start(port):
+    server = early_server.start(port, "/start", "x")
+    early_server.expect(server, 0.3)
+    t0 = time.monotonic()
+    early_server.stop(server)
+    assert time.monotonic() - t0 < 2

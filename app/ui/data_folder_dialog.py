@@ -156,9 +156,11 @@ async def open_data_folder_dialog(current: Path, *, unsaved: Callable[[], object
     dlg.open()
 
 
-def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_window: bool = True) -> None:
+def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_window: bool = True,
+              before_serving: Callable[[], object] = lambda: None) -> None:
     """Ask for the folder before the app starts: at the first start of an installed app, or when
-    the chosen folder is gone. Serves one page and does not come back: a choice starts the app."""
+    the chosen folder is gone. Serves one page and does not come back: a choice starts the app.
+    ``before_serving``: frees the port."""
     from nicegui import app as ng_app
 
     from app.services import launcher
@@ -227,4 +229,5 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
         import threading
         ng_app.on_startup(lambda: threading.Timer(
             1.0, lambda: launcher.open_ui(f"http://127.0.0.1:{port}/")).start())
+    before_serving()
     ui.run(host="127.0.0.1", port=port, title=paths.APP_NAME, reload=False, show=False)

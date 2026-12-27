@@ -30,6 +30,7 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
     # When the splash was told that somebody answers, until it has fetched the start page.
     splash_coming: float | None = None
+    patience = 2.0              # so many seconds `stop` waits for that
 
 
 def start(port: int, start_path: str, page: str) -> _Server | None:
@@ -79,11 +80,18 @@ def start(port: int, start_path: str, page: str) -> _Server | None:
     return server
 
 
+def expect(server: _Server, seconds: float = 20) -> None:
+    """The browser is being opened at the start page itself, not at the splash. It asks once, and
+    an app that is just changing places with this server would be a page of the browser saying
+    "cannot connect": `stop` waits until the page was fetched, `seconds` at most."""
+    server.patience, server.splash_coming = seconds, time.monotonic()
+
+
 def stop(server: _Server | None) -> None:
     """Free the port for the app. A splash that has just been answered is on its way to the
     start page and does not ask twice, so it gets that page first (2 s at most)."""
     if server is not None:
-        while (coming := server.splash_coming) is not None and time.monotonic() - coming < 2:
+        while (coming := server.splash_coming) is not None and time.monotonic() - coming < server.patience:
             time.sleep(0.01)
         server.shutdown()
         server.server_close()

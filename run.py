@@ -75,8 +75,18 @@ except _paths.NoDataFolder as _exc:
         _launcher.open_ui("http://127.0.0.1:8080/")
         raise SystemExit(0)
     logging.getLogger(__name__).warning("Data folder: %s", _exc or "none chosen yet")
+    _early = None
+    if not _cli.no_browser:     # before NiceGUI is read: after an installation that takes its time
+        import app.services.early_server as _early_server
+        import app.services.launcher as _launcher
+        import app.ui.boot_screen as _boot_screen
+        _early = _early_server.start(8080, _boot_screen.START_PATH, _boot_screen.start_document())
+        if _early is not None:
+            _early_server.expect(_early)
+            _launcher.open_ui(_boot_screen.START_URL)
     from app.ui.data_folder_dialog import run_first
-    run_first(str(_exc), auto_shutdown=_cli.auto_shutdown, open_window=not _cli.no_browser)
+    run_first(str(_exc), auto_shutdown=_cli.auto_shutdown, open_window=not _cli.no_browser and _early is None,
+              before_serving=lambda: _early and _early_server.stop(_early))
     raise SystemExit(0)
 
 import app.ui.boot_screen as _boot_screen
@@ -136,11 +146,16 @@ if not _cli.no_browser and not _launcher.wait_for_turn(
 
 # This process starts the app. Until it can serve, a tiny server shows the start screen on its
 # port, so the splash changes to it at once and the app can be put under the running rain.
+# Where no splash file can be opened (Windows, macOS), a browser tab starts on that page.
 _early = None
-if _splash_opened:
+if _splash_opened or (not _cli.no_browser and _launch_cfg.launch_mode == "tab"):
     import app.services.early_server as _early_server
     _early = _early_server.start(8080, _boot_screen.START_PATH, _boot_screen.start_document(
         _boot_screen.read_names(_early_config.start_names_path())))
+    if _early is not None and not _splash_opened:
+        _early_server.expect(_early)
+        _launcher.open_ui(_boot_screen.START_URL, _launch_cfg.launch_mode)
+        _splash_opened = True
 
 # Alias NiceGUI's `app`: a later `import app.ui.main` binds the name `app` to our
 # own top-level package, which would shadow this and break `app.on_startup` below.
