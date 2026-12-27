@@ -1727,6 +1727,12 @@ is the `sell` icon (`annotation_panel.py`, same bound / staged structure as the 
 - **Adding without "Edit":** media, links and tags have named buttons at the top (for the
   specimen or event) and small ones beside each host. They are the shared windows in their bound
   mode and save at once.
+- **Labels** (`printed_labels_view.py`) stand in "In the collection", on an event in a panel of
+  their own: a picture of the text, "printed <date>" / "in the print queue" / "no print recorded",
+  and in orange what the record says today if the label no longer matches ("Now …", "Changed
+  since: date"). *Print again* queues one label exactly as printed, edits by hand included;
+  *Print updated* takes today's data; an event asks how many, starting with last time's number.
+  They follow the queue without a reload.
 
 ## TaxonWorks tab — the page (#184)
 

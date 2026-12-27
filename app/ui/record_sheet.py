@@ -19,6 +19,7 @@ from nicegui import ui
 import app.ui.record_summary as rs
 from app.ui.dwc_help import mark
 from app.ui.map_picker import add_map_assets
+from app.ui.printed_labels_view import build_event_labels, build_specimen_labels
 from app.ui.permit_field import KINDS
 from app.ui.specimen_map import build_specimen_map
 
@@ -252,7 +253,10 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
     with session_factory() as s:
         permits = [(c, e) for c, e in permits_svc.permits_of(s, co_id)]
         loans = loans_svc.loans_of(s, co_id)
-        already_queued = pq_svc.specimen_in_queue(s, co_id)
+
+    def _in_queue() -> bool:
+        with session_factory() as s:
+            return pq_svc.specimen_in_queue(s, co_id)
 
     def _reprint() -> bool:
         # Queue a full reprint of this saved specimen (#38): locality + identifier +
@@ -281,9 +285,10 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
 
     _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, media,
                      place, ev_data, on_edit=on_edit, on_open_event=on_open_event,
-                     on_reprint=_reprint, already_queued=already_queued,
+                     on_reprint=_reprint, in_queue=_in_queue,
                      annotations=annotations, permits=permits, loans=loans,
-                     add_buttons=_add_buttons, co_id=co_id)
+                     add_buttons=_add_buttons, co_id=co_id,
+                     labels=lambda drawn: build_specimen_labels(session_factory, co_id, on_drawn=drawn))
 
 
 def _adders(session_factory, kind: str, target_id: int, of: str, *, on_close, link=None,
@@ -408,12 +413,13 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_op
                   on_print_labels=lambda: open_event_locality_dialog(session_factory, ev_id),
                   annotations=ann_html,
                   add_buttons=lambda: _adders(session_factory, "collecting_event", ev_id,
-                                              "this collecting event", tags=True, on_close=on_changed))
+                                              "this collecting event", tags=True, on_close=on_changed),
+                  labels=lambda: _event_labels(session_factory, ev_id))
 
 
 def _render_event(place, ev, detail, original, media, specimens, nearby, *,
                   on_edit, on_open_specimen, on_open_event, on_print_labels=None,
-                  annotations: str = "", add_buttons) -> None:
+                  annotations: str = "", add_buttons, labels) -> None:
     # ── locality banner ──
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-start gap-3 w-full no-wrap"):
@@ -470,6 +476,7 @@ def _render_event(place, ev, detail, original, media, specimens, nearby, *,
                         row.on("click", lambda _, c=sp["co_id"]: on_open_specimen(c))
                 if not specimens:
                     ui.html('<div class="rsheet-muted">No specimens.</div>')
+            labels()
         with ui.element("div").classes("rsheet-col"):
             if media:
                 with _panel("Media")[1]:
@@ -492,8 +499,8 @@ def _render_event(place, ev, detail, original, media, specimens, nearby, *,
 
 
 def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, media,
-                     place, ev, *, on_edit, on_open_event, on_reprint=None,
-                     already_queued=False, annotations: dict | None = None,
+                     place, ev, *, on_edit, on_open_event, on_reprint,
+                     in_queue, labels, annotations: dict | None = None,
                      permits=(), loans=(), add_buttons, co_id: int) -> None:
     # ── identity banner ──
     with ui.card().classes("w-full shadow-sm"):
@@ -523,32 +530,26 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                 add_buttons("collection_object", co_id, "this specimen",
                             link=("collection_object", co_id), tags=True)
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
-                if on_reprint:
-                    # The tooltip lives on a wrapper, not the button: a disabled Quasar
-                    # button swallows hover, so a tooltip on the button itself would not
-                    # show once it greys out. One tooltip, text updated in place (calling
-                    # .tooltip() twice would stack two that both show on hover).
-                    with ui.element("div").classes("inline-flex"):
-                        reprint_btn = ui.button("Reprint", icon="print").props("no-caps outline")
-                        reprint_tip = ui.tooltip("")
+                # The tooltip lives on a wrapper, not the button: a disabled Quasar
+                # button swallows hover, so a tooltip on the button itself would not
+                # show once it greys out. One tooltip, text updated in place (calling
+                # .tooltip() twice would stack two that both show on hover).
+                with ui.element("div").classes("inline-flex"):
+                    reprint_btn = ui.button("Reprint", icon="print").props("no-caps outline")
+                    reprint_tip = ui.tooltip("")
 
-                    def _set_reprint_disabled(disabled: bool):
-                        reprint_btn.set_enabled(not disabled)
-                        reprint_tip.set_text(
-                            "Already in the print queue" if disabled
-                            else "Reprint this specimen's labels")
+                def _set_reprint_disabled(disabled: bool):
+                    reprint_btn.set_enabled(not disabled)
+                    reprint_tip.set_text(
+                        "Already in the print queue" if disabled
+                        else "Reprint this specimen's labels")
 
-                    def _do_reprint():
-                        if on_reprint():           # queued OK → now already in the queue
-                            _set_reprint_disabled(True)
+                def _do_reprint():
+                    if on_reprint():           # queued OK → now already in the queue
+                        _set_reprint_disabled(True)
 
-                    reprint_btn.on("click", _do_reprint)
-                    _set_reprint_disabled(already_queued)
-
-    def collection() -> None:
-        if any(curatorial.values()):
-            with _panel("In the collection")[1]:
-                _grid(curatorial)
+                reprint_btn.on("click", _do_reprint)
+                _set_reprint_disabled(in_queue())
 
     with ui.element("div").classes("rsheet-cols"):
         with ui.element("div").classes("rsheet-col"):
@@ -578,7 +579,9 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                 with _panel("Life & ecology")[1]:
                     _ecology_block(assocs, life_stages, links, add_buttons)
         with ui.element("div").classes("rsheet-col"):
-            collection()
+            with _panel("In the collection")[1]:
+                _grid(curatorial)
+                labels(lambda: _set_reprint_disabled(in_queue()))
             shown = {k: v for k, v in (annotations or {}).items() if v}
             if shown:
                 with _panel("Tags & attributes")[1]:
@@ -597,6 +600,11 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                         ui.html(f'<div>{_html.escape(c.title)} <span class="rsheet-muted">· {kind}{how}</span>'
                                 + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'
                                           for r in e.reasons) + "</div>")
+
+
+def _event_labels(session_factory, ev_id: int) -> None:
+    _, body = _panel("Locality labels")
+    build_event_labels(session_factory, ev_id, body, card=body.parent_slot.parent)
 
 
 def _panel(title: str) -> tuple:

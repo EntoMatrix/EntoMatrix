@@ -15,7 +15,7 @@ import app.services.print_queue as pq_svc
 from app.ui.live_select import set_options_if_changed
 
 
-def _queue(session_factory, event_id: int, raw_count) -> int | None:
+def _queue(session_factory, event_id: int, raw_count, text_override: str | None = None) -> int | None:
     """Queue the labels; notify and return None on bad input or failure."""
     if raw_count is None or float(raw_count) != int(raw_count):
         ui.notify("Number of labels must be a whole number.", type="warning")
@@ -24,7 +24,8 @@ def _queue(session_factory, event_id: int, raw_count) -> int | None:
     try:
         with session_factory() as s:
             with s.begin():
-                pq_svc.enqueue_event_data(s, collecting_event_id=event_id, count=n)
+                pq_svc.enqueue_event_data(s, collecting_event_id=event_id, count=n,
+                                          text_override=text_override)
     except Exception as exc:
         ui.notify(f"Failed: {exc}", type="negative")
         return None
@@ -72,16 +73,18 @@ def build_event_locality_labels_card(session_factory, *, on_queued=None) -> None
         add_btn.on_click(_add)
 
 
-def open_event_locality_dialog(session_factory, event_id: int, *, on_queued=None) -> None:
-    """Records event sheet: ask how many locality labels, then queue them."""
+def open_event_locality_dialog(session_factory, event_id: int, *, count: int = 1,
+                               text_override: str | None = None, on_queued=None) -> None:
+    """Records event sheet: ask how many locality labels, then queue them. ``count`` is
+    offered; ``text_override``: print this text again, not what the event gives."""
     with ui.dialog() as dlg, ui.card().classes("p-4 gap-3"):
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         ui.label("Print locality labels").classes("section-label")
-        count = ui.number("Number of labels", value=1, min=1,
-                          max=pq_svc.MAX_LOCALITY_LABELS, step=1).classes("w-40")
+        number = ui.number("Number of labels", value=count, min=1,
+                           max=pq_svc.MAX_LOCALITY_LABELS, step=1).classes("w-40")
 
         def _add():
-            n = _queue(session_factory, event_id, count.value)
+            n = _queue(session_factory, event_id, number.value, text_override)
             if n is None:
                 return
             dlg.close()

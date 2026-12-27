@@ -17,7 +17,7 @@ from app.models import (BiologicalAssociation, CollectingEvent, CollectionObject
                         FieldOccurrence, LifeStageRecord, Media, MediaAttachment, Repository, Taxon,
                         TaxonDetermination)
 from app.services import annotations as ann
-from app.services import biological, external_ids, life_stage, persons
+from app.services import biological, external_ids, life_stage, persons, print_queue, printed_labels
 
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import expect, sync_playwright  # noqa: E402
@@ -294,6 +294,42 @@ def test_add_a_link_to_the_host(world, open_page):
     with Session(engine) as s:
         row = s.query(ExternalIdentifier).filter_by(value="https://example.org/second").one()
         assert row.field_occurrence_id and not row.collection_object_id
+
+
+def test_labels_go_into_the_queue_and_out_again(world, open_page):
+    engine = world[2]
+    page = open_page("/specimen/2")
+    row = page.locator(".plab").filter(has_text="Locality label")
+    expect(row).to_contain_text("no print recorded")
+    row.get_by_role("button", name="Print").click()
+    expect(row).to_contain_text("in the print queue")
+    expect(page.get_by_role("button", name="Reprint")).to_be_disabled()
+    with Session(engine) as s, s.begin():           # printed on the Labels page
+        ids = print_queue.queue_ids(s)
+        printed_labels.record(s, ids, "2026-10-23 12:00", "labels.pdf")
+        print_queue.remove_items(s, ids)
+    expect(row).to_contain_text("printed 2026-10-23")
+    expect(page.get_by_role("button", name="Reprint")).to_be_enabled()
+    row.get_by_role("button", name="Print again").click()
+    row.get_by_role("button", name="Take the locality label out").click()
+    expect(row).to_contain_text("printed 2026-10-23")
+
+    page = open_page("/event/1")
+    row = page.locator(".plab")
+    expect(row).to_contain_text("1 label, with specimens")
+    row.get_by_role("button", name="Print again").click()
+    page.get_by_label("Number of labels").fill("4")
+    page.get_by_role("button", name="Add to print queue").click()
+    expect(row.first).to_contain_text("4 labels, without a specimen")
+    expect(row.first).to_contain_text("in the print queue")
+
+
+def test_an_event_without_labels_has_no_panel_for_them(open_page, world):
+    with Session(world[2]) as s, s.begin():
+        s.add(CollectingEvent(id=9, locality="Bare", created_at=NOW, updated_at=NOW))
+    page = open_page("/event/9")
+    expect(page.locator(".rsheet-hd", has_text="Specimens (0)")).to_be_visible()
+    expect(page.locator(".rsheet-hd", has_text="Locality labels")).to_be_hidden()
 
 
 @pytest.mark.parametrize("path", ["/specimen/1", "/event/1"])

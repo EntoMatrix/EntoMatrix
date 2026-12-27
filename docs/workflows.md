@@ -299,3 +299,19 @@ Four defects came from getting this wrong, and each is a rule now:
 next edit, so it must be a fixed point.
 
 Layout/rendering detail is design.md's concern; this section owns the *policy*.
+
+### What was printed (decided 2026-12-27)
+
+*Print all* writes one `printed_label` row per label of a specimen, an identifier code or an event,
+in the transaction that takes the labels out of the queue; *Undo* deletes them again. A code printed
+before it is bound counts for the specimen that gets it. Loose identification labels belong to no
+record and are only in the archived PDF.
+
+- `html` is the text on the paper, edits by hand included. `auto_text` and `fields` are the label as
+  the record gave it: a label **no longer matches** only when **both** differ from today. With the
+  text alone, a new label layout in the app would make every old label look outdated; with the
+  fields alone, a change that no label shows would.
+- The state is computed, never stored.
+- The identification label of a specimen is that of its current identification. An older one that was
+  printed shows up as "Now …" until the new one is printed.
+- Nothing is known of prints before this: "no print recorded", never "not printed".

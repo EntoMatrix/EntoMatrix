@@ -24,7 +24,7 @@ from app.models import Base
 STRICT_TABLES = sorted({
     "taxon", "collecting_event", "collection_object", "taxon_determination",
     "biological_association", "biological_relationship",
-    "label_code", "label_batch", "print_queue",
+    "label_code", "label_batch", "print_queue", "printed_label",
     "media", "media_attachment",  # 0035
     "external_identifier",  # 0037
     "life_stage_record",  # 0038

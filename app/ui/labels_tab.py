@@ -17,6 +17,7 @@ import app.services.identifiers as id_svc
 import app.services.labels as lbl_svc
 import app.services.repositories as repo_svc
 import app.services.print_queue as pq_svc
+import app.services.printed_labels as printed_svc
 from app.config import get_config, printed_pdf_dir
 from app.services import file_manager
 from app.ui.form_section import boxed_button
@@ -304,8 +305,8 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 stamp_human = now.strftime("%Y-%m-%d %H:%M")
                 stamp_file  = now.strftime("%Y%m%d-%H%M%S")
                 try:
-                    pdf = _with_session(
-                        lambda s: pq_svc.build_pdf(s, stamp_human)
+                    ids, pdf = _with_session(
+                        lambda s: (pq_svc.queue_ids(s), pq_svc.build_pdf(s, stamp_human))
                     )
                 except lbl_svc.LabelDoesNotFit as exc:
                     # Nothing printed, the queue is kept.
@@ -319,7 +320,8 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                             media_type="application/pdf")
                 with _sf() as session:
                     with session.begin(), undo_log.step(session, "printed"):
-                        pq_svc.clear_queue(session)
+                        printed_svc.record(session, ids, stamp_human, archive.name)
+                        pq_svc.remove_items(session, ids)
                 _refresh_queue()
                 ui.notify(f"Labels downloaded — queue cleared. Saved {archive.name}",
                           type="positive")
