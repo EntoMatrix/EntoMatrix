@@ -15,8 +15,8 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import Country, Person, Preparation, Repository
-from app.services import events, persons
+from app.models import AnnotationTerm, Country, Person, Preparation, Repository
+from app.services import annotations, events, persons
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -197,3 +197,70 @@ def test_values_with_code_and_default(world):
         with Session(engine) as s:
             assert s.query(Preparation).filter_by(is_default=1).one().name == other_name
     assert default is None or default.name != other_name
+
+
+def test_tags_share_the_windows(world):
+    page, engine = world
+    with Session(engine) as s, s.begin():
+        linked = annotations.create_term(s, kind="tag", name="Endemic", allow_specimen=True, css_color="#112233")
+        linked.tw_id, linked.tw_name, linked.tw_host = 5, "Endemic", "tw.example"
+        annotations.create_term(s, kind="tag", name="Other", allow_event=True)
+        annotations.create_term(s, kind="data_attribute", name="Altitude")
+    _tab(page, "Tags & data attributes")
+    dialog = page.get_by_role("dialog")
+    page.get_by_role("button", name="Add term").click()
+    name = dialog.get_by_label("Name *")
+    expect(name).to_be_focused()
+    name.fill("Type material")
+    dialog.get_by_text("events", exact=True).click()
+    dialog.get_by_label("Colour").fill("not a colour")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Not saved")).to_be_visible()                    # refused, nothing lost
+    dialog.get_by_label("Colour").fill("#254d0d")
+    dialog.get_by_role("button", name="Save").click()
+    expect(_row(page, "Type material")).to_contain_text("specimens, events")
+
+    _row(page, "Type material").get_by_role("button", name="Edit").click()
+    expect(name).to_have_value("Type material")
+    dialog.get_by_role("button", name="Data attribute").click()
+    dialog.get_by_text("specimens", exact=True).click()
+    dialog.get_by_role("button", name="Save").click()
+    expect(_row(page, "Type material")).to_contain_text("Data attribute")
+    with Session(engine) as s:
+        t = s.query(AnnotationTerm).filter_by(name="Type material").one()
+        assert (t.kind, t.allow_specimen, t.allow_event, t.css_color) == ("data_attribute", 0, 1, "#254d0d")
+
+    _row(page, "Endemic").get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Colour")).not_to_be_editable()               # it comes from TaxonWorks
+    expect(dialog.get_by_label("Colour")).to_have_value("#112233")
+    page.keyboard.press("Escape")
+
+    _row(page, "Endemic").get_by_role("button", name="Merge").click()
+    expect(dialog.get_by_text("Altitude")).to_have_count(0)                  # another type
+    dialog.get_by_text("Other", exact=True).click()
+    merge = dialog.get_by_role("button", name="Merge", exact=True)
+    expect(dialog.get_by_text("Unlink 'Endemic' first")).to_be_visible()
+    expect(merge).to_be_disabled()
+    dialog.get_by_role("button", name="Swap").click()                        # the other way round it works
+    merge.click()
+    expect(_row(page, "Other")).to_have_count(0)
+    expect(_row(page, "Endemic")).to_have_count(1)
+
+
+def test_relationships_share_the_windows(world):
+    page, engine = world
+    _tab(page, "Biological relationships")
+    page.get_by_role("button", name="Add relationship").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Name *")).to_be_focused()
+    dialog.get_by_label("Name *").fill("eats often")
+    page.keyboard.press("Enter")
+    row = _row(page, "eats often")
+    row.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Name *")).to_have_value("eats often")
+    dialog.get_by_label("Name *").fill("eats rarely")
+    dialog.get_by_role("button", name="Save").click()
+    row = _row(page, "eats rarely")
+    row.get_by_role("button", name="Delete").click()
+    dialog.get_by_role("button", name="Delete").click()                      # asks first
+    expect(row).to_have_count(0)

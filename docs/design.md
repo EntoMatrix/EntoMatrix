@@ -277,11 +277,16 @@ SpeciesFileGroup/taxonpages). Grey text uses one of two tokens, by purpose:
 
 | Token | Light | For |
 |---|---|---|
-| `--tp-base-soft` | `107,114,128` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
-| `--tp-base-faint` | `156,163,175` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, rank labels, separators, ✕, scrollbar |
+| `--tp-base-soft` | `98,105,119` (≥ 4.5:1) | secondary text meant to be **read**: section titles, hints, place / date / collector lines, `det.`, authorship, unselected tabs |
+| `--tp-base-faint` | `148,155,167` (about 2.5:1) | what is meant to **recede**: "No … yet" notes, rank labels, separators, ✕, scrollbar |
 
 A note that tells the user what to do or what will happen is `soft`, even beside an empty
 list. In dark mode both are the same grey. Never hard-code a grey for text.
+
+**Light mode has no black and no white.** Text is `--tp-base-content` (dark grey, about 10:1), cards
+and fields are `--tp-base-foreground` (nearly white), page and sections `--tp-base-background`.
+Quasar's own black and white (fields, tables, menus, tab areas) are overridden in `main.py`. White
+stays only as text on a filled colour, on maps, and on the label sheet, which shows paper.
 
 ### Auto-fill tiers
 
@@ -1503,8 +1508,9 @@ passes only its fields (framed sections, `text_field`), what they show and what 
 required name is outlined in red and named beside Save until it is filled in; the cursor starts
 there, Enter saves. `build_merge_window`: what is deleted, what is kept, how many records
 change. The list is redrawn only when its rows changed, or it would jump back to page 1 every
-two seconds. *Tags & data attributes* and *Biological relationships* (`tw_vocab_section.py`) do
-not use it yet.
+two seconds. *Tags & data attributes* and *Biological relationships* (`tw_vocab_section.py`) use
+it too; their TaxonWorks buttons stand before "Add …", hidden without TaxonWorks. A merge that is
+not possible says why in the merge window.
 
 ### Form cards, headings and sections
 
@@ -1616,8 +1622,8 @@ beside a row, never on the text.
 ### Specimen map
 
 Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
-Explore → Map (between Events and Dashboard) and by the Records sheets: above the specimen list
-on an event, at the end of the left column on a specimen; also for the area of a permit, where
+Explore → Map (between Events and Dashboard) and by the Records sheets, in the panel of the place
+or event; also for the area of a permit, where
 `start_drawing` lets the user click a polygon on it (docs/permits.md → Area).
 
 - **One dot per specimen.** 12 px; dots closer than 14 px form a numbered 22 px circle
@@ -1703,6 +1709,30 @@ is the `sell` icon (`annotation_panel.py`, same bound / staged structure as the 
 - **Unlinked terms** carry a small "local" badge; a term linked to TaxonWorks does not.
 
 ---
+
+## Records — the specimen and event sheets
+
+`app/ui/record_sheet.py`, reworked 2026-12-27 (design approved by the user in a mockup).
+
+- **Three columns over the full width**, two below 1350 px, one below 860 px. Specimen: media and
+  identifications · the event with its map, life & ecology · in the collection, tags, permits and
+  loans. Event: the place · specimens · media and nearby events.
+- **Plain panels**: thin grey border, small grey heading, no icon. The form sections' coloured edge
+  is for forms; on a page to read it was "too pushy".
+- **Every stored field is shown, and nothing that is empty.** `tests/test_record_sheet.py` fills
+  every column and looks for it on the page, so a column added later is asked for by itself.
+- **Each fact stands with its owner.** Links, media, tags and remarks can belong to the specimen, its
+  event or a host. A link of the specimen is under "This specimen", one of the plant under the
+  plant, and each picture says what it shows. Never list them together without the owner.
+- **Adding without "Edit":** media, links and tags have named buttons at the top (for the
+  specimen or event) and small ones beside each host. They are the shared windows in their bound
+  mode and save at once.
+- **Labels** (`printed_labels_view.py`) stand in "In the collection", on an event in a panel of
+  their own: a picture of the text, "printed <date>" / "in the print queue" / "no print recorded",
+  and in orange what the record says today if the label no longer matches ("Now …", "Changed
+  since: date"). *Print again* queues one label exactly as printed, edits by hand included;
+  *Print updated* takes today's data; an event asks how many, starting with last time's number.
+  They follow the queue without a reload.
 
 ## TaxonWorks tab — the page (#184)
 

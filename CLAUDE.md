@@ -95,7 +95,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0084). Rules that apply everywhere:
+Schema is in production use (migrations through 0085). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -168,6 +168,9 @@ Schema is in production use (migrations through 0084). Rules that apply everywhe
   master and identifier rows are read-only. An override is sanitised on the way in
   (`labels.canonical_override`, idempotent); one that renders to nothing is `None`; identical
   labels are linked by their auto text; a row with no auto text is edited alone.
+- **What was printed is noted** in `printed_label` (`printed_labels.py`), in the transaction that
+  empties the queue; undo takes it back. Without an entry the app says "no print recorded",
+  never "not printed": prints before 2026-12-27 are not in it.
 
 ## 5. TaxonWorks → `docs/taxonworks.md`
 

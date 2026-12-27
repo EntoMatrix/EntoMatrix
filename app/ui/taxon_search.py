@@ -217,7 +217,7 @@ _TW_CSS = """
   border-radius: 4px;
   min-height: 40px;
   padding: 4px 8px 4px 12px;
-  background: white;
+  background: var(--tp-base-foreground);
   box-sizing: border-box;
   width: 100%;
   cursor: default;
@@ -239,7 +239,7 @@ _TW_CSS = """
 
 /* ── dropdown ──────────────────────────────────────────────────────── */
 .tw-dropdown             { position:absolute; left:0; right:0; top:calc(100% + 2px); z-index:9999;
-                           background:rgb(255,255,255); border:1px solid rgb(203,213,225);
+                           background:var(--tp-base-foreground); border:1px solid var(--tp-base-border);
                            border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.10);
                            max-height:340px; overflow-y:auto; display:none; }
 .dark .tw-dropdown       { background:rgb(38,38,38); border-color:rgb(55,55,55);
@@ -247,7 +247,7 @@ _TW_CSS = """
 .tw-dropdown-item        { padding:10px 16px; cursor:pointer;
                            border-bottom:1px solid rgb(243,244,246); transition:background .1s; }
 .dark .tw-dropdown-item  { border-color:rgb(48,48,48); }
-.tw-dropdown-item:hover  { background:rgb(245,247,251); }
+.tw-dropdown-item:hover  { background:var(--tp-base-background); }
 .dark .tw-dropdown-item:hover { background:rgb(48,48,48); }
 .tw-dropdown-empty       { padding:12px 16px; color:rgb(156,163,175);
                            font-size:.85rem; font-style:italic; }

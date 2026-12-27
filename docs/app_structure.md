@@ -92,6 +92,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `identifiers.py` | `reserve_sequential_codes(coll_code, n)` → `(batch_id, codes_list)` — always unpack the tuple |
 | `labels.py` | WeasyPrint HTML → PDF for data (locality/date/collector), determination, and identifier labels |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |
+| `printed_labels.py` | What was printed when with which text (`printed_label`), whether the record still says so, print one label again |
 | `dwc_import.py` | Parse DwC CSV, field aliasing, row-to-form-field mapping |
 | `media.py` | Content-addressed media store (store/dedup/verify/delete) + attachment CRUD (attach to specimen/event/association) |
 | `external_ids.py` | External resource identifier CRUD (attach to specimen/association) |

@@ -301,7 +301,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 for record_id, html in rows:
                     with ui.row().classes(
                         "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                        "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"
+                        "cursor-pointer hover:bg-[var(--tp-base-background)]"
                     ).on("click", lambda record_id=record_id: open_record(record_id)):
                         ui.html(html).classes("flex-1")
 
@@ -340,6 +340,12 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     mode_spec_btn.on_click(_set_mode_specimen)
     mode_ev_btn.on_click(_set_mode_event)
 
+    def _added(load, record_id: int) -> None:
+        """Something was added on a sheet, which saves at once: show it, here and elsewhere."""
+        if on_saved:
+            on_saved()                  # first: `load` deletes the button this runs under
+        load(record_id)
+
     # ── Specimen loader ──────────────────────────────────────────────────────
     def _load_specimen(co_id: int, edit: bool = False) -> None:
         detail.clear()
@@ -352,6 +358,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 record_sheet.build_specimen_sheet(
                     session_factory, co_id,
                     on_edit=lambda cid=co_id: _load_specimen(cid, edit=True),
+                    on_changed=lambda cid=co_id: _added(_load_specimen, cid),
                     on_open_event=_open_event)
             return
 
@@ -473,6 +480,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 record_sheet.build_event_sheet(
                     session_factory, ev_id,
                     on_edit=lambda eid=ev_id: _load_event(eid, edit=True),
+                    on_changed=lambda eid=ev_id: _added(_load_event, eid),
                     on_open_specimen=_open_specimen,
                     on_open_event=_open_event)
             return

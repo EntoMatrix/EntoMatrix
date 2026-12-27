@@ -13,7 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 import app.services.print_queue as pq
-from app.models import PrintQueue
+from app.models import PrintedLabel, PrintQueue
 from tests.test_services import _event
 from tests.annotation_helpers import make_specimen
 
@@ -73,8 +73,13 @@ import sys
 from nicegui import ui
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from pathlib import Path
+from app.services import print_queue
+from app.ui import labels_tab
 from app.ui.labels_tab import build_labels_tab
 from app.ui import dwc_help
+labels_tab.printed_pdf_dir = lambda: Path(sys.argv[3])
+print_queue.build_pdf = lambda session, printed_at=None: b'%PDF-1.4'
 
 @ui.page('/')
 def page():
@@ -108,7 +113,7 @@ def server(tmp_path):
         port = sock.getsockname()[1]
     log_path = tmp_path / "server.log"
     with log_path.open("w") as log:
-        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url],
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path)],
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 30
@@ -225,4 +230,27 @@ def test_every_help_text_can_be_read(server):
             page.mouse.move(1, 1)
             expect(box).to_be_hidden()
         assert read == set(TEXTS)
+        browser.close()
+
+
+def test_printing_is_noted_and_undo_takes_it_back(server, tmp_path):
+    url, engine = server
+
+    def counts():
+        with Session(engine) as s:
+            return s.query(PrintQueue).count(), s.query(PrintedLabel).count()
+    queued = counts()[0]
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 1300, "height": 1000})
+        page.goto(url)
+        page.wait_for_function("window.did_handshake")
+        page.get_by_role("button", name="Print all").click()
+        expect(page.get_by_text("queue cleared")).to_be_visible()
+        assert counts() == (0, queued)
+        with Session(engine) as s:
+            assert {x.pdf_name for x in s.query(PrintedLabel)} == {f.name for f in tmp_path.glob("labels_*.pdf")}
+        page.get_by_role("button", name="Undo").click()
+        expect(page.locator(".pq-edit[data-qid]").first).to_be_visible()
+        assert counts() == (queued, 0)
         browser.close()

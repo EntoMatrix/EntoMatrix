@@ -7,6 +7,7 @@ from .biological import BiologicalRelationship, BiologicalAssociation
 from .label_batch import LabelBatch
 from .label_code import LabelCode
 from .print_queue import PrintQueue
+from .printed_label import PrintedLabel
 from .person import Person
 from .preparation import Preparation
 from .disposition import Disposition
@@ -38,6 +39,7 @@ __all__ = [
     "LabelBatch",
     "LabelCode",
     "PrintQueue",
+    "PrintedLabel",
     "Person",
     "Preparation",
     "Disposition",

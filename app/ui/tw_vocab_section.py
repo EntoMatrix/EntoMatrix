@@ -1,17 +1,17 @@
 """Controlled Vocabularies → "Tags & data attributes" and "Biological relationships"
 (spec 2026-10-14 "Controlled Vocabularies tab — two new sub-tabs").
 
-Both sub-tabs are one builder: a table with a link chip per row, a Verify button (one
-fetch per kind, user-triggered only), a link dialog (searchable TaxonWorks list; a TW term
-already linked to another local entry is shown disabled with that entry's name), and the
-usual edit / merge / delete / add. Nothing is decided silently: a renamed TW term opens a
+Both sub-tabs are one builder: list, entry window and merge window of the other vocabularies
+(`vocab_windows.py`), and for TaxonWorks a link chip per row, a Verify button (one fetch per
+kind, user-triggered only) and a link dialog (searchable TaxonWorks list; a TW term
+already linked to another local entry is shown disabled with that entry's name). Nothing is decided silently: a renamed TW term opens a
 dialog with use TW name / keep local name / unlink per entry.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Awaitable, Callable
 
-from app.ui import dialog_keys
 from nicegui import ui
 
 import app.services.annotations as ann
@@ -21,8 +21,10 @@ import app.services.tw_links as links
 from app.models import AnnotationTerm, BiologicalRelationship
 from app.ui.confirm_dialog import choose, confirm
 from app.ui.annotation_chips import add_chip_css, chip_html, swatch_html
-from app.ui.merge_target_list import build_merge_target_list
+from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.tw_only import tw_only
+from app.ui.vocab_windows import (ROW_DELETE, ROW_EDIT, ROW_MERGE, build_entry_window,
+                                  build_merge_window, vocab_list)
 
 _KIND_LABEL = {"tag": "Tag", "data_attribute": "Data attribute"}
 _LINK_KIND = {"tag": links.KEYWORD, "data_attribute": links.PREDICATE}
@@ -83,6 +85,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
     model = AnnotationTerm if terms else BiologicalRelationship
     kinds = (links.KEYWORD, links.PREDICATE) if terms else (links.RELATIONSHIP,)
     tw_on = tw_svc.is_configured()      # off: the lists without anything about links (#182)
+    noun = "term" if terms else "relationship"
     detail: dict[int, links.VerifyOutcome] = {}   # latest Verify, this session only
 
     def _get(s, row_id: int):
@@ -92,23 +95,6 @@ def _build_section(session_factory, *, terms: bool) -> None:
         return row
 
     with ui.card().classes("w-full shadow-sm"):
-        with ui.row().classes("items-center gap-2 mb-1 w-full"):
-            ui.label("Tags & data attributes" if terms else "Biological relationships") \
-                .classes("section-label")
-            ui.label(
-                ("Flags and name → value facts for specimens, events and associations."
-                 + tw_on * " Link a term to TaxonWorks to export it; an unlinked term stays local.")
-                if terms else
-                ("The relationship vocabulary of biological associations (e.g. feeds on)."
-                 + tw_on * " An optional TaxonWorks link is set here only — never on launch.")
-            ).classes("text-sm").style("color:var(--tp-base-soft)")
-            ui.space()
-            verify_btn = ui.button("Verify", icon="cloud_sync") \
-                .props("flat no-caps color=secondary") \
-                .tooltip("Fetch the TaxonWorks list once and re-check every link")
-            tw_only(verify_btn)
-        ui.separator().classes("mb-3")
-
         def _rows() -> list[dict]:
             host = tw_svc.configured_host()
             out = []
@@ -123,6 +109,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                                        chip_tip=chip_tooltip(row["linked"], r.tw_name))
                         if terms:
                             row.update(kind=_KIND_LABEL[r.kind], css_color=r.css_color or "",
+                                       allow=", ".join(label for c, label in _ALLOW_COLS if getattr(r, c)),
                                        **{c: bool(getattr(r, c)) for c, _ in _ALLOW_COLS})
                         out.append(row)
             return out
@@ -132,22 +119,42 @@ def _build_section(session_factory, *, terms: bool) -> None:
         if terms:
             cols += [{"name": "kind", "label": "Type", "field": "kind", "align": "left",
                       "sortable": True},
-                     {"name": "allow", "label": "Offered for", "field": "id", "align": "left"},
+                     {"name": "allow", "label": "Offered for", "field": "allow", "align": "left"},
                      {"name": "colour", "label": "Colour", "field": "css_color",
-                      "align": "left"}]
+                      "align": "left", "search": False}]
         if tw_on:
             cols += [{"name": "chip", "label": "TaxonWorks", "field": "chip", "align": "left"}]
-        cols += [{"name": "actions", "label": "", "field": "id", "align": "right"}]
-        table = ui.table(columns=cols, rows=_rows(), row_key="id") \
-            .classes("w-full").props("flat dense")
+        link_buttons = """
+              <q-btn v-if="!props.row.linked" flat dense round icon="link" size="xs" aria-label="Link"
+                     @click="$parent.$emit('link', props.row)">
+                <q-tooltip>Link to a TaxonWorks term</q-tooltip></q-btn>
+              <q-btn v-else flat dense round icon="link_off" size="xs" aria-label="Unlink"
+                     @click="$parent.$emit('unlink', props.row)">
+                <q-tooltip>Unlink — becomes local only (asks first)</q-tooltip></q-btn>""" if tw_on else """
+              <q-btn v-if="props.row.linked" flat dense round icon="link_off" size="xs"
+                     aria-label="Unlink" @click="$parent.$emit('unlink', props.row)">
+                <q-tooltip>Remove the stored link (asks first)</q-tooltip></q-btn>"""
+        header: dict = {}
+
+        def _tw_buttons() -> None:
+            header["verify"] = boxed_button("Verify", "cloud_sync", lambda: _verify()) \
+                .tooltip("Fetch the TaxonWorks list once and re-check every link")
+            # The kind of a new term comes from the tab it is picked in.
+            add = boxed_button("Add from TaxonWorks", "cloud_download", lambda: _open_link(
+                (links.KEYWORD, links.PREDICATE) if terms else (links.RELATIONSHIP,), None))
+            for button in (header["verify"], add):
+                tw_only(button.classes("shrink-0"))
+
+        table, _refresh = vocab_list(
+            "Tags & data attributes" if terms else "Biological relationships",
+            ("Flags and name → value facts for specimens, events and associations."
+             + tw_on * " Link a term to TaxonWorks to export it; an unlinked term stays local.")
+            if terms else
+            ("The relationship vocabulary of biological associations (e.g. feeds on)."
+             + tw_on * " An optional TaxonWorks link is set here only — never on launch."),
+            f"Add {noun}", columns=cols, load_rows=_rows, more=_tw_buttons,
+            actions=link_buttons + ROW_EDIT + ROW_MERGE + ROW_DELETE, on_add=lambda: open_entry())
         if terms:
-            toggles = "".join(
-                f'<q-toggle dense size="xs" label="{label}" '
-                f':model-value="props.row.{col}" '
-                f"@update:model-value=\"v => $parent.$emit('allow', "
-                f"{{id: props.row.id, field: '{col}', value: v}})\" />"
-                for col, label in _ALLOW_COLS)
-            table.add_slot("body-cell-allow", f'<q-td :props="props">{toggles}</q-td>')
             table.add_slot("body-cell-colour", """
                 <q-td :props="props">
                   <span v-if="props.row.css_color" class="ann-swatch"
@@ -162,35 +169,6 @@ def _build_section(session_factory, *, terms: bool) -> None:
                 <q-tooltip>{{ props.row.chip_tip }}</q-tooltip>
               </q-badge>
             </q-td>""")
-        table.add_slot("body-cell-actions", """
-            <q-td :props="props">""" + ("""
-              <q-btn v-if="!props.row.linked" flat dense round icon="link" size="xs"
-                     @click="$parent.$emit('link', props.row)">
-                <q-tooltip>Link to a TaxonWorks term</q-tooltip></q-btn>
-              <q-btn v-else flat dense round icon="link_off" size="xs"
-                     @click="$parent.$emit('unlink', props.row)">
-                <q-tooltip>Unlink — becomes local only (asks first)</q-tooltip></q-btn>""" if tw_on else """
-              <q-btn v-if="props.row.linked" flat dense round icon="link_off" size="xs"
-                     aria-label="Unlink" @click="$parent.$emit('unlink', props.row)">
-                <q-tooltip>Remove the stored link (asks first)</q-tooltip></q-btn>""") + """
-              <q-btn flat dense round icon="edit" size="xs"
-                     @click="$parent.$emit('edit', props.row)">
-                <q-tooltip>Edit</q-tooltip></q-btn>
-              <q-btn flat dense round icon="merge_type" size="sm" style="color:#f97316"
-                     @click="$parent.$emit('merge', props.row)">
-                <q-tooltip>Merge into another entry</q-tooltip></q-btn>
-              <q-btn flat dense round icon="delete" size="xs" color="negative"
-                     @click="$parent.$emit('delete', props.row)">
-                <q-tooltip>Delete (asks first; refused while in use)</q-tooltip></q-btn>
-            </q-td>""")
-
-        def _refresh() -> None:
-            rows = _rows()
-            if rows != table.rows:          # the 2 s poll pushes only a real change
-                table.rows = rows
-                table.update()
-
-        ui.timer(2.0, _refresh)
 
         # ── writes ──────────────────────────────────────────────────────────
         def _write(fn, ok_msg: str | None = None) -> bool:
@@ -208,10 +186,6 @@ def _build_section(session_factory, *, terms: bool) -> None:
             if ok_msg:
                 ui.notify(ok_msg, type="positive")
             return True
-
-        def _allow(args: dict) -> None:
-            _write(lambda s: ann.update_term(s, int(args["id"]),
-                                             **{args["field"]: bool(args["value"])}))
 
         def _usage_count(rid: int) -> int:
             with session_factory() as s:
@@ -262,12 +236,17 @@ def _build_section(session_factory, *, terms: bool) -> None:
             else:
                 _write(lambda s: bio.relationship_vocab.delete(s, int(row["id"])), "Deleted.")
 
+        def _offered_for() -> dict:
+            """What a term can be put on; specimens to begin with."""
+            with ui.row().classes("items-center gap-4 w-full"):
+                ui.label("Offered for").classes("text-sm")
+                return {c: ui.checkbox(label, value=c == "allow_specimen").props("dense")
+                        for c, label in _ALLOW_COLS}
+
         # ── link dialog ─────────────────────────────────────────────────────
-        def _open_link(kinds_shown: tuple[str, ...], row_id: int | None,
-                       create: dict | None = None) -> None:
+        def _open_link(kinds_shown: tuple[str, ...], row_id: int | None) -> None:
             """Link an existing row (``row_id``; one list of its own kind) or create one
-            from a TW term picked in the Tags / Data attributes tab (``create`` holds the
-            new term's allow flags). Each kind's candidates are fetched lazily, the first
+            from a TW term picked in the Tags / Data attributes tab. Each kind's candidates are fetched lazily, the first
             time its panel is shown."""
             host = tw_svc.configured_host()
             tab_label = {links.KEYWORD: "Tags", links.PREDICATE: "Data attributes"}
@@ -278,6 +257,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                 ui.label(f"From {host}. Picking a term links it and confirms it at once.") \
                     .classes("text-xs").style("color:var(--tp-base-soft)")
 
+                offered = _offered_for() if terms and row_id is None else {}
                 picking = {"busy": False}    # one pick at a time; set for good on success
 
                 async def _pick(c: links.TwTerm, kind: str) -> None:
@@ -314,7 +294,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                     def fn(s):
                         if row_id is None:
                             row = (ann.create_term(s, kind=_TERM_KIND[kind], name=c.name,
-                                                   **(create or {}))
+                                                   **{c: box.value for c, box in offered.items()})
                                    if terms else bio.create_relationship(s, c.name))
                         else:
                             row = _get(s, row_id)
@@ -361,7 +341,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                                 el = ui.element("div").classes(
                                     "w-full flex items-center gap-2 px-3 py-2 rounded "
                                     + ("opacity-50" if holder else
-                                       "cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5"))
+                                       "cursor-pointer hover:bg-[var(--tp-base-background)]"))
                                 with el:
                                     colour, _w = ann.tw_css_color(c.css_color)
                                     ui.html(chip_html(c.name, colour))
@@ -443,14 +423,14 @@ def _build_section(session_factory, *, terms: bool) -> None:
                                         with rbox:
                                             ui.label(f"'{o.name}': done.").classes("text-sm")
                                 ui.button(label, on_click=_resolve) \
-                                    .props("flat dense no-caps color=secondary")
+                                    .props("flat dense no-caps")
                 with ui.row().classes("w-full justify-end mt-3"):
                     ui.button("Close", on_click=dlg.close).props("flat no-caps")
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
             dlg.open()
 
         async def _verify() -> None:
-            verify_btn.props("loading")
+            header["verify"].props("loading")
             outcomes: list[links.VerifyOutcome] = []
             try:
                 # Every network fetch first, with NO session open: an uncommitted write
@@ -468,7 +448,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                 ui.notify(f"Verify failed: {exc}", type="negative", multi_line=True)
                 return
             finally:
-                verify_btn.props(remove="loading")
+                header["verify"].props(remove="loading")
             detail.clear()
             detail.update({o.row_id: o for o in outcomes})
             _refresh()
@@ -482,131 +462,81 @@ def _build_section(session_factory, *, terms: bool) -> None:
             if differs:
                 _open_name_differs(differs)
 
-        verify_btn.on_click(_verify)
+        # ── entry and merge window ──────────────────────────────────────────
+        def _form() -> dict:
+            _, body = form_section(noun.capitalize(), "sell" if terms else "sync_alt")
+            with body:
+                name = text_field("Name *")
+                if not terms:
+                    return {"name": name, "show": lambda row: name.set_value(row["name"] if row else ""),
+                            "values": lambda: {"name": name.value}}
+                kind = ui.toggle(_KIND_LABEL, value="tag").props("no-caps").style("justify-self:start")
+                boxes = _offered_for()
+            _, body = form_section("Colour", "palette")
+            with body, field_grid("ce-g1"):
+                with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                    colour = text_field("Colour", placeholder="#254d0d").classes("flex-1")
+                    swatch = ui.html(swatch_html(None))
+                hint = ui.label("Colour from TaxonWorks while linked." if tw_on else
+                                "Colour of a linked term.").classes("text-xs") \
+                    .style("color:var(--tp-base-soft)")
+            shown = {"linked": False}
 
-        # ── edit dialog ─────────────────────────────────────────────────────
-        def _open_edit(row: dict) -> None:
-            rid = int(row["id"])
-            try:
-                with session_factory() as s:
-                    obj = _get(s, rid)
-                    name0, linked = obj.name, obj.tw_id is not None
-                    colour0 = (obj.css_color or "") if terms else ""
-            except ValueError as exc:
-                ui.notify(str(exc), type="warning", multi_line=True)
-                _refresh()
-                return
-            with ui.dialog() as dlg, ui.card().classes("w-96"):
-                ui.label("Edit term" if terms else "Edit relationship") \
-                    .classes("section-label mb-2")
-                name_in = ui.input("Name *", value=name0).classes("w-full")
-                colour_in = None
-                if terms:
-                    with ui.row().classes("items-center gap-2 w-full no-wrap"):
-                        colour_in = ui.input("Colour", value=colour0,
-                                             placeholder="#254d0d").classes("flex-1")
-                        sw = ui.html(swatch_html(colour0 or None))
+            def live() -> None:
+                try:
+                    swatch.set_content(swatch_html(ann.normalize_css_color(colour.value)))
+                except ValueError:
+                    swatch.set_content(swatch_html(None))
+            colour.on_value_change(live)
 
-                    def _live(_):
-                        try:
-                            sw.set_content(swatch_html(ann.normalize_css_color(colour_in.value)))
-                        except ValueError:
-                            sw.set_content(swatch_html(None))
-                    colour_in.on_value_change(_live)
-                    if linked:
-                        colour_in.props("readonly")
-                        ui.label("Colour from TaxonWorks while linked." if tw_on else
-                                 "Colour of a linked term.").classes("text-xs") \
-                            .style("color:var(--tp-base-soft)")
+            def show(row: dict | None) -> None:
+                row = row or {"allow_specimen": True}
+                name.value = row.get("name", "")
+                kind.value = _TERM_KIND[row["link_kind"]] if "link_kind" in row else "tag"
+                for c, box in boxes.items():
+                    box.value = bool(row.get(c))
+                colour.value = row.get("css_color", "")
+                shown["linked"] = bool(row.get("linked"))
+                colour.props(**{"add" if shown["linked"] else "remove": "readonly"})
+                hint.set_visibility(shown["linked"])
 
-                def _save() -> None:
-                    if terms:
-                        kw = {"name": name_in.value}
-                        if not linked:
-                            kw["css_color"] = colour_in.value
-                        fn = lambda s: ann.update_term(s, rid, **kw)
-                    else:
-                        fn = lambda s: bio.rename_relationship(s, rid, name_in.value)
-                    if _write(fn, "Saved."):
-                        dlg.close()
+            return {"name": name, "show": show, "values": lambda: {
+                "name": name.value, "kind": kind.value, **{c: b.value for c, b in boxes.items()},
+                **({} if shown["linked"] else {"css_color": colour.value})}}
 
-                with ui.row().classes("w-full justify-end gap-2 mt-3"):
-                    ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-                    ui.button("Save", on_click=_save).props("no-caps color=secondary").classes(dialog_keys.ENTER)
-            dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-            dlg.open()
+        def _save(s, row_id, values) -> None:
+            if terms:
+                ann.create_term(s, **values) if row_id is None else ann.update_term(s, row_id, **values)
+            elif row_id is None:
+                bio.create_relationship(s, values["name"])
+            else:
+                bio.rename_relationship(s, row_id, values["name"])
 
-        # ── merge dialog ────────────────────────────────────────────────────
-        def _open_merge(row: dict) -> None:
-            absorb_id = int(row["id"])
-            try:
-                with session_factory() as s:
-                    absorb = _get(s, absorb_id)
-                    absorb_name, absorb_linked = absorb.name, absorb.tw_id is not None
-                    others = {r.id: r.name
-                              for r in links.rows_of_kind(s, links.kind_of(absorb))
-                              if r.id != absorb_id}
-            except ValueError as exc:
-                ui.notify(str(exc), type="warning", multi_line=True)
-                _refresh()
-                return
-            chosen: dict = {"keep": None}
-            with ui.dialog() as dlg, ui.card().classes("w-[500px]"):
-                ui.label("Merge").classes("section-label mb-2")
-                ui.label(f"Absorbed — deleted after merge: {absorb_name}") \
-                    .classes("text-sm font-semibold").style("color:#f97316")
-                keep_lbl = ui.label("— pick the entry to keep below —").classes("text-sm")
-                targets = build_merge_target_list(lambda oid: _pick(oid))
-                info = ui.label("").classes("text-sm mt-2").style("color:var(--tp-base-soft)")
-                with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                    ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-                    confirm = ui.button("Merge", icon="merge_type").props("no-caps") \
-                        .style("background:#f97316; color:white")
-                confirm.set_enabled(False)
+        def _sides(absorb_id: int) -> tuple:
+            """Only entries of the same type; none is pre-selected."""
+            with session_factory() as s:
+                absorb = s.get(model, absorb_id)
+                labels = {} if absorb is None else {
+                    r.id: r.name for r in links.rows_of_kind(s, links.kind_of(absorb))}
+            return labels, {i: n for i, n in labels.items() if i != absorb_id}, None
 
-            def _pick(oid: int) -> None:
-                chosen["keep"] = oid
-                targets["show"](others, oid)
-                keep_lbl.set_text(f"Kept — receives all references: {others[oid]}")
-                ok, msg = True, ""
-                if absorb_linked:
-                    ok, msg = False, f"Unlink '{absorb_name}' first — a merge never moves a link."
-                else:
-                    with session_factory() as s:
-                        if terms:
-                            try:
-                                p = ann.merge_preview(s, keep_id=oid, absorb_id=absorb_id)
-                            except ValueError as exc:
-                                ok, msg = False, str(exc)
-                            else:
-                                ok = not p.conflicts
-                                msg = (f"{p.repoint} annotation(s) re-pointed, {p.fold} "
-                                       f"duplicate(s) folded." if ok else
-                                       "Refused — different values on: "
-                                       + "; ".join(p.conflicts[:5]))
-                        else:
-                            try:
-                                p = bio.relationship_vocab.merge_preview(
-                                    s, keep_id=oid, absorb_id=absorb_id)
-                            except ValueError as exc:
-                                ok, msg = False, str(exc)
-                            else:
-                                msg = f"{p.reference_count} association(s) re-pointed."
-                info.set_text(msg)
-                confirm.set_enabled(ok)
+        def _preview(s, *, keep_id: int, absorb_id: int):
+            absorb = _get(s, absorb_id)
+            if absorb.tw_id is not None:
+                raise ValueError(f"Unlink '{absorb.name}' first — a merge never moves a link.")
+            if not terms:
+                return bio.relationship_vocab.merge_preview(s, keep_id=keep_id, absorb_id=absorb_id)
+            plan = ann.merge_preview(s, keep_id=keep_id, absorb_id=absorb_id)
+            if plan.conflicts:
+                raise ValueError("Cannot be merged, different values on: " + "; ".join(plan.conflicts[:5])
+                                 + (len(plan.conflicts) > 5) * f" (+{len(plan.conflicts) - 5} more)")
+            return SimpleNamespace(reference_count=plan.repoint + plan.fold)
 
-            def _confirm() -> None:
-                keep = chosen["keep"]
-                fn = ((lambda s: ann.merge_terms(s, keep_id=keep, absorb_id=absorb_id))
-                      if terms else
-                      (lambda s: bio.merge_relationships(s, keep_id=keep, absorb_id=absorb_id)))
-                if _write(fn, "Merged."):
-                    dlg.close()
-
-            confirm.on_click(_confirm)
-            targets["show"](others, None, reset_search=True)
-            dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-            dlg.open()
+        open_entry = build_entry_window(session_factory, noun, build=_form, save=_save,
+                                        after=lambda: _refresh())
+        open_merge = build_merge_window(
+            session_factory, noun + "s", sides=_sides, preview=_preview, after=lambda: _refresh(),
+            merge=ann.merge_terms if terms else bio.merge_relationships)
 
         async def _link_clicked(row: dict) -> None:
             if row["linked"]:
@@ -617,51 +547,6 @@ def _build_section(session_factory, *, terms: bool) -> None:
 
         table.on("link", lambda e: _link_clicked(e.args))
         table.on("unlink", lambda e: _unlink(e.args))
-        table.on("edit", lambda e: _open_edit(e.args))
-        table.on("merge", lambda e: _open_merge(e.args))
+        table.on("edit", lambda e: open_entry(e.args))
+        table.on("merge", lambda e: open_merge(e.args))
         table.on("delete", lambda e: _delete(e.args))
-        if terms:
-            table.on("allow", lambda e: _allow(e.args))
-
-        # ── add ─────────────────────────────────────────────────────────────
-        ui.separator().classes("my-3")
-        ui.label("Add a term" if terms else "Add a relationship") \
-            .classes("text-sm font-semibold mb-2")
-        with ui.row().classes("w-full gap-3 items-end flex-wrap"):
-            add_name = ui.input("Name *").classes("flex-1 min-w-[12rem]")
-            add_kind = None
-            allow_boxes: dict = {}
-            if terms:
-                add_kind = ui.select({"tag": "Tag", "data_attribute": "Data attribute"},
-                                     value="tag", label="Type").classes("w-40")
-                for col, label in _ALLOW_COLS:
-                    allow_boxes[col] = ui.checkbox(label, value=(col == "allow_specimen"))
-
-            def _flags() -> dict:
-                return {c: bool(cb.value) for c, cb in allow_boxes.items()}
-
-            def _add_local() -> None:
-                if terms:
-                    fn = lambda s: ann.create_term(s, kind=add_kind.value, name=add_name.value,
-                                                   **_flags())
-                else:
-                    fn = lambda s: bio.create_relationship(s, add_name.value)
-                if _write(fn, "Added."):
-                    add_name.value = ""
-
-            def _add_from_tw() -> None:
-                # Terms: the dialog has a Tags and a Data attributes tab; the kind comes
-                # from the tab a term is picked in, not from the Type select.
-                _open_link((links.KEYWORD, links.PREDICATE) if terms
-                           else (links.RELATIONSHIP,), None,
-                           create=_flags() if terms else None)
-
-            ui.button("Add local" if tw_on else "Add", icon="add", on_click=_add_local) \
-                .props("flat no-caps color=secondary")
-        with ui.row().classes("w-full items-center gap-2") as tw_row:
-            tw_only(tw_row)
-            ui.button("Add from TaxonWorks", icon="cloud_download", on_click=_add_from_tw) \
-                .props("flat no-caps color=secondary")
-            if terms:
-                ui.label("Pick tags or data attributes in the dialog.").classes("text-xs") \
-                    .style("color:var(--tp-base-soft)")

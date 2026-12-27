@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from sqlalchemy import func, select
 
-from app.models import (PrintQueue, CollectionObject, CollectingEvent, Taxon,
+from app.models import (PrintQueue, PrintedLabel, CollectionObject, CollectingEvent, Taxon,
                         TaxonDetermination, LabelCode)
 from app.models.base import _utcnow
 from app.services import taxa as taxa_svc
@@ -139,13 +139,15 @@ def enqueue_plain_determinations(
     return count
 
 
-def enqueue_event_data(session: Session, *, collecting_event_id: int, count: int) -> int:
+def enqueue_event_data(session: Session, *, collecting_event_id: int, count: int,
+                       text_override: str | None = None) -> int:
     """Queue ``count`` locality labels for one collecting event, with no specimen behind
     them (Labels tab "Locality labels" card, Records event sheet). One row per physical
     label, all in one "Locality labels" group. Returns how many were added.
 
     The label is the event's own locality text — the same renderer as a specimen's data
     label, minus the specimen's hosts (associations belong to a specimen, not an event).
+    ``text_override``: another text, for printing an edited label again.
     """
     if not isinstance(count, int) or isinstance(count, bool):
         raise ValueError("Number of labels must be a whole number.")
@@ -159,6 +161,7 @@ def enqueue_event_data(session: Session, *, collecting_event_id: int, count: int
             label_type="data",
             collecting_event_id=collecting_event_id,
             print_group_id=gid, source=SOURCE_LOCALITY,
+            text_override=lbl.canonical_override(text_override),
             created_at=_utcnow(), updated_at=_utcnow(),
         ))
     session.flush()
@@ -356,7 +359,7 @@ def _det_column_key(row: PrintQueue, columns: dict, filled) -> tuple:
         return ("plain", row.id)
     co_key = ("co", row.collection_object_id)
     if co_key in columns and filled(columns[co_key]):
-        return ("det", row.taxon_determination_id or row.id)
+        return ("det", row.id)
     return co_key
 
 
@@ -535,6 +538,20 @@ def row_current_html(session: Session, queue_id: int) -> str:
     return ""
 
 
+def reprint_group(session: Session) -> int:
+    """All reprints share ONE "Reprint" group on the sheet: reuse the existing reprint
+    group if there is one, so reprinting several specimens tiles them side by side
+    under a single header rather than making a new group per click."""
+    existing = (
+        session.query(PrintQueue.print_group_id)
+        .filter(PrintQueue.source == SOURCE_REPRINT,
+                PrintQueue.print_group_id.isnot(None))
+        .order_by(PrintQueue.print_group_id.desc())
+        .first()
+    )
+    return existing[0] if existing else next_print_group_id(session)
+
+
 def reprint_specimen(session: Session, co_id: int) -> QueueSummary:
     """Queue a full reprint of one already-saved specimen (#38): its data (locality)
     label, its identifier label, and one determination label per **identification**
@@ -553,17 +570,7 @@ def reprint_specimen(session: Session, co_id: int) -> QueueSummary:
     if co is None:
         raise ValueError(f"Specimen #{co_id} not found.")
 
-    # All reprints share ONE "Reprint" group on the sheet: reuse the existing reprint
-    # group if there is one, so reprinting several specimens tiles them side by side
-    # under a single header rather than making a new group per click.
-    existing = (
-        session.query(PrintQueue.print_group_id)
-        .filter(PrintQueue.source == SOURCE_REPRINT,
-                PrintQueue.print_group_id.isnot(None))
-        .order_by(PrintQueue.print_group_id.desc())
-        .first()
-    )
-    gid = existing[0] if existing else next_print_group_id(session)
+    gid = reprint_group(session)
     n_data = n_id = n_det = 0
 
     if co.collecting_event_id:
@@ -729,6 +736,16 @@ def clear_queue(session: Session) -> int:
     return n
 
 
+def queue_ids(session: Session) -> list[int]:
+    return list(session.scalars(select(PrintQueue.id)))
+
+
+def remove_items(session: Session, ids: list[int]) -> None:
+    """Take these labels out: a print removes what is on its sheet, not what came since."""
+    session.query(PrintQueue).filter(PrintQueue.id.in_(ids)).delete(synchronize_session=False)
+    session.flush()
+
+
 def remove_item(session: Session, queue_id: int) -> None:
     session.query(PrintQueue).filter(PrintQueue.id == queue_id).delete()
     session.flush()
@@ -742,12 +759,13 @@ class _Step:
     removed: list[dict]                     # whole rows
     edited: dict[int, tuple[str, str | None]]   # row id → (created_at, its text before)
     left: set[tuple]                        # (group, id, created_at) of what stayed queued
+    printed: set[tuple]                     # (id, created_at) of what the print noted
 
 
 class UndoLog:
     """What was done to the queue on this page, newest last. Step by step: ``undo`` takes back
     the last one and leaves alone what was queued meanwhile. Kept in memory, so it ends with the
-    page; the archived PDF is what stays of a print."""
+    page; the archived PDF and `printed_label` are what stays of a print."""
     LIMIT = 50
 
     def __init__(self) -> None:
@@ -761,11 +779,15 @@ class UndoLog:
     def _rows(session: Session) -> dict[int, dict]:
         return {r.id: dict(r._mapping) for r in session.execute(select(PrintQueue.__table__))}
 
+    @staticmethod
+    def _noted(session: Session) -> set[tuple]:
+        return {tuple(r) for r in session.execute(select(PrintedLabel.id, PrintedLabel.created_at))}
+
     @contextmanager
     def step(self, session: Session, what: str):
         """Note what the block changes. ``what``: "removed", "edited" or "printed"."""
         session.flush()
-        before = self._rows(session)
+        before, noted = self._rows(session), self._noted(session)
         yield
         session.flush()
         after = self._rows(session)
@@ -775,7 +797,8 @@ class UndoLog:
         n = len(removed) or len(edited)
         if n:
             left = {(r["print_group_id"], i, r["created_at"]) for i, r in after.items()}
-            self._steps.append(_Step(f"{n} label{'s' * (n != 1)} {what}", removed, edited, left))
+            self._steps.append(_Step(f"{n} label{'s' * (n != 1)} {what}", removed, edited, left,
+                                     self._noted(session) - noted))
             del self._steps[:-self.LIMIT]
 
     def undo(self, session: Session) -> tuple[str, int]:
@@ -816,6 +839,9 @@ class UndoLog:
         for i, (created, text_before) in step.edited.items():
             session.execute(table.update().where(table.c.id == i, table.c.created_at == created).values(
                 text_override=text_before, updated_at=_utcnow()))
+        for i, created in step.printed:         # taken back, so it was not printed
+            session.execute(PrintedLabel.__table__.delete().where(
+                PrintedLabel.id == i, PrintedLabel.created_at == created))
         session.expire_all()
         self._steps.pop()
         for older in self._steps:           # they know the labels by their former id
