@@ -50,7 +50,7 @@ async def _observations(ids):
 inat.fetch = _observations
 async def _photo(file):
     import asyncio
-    await asyncio.sleep(0.5)
+    await asyncio.sleep(2)
     if file.photographer == 'Broken':
         raise inat.LookupFailed('iNaturalist did not send the file')
     return b'photo ' + file.name.encode()

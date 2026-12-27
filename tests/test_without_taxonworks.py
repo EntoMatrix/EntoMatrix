@@ -182,7 +182,7 @@ def world(tmp_path_factory):
         s.flush()
         s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=genus.id, is_current=1,
                                  created_at=NOW, updated_at=NOW))
-    (tmp / "config.json").write_text(json.dumps({"tw_token": "secret", "tw_on": False}))
+    (tmp / "config.json").write_text(json.dumps({"tw_token": "secret", "tw_on": False, "digitize_layout": "normal"}))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
