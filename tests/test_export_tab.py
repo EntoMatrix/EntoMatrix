@@ -27,6 +27,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app import config
 config._CONFIG_PATH = Path(sys.argv[3]).parent / 'config.json'
+config._instance = config.AppConfig(tw_token='t', tw_base='http://127.0.0.1:9')
 from app.services import media
 media.media_dir = lambda: Path(sys.argv[3]).parent / 'media'
 from app.ui import dialog_keys, dwc_help, export_media, export_tab, form_section, theme_tokens
@@ -95,6 +96,8 @@ def server(tmp_path_factory):
                 name = "x.wav" if (i, n) == (1, 1) else "x.jpg"
                 media.add_attachment(s, target_kind="collection_object", target_id=co.id, data=f"{i}{n}".encode(),
                                      filename=name)
+            if i == 2:
+                media.add_attachment(s, target_kind="collecting_event", target_id=event.id, data=b"place", filename="p.jpg")
     media.media_dir = real_store
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -322,14 +325,19 @@ def test_pictures_and_files(page, server):
     _button(page, "Show all").click()
     _button(page, "Pictures and files").click()
     expect(page.locator(".xt")).to_be_hidden()
-    expect(page.get_by_text("Also the field observations")).to_be_hidden()
-    expect(page.get_by_text("3 files of 2 specimens, 1 kB. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("Also the field observations")).to_be_visible()
+    expect(page.get_by_text("3 files of 2 records, 1 kB. 1 confidential left out.")).to_be_visible()
     names = page.locator(".xm-ex b")
     expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "media.xlsx"])
     _button(page, "Taxon name and catalog number").click()
     page.get_by_role("group", name="Between the parts").or_(page.locator("[aria-label='Between the parts']")) \
         .get_by_role("button", name="-", exact=True).click()
     expect(names.first).to_have_text("Otiorhynchus-EXC-2.jpg")
+    page.get_by_text("Collecting events (1)").click()
+    expect(names).to_have_text(["Otiorhynchus-EXC-2.jpg", "Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav",
+                                "event-2024-05-12-Mittenwald.jpg", "media.xlsx"])
+    expect(page.get_by_text("4 files of 3 records")).to_be_visible()
+    page.get_by_text("Collecting events (1)").click()
     page.get_by_text("Sounds (1)").click()
     expect(names).to_have_text(["Otiorhynchus-EXC-1.jpg", "media.xlsx"])
     before = _files(out)
@@ -346,4 +354,22 @@ def test_pictures_and_files(page, server):
     expect(names.nth(1)).to_have_text("Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav")
     _button(page, "Catalog number").click()
     _button(page, "Show one").click()
-    expect(page.get_by_text("2 files of 1 specimen, 1 kB.")).to_be_visible()
+    expect(page.get_by_text("2 files of 1 record, 1 kB.")).to_be_visible()
+
+
+def test_pictures_for_taxonworks(page, server):
+    out = server[2]
+    _button(page, "Show all").click()
+    _button(page, "Pictures and files").click()
+    _button(page, "For TaxonWorks").click()
+    names = page.locator(".xm-ex b")
+    expect(names).to_have_text(["EXC-1.jpg", "media.xlsx"])         # the sound is no picture
+    expect(page.get_by_text("Between the parts")).to_be_hidden()
+    expect(page.get_by_text("Collecting events (1)")).to_be_hidden()
+    before = _files(out)
+    _button(page, "Export").filter(visible=True).click()
+    expect(page.get_by_text(re.compile("2 files saved in .*Pictures for TaxonWorks"))).to_be_visible()
+    folder = next(p for p in out.iterdir() if p.name not in before)
+    assert _files(folder) == ["EXC-1.jpg", "EXC-2.jpg", "media.xlsx"]
+    _button(page, "Catalog number").click()
+    expect(page.get_by_text("Between the parts")).to_be_visible()

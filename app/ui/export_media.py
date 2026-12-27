@@ -6,13 +6,15 @@ from __future__ import annotations
 import asyncio
 import html
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime
 
 from nicegui import ui
 
-from app.config import save_value
+from app.config import get_config, save_value
 from app.services import media_export as svc
 from app.ui import save_to
+from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, form_section
 
 CSS = """<style>
@@ -25,41 +27,66 @@ CSS = """<style>
 </style>"""
 
 
+_LIST = "the list: file, what it belongs to, caption, photographer, licence"
+_TAXONWORKS = (
+    "For the task “New filename depicting image” in TaxonWorks. It finds the collection object by the file name, "
+    "which has to be exactly its catalog number, and only if the object is there already.",
+    "Drop the pictures of the folder there, then those of the folders 2, 3 … one after the other: several pictures "
+    "of one object have the same name.",
+    "Pictures only. Captions, photographers and licences are not taken over. A picture of several objects is shown "
+    "with the first one only. TaxonWorks calls the task a prototype: try it with a few first.")
+
+
 def _n(n: int, one: str) -> str:
     return f"{n:,} {one}{'' if n == 1 else 's'}"
 
 
 def _examples(p: svc.Plan, how: svc.Naming) -> list[tuple[str, str]]:
-    """(names, what they are), of the user's own files."""
+    """(names, what they are), of the user's own files: one of each sort that is there."""
+    if how.after == "taxonworks":
+        first = next((n for n, _ in p.files if "/" not in n), None)
+        more = next((n for n, _ in p.files if "/" in n), None)
+        return [(n, what) for n, what in ((first, "exactly the catalog number"),
+                                          (more, "a second picture of an object, in a folder of its own"),
+                                          (svc.LIST_NAME, _LIST)) if n]
     groups: dict = {}
-    for name, item in p.files:
-        named_by_taxon = how.after == "taxon" or not (item.number or "").strip()
-        groups.setdefault((named_by_taxon, item.taxon if named_by_taxon else item.co_id), []).append(name)
-    numbered = [names for (by_taxon, _), names in groups.items() if not by_taxon]
-    by_taxon = [names for (by_taxon, _), names in groups.items() if by_taxon]
+    for name, items in p.files:
+        i = items[0]
+        shared = sum(x.of == i.of for x in items) > 1
+        sort = (i.of if i.of != "collection_object" else "shared" if shared else
+                "without" if how.after != "taxon" and not (i.number or "").strip() else "own")
+        groups.setdefault(sort, {}).setdefault(i.owner, []).append(name)
+    own = list(groups.get("own", {}).values())
     out = []
-    first = by_taxon if how.after == "taxon" else numbered
-    of = "of a species" if how.after == "taxon" else "of a specimen"
-    if one := next((n for n in first if len(n) == 1), None):
-        out.append((one[0], f"the only file {of}"))
-    if several := next((n for n in first if len(n) > 1), None):
+    if one := next((n for n in own if len(n) == 1), None):
+        out.append((one[0], "the only file of an object"))
+    if several := next((n for n in own if len(n) > 1), None):
         out.append((", ".join(several[:2]) + (" …" if len(several) > 2 else ""),
-                    f"several files {of}" + (", the main picture first" if how.after != "taxon" else "")))
-    if how.after != "taxon" and by_taxon:
-        out.append((by_taxon[0][0], "without a catalog number"))
-    return out + [(svc.LIST_NAME, "the list: file, catalog number, name, caption, photographer, licence")]
+                    "several files of an object, the main picture first"))
+    for sort, what in (("shared", "one file of several objects"), ("without", "without a catalog number"),
+                       ("association", "an associated organism"), ("collecting_event", "a collecting event"),
+                       ("field_occurrence", "a field occurrence")):
+        if sort in groups:
+            out.append((next(iter(groups[sort].values()))[0], what))
+    return out + [(svc.LIST_NAME, _LIST)]
 
 
 def build_export_media(session_factory) -> dict:
     """The sections and the button, in the current context. Returns ``count(choice)``, to call when the
     specimens changed (``choice``: the arguments of `media_export.gather`)."""
     ui.add_head_html(CSS)
-    how = svc.naming()
-    st: dict = {"found": None, "choice": None, "plan": None, "turn": 0, "busy": False, "done": 0, "off": set()}
+    how, names = svc.naming(), dict(svc.NAMED_AFTER)
+    if not get_config().taxonworks_enabled:
+        del names["taxonworks"]
+        if how.after == "taxonworks":
+            how = replace(how, after="number")
+    st: dict = {"found": None, "choice": None, "plan": None, "turn": 0, "busy": False, "done": 0, "off": set(),
+                "of": {"collection_object"}}
 
     with ui.element("div").classes("ce-form"):
         with form_section("Files", "folder_open")[1]:
-            kinds = ui.row().classes("items-center gap-x-6 gap-y-1")
+            sources = ui.row().classes("items-center gap-x-6 gap-y-1").props('role=group aria-label="Files of"')
+            kinds = ui.row().classes("items-center gap-x-6 gap-y-1").props('role=group aria-label="Kinds of files"')
         with form_section("File names", "drive_file_rename_outline")[1]:
             with ui.element("div").classes("xm-names"):
                 def choose(label: str, options: dict, value: str):
@@ -68,8 +95,10 @@ def build_export_media(session_factory) -> dict:
                         f"no-caps dense unelevated padding='4px 12px' aria-label=\"{label}\"")
                     toggle.on_value_change(lambda _: _renamed())
                     return text, toggle
-                _, after = choose("Named after", svc.NAMED_AFTER, how.after)
-                _, between = choose("Between the parts", svc.BETWEEN, how.between)
+                _, after = choose("Named after", names, how.after)
+                if "taxonworks" in names:
+                    explain(after, "For TaxonWorks", *_TAXONWORKS)
+                between = choose("Between the parts", svc.BETWEEN, how.between)
                 without = choose("Without a catalog number", svc.WITHOUT_NUMBER, how.without_number)
             examples = ui.html("").classes("w-full")
     with ui.row().classes("items-center gap-3"):
@@ -80,7 +109,7 @@ def build_export_media(session_factory) -> dict:
         go = ui.button("Export", icon="save_alt").props("no-caps").classes("btn-save")
 
     def _how() -> svc.Naming:
-        return svc.Naming(after.value, between.value, without[1].value)
+        return svc.Naming(after.value, between[1].value, without[1].value)
 
     def _renamed() -> None:
         now = _how()
@@ -97,7 +126,16 @@ def build_export_media(session_factory) -> dict:
         note.style(f"color:var(--tp-{colour})")
 
     def _draw_kinds() -> None:
-        there = Counter(i.kind for i in st["found"].items)
+        items = st["found"].items
+        there = Counter(of for of, _ in {(i.of, i.path) for i in items})
+        sources.clear()
+        with sources:
+            for of, title in svc.SOURCES.items():
+                if there[of]:
+                    ui.checkbox(f"{title} ({there[of]:,})", value=of in st["of"],
+                                on_change=lambda e, k=of: (st["of"].add(k) if e.value else st["of"].discard(k),
+                                                           _draw_kinds(), _show())).props("dense")
+        there = Counter(kind for kind, _ in {(i.kind, i.path) for i in items if i.of in st["of"]})
         kinds.clear()
         with kinds:
             for kind, title in svc.KINDS.items():
@@ -105,42 +143,44 @@ def build_export_media(session_factory) -> dict:
                     ui.checkbox(f"{title} ({there[kind]:,})", value=kind not in st["off"],
                                 on_change=lambda e, k=kind: (st["off"].discard(k) if e.value else st["off"].add(k),
                                                              _show())).props("dense")
-            if not there:
-                ui.label("These specimens have no pictures or files.").classes("text-sm") \
+            if not items:
+                ui.label("These records have no pictures or files.").classes("text-sm") \
                     .style("color:var(--tp-base-soft)")
 
     def _show() -> None:
         """Names, examples and numbers; reads nothing."""
+        for_tw = after.value == "taxonworks"        # then all of it is fixed
         for x in without:
-            x.set_visibility(after.value != "taxon")
+            x.set_visibility(after.value in ("number", "both"))
+        for x in (*between, sources, kinds):
+            x.set_visibility(not for_tw)
         found = st["found"]
         if found is None:
             return
-        p = st["plan"] = svc.plan(found, _how(), set(svc.KINDS) - st["off"])
+        p = st["plan"] = svc.plan(found, _how(), set(svc.KINDS) - st["off"], st["of"])
+        of = {"collection_object"} if for_tw else st["of"]
         examples.set_content('<div class="xm-ex">' + "".join(
             f"<b>{html.escape(names)}</b><span>{html.escape(what)}</span>" for names, what in _examples(p, _how()))
             + "</div>" if p.files else "")
-        parts = [f"{_n(len(p.files), 'file')} of {_n(p.specimens, 'specimen')}, {svc.size_text(p.size)}."]
+        parts = [f"{_n(len(p.files), 'file')} of {_n(p.records, 'record')}, {svc.size_text(p.size)}."]
         calm = True
         if p.by_taxon:
             parts.append(f"{p.by_taxon:,} without a catalog number {'is' if p.by_taxon == 1 else 'are'} "
                          "named after the taxon.")
-        if p.nameless:
-            n = len({i.co_id for i in p.nameless})
-            parts.append(f"{_n(n, 'specimen')} without a catalog number {'is' if n == 1 else 'are'} left out, "
-                         f"see {svc.LIST_NAME}.")
-        if found.left_out:
-            parts.append(f"{found.left_out:,} confidential left out.")
+        for why, n in Counter(why for why, _ in {(why, i.owner) for i, why in p.left}).items():
+            parts.append(f"{n:,} {why}, see {svc.LIST_NAME}.")
+        if n := svc.count(found.left_out, of):
+            parts.append(f"{n:,} confidential left out.")
             calm = False
-        if inside := len({i.co_id for _, i in p.files if i.confidential}):
+        if inside := len({i.owner for _, items in p.files for i in items if i.confidential}):
             parts.append(f"{inside:,} confidential in the folder, marked in {svc.LIST_NAME}.")
             calm = False
-        if found.unnamed:
-            parts.append(f"{found.unnamed:,} without the photographer’s name in {svc.LIST_NAME} "
+        if n := svc.count(found.unnamed, of):
+            parts.append(f"{n:,} without the photographer’s name in {svc.LIST_NAME} "
                          "(a collector without consent, see Settings).")
             calm = False
-        if found.no_consent:
-            parts.append(f"{found.no_consent:,} left out: a collector has not consented (see Settings).")
+        if n := svc.count(found.no_consent, of):
+            parts.append(f"{n:,} left out: a collector has not consented (see Settings).")
             calm = False
         _say(" ".join(parts), "base-soft" if calm else "warning")
         go.set_enabled(bool(p.files) and not st["busy"])
@@ -170,7 +210,7 @@ def build_export_media(session_factory) -> dict:
 
     @save_to.on_page
     async def _export() -> None:
-        choice, told, p = st["choice"], st["found"], st["plan"]
+        choice, told, p, named = st["choice"], st["found"], st["plan"], after.value
         st.update(busy=True, done=0)
         go.disable()
         parent = None
@@ -187,7 +227,7 @@ def build_export_media(session_factory) -> dict:
             now = _read(choice)
             if now != told:
                 return None
-            return svc.write(p, parent, now=datetime.now(), progress=lambda n: st.update(done=n))
+            return svc.write(p, parent, now=datetime.now(), after=named, progress=lambda n: st.update(done=n))
         telling = ui.timer(0.3, lambda: _say(f"Copying {st['done']:,} of {_n(len(p.files), 'file')} …"))
         try:
             done = await asyncio.to_thread(write)

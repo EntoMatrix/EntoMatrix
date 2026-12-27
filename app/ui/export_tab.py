@@ -86,7 +86,7 @@ _OWN_TEXT = {
 KINDS = {"xlsx": "Excel", "csv": "CSV"}
 WHAT = {"table": "Writes specimens into a table, one row each, with the columns you choose. "
                  "Nothing in the database is changed.",
-        "files": "Copies the pictures and other files of the specimens into a folder and gives them readable names. "
+        "files": "Copies pictures and other files into a folder and gives them readable names. "
                  "Nothing in the database is changed."}
 
 
@@ -209,8 +209,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         which._props["options"][0]["disable"] = found is None        # nothing is filtered there
         ui.element.update(which)            # not its own, which writes the options anew
         choice = _choice(found)
-        if what.value == "files":           # those of the specimens; an observation has no number
-            await media["count"]({k: v for k, v in choice.items() if k != "observation_ids"})
+        if what.value == "files":
+            await media["count"](choice)
             return
         go.disable()
         again.set_visibility(False)
@@ -491,7 +491,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     async def _show_what() -> None:
         table_ = what.value == "table"
         intro.set_text(WHAT[what.value])
-        for x in (as_table, rail, observations):
+        for x in (as_table, rail):
             x.set_visibility(table_)
         as_files.set_visibility(not table_)
         await _count()

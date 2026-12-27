@@ -95,19 +95,25 @@ Decided by the user, 2026-12-27.
 
 Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
 
-- **Which:** the files of the chosen specimens themselves, not those of their events and hosts. The kinds that are there
-  can be ticked off.
+- **Which:** of the chosen records, ticked each: the files of the collection objects themselves (at first only these), of
+  their associated organisms, of their collecting events, and of the field occurrences where these are chosen above.
+  The kinds that are there can be ticked off. Documents of permits, projects and loans are not among them: they have
+  "Save a copy" at their own entry.
+- **Every file once,** however many records it belongs to; `media.xlsx` has one row for each file and record.
 - **Where:** a new folder "Pictures and files <date>" where the user says, never into one that exists. The files are copied as
   they are. Whole or not at all: what fails takes its folder with it, and too little space is said before.
 - **Named after** the catalog number, the taxon, or both, with `_`, `-`, `.` or a space between the parts. One file has
-  just that name, several get 1, 2 … (01, 02 … from ten on), the main picture first. After the taxon alone the
-  numbers go on over all its specimens. The taxon is the name as determined now, without author and subgenus, but
+  just that name, several get 1, 2 … (01, 02 … from ten on), the main picture first. Where several records have the same name (after
+  the taxon), the number of the record comes first: "Otiorhynchus_sulcatus_1_1", "…_1_2", "…_2_1"; it counts within one
+  export only. An associated organism adds the relationship and its name ("EXC-00012_feeds_on_Quercus_robur"), a collecting
+  event is "event_2024-05-11_Mittenwald", a field occurrence has taxon and date. One file of four objects is
+  "EXC-00012_and_3_more". The taxon is the name as determined now, without author and subgenus, but
   with its doubt ("cf_Polydrusus_formosus"): a file must not say more than the identification. The examples on the page
   are the user's own files.
 - **Without a catalog number:** named after the taxon (at first), or left out and named in the list. No two files ever get one name,
   also where capitals make no difference (Windows, macOS).
-- **`media.xlsx`** in the folder tells of every file: number, collection, name, kind, caption, photographer, licence, source.
-  Also those left out for want of a number, and those missing in the media folder.
+- **`media.xlsx`** in the folder tells of every file what it belongs to, catalog number, name, relationship and associated
+  organism, date and place, caption, photographer, licence, source; also of those left out and those missing in the media folder.
 - **Privacy** as for the table: the same two switches and the same setting for consent. A file whose rights holder
   or photographer is confidential is left out with the first switch. A collector whose name the table leaves out for want of
   consent is not named as the photographer either; other photographers are, as their licences ask for it. Confidential ones are only counted, never listed.
@@ -115,6 +121,21 @@ Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
   (`media_export.sheet_names`): there also the files of the event ("EXC-1_event.jpg") and the hosts. One goes where
   the user says, several into a new folder of their own there. There is
   no "open in folder" for the media store: its files are named by checksum and must not be changed.
+
+### For TaxonWorks
+
+For its task "New filename depicting image", only offered with TaxonWorks switched on. What it expects (@ 897f385):
+
+- The file name without its ending is exactly the catalog number of a collection object that is there already, with prefix
+  and capitals (`stub_depiction`, `app/models/image.rb:113-135`). "EXC-00012_1.jpg" is refused. So the 2nd, 3rd … picture
+  of an object lie in the folders `2`, `3` …, to be dropped there one after the other.
+- Pictures only, of collection objects only. No caption, photographer or licence is taken over.
+- A picture the project has already gets no second depiction (`deduplicate_create`, `image.rb:139`): one of several
+  objects is shown with the first only. The list says at the others that they are to be added by hand.
+- TaxonWorks calls it a prototype, not for day-to-day work (`config/interface/task_descriptions.yml:993-1001`).
+
+Left out and named in the list: confidential ones whatever the switches say, no number, a number that stands in
+two collections (it would get to the wrong object) or that cannot be a file name.
 
 ## Where exports go
 

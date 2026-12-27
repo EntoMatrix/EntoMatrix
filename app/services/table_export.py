@@ -142,10 +142,18 @@ class Selection:
     """What an export would hold. ``records``: (specimen or field observation, reasons why it is
     confidential, whether its collector's name is taken out)."""
     records: list[tuple[object, tuple[str, ...], bool]] = field(default_factory=list)
-    left_out: int = 0                          # confidential
-    no_consent: int = 0                        # left out because a collector was not asked
+    hidden: list[object] = field(default_factory=list)       # left out: confidential
+    unasked: list[object] = field(default_factory=list)      # left out: a collector was not asked
     unnamed: frozenset[int] = frozenset()      # taxa that must not be named
     hide_hosts: bool = False                   # nor hosts whose field observation is confidential
+
+    @property
+    def left_out(self) -> int:
+        return len(self.hidden)
+
+    @property
+    def no_consent(self) -> int:
+        return len(self.unasked)
 
     @property
     def confidential(self) -> int:
@@ -207,7 +215,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
     for record in records:
         own, taxon = _reasons(record, hidden)
         if (own and leave_out_records) or (taxon and leave_out_taxa):
-            out.left_out += 1
+            out.hidden.append(record)
             continue
         if not (leave_out_records and leave_out_taxa):       # then the file may name what it hides otherwise
             named, host = _named_besides(session, record, hidden)
@@ -218,7 +226,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
         people = record.collecting_event.collectors if record.collecting_event is not None else []
         unasked = any(not p.confidential and not p.consent_approved for p in people)
         if unasked and only_consented:
-            out.no_consent += 1
+            out.unasked.append(record)
             continue
         out.records.append((record, tuple(own + taxon), unasked))
     return out
