@@ -20,10 +20,11 @@ from app.config import get_config, reload_config, save_config
 from app.services import file_manager, first_setup, launcher
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
-from app.ui import step_keys
+from app.ui import main_tabs, step_keys
 from app.ui.confirm_dialog import confirm
 from app.ui.data_folder_dialog import open_data_folder_dialog
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
+from app.ui.launch_choice import build_launch_choice
 from app.ui.live_select import set_options_if_changed
 from app.ui.media_panel import _license_options
 from app.ui.name_sources_settings import build_name_sources, hint
@@ -145,10 +146,9 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         with ui.element("div").classes("ce-grid ce-g32"):
             _, body = form_section("Opening the app", "open_in_browser")
             with body:
-                hint("In a tab of your default browser, or in a window of its own (needs Chrome, "
-                     "Chromium, Edge or Brave). From the next start on.")
-                toggle("launch_mode", {"tab": "Browser tab", "app": "App window"},
-                       on_change=lambda e: loading[0] or _warn_without_app_browser(e))
+                config_fields["launch_mode"] = build_launch_choice(quiet=lambda: loading[0])
+                config_fields["start_tab"] = ui.select({}, label="Page shown first").props("outlined dense")
+                hint("Both count from the next start on.")
             _, body = form_section("Map", "map")
             with body:
                 hint("The layer a map opens with.")
@@ -282,9 +282,11 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     def fill(cfg) -> None:
         licence = (cfg.default_license or "").strip()
         config_fields["default_license"].set_options(_license_options(licence))
+        config_fields["start_tab"].set_options({k: label for k, (label, _) in main_tabs.tabs().items()})
         unknown.clear()
         for attribute, widget in config_fields.items():
-            value = licence if attribute == "default_license" else getattr(cfg, attribute)
+            value = licence if attribute == "default_license" else \
+                main_tabs.start_tab() if attribute == "start_tab" else getattr(cfg, attribute)
             options = getattr(widget, "options", None)
             if options is not None and value not in options:
                 unknown[attribute] = value          # shown empty, and said when the page opens
@@ -365,11 +367,3 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                       close_button="OK")
 
     return {"open": open_page, "has_content": has_content}
-
-
-def _warn_without_app_browser(e) -> None:
-    # Firefox has no app window, so it does not count (launcher).
-    if e.value == "app" and not launcher.chromium_available():
-        ui.notify("App window needs Chrome, Chromium, Edge or Brave, and none is installed. The "
-                  "app will open in a browser tab until you install one.", type="warning",
-                  multi_line=True, timeout=10000, close_button="OK")

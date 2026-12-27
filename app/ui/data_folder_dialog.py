@@ -15,6 +15,7 @@ from app import paths
 from app.services import data_folder as svc
 from app.services.restart import restart
 from app.ui import dialog_keys
+from app.ui.launch_choice import build_launch_choice
 
 _log = logging.getLogger(__name__)
 _SOFT = "color:var(--tp-base-soft)"
@@ -184,6 +185,8 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
                     ui.label(f"{paths.APP_NAME} is starting …").classes("text-xl font-medium")
                 ui.label("This page goes on by itself. The first start takes a little longer.") \
                     .classes("text-sm").style(_SOFT)
+                if picked.get("kind") == svc.EMPTY and opening.value == "app":
+                    ui.label("From the next start on, it opens in a window of its own.").classes("text-sm").style(_SOFT)
                 ui.run_javascript(_AWAY_JS)
                 ui.timer(0.5, restart, once=True)
 
@@ -199,6 +202,7 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
 
             def changed(_folder: Path, seen: svc.Folder) -> None:
                 picked["kind"] = seen.kind
+                asked.set_visibility(seen.kind == svc.EMPTY)        # a collection brings its settings
                 go.set_enabled(seen.kind in (svc.EMPTY, svc.COLLECTION))
                 go.set_text("Open this collection" if seen.kind == svc.COLLECTION
                             else "Start a new collection here")
@@ -207,7 +211,7 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
                 folder = get_folder()
                 try:
                     if picked["kind"] == svc.EMPTY:
-                        svc.start_empty(folder)
+                        svc.start_empty(folder, {"launch_mode": opening.value})
                     paths.choose(folder)
                 except Exception as exc:
                     _log.warning("Data folder not set", exc_info=True)
@@ -216,6 +220,10 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
                 start()
 
             picked: dict = {}
+            with ui.column().classes("w-full gap-2 mt-2").style("order:8") as asked:
+                ui.label("How should the app open?").classes("text-base font-medium")
+                opening = build_launch_choice("tab")
+                ui.label("You can change this later in Settings.").classes("text-sm").style(_SOFT)
             with ui.row().classes("w-full justify-end").style("order:9"):
                 go = ui.button("Start", on_click=use).props("no-caps")
             get_folder = build_folder_picker(paths.suggested(), on_change=changed)

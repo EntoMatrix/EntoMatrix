@@ -1,7 +1,7 @@
 """Collection app — main UI.
 
 Two tabs:
-  • Overview — taxonomic health checks, the page the app opens on
+  • Overview — taxonomic health checks, the page the app opens on, unless Settings names another
   • Specimen Digitization — entry form + recent-specimens table
   • Taxonomy             — checklist tree with species / specimen counts
 
@@ -43,6 +43,7 @@ from app.ui.digitize_tab import build_digitize_tab
 from app.ui.taxonomy_tab import build_taxonomy_tab
 from app.ui.header_title import build_header_title
 from app.ui.mode_row import build_mode_row
+from app.ui import main_tabs as main_tabs_list, outside_links
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
@@ -58,6 +59,7 @@ from app.ui.confirm_dialog import confirm as confirm_dialog
 # ---------------------------------------------------------------------------
 
 error_notice.install()
+outside_links.install(app)
 
 _engine = get_engine()
 _sf     = get_session_factory(_engine)
@@ -134,6 +136,7 @@ def index(raining: bool = False):
     # ── Tab-to-complete on select dropdowns ─────────────────────────────
     # When a q-select is focused and the filtered dropdown has exactly one
     # visible item, Tab selects it instead of moving focus away.
+    ui.add_head_html(outside_links.HEAD_HTML)
     ui.add_head_html(dialog_keys.HEAD_HTML)
     ui.add_head_html(step_keys.HEAD_HTML)
     ui.add_head_html(form_section.CSS)
@@ -527,7 +530,7 @@ def index(raining: bool = False):
       var dirty = new Set();
       // The scope the user is looking at right now (pushed from Python on every tab
       // switch). Its own unsaved edits are in plain sight, so the banner lists only
-      // the OTHER areas; the page starts on Overview, which has nothing to save.
+      // the OTHER areas; a page that was just opened has nothing to save.
       var active = null;
       window._tpDirty = false;
       function banner(){
@@ -928,23 +931,10 @@ def index(raining: bool = False):
                     .classes("app-tabs w-full")
                 )
                 with main_tabs:
-                    ui.tab("overview", label="Overview",              icon="home")
-                    ui.tab("digitize", label="Specimen Digitization", icon=icons.DIGITIZE)
-                    ui.tab("records",  label="Records",               icon="edit_note")
-                    ui.tab("explore",  label="Explore",               icon="travel_explore")
-                    ui.tab("import",   label="Import / Export",       icon="swap_vert")
-                    ui.tab("batch",    label="Batch tools",           icon="checklist")
-                    ui.tab("taxonomy", label="Taxonomy",              icon="account_tree")
-                    ui.tab("labels",   label="Labels",                icon="label")
-                    ui.tab("permits",  label="Permits/Projects/Loans", icon="gavel")
-                    # Only when a TaxonWorks connection is configured (#149): with no token
-                    # every action in the tab would fail at the first request, so the tab
-                    # itself is the honest place to say "not set up" — by not being there.
-                    # Read once per page build, so saving a token in Settings surfaces it on
-                    # the next page load (the tab tree is built once per client).
-                    if get_config().taxonworks_enabled:
-                        ui.tab("twsync", label="TaxonWorks",           icon="cloud_sync")
-                    ui.tab("vocab",    label="Controlled Vocabularies", icon="manage_accounts")
+                    # Read once per page build, so saving a TaxonWorks token in Settings
+                    # surfaces its tab on the next page load.
+                    for _key, (_label, _icon) in main_tabs_list.tabs().items():
+                        ui.tab(_key, label=_label, icon=_icon)
         # Row 3: the ways of working of the open tab (Digitize, Import).
         _mode_defs = [
             ("standard", "Standard",                  icons.DIGITIZE, "var(--tp-mode-standard)"),
@@ -1454,3 +1444,5 @@ def index(raining: bool = False):
             main_tabs.set_value(_banner_scope_tabs[label])
 
     ui.on("tp_banner_nav", _on_banner_nav)
+    # Last, so that the tab is shown like one that was clicked, and before the page is sent.
+    main_tabs.set_value(main_tabs_list.start_tab())

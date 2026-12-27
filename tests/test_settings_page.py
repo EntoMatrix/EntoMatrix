@@ -123,6 +123,9 @@ def test_saves_every_category_and_keeps_the_rest(world):
     page.get_by_role("button", name="App window").click()
     expect(page.get_by_text("none is installed")).to_be_visible()
     page.keyboard.press("Escape")
+    page.get_by_label("Page shown first").click()
+    expect(page.locator(".q-menu .q-item").filter(has_text="Overview")).to_be_visible()
+    page.locator(".q-menu .q-item").filter(has_text="Records").click()
     _tab(page, "Digitize")
     page.get_by_role("button", name="Single card").click()
     page.get_by_text("ICZN", exact=True).click()
@@ -135,10 +138,10 @@ def test_saves_every_category_and_keeps_the_rest(world):
     expect(page.locator("#log")).to_contain_text("saved")
     expect(save).to_be_hidden()
     data = json.loads(config.read_text())
-    assert {k: data[k] for k in ("launch_mode", "digitize_layout", "bio_assoc_default_codes",
+    assert {k: data[k] for k in ("launch_mode", "start_tab", "digitize_layout", "bio_assoc_default_codes",
                                  "paper_format", "label_border_data", "label_border_identifier",
                                  "tw_token", "theme", "tw_export_nonconsent")} == {
-        "launch_mode": "app", "digitize_layout": "single_card",
+        "launch_mode": "app", "start_tab": "records", "digitize_layout": "single_card",
         "bio_assoc_default_codes": ["ICN", "ICZN"], "paper_format": "Letter",
         "label_border_data": "none", "label_border_identifier": "black", "tw_token": "",
         "theme": "dark", "tw_export_nonconsent": "name_removed"}
@@ -261,3 +264,13 @@ def test_the_data_folder_opens_with_the_database_selected(world):
         time.sleep(0.1)
     assert revealed.read_text() == str(config.parent / "collection.db")
     expect(page.get_by_text("Not saved yet")).to_be_hidden()       # it is no setting
+
+
+def test_a_first_page_that_is_not_there_is_overview(monkeypatch):
+    from app import config as app_config
+    from app.ui import main_tabs
+    for chosen, token, shown in (("records", "", "records"), ("twsync", "", "overview"),
+                                 ("gone", "", "overview"), ("twsync", "t", "twsync")):
+        cfg = app_config.AppConfig(start_tab=chosen, tw_token=token, tw_on=True, tw_base="https://tw.example")
+        monkeypatch.setattr(main_tabs, "get_config", lambda: cfg)
+        assert main_tabs.start_tab() == shown

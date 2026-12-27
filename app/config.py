@@ -103,6 +103,9 @@ class AppConfig:
     # next start, not live like digitize_layout.
     launch_mode: str = "tab"
 
+    # The tab the app opens on (app/ui/main_tabs.py).
+    start_tab: str = "overview"
+
     # Light/dark theme: "auto" (follow the system), "dark" or "light". The browser keeps
     # the live choice (localStorage 'tp-theme', so the page paints in the right theme
     # before it connects); the app copies it here on every load and toggle, because the

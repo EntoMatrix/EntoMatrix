@@ -253,8 +253,11 @@ def test_first_start(tmp_path, open_page):
     page = open_page()
     expect(page.get_by_text("Where should your collection be kept?")).to_be_visible()
     expect(page.get_by_text("This folder will be made.")).to_be_visible()
+    page.get_by_role("button", name="App window").click()
     page.get_by_role("button", name="Start a new collection here").click()
     _wait_for(tmp_path / "restarted")
+    assert json.loads((tmp_path / "My collection" / "config.json").read_text()) == {"launch_mode": "app"}
+    expect(page.get_by_text("it opens in a window of its own")).to_be_visible()
     assert (tmp_path / "data_folder.txt").read_text(encoding="utf-8").strip() == str(tmp_path / "My collection")
     assert (tmp_path / "My collection" / "collection.db").stat().st_size == 0
     expect(page.get_by_text("EntoMatrix is starting …")).to_be_visible()

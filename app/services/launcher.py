@@ -7,8 +7,8 @@ chromeless and looks like a desktop app, but it is still a full browser, so the
 beforeunload unsaved-changes guard (#41), inline PDF viewing, and ``/media`` tabs
 all keep working. See CLAUDE.md §3 "The browser is the UI" for why native windows
 are rejected. Every genuinely external link in the app is authored
-``target="_blank"`` so it opens *outside* the chromeless window rather than
-navigating it away.
+``target="_blank"``; from the app window it opens in the user's default browser
+(``app/ui/outside_links.py``).
 
 Firefox cannot provide app mode — the chromeless window is Chromium's ``--app``
 feature, which Firefox has no equivalent for — so when no Chromium-class browser is
@@ -47,8 +47,8 @@ def _chromium_browser() -> list[str] | None:
     """argv prefix for a Chromium-class browser that supports ``--app``, or None.
 
     Preference order Chrome → Chromium → Edge → Brave. On Windows the default
-    profile is shared (no ``--user-data-dir``) so app-window ``_blank`` links open
-    in the user's ordinary, already-signed-in browser session.
+    profile is shared (no ``--user-data-dir``): the window is one of the
+    user's ordinary browser.
     """
     if sys.platform.startswith("win"):
         candidates: list[Path] = []

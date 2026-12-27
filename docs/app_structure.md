@@ -105,6 +105,9 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `identifiers.py` | `reserve_sequential_codes(coll_code, n)` → `(batch_id, codes_list)` — always unpack the tuple |
 | `labels.py` | WeasyPrint HTML → PDF for data (locality/date/collector), determination, and identifier labels |
 | `window_icon.py` | Windows: gives the app window its taskbar icon in the size of the screen, again whenever the browser sets its small one |
+| `app/ui/outside_links.py` | App window: links open in the default browser of the system, not in the browser that shows the window. The page asks the server, which takes the request only from the app's own page |
+| `app/ui/main_tabs.py` | The list of tabs, and the one the app opens on (`start_tab` in `config.json`; Overview if it is not there) |
+| `app/ui/launch_choice.py` | Browser tab or app window, asked at the first start of an installed app and in Settings |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |
 | `printed_labels.py` | What was printed when with which text (`printed_label`), whether the record still says so, print one label again |
 | `table_export.py`, `export_templates.py` | The table of Import / Export → Export: fields, selection with its privacy rules, file; the saved columns (`export.md`) |

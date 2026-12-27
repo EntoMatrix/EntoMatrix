@@ -81,11 +81,13 @@ def _look_at_database(path: Path) -> Folder:
     return Folder(COLLECTION, f"A collection with {_specimens(n)}.")
 
 
-def start_empty(folder: Path) -> None:
+def start_empty(folder: Path, settings: dict | None = None) -> None:
     """Prepare a folder for a new collection: the empty database gets its tables at the start."""
     if look_at(folder).kind != EMPTY:
         raise ValueError(look_at(folder).text)
     folder.mkdir(parents=True, exist_ok=True)
+    if settings:
+        (folder / "config.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
     (folder / DB_NAME).touch(exist_ok=False)
 
 
