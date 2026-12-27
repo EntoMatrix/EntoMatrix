@@ -1,6 +1,6 @@
 @echo off
 REM ===========================================================================
-REM  Collection Database - Windows launcher
+REM  EntoMatrix - Windows launcher
 REM
 REM  Double-click this file to start the app. It:
 REM    1. activates the 'collection' conda environment,
@@ -14,7 +14,7 @@ REM ===========================================================================
 setlocal EnableExtensions
 cd /d "%~dp0"
 
-title Collection Database
+title EntoMatrix
 
 REM --- Locate and activate the 'collection' conda environment ----------------
 set "CONDA_OK="
@@ -61,7 +61,7 @@ REM  run.py opens the UI itself once the server is up (a browser tab or a
 REM  chromeless app window, per the Launch mode setting). Do NOT open the
 REM  browser from here as well, or app mode gets a stray extra tab.
 echo.
-echo   Starting Collection Database...
+echo   Starting EntoMatrix...
 echo   The app will open at http://127.0.0.1:8080
 echo   (Close this window to stop the app.)
 echo.

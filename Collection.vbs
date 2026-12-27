@@ -1,5 +1,5 @@
 ' ===========================================================================
-'  Collection Database - no-console front door (Windows)
+'  EntoMatrix - no-console front door (Windows)
 '
 '  Double-click this file to start the app with NO console window. It runs
 '  Start-Collection-Hidden.bat fully hidden, which activates the conda env and
@@ -25,5 +25,5 @@ If rc <> 0 Then
            "Open an Anaconda Prompt and run once:" & vbCrLf & _
            "    conda env create -f environment.yml" & vbCrLf & _
            "    conda activate collection", _
-           vbExclamation, "Collection Database"
+           vbExclamation, "EntoMatrix"
 End If

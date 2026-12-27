@@ -78,7 +78,7 @@ def main() -> None:
         pango(out, tmp)
     for name in ("app", "alembic"):
         shutil.copytree(REPO / name, out / name, ignore=shutil.ignore_patterns("__pycache__"))
-    for name in ("run.py", "alembic.ini"):
+    for name in ("run.py", "alembic.ini", "LICENSE", "NOTICE.md"):
         shutil.copy(REPO / name, out)
     # Compiled now: nothing is to be written into the installed folder later (macOS signs it).
     run(exe, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", "-j", "0",

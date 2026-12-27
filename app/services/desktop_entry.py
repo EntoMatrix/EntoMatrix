@@ -66,7 +66,7 @@ def _render(repo: Path) -> str:
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=Collection Database\n"
+        "Name=EntoMatrix\n"
         "Comment=Entomological specimen collection manager\n"
         f"Exec={python} {entry} --auto-shutdown\n"
         f"Path={repo}\n"
@@ -91,7 +91,7 @@ def _render_window_icon(repo: Path) -> str:
     taskbar still takes the window for the entry above, the one the user can pin."""
     return ("[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=Collection Database\n"
+            "Name=EntoMatrix\n"
             f"Exec={_quote(sys.executable)} {_quote(str(repo / 'run.py'))} --auto-shutdown\n"
             f"Icon={repo / 'app' / 'static' / 'collection_icon_green_rim.png'}\n"
             "NoDisplay=true\n")

@@ -1,6 +1,6 @@
 @echo off
 REM ===========================================================================
-REM  Collection Database - Windows front door (no console window)
+REM  EntoMatrix - Windows front door (no console window)
 REM
 REM  Normally invoked by Collection.vbs, which runs this fully hidden. It:
 REM    1. activates the 'collection' conda environment,

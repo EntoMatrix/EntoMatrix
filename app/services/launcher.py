@@ -214,7 +214,7 @@ def open_ui(url: str, mode: str = "tab") -> None:
             except Exception as exc:  # launch failed → degrade to a normal tab, loudly
                 _log.warning("App-window launch failed (%s) — opening a browser tab.", exc)
                 _notify.notify(
-                    "Collection Database",
+                    "EntoMatrix",
                     "The app window failed to open — showing the app in a browser tab instead.")
                 app_mode_fallback = (
                     "The app window failed to open, so the app opened in a browser tab instead.")
@@ -225,7 +225,7 @@ def open_ui(url: str, mode: str = "tab") -> None:
             # launcher) and stash an in-app notice, then open a normal tab.
             _log.info("No Chromium-class browser found for app mode — opening a browser tab.")
             _notify.notify(
-                "Collection Database",
+                "EntoMatrix",
                 "App window needs Chrome, Chromium, Edge or Brave — none is installed. "
                 "Opened in a browser tab instead.")
             app_mode_fallback = (

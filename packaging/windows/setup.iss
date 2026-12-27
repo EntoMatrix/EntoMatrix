@@ -2,7 +2,7 @@
 ;   ISCC /DVersion=0.1.0 /DSource=<folder> /DIcon=<file.ico> /O<output folder> packaging\windows\setup.iss
 ; For one user, without administrator rights. It never touches a data folder.
 ; AppName must be app/paths.py APP_NAME.
-#define AppName "Collection Database"
+#define AppName "EntoMatrix"
 
 [Setup]
 AppId={{6C0B7C1E-3B52-4B0C-9B7B-5E2C7A5B1D40}
@@ -16,10 +16,10 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; The name run.py holds while the app is open. Setup and uninstall ask to close it first.
-AppMutex=CollectionDatabaseIsRunning
+AppMutex=EntoMatrixIsRunning
 SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\app.ico
-OutputBaseFilename=CollectionDatabase-{#Version}-Windows-Setup
+OutputBaseFilename=EntoMatrix-{#Version}-Windows-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

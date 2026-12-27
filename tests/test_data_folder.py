@@ -110,7 +110,7 @@ def test_never_inside_the_program(copy_of_the_app, tmp_path, monkeypatch):
     assert svc.look_at(copy_of_the_app / "data").kind == svc.EMPTY          # from the source: as ever
     (copy_of_the_app / "installed.txt").touch()
     assert svc.look_at(copy_of_the_app / "data").kind == svc.REFUSED
-    app = tmp_path / "Collection Database.app"
+    app = tmp_path / "EntoMatrix.app"
     (app / "Contents" / "Resources").mkdir(parents=True)
     (app / "Contents" / "Resources" / "installed.txt").touch()
     monkeypatch.setattr(paths, "REPO", app / "Contents" / "Resources")

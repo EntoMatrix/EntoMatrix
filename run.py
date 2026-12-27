@@ -45,7 +45,7 @@ logging.basicConfig(level=logging.INFO)
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
-_args = argparse.ArgumentParser(description="Collection Database launcher")
+_args = argparse.ArgumentParser(description="EntoMatrix launcher")
 _args.add_argument("--no-browser", action="store_true",
                    help="do not auto-open the UI in a browser")
 _args.add_argument("--auto-shutdown", action="store_true",
@@ -61,7 +61,7 @@ logging.getLogger("weasyprint").setLevel(logging.ERROR)
 # An installer must not replace an app that is running: setup.iss asks for this name.
 if sys.platform == "win32":
     import ctypes
-    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "CollectionDatabaseIsRunning")
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "EntoMatrixIsRunning")
 
 # No data folder: ask for one instead of starting with an empty collection.
 try:

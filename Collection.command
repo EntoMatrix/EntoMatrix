@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ===========================================================================
-#  Collection Database — macOS front door (double-click in Finder)
+#  EntoMatrix — macOS front door (double-click in Finder)
 #
 #  Double-click to start the app. It:
 #    1. finds the 'collection' conda environment's python (no `conda activate`
@@ -29,7 +29,7 @@ cd "$(dirname "$0")"
 # Show a Finder-native error dialog (never fail silently). Best-effort.
 err() {
     /usr/bin/osascript -e "display dialog \"$1\" buttons {\"OK\"} \
-default button \"OK\" with icon caution with title \"Collection Database\"" \
+default button \"OK\" with icon caution with title \"EntoMatrix\"" \
         >/dev/null 2>&1 || true
 }
 
@@ -65,7 +65,7 @@ fi
 # --- Start the server, detached, no lingering console ----------------------
 # nohup + background + disown detaches it so it survives this launcher and the
 # Terminal window closing; --auto-shutdown quits it when the app window closes.
-nohup "$PY" run.py --auto-shutdown >/tmp/collection-database.log 2>&1 &
+nohup "$PY" run.py --auto-shutdown >/tmp/entomatrix.log 2>&1 &
 disown 2>/dev/null || true
 
 # Tidy up: close this Terminal window (Terminal-scoped, so it can only ever

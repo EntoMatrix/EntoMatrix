@@ -38,5 +38,11 @@ app is open (Windows), an update keeps the collection and nothing of the old ver
 
 ## The name
 
-`APP_NAME` in `app/paths.py`, `AppName` in `setup.iss`, `name` in `macos/build.sh`. Decide before the first release: the
-settings folder of an installed app has this name.
+**EntoMatrix** (user, 2026-12-27): `APP_NAME` in `app/paths.py`, `AppName` in `setup.iss`, `name` in `macos/build.sh`. Not
+to be changed after the first release: the settings folder of an installed app has this name. The GitHub repository and
+`collection-database.desktop` keep the old one, so that links and pinned entries go on working.
+
+## The licence
+
+MIT, © Jakob Jilg (`LICENSE`). `NOTICE.md` says what it does not cover, first of all the weevil by Marc Hoffmann. Both are
+in the installers. **Before publishing:** a new picture, font or file of data from someone else gets its line there.

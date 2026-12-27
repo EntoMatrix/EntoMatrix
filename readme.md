@@ -56,10 +56,10 @@ Search taxon names, import them with synonymy status, authorship and their paren
 Tested mostly on Linux. Windows and macOS is not tested as part of development, so please report if something does not work.
 
 ### Windows
-Once there is a release: download `CollectionDatabase-…-Windows-Setup.exe` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *Collection Database* from the Start menu.
+Once there is a release: download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
 
 ### macOS (Apple silicon)
-Once there is a release: download `CollectionDatabase-…-macOS.dmg` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
+Once there is a release: download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
 
 ### Where your data is
 The installed app asks at its first start where to keep the collection. You can change that in *Settings → Data folder*. Updating or removing the app never touches that folder. Choose one on your own disk: the database can be damaged in a folder that is synchronised with the cloud, or on a network drive.
@@ -88,3 +88,6 @@ With conda instead of uv: `conda env create -f environment.yml`, `conda activate
 
 ## First steps
 At the first start an assistant asks for your name, your collection with its abbreviation (every catalog number begins with it), and whether you want to connect to TaxonWorks. All of it can be changed later.
+
+## Licence
+[MIT](LICENSE): everyone may use, change and pass on EntoMatrix. The weevil in the icon is by Marc Hoffmann and not covered by it; see [NOTICE.md](NOTICE.md).

@@ -225,7 +225,7 @@ wheels = [
 ]
 
 [[package]]
-name = "collection-database"
+name = "entomatrix"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

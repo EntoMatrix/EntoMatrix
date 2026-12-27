@@ -4,7 +4,7 @@
 # Signed only for itself: Apple's own signature needs a paid account, so macOS asks at the first
 # start (readme). The name must be app/paths.py APP_NAME.
 set -eu
-name="Collection Database"
+name="EntoMatrix"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 version="$1" source="$2" out="$3"
 mkdir -p "$out"
@@ -21,7 +21,7 @@ cat > "$app/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>$name</string>
   <key>CFBundleExecutable</key><string>$name</string>
-  <key>CFBundleIdentifier</key><string>org.curculio-institute.collection-database</string>
+  <key>CFBundleIdentifier</key><string>org.curculio-institute.entomatrix</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -33,4 +33,4 @@ PLIST
 codesign --force --deep --sign - "$stage/$name.app"
 codesign --verify "$stage/$name.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "$name" -srcfolder "$stage" -ov -format UDZO "$out/CollectionDatabase-$version-macOS.dmg"
+hdiutil create -volname "$name" -srcfolder "$stage" -ov -format UDZO "$out/EntoMatrix-$version-macOS.dmg"

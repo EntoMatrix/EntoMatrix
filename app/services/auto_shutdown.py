@@ -85,7 +85,7 @@ def register(app, *, grace: float = _GRACE_SECONDS,
             return
         quitting = True
         _log.info("%s — shutting down the server.", reason)
-        _notify.notify("Collection Database", "The app has been shut down.")
+        _notify.notify("EntoMatrix", "The app has been shut down.")
         app.shutdown()
 
     def _on_closed(client_id: str) -> None:
@@ -107,7 +107,7 @@ def register(app, *, grace: float = _GRACE_SECONDS,
             await asyncio.sleep(left)
         if last_connect is None and not clients:
             _log.warning("No window connected within %ss — shutting down.", startup_grace)
-            _notify.notify("Collection Database",
+            _notify.notify("EntoMatrix",
                            "Could not open a window — the app has been shut down.")
             app.shutdown()
 

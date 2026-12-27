@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $setup = (Get-ChildItem dist\out\*-Setup.exe).FullName
-$app = "$env:LOCALAPPDATA\Programs\Collection Database"
+$app = "$env:LOCALAPPDATA\Programs\EntoMatrix"
 $data = "$env:USERPROFILE\Jörg Müller\Sammlung 100%"
 
 function Invoke-Quiet($file, $arguments) {
@@ -12,14 +12,14 @@ function Invoke-Quiet($file, $arguments) {
 
 Invoke-Quiet $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=install.log'
 & "$app\python\python.exe" packaging\check.py $app $data
-if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Collection Database.lnk")) { throw 'No entry in the Start menu' }
+if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\EntoMatrix.lnk")) { throw 'No entry in the Start menu' }
 
 # As the Start menu does it: no console.
 $p = Start-Process "$app\python\pythonw.exe" "`"$app\run.py`" --no-browser" -WorkingDirectory $app -PassThru
 $end = (Get-Date).AddSeconds(90)
 while ($true) {
     try { Invoke-WebRequest http://127.0.0.1:8080/ -UseBasicParsing | Out-Null; break }
-    catch { if ($p.HasExited -or (Get-Date) -gt $end) { Get-Content "$env:LOCALAPPDATA\Collection Database\log.txt"; throw 'It does not start without a console' }; Start-Sleep 1 }
+    catch { if ($p.HasExited -or (Get-Date) -gt $end) { Get-Content "$env:LOCALAPPDATA\EntoMatrix\log.txt"; throw 'It does not start without a console' }; Start-Sleep 1 }
 }
 # While it is open, an update must not go ahead.
 $u = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru

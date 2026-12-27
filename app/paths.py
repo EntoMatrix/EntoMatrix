@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-APP_NAME = "Collection Database"
+APP_NAME = "EntoMatrix"
 DB_NAME = "collection.db"
 
 
