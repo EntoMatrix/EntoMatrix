@@ -28,6 +28,14 @@ def is_installed() -> bool:
     return (REPO / "installed.txt").is_file()
 
 
+def version() -> str:
+    """Of this app: from the installer's file, else from the source."""
+    if is_installed():
+        return (REPO / "installed.txt").read_text(encoding="utf-8").strip()
+    import tomllib
+    return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
 def program() -> Path:
     """The folder an update replaces: that of the code, on macOS the whole .app."""
     return next((p for p in REPO.parents if p.suffix == ".app"), REPO)

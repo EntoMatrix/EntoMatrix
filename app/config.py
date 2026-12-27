@@ -106,6 +106,9 @@ class AppConfig:
     # The tab the app opens on (app/ui/main_tabs.py).
     start_tab: str = "overview"
 
+    # Look for a newer version at GitHub once a day (app/services/updates.py); the switch is in Overview.
+    update_check: bool = True
+
     # How pictures and files are named when they leave the app (media_export.Naming), as chosen last.
     media_named_after: str = "number"
     media_between: str = "_"
@@ -238,6 +241,11 @@ def start_names_path() -> Path:
 def start_times_path() -> Path:
     """How long the last starts took, for the ring on the start screen."""
     return _DATA_DIR / "start_times.json"
+
+
+def update_check_path() -> Path:
+    """What the last look for a newer version found (app/services/updates.py)."""
+    return _DATA_DIR / "update_check.json"
 
 
 def taxonworks_export_dir() -> Path:

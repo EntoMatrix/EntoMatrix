@@ -3,6 +3,7 @@ health checks (#185).
 
 One tile per check with "OK" or the number of open points; the list below shows the tile that
 was clicked. It shows what is stored and asks TaxonWorks only on the button, so it works offline.
+Last the version of the app (version_card.py).
 See docs/design.md "Overview".
 """
 from __future__ import annotations
@@ -29,6 +30,7 @@ from app.ui.new_identification import ADD, add_button_help, open_new_identificat
 from app.ui.form_section import boxed_button, form_section
 from app.ui.refresh_all import build_refresh_all
 from app.ui.taxon_editor import _word, open_taxon_window
+from app.ui.version_card import build_version_card
 
 REMIND_AFTER_DAYS = 30
 _SHOWN = 25             # groups or rows at once; the tile gives the whole number
@@ -131,7 +133,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                        on_open_explore: Callable[[list, str], None],
                        is_visible: Callable[[], bool] = lambda: True,
                        show: Callable[[], None] = lambda: None) -> dict:
-    """Returns ``{"on_shown", "remind"}``. ``show()`` brings this tab to the front."""
+    """Returns ``{"on_shown", "remind", "check_version"}``. ``show()`` brings this tab to the front."""
     ui.add_head_html(CSS)
     use_tw = tw.is_configured()
     state: dict = {"tile": None, "busy": False, "stale": True}
@@ -155,6 +157,8 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                     .props("no-caps unelevated").classes("btn-save")
         tiles = ui.element("div").classes("hc-tiles")
         listing = ui.column().classes("w-full gap-0")
+
+    version = build_version_card()
 
     def load() -> dict:
         with session_factory() as s:
@@ -610,4 +614,4 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
 
     refreshers["overview"] = refresh
     render()
-    return {"on_shown": on_shown, "remind": remind}
+    return {"on_shown": on_shown, "remind": remind, "check_version": version["check_if_due"]}

@@ -1,9 +1,11 @@
 """Overview tab in a real browser, with a TaxonWorks made for the test (#185)."""
+import json
 import socket
 import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -35,7 +37,19 @@ TW = {r['id']: r for r in (
     row(4, 'Otiorhynchus armadillo', 'species', 2, '(Rossi, 1792)'),
     row(5, 'Curculio armadillo', 'species', 3, 'Rossi, 1792', valid=4,
         _relation='subjective synonym of', _sources=['Rossi. <i>Mantissa</i> <script>alert(1)</script>']))}
-broken = {'on': False}
+broken, offline = {'on': False}, {'on': False}
+import httpx
+from pathlib import Path
+from app import config, paths
+from app.services import updates
+config._DATA_DIR = Path(sys.argv[3]).parent
+paths.version = lambda: '0.0.9'
+async def github():
+    if offline['on']:
+        raise updates.CheckFailed('GitHub cannot be reached. Is there an internet connection?')
+    return {'tag_name': 'v0.1.0', 'published_at': '2026-12-27T15:32:00Z',
+            'html_url': updates.PROJECT + '/releases/tag/v0.1.0'}
+updates._ask = github
 async def fetch(names, *, otu_ids_trusted):
     if broken['on']:
         raise tw.TaxonWorksUnreachable('TaxonWorks did not answer.')
@@ -50,6 +64,7 @@ compare.fetch = fetch
              "    ui.timer(0.2, handle['on_shown'], once=True)", """
     opened = ui.label('-').props('id=opened')
     ui.button('break', on_click=lambda: broken.update(on=True))
+    ui.button('no internet', on_click=lambda: offline.update(on=True))
     handle = build_overview_tab(factory, {'x': lambda: told.set_text(str(int(told.text) + 1))},
         on_open_specimen=lambda i: opened.set_text(f'specimen {i}'),
         show=lambda: opened.set_text('brought to the front'),
@@ -290,3 +305,30 @@ def test_the_two_buttons_are_explained(world):
         button = page.get_by_role("button", name=name)
         expect(button).to_have_attribute("data-help", name)
         assert words in button.get_attribute("data-help-text")
+
+
+def test_the_version_card(world):
+    page, engine, _ = world
+    card = page.locator('[data-card="version"]')
+    expect(card).to_contain_text("EntoMatrix 0.0.9")
+    expect(card).to_contain_text("not checked yet")
+    card.get_by_role("button", name="Check now").click()
+    expect(card).to_contain_text("EntoMatrix 0.1.0 is available (published 2026-12-27)")
+    expect(card).to_contain_text("last checked today")
+    link = card.get_by_role("link", name="What is new and download")
+    assert (link.get_attribute("href"), link.get_attribute("target")) == \
+        ("https://github.com/EntoMatrix/EntoMatrix/releases/tag/v0.1.0", "_blank")
+    page.get_by_role("button", name="no internet").click()
+    card.get_by_role("button", name="Check now").click()
+    expect(page.get_by_text("GitHub cannot be reached")).to_be_visible()
+    expect(card).to_contain_text("0.1.0 is available")                  # still known
+    card.get_by_role("checkbox", name="Check once a day").click()
+    expect(card.get_by_role("checkbox", name="Check once a day")).not_to_be_checked()
+    saved = Path(engine.url.database).with_name("config.json")
+    for _ in range(50):
+        if saved.exists() and not json.loads(saved.read_text(encoding="utf-8"))["update_check"]:
+            break
+        time.sleep(0.1)
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    expect(card.get_by_role("checkbox", name="Check once a day")).not_to_be_checked()

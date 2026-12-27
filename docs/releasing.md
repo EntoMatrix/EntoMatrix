@@ -18,6 +18,13 @@ Linux has none: the readme says how to run the app with uv.
 
 A pull request that changes `packaging/`, `uv.lock` or `run.py` builds both too; the files are at the bottom of its run.
 
+## How users learn of a new version
+
+`app/services/updates.py` asks GitHub for the newest *published* release (no draft, no pre-release: whoever is to be told
+needs the tick *pre-release* off), once a day at most, or on "Check now" in Overview. The daily check can be switched off
+there. It sends nothing about the user or the collection. A failed daily check says nothing. The app links to the
+release page; it downloads and installs nothing by itself. Versions before 0.2.0 do not look.
+
 ## What is in them
 
 `packaging/build_folder.py` fills one folder on each system: a Python of its own (from uv), the packages exactly as in

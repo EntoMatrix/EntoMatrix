@@ -1429,6 +1429,9 @@ def index(raining: bool = False):
             await _overview_handle["remind"]()
 
     ui.timer(1.5, _greet, once=True)
+    # Now, and on another day if the page stays open: GitHub is asked once a day at most.
+    ui.timer(3.0, _overview_handle["check_version"], once=True)
+    ui.timer(3600.0, _overview_handle["check_version"])
     _import_sub.on_value_change(_push_active_scope)
 
     # #172: clicking a scope name in the unsaved-changes banner jumps to that tab.

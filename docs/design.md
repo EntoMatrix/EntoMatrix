@@ -1583,6 +1583,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   beside the main button. No Enter: it is a real either/or question.
 - **What was decided is not gone:** "… kept as you have it" / "… old identifications kept" is a closed line below
   the list, where the decision can be taken back. It does not count in the tile.
+- **Version** (`app/ui/version_card.py`), the last card: the version, one line on whether there is a newer one,
+  "Check now" at the top right, and the switch "Check once a day". A newer one has the only filled button.
 - **Reminder:** when the app is opened and the last comparison is over 30 days old or there is none;
   "Later" is for the rest of the day (browser storage).
 
