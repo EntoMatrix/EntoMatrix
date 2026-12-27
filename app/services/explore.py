@@ -25,7 +25,7 @@ from app.services.type_status import type_status_text, typed_determinations
 from app.models import (
     CollectionObject, CollectingEvent, TaxonDetermination, Taxon, Person,
     Country, StateProvince, County, Island, AdministrativeRegion, Repository,
-    Annotation, AnnotationTerm, BiologicalAssociation,
+    Annotation, AnnotationTerm, BiologicalAssociation, FieldOccurrence,
 )
 from app.services import dwc_export, repositories
 from app.services.taxa import (
@@ -251,7 +251,9 @@ def _descendant_ids(taxon_id: int, children: dict[int, list[int]],
 
 @dataclass
 class SpecimenRow:
-    co_id: int
+    """A specimen, or with ``fo_id`` a field observation: the same facts, but nothing that only
+    something in a collection has (number, collection, type status)."""
+    co_id: int | None
     catalog: str
     collection_code: str
     taxon_id: int | None
@@ -297,6 +299,20 @@ class SpecimenRow:
     # one checklist row by default — the print-queue "identical labels" notion (#37),
     # by CONTENT not by event-row id (duplicate event rows still collapse).
     data_key: str = ""
+    fo_id: int | None = None
+    occurrence_id: str = ""
+    basis_of_record: str = ""
+    # An observation that is the host of a specimen: (relationship, the specimen's name, rank,
+    # catalog number).
+    host_of: list[tuple[str, str, str | None, str]] = field(default_factory=list)
+
+    @property
+    def key(self) -> int:
+        """One number for both kinds, for the map and other lists: an observation's is negative."""
+        return self.co_id if self.co_id is not None else -self.fo_id
+
+
+_ONLY_SPECIMENS = frozenset({"collection", "catalog_numbers", "co_ids", "disposition"})
 
 
 def _as_groups(filters: list[dict] | None, combine: str) -> list[dict]:
@@ -316,8 +332,10 @@ def _as_groups(filters: list[dict] | None, combine: str) -> list[dict]:
 
 
 def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxon],
-                   *, combine: str = "and", id_scope=("current",)):
-    """Apply facet filters to a query over (CollectionObject join det/event).
+                   *, combine: str = "and", id_scope=("current",), record=CollectionObject):
+    """Apply facet filters to a query over (``record`` join det/event), CollectionObject or
+    FieldOccurrence. What an observation cannot have (``_ONLY_SPECIMENS``) it does not match:
+    neither "in collection X" nor "collection missing", but it does match their NOT.
 
     Filters are a list of **groups**; each facet is its own clause. Within a group the
     facets combine by the group's ``op`` (AND/OR); the groups themselves combine by AND
@@ -345,24 +363,30 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             accepted_of[t.id] = t.accepted_name_usage_id
             syn_map[t.accepted_name_usage_id].append(t.id)
 
+    observed = record is FieldOccurrence
+
+    def _its(det):
+        return (det.field_occurrence_id if observed else det.collection_object_id) == record.id
+
     def _rank_ids(*, in_species_group: bool):
         return [t.id for t in idx.values()
                 if ((t.taxon_rank or "") in _SPECIES_GROUP_RANKS) == in_species_group]
 
     def _annotated(cond=lambda a: true()):
         """An annotation satisfying ``cond`` sits on the specimen, on its collecting
-        event, or on one of its biological associations (specimen = subject) — the one
-        meaning of an annotation facet in every view (spec "Explore facets")."""
+        event, or on one of its biological associations (specimen = subject, observation =
+        object) — the one meaning of an annotation facet in every view (spec "Explore facets")."""
         a1, a2, a3 = aliased(Annotation), aliased(Annotation), aliased(Annotation)
         ba = aliased(BiologicalAssociation)
-        return or_(
-            exists().where(and_(a1.collection_object_id == CollectionObject.id, cond(a1))),
-            exists().where(and_(a2.collecting_event_id == CollectionObject.collecting_event_id,
-                                cond(a2))),
-            exists().where(and_(a3.biological_association_id == ba.id,
-                                ba.subject_collection_object_id == CollectionObject.id,
-                                cond(a3))),
-        )
+        on_event = exists().where(and_(a2.collecting_event_id == record.collecting_event_id, cond(a2)))
+        on_association = exists().where(and_(
+            a3.biological_association_id == ba.id, cond(a3),
+            (ba.object_field_occurrence_id if observed else ba.subject_collection_object_id)
+            == record.id))
+        if observed:                               # it has no annotations of its own
+            return or_(on_event, on_association)
+        return or_(exists().where(and_(a1.collection_object_id == record.id, cond(a1))),
+                   on_event, on_association)
 
     def _annotation_cond(f):
         """The per-annotation condition of an annotation facet, or None if not one."""
@@ -378,6 +402,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
     def _clause(f):
         kind = f["kind"]
         key = f.get("key")
+        if observed and kind in _ONLY_SPECIMENS:
+            return false()
         if f.get("null"):                          # a "missing value" facet (#141): field IS NULL
             if kind in _GEO_FACETS:
                 _m, attr = _GEO_FACETS[kind]
@@ -407,7 +433,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             if "past" in id_scope:                    # any determination, not just current
                 td = aliased(TaxonDetermination)
                 conds.append(exists().where(and_(
-                    td.collection_object_id == CollectionObject.id, td.taxon_id.in_(ids))))
+                    _its(td), td.taxon_id.in_(ids))))
             if "verbatim" in id_scope:                # the frozen verbatimIdentification text
                 # Matched against every name in the picked taxon's OWN synonym group
                 # (#151) — not the full descendant expansion above, mirroring how this
@@ -417,7 +443,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
                 if names:
                     tdv = aliased(TaxonDetermination)
                     conds.append(exists().where(and_(
-                        tdv.collection_object_id == CollectionObject.id,
+                        _its(tdv),
                         or_(*[tdv.verbatim_identification.ilike(f"%{n}%") for n in names]))))
             return or_(*conds) if conds else false()
         if kind in _GEO_FACETS:
@@ -472,6 +498,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         ``NOT EXISTS``."""
         kind = f["kind"]
         key = f.get("key")
+        if observed and kind in _ONLY_SPECIMENS:
+            return true()
         if f.get("null"):                          # NOT missing → the field HAS a value
             if kind in _GEO_FACETS:
                 _m, attr = _GEO_FACETS[kind]
@@ -500,14 +528,14 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             if "past" in id_scope:
                 td = aliased(TaxonDetermination)
                 negs.append(~exists().where(and_(
-                    td.collection_object_id == CollectionObject.id, td.taxon_id.in_(ids))))
+                    _its(td), td.taxon_id.in_(ids))))
             if "verbatim" in id_scope:
                 names = [n for i in _own_names(f, accepted_of, syn_map)
                          if (t := idx.get(i)) and (n := t.scientific_name)]
                 if names:
                     tdv = aliased(TaxonDetermination)
                     negs.append(~exists().where(and_(
-                        tdv.collection_object_id == CollectionObject.id,
+                        _its(tdv),
                         or_(*[tdv.verbatim_identification.ilike(f"%{n}%") for n in names]))))
             return and_(*negs) if negs else None
         if kind in _GEO_FACETS:
@@ -572,23 +600,18 @@ def specimen_rows_by_id(session: Session, co_ids) -> dict[int, SpecimenRow]:
     return {r.co_id: r for r in rows}
 
 
-def query_specimens(session: Session, filters: list[dict] | None = None,
-                    *, combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
-    """Specimens matching the facet filters, with display fields for list/map/CSV.
-    ``combine`` ("and"/"or") is how facets of different kinds combine (#135); ``id_scope``
-    is which determinations the taxon filter searches (current / past / verbatim, #137).
-    The DISPLAYED determination is always the current one regardless of scope."""
-    filters = filters or []
-    idx = _taxon_index(session)
+def _matching(session: Session, record, filters, idx, *, combine: str, id_scope):
+    """(record, current determination, event) of every specimen or observation that matches."""
+    det_of = lambda det: (det.field_occurrence_id if record is FieldOccurrence  # noqa: E731
+                          else det.collection_object_id) == record.id
     q = (
-        session.query(CollectionObject, TaxonDetermination, CollectingEvent)
-        .options(joinedload(CollectionObject.repository))
-        .outerjoin(TaxonDetermination,
-                   (TaxonDetermination.collection_object_id == CollectionObject.id)
-                   & (TaxonDetermination.is_current == 1))
-        .outerjoin(CollectingEvent, CollectingEvent.id == CollectionObject.collecting_event_id)
+        session.query(record, TaxonDetermination, CollectingEvent)
+        .outerjoin(TaxonDetermination, det_of(TaxonDetermination) & (TaxonDetermination.is_current == 1))
+        .outerjoin(CollectingEvent, CollectingEvent.id == record.collecting_event_id)
     )
-    q = _apply_filters(session, q, filters, idx, combine=combine, id_scope=id_scope)
+    if record is CollectionObject:
+        q = q.options(joinedload(CollectionObject.repository))
+    q = _apply_filters(session, q, filters, idx, combine=combine, id_scope=id_scope, record=record)
     # Identification-scope requirement (#137): with 'current' unselected, restrict to records
     # that actually HAVE an identification of the chosen kind(s) — "only past" → only
     # re-identified records. 'current' is permissive (imposes nothing), so the default still
@@ -597,16 +620,86 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
         reqs = []
         if "past" in id_scope:
             tdp = aliased(TaxonDetermination)
-            reqs.append(exists().where(and_(
-                tdp.collection_object_id == CollectionObject.id, tdp.is_current == 0)))
+            reqs.append(exists().where(and_(det_of(tdp), tdp.is_current == 0)))
         if "verbatim" in id_scope:
             tdv = aliased(TaxonDetermination)
-            reqs.append(exists().where(and_(
-                tdv.collection_object_id == CollectionObject.id,
-                tdv.verbatim_identification.isnot(None))))
+            reqs.append(exists().where(and_(det_of(tdv), tdv.verbatim_identification.isnot(None))))
         if reqs:
             q = q.filter(or_(*reqs))
-    q = q.order_by(CollectionObject.id.desc())
+    return q
+
+
+def query_records(session: Session, filters: list[dict] | None = None, *, observations: bool = False,
+                  combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
+    """What Explore shows: the specimens and, if switched on, the field observations (#193)."""
+    rows = query_specimens(session, filters, combine=combine, id_scope=id_scope)
+    if observations:
+        rows += query_observations(session, filters, combine=combine, id_scope=id_scope)
+    return rows
+
+
+def query_observations(session: Session, filters: list[dict] | None = None, *, combine: str = "and",
+                       id_scope=("current",), limit: int | None = None) -> list[SpecimenRow]:
+    """Field observations matching the filters, the hosts of specimens included; the one changed
+    last comes first."""
+    from app.services.biological import specimen_name
+    idx = _taxon_index(session)
+    q = _matching(session, FieldOccurrence, filters or [], idx, combine=combine, id_scope=id_scope)
+    hidden = confidential_taxa(session)
+    rows = []
+    for fo, td, ev in q.order_by(FieldOccurrence.updated_at.desc(), FieldOccurrence.id.desc()).limit(limit):
+        t = idx.get(td.taxon_id) if td else None
+        host_of = [(a.biological_relationship.name, *specimen_name(a.subject_collection_object),
+                    a.subject_collection_object.catalog_number or "")
+                   for a in fo.object_associations if a.subject_collection_object is not None]
+        rows.append(SpecimenRow(
+            co_id=None, fo_id=fo.id, catalog="", collection_code="",
+            occurrence_id=fo.occurrence_id, basis_of_record=fo.basis_of_record, host_of=host_of,
+            confidential=bool(fo.confidential), confidential_taxon=hidden.get(t.id, "") if t else "",
+            count=fo.individual_count, **_shared_fields(t, td, ev, []),
+        ))
+    return rows
+
+
+def _shared_fields(t: Taxon | None, td, ev, assoc_names: list[str]) -> dict:
+    """The fields of a row that come from its name, its identification and its event."""
+    loc = format_locality_label(ev, assoc_names or None) if ev else ""
+    rank = t.taxon_rank if t else None
+    return {
+        "taxon_id": t.id if t else None,
+        "taxon_label": format_scientific_name(t) if t else "— undetermined —",
+        "taxon_name": (t.scientific_name or "") if t else "",
+        "taxon_rank": rank,
+        "authorship": (t.scientific_name_authorship or None) if t else None,
+        "identification_qualifier": td.identification_qualifier if td else None,
+        "event_confidential": bool(ev.confidential) if ev else False,
+        "needs_attention": t is None or rank not in ("species", "subspecies", "variety", "form"),
+        "sex": td.sex if td else None,
+        "event_id": ev.id if ev else None,
+        "locality": loc,
+        # A place-only locality for the summary — `loc` bundles associations/coords/habitat/
+        # date/collector, which the summary shows separately.
+        "locality_place": format_place(ev) if ev else "",
+        "event_date": ev.event_date if ev else None,
+        "date_identified": td.date_identified if td else None,
+        "identified_by": td.identified_by_person.full_name if td and td.identified_by_person else None,
+        "recorded_by": ev.recorded_by if ev else None,
+        "lat": ev.decimal_latitude if ev else None,
+        "lon": ev.decimal_longitude if ev else None,
+        "uncertainty_m": ev.coordinate_uncertainty_in_meters if ev else None,
+        "data_key": loc,
+    }
+
+
+def query_specimens(session: Session, filters: list[dict] | None = None,
+                    *, combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
+    """Specimens matching the facet filters, with display fields for list/map/CSV.
+    ``combine`` ("and"/"or") is how facets of different kinds combine (#135); ``id_scope``
+    is which determinations the taxon filter searches (current / past / verbatim, #137).
+    The DISPLAYED determination is always the current one regardless of scope."""
+    idx = _taxon_index(session)
+    q = _matching(session, CollectionObject, filters or [], idx, combine=combine, id_scope=id_scope) \
+        .order_by(CollectionObject.id.desc())
 
     rows: list[SpecimenRow] = []
     seen: set[int] = set()
@@ -620,7 +713,6 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             continue
         seen.add(co.id)
         t = idx.get(td.taxon_id) if td else None
-        rank = (t.taxon_rank if t else None)
         # Biological associations of this specimen (subject role). `hosts` (relationship +
         # host taxon) drives the summary's "collected from …"; `assoc_names` feeds the
         # composed locality label + collapse key. A host may be a taxon or a field
@@ -632,11 +724,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
         assoc_names = [h[1] for h in hosts] + [
             f"specimen #{a.object_collection_object_id}"
             for a in assocs if a.object_collection_object_id]
-        loc = format_locality_label(ev, assoc_names or None) if ev else ""
-        # A place-only locality for the specimen summary — the composed `loc` above bundles
-        # associations/coords/habitat/date/collector, which the summary already shows
-        # separately, so reusing it would duplicate them (and print "specimen #None").
-        place = format_place(ev) if ev else ""
+        shared = _shared_fields(t, td, ev, assoc_names)
         # Single source of truth (#170) — reusing `export_decision` here, rather than
         # re-deriving "why not eligible" from `td`/`ev` locally, is the same discipline
         # the TaxonWorks sync comparison itself follows (CLAUDE.md §5c module docstring):
@@ -651,34 +739,15 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
             co_id=co.id,
             catalog=co.catalog_number,
             collection_code=co.repository.collection_code,
-            taxon_id=(t.id if t else None),
-            taxon_label=(format_scientific_name(t) if t else "— undetermined —"),
-            taxon_name=((t.scientific_name or "") if t else ""),
-            taxon_rank=rank,
-            authorship=((t.scientific_name_authorship or None) if t else None),
-            identification_qualifier=(td.identification_qualifier if td else None),
+            basis_of_record=co.basis_of_record or "",
             hosts=hosts,
             confidential=bool(co.confidential),
-            event_confidential=bool(ev.confidential) if ev else False,
             confidential_taxon=decision.confidential_taxon,
             recorded_by_state=decision.recorded_by_state,
             determination_reasons=decision.determination_reasons,
-            needs_attention=(t is None or rank not in ("species", "subspecies", "variety", "form")),
-            sex=(td.sex if td else None),
             count=co.individual_count,
             type_status=type_status_text(typed.get(co.id, ()), td),
-            event_id=co.collecting_event_id,
-            locality=loc,
-            locality_place=place,
-            event_date=(ev.event_date if ev else None),
-            date_identified=(td.date_identified if td else None),
-            identified_by=(td.identified_by_person.full_name
-                           if (td and td.identified_by_person) else None),
-            recorded_by=(ev.recorded_by if ev else None),
-            lat=(ev.decimal_latitude if ev else None),
-            lon=(ev.decimal_longitude if ev else None),
-            uncertainty_m=(ev.coordinate_uncertainty_in_meters if ev else None),
-            data_key=(loc or f"co-{co.id}"),
+            **shared | {"data_key": shared["data_key"] or f"co-{co.id}"},
         ))
     return rows
 
@@ -702,6 +771,7 @@ class ChecklistSpecies:
     short_label: str           # bare epithet (genus/subgenus are headers)
     short_auth: str            # authorship (rendered muted, separate from the name)
     count: int                 # total specimens (matching)
+    n_observations: int        # field observations, when they are shown
     needs_attention: bool
     lot_groups: list[LotGroup] = field(default_factory=list)
 
@@ -741,11 +811,16 @@ def _ancestor_chain(t: Taxon, idx: dict[int, Taxon]) -> list[Taxon]:
     return list(reversed(chain))
 
 
+def _n_specimens(rows: list[SpecimenRow]) -> int:
+    return sum(r.co_id is not None for r in rows)
+
+
 def _group_lots(lots: list[SpecimenRow]) -> list[LotGroup]:
-    """Collapse lots sharing the same collecting event + biological associations."""
+    """Collapse lots sharing the same collecting event + biological associations. Each
+    observation stays alone: it may be of several individuals or have its own link."""
     by_key: dict[tuple, list[SpecimenRow]] = {}
     for l in lots:
-        by_key.setdefault(l.data_key, []).append(l)
+        by_key.setdefault((l.data_key, l.fo_id), []).append(l)
     groups = [LotGroup(count=len(v), locality=v[0].locality, specimens=v)
               for v in by_key.values()]
     groups.sort(key=lambda g: g.locality or "")
@@ -753,11 +828,11 @@ def _group_lots(lots: list[SpecimenRow]) -> list[LotGroup]:
 
 
 def checklist(session: Session, filters: list[dict] | None = None,
-              *, combine: str = "and", id_scope=("current",)) -> list[ChecklistGroup]:
+              *, combine: str = "and", id_scope=("current",), observations: bool = False) -> list[ChecklistGroup]:
     """Matching specimens grouped under their taxonomy in drawer order: a list of
     genus groups (each carrying the family→genus header path) with species rows +
     their lots. Mirrors the Käfersammlung layout."""
-    rows = query_specimens(session, filters, combine=combine, id_scope=id_scope)
+    rows = query_records(session, filters, observations=observations, combine=combine, id_scope=id_scope)
     idx = _taxon_index(session)
 
     # Group lots by the taxon they were determined as.
@@ -799,7 +874,8 @@ def checklist(session: Session, filters: list[dict] | None = None,
             epithet, ep_auth = _species_epithet(t)
         sp = ChecklistSpecies(
             taxon_id=taxon_id, label=full, short_label=epithet, short_auth=ep_auth,
-            count=len(lots), needs_attention=any(l.needs_attention for l in lots),
+            count=_n_specimens(lots), n_observations=len(lots) - _n_specimens(lots),
+            needs_attention=any(l.needs_attention for l in lots),
             lot_groups=_group_lots(lots),
         )
         species_entries.append((tuple(names), headers, sp))
@@ -819,7 +895,8 @@ def checklist(session: Session, filters: list[dict] | None = None,
             headers=[("genus", "— undetermined —", "")],
             species=[ChecklistSpecies(
                 taxon_id=None, label="— undetermined —", short_label="(no determination)",
-                short_auth="", count=len(undetermined), needs_attention=True,
+                short_auth="", count=_n_specimens(undetermined),
+                n_observations=len(undetermined) - _n_specimens(undetermined), needs_attention=True,
                 lot_groups=_group_lots(undetermined),
             )],
         ))
@@ -833,14 +910,15 @@ class EventGroup:
     event_id: int
     summary: str
     n_specimens: int
+    n_observations: int = 0
     confidential: bool = False   # withheld from export — withholds ALL of its specimens
     lots: list[SpecimenRow] = field(default_factory=list)
 
 
 def events(session: Session, filters: list[dict] | None = None,
-           *, combine: str = "and", id_scope=("current",)) -> list[EventGroup]:
+           *, combine: str = "and", id_scope=("current",), observations: bool = False) -> list[EventGroup]:
     """Collecting events whose specimens match the filters, each with its lots."""
-    rows = query_specimens(session, filters, combine=combine, id_scope=id_scope)
+    rows = query_records(session, filters, observations=observations, combine=combine, id_scope=id_scope)
     by_event: dict[int | None, list[SpecimenRow]] = defaultdict(list)
     for r in rows:
         by_event[r.event_id].append(r)
@@ -852,7 +930,8 @@ def events(session: Session, filters: list[dict] | None = None,
         out.append(EventGroup(
             event_id=event_id,
             summary=(format_locality_label(ev) if ev else f"Event #{event_id}") or f"Event #{event_id}",
-            n_specimens=len(lots),
+            n_specimens=_n_specimens(lots),
+            n_observations=len(lots) - _n_specimens(lots),
             confidential=bool(ev.confidential) if ev else False,
             lots=sorted(lots, key=lambda l: l.taxon_label),
         ))
@@ -867,12 +946,13 @@ def to_csv(rows: list[SpecimenRow]) -> bytes:
     w = csv.writer(buf)
     w.writerow(["id", "catalogNumber", "collectionCode", "scientificName", "sex",
                 "individualCount", "typeStatus", "locality", "eventDate",
-                "recordedBy", "decimalLatitude", "decimalLongitude"])
+                "recordedBy", "decimalLatitude", "decimalLongitude", "basisOfRecord",
+                "occurrenceID"])
     for r in rows:
-        w.writerow([r.co_id, r.catalog or "", r.collection_code or "", r.taxon_label, r.sex or "",
+        w.writerow([r.co_id or r.fo_id, r.catalog or "", r.collection_code or "", r.taxon_label, r.sex or "",
                     r.count, r.type_status or "", r.locality, r.event_date or "",
                     r.recorded_by or "", r.lat if r.lat is not None else "",
-                    r.lon if r.lon is not None else ""])
+                    r.lon if r.lon is not None else "", r.basis_of_record, r.occurrence_id])
     return buf.getvalue().encode("utf-8")
 
 
@@ -883,15 +963,16 @@ _SPECIES_GROUP_RANKS = frozenset({"species", "subspecies"})
 
 
 def counts(session: Session, filters: list[dict] | None = None,
-           *, combine: str = "and", id_scope=("current",)) -> dict:
+           *, combine: str = "and", id_scope=("current",), observations: bool = False) -> dict:
     """Headline counts for the current filter set.
 
     ``species_group`` = distinct species/subspecies determinations (genus/subgenus-level
     determinations are excluded); ``georeferenced`` = specimens carrying coordinates,
     ``georeferenced_events`` = their events."""
-    rows = query_specimens(session, filters, combine=combine, id_scope=id_scope)
+    rows = query_records(session, filters, observations=observations, combine=combine, id_scope=id_scope)
     return {
-        "specimens": len(rows),
+        "specimens": _n_specimens(rows),
+        "observations": len(rows) - _n_specimens(rows),
         "species_group": len({
             r.taxon_id for r in rows
             if r.taxon_id and (r.taxon_rank or "").lower() in _SPECIES_GROUP_RANKS}),
@@ -967,9 +1048,10 @@ def _accumulate(first_seen: dict[int, int]) -> list[tuple[int, int]]:
 
 
 def dashboard(session: Session, filters: list[dict] | None = None,
-              *, combine: str = "and", id_scope=("current",), host_limit: int = 15) -> Dashboard:
+              *, combine: str = "and", id_scope=("current",), host_limit: int = 15,
+              observations: bool = False) -> Dashboard:
     """Build the dashboard series for the specimens matching ``filters``."""
-    rows = query_specimens(session, filters, combine=combine, id_scope=id_scope)
+    rows = query_records(session, filters, observations=observations, combine=combine, id_scope=id_scope)
     coll_year: dict[int, int] = defaultdict(int)
     ident_year: dict[int, int] = defaultdict(int)
     phenology = [0] * 12

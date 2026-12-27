@@ -44,7 +44,6 @@ class FieldOccurrence(Base, TimestampMixin):
         "dwc:basisOfRecord", String, nullable=False, default="HumanObservation")
     individual_count: Mapped[int] = mapped_column(
         "dwc:individualCount", Integer, nullable=False, default=1)
-    sex: Mapped[Optional[str]] = mapped_column("dwc:sex", String, nullable=True)
     life_stage: Mapped[Optional[str]] = mapped_column("dwc:lifeStage", String, nullable=True)
     occurrence_remarks: Mapped[Optional[str]] = mapped_column(
         "dwc:occurrenceRemarks", String, nullable=True)

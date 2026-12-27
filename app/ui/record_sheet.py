@@ -140,7 +140,7 @@ def _association(session, row) -> tuple[dict, list[dict]]:
                              if det and det.verbatim_identification != now else None,
             "Identification remarks": det.identification_remarks if det else None,
             "Observed": " · ".join(filter(None, (
-                f"{fo.individual_count}×" if fo.individual_count > 1 else "", fo.sex, fo.life_stage))),
+                f"{fo.individual_count}×" if fo.individual_count > 1 else "", det.sex if det else None, fo.life_stage))),
             "Observation remarks": fo.occurrence_remarks,
         }
     media = [m for kind, i in targets for m in _media_items(session, kind, i, short)]

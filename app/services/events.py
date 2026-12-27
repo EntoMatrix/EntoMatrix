@@ -342,6 +342,7 @@ def event_form_snapshot(session: Session, event_id: int) -> dict | None:
         "verbatim_label":                   ev.verbatim_label,
         "recorded_by": ev.recorded_by,
         "collectors": [p.full_name for p in ev.collectors],
+        "confidential": ev.confidential,
     }
 
 
@@ -391,6 +392,22 @@ def count_co_at_event(session: Session, event_id: int) -> int:
     """Number of CollectionObjects linked to this event."""
     from app.models import CollectionObject as _CO
     return session.query(_CO).filter(_CO.collecting_event_id == event_id).count()
+
+
+def count_sightings_at_event(session: Session, event_id: int) -> int:
+    """Field observations at this event that stand for themselves. The host of a specimen is one
+    too, but it belongs to that specimen: it shares nothing with anybody else."""
+    from app.models import BiologicalAssociation as _BA, FieldOccurrence as _FO
+    return session.query(_FO).filter(
+        _FO.collecting_event_id == event_id,
+        ~session.query(_BA).filter(_BA.object_field_occurrence_id == _FO.id).exists()).count()
+
+
+def users_text(n_specimens: int, n_observations: int) -> str:
+    """"3 specimens and 1 observation", what an event is shared by."""
+    parts = [f"{n} {word}{'s' * (n != 1)}" for n, word in
+             ((n_specimens, "specimen"), (n_observations, "observation")) if n]
+    return " and ".join(parts) or "0 specimens"
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -460,7 +477,8 @@ def find_events_at(session: Session, latitude: float | None, longitude: float | 
 
 
 def copy_and_relink_event(session: Session, co_id: int) -> int:
-    """Copy the collecting event linked to co_id, relink only this specimen.
+    """Copy the collecting event linked to co_id, relink only this specimen, with the hosts
+    observed for it alone.
 
     Returns the new event id. The original event is untouched.
     """
@@ -483,6 +501,12 @@ def copy_and_relink_event(session: Session, co_id: int) -> int:
     _set_further_collectors(session, new_ev, [c.person_id for c in old_ev.further_collectors])
     co.collecting_event_id = new_ev.id
     co.updated_at = _utcnow()
+    for a in co.subject_associations:
+        host = a.object_field_occurrence
+        if host is not None and host.collecting_event_id == old_ev.id \
+                and all(x.subject_collection_object_id == co.id for x in host.object_associations):
+            host.collecting_event_id = new_ev.id
+            host.updated_at = _utcnow()
     session.flush()
     return new_ev.id
 

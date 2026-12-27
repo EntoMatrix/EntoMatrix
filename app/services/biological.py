@@ -94,6 +94,12 @@ def association_host(
     return (rel, t.scientific_name or "", t.taxon_rank, qualifier)
 
 
+def specimen_name(co) -> tuple[str, str | None]:
+    """(name, rank) of a specimen's current identification."""
+    det = next((d for d in co.determinations if d.is_current), None)
+    return (det.taxon.scientific_name or "", det.taxon.taxon_rank) if det else ("unidentified specimen", None)
+
+
 def host_taxon(session: Session, a: BiologicalAssociation):
     """(taxon, qualifier) of an association's host as `association_host` tells it, or (None, None)."""
     from app.services import field_occurrence as fo_svc
@@ -260,9 +266,18 @@ def save_association_as_field_occurrence(
     )
 
 
-def remove_biological_association(session: Session, ba_id: int) -> None:
-    """Delete a BiologicalAssociation by id. No-op if not found."""
+def remove_biological_association(session: Session, ba_id: int) -> list[str]:
+    """Delete a BiologicalAssociation by id, with the host observed for it: left alone it would
+    count as a sighting of its own. No-op if not found. Returns the files no record uses any
+    more, to delete after the commit."""
+    from app.services import field_occurrence as fo_svc
     ba = session.get(BiologicalAssociation, ba_id)
-    if ba:
-        session.delete(ba)
-        session.flush()
+    if ba is None:
+        return []
+    host = ba.object_field_occurrence
+    session.delete(ba)
+    session.flush()
+    if host is None:
+        return []
+    session.refresh(host)
+    return [] if host.object_associations else fo_svc.delete_field_occurrence(session, host.id)

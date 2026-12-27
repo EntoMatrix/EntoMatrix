@@ -1,0 +1,163 @@
+"""The fields of a field observation (HumanObservation): the one form for them, in Digitize, in
+Records and in the window of a specimen's host. Its identifications are the list a specimen has
+(`identification_list`), its event the form a specimen has (`collecting_event_form`).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from contextlib import nullcontext
+
+from nicegui import ui
+
+import app.services.field_occurrence as fo_svc
+from app.models import FieldOccurrence
+from app.ui import ready_button
+from app.ui.card_heading import card_heading
+from app.ui.external_id_panel import build_external_id_button
+from app.ui.form_section import field_grid, form_section, text_field
+from app.ui.identification_list import build_identification_list
+from app.ui.media_panel import build_media_button
+from app.vocab import LIFE_STAGE_OPTIONS
+
+# The field_occurrence CHECK (migration 0059); what the app fills in comes first.
+BASIS_OPTIONS = ["HumanObservation", "MachineObservation"]
+_NEW = {"individual_count": 1, "life_stage": "", "basis_of_record": BASIS_OPTIONS[0],
+        "occurrence_remarks": "", "confidential": 0}
+
+
+def build_observation_form(*, initial: dict | None = None, heading: str = "Field observation",
+                           framed: bool = True, footer_slot: Callable | None = None) -> dict:
+    """The card with what is the observation's own. ``initial``: a saved one, else empty with a
+    Clear button. ``framed``: a card with its heading, not only the fields. ``footer_slot``: the
+    buttons for links and media, beside "Confidential".
+
+    Keys: ``card``, ``count_in``, ``get_fields()`` (the arguments of `field_occurrence`),
+    ``values()``, ``blockers()``, ``has_content()``, ``reset()``."""
+    start = _NEW | {k: v if v is not None else "" for k, v in (initial or {}).items()}
+
+    with (ui.card().classes("w-full shadow-sm") if framed
+          else ui.column().classes("w-full gap-2")) as card:
+        if framed:
+            with ui.row().classes("items-center gap-2 mb-1 w-full"):
+                card_heading(heading)
+                ui.label("· seen, not collected").classes("text-sm").style("color:var(--tp-base-soft)")
+                if initial is None:
+                    ui.space()
+                    ui.button("Clear", icon="clear", on_click=lambda: reset()) \
+                        .props("flat dense no-caps size=sm").tooltip("Clear this card's unsaved fields")
+            ui.separator()
+        with ui.element("div").classes("ce-form"), form_section("Observation", "visibility")[1]:
+            with field_grid("ce-g3"):
+                count_in = ui.number("individualCount", value=start["individual_count"], min=0,
+                                     precision=0).props("outlined dense") \
+                    .tooltip("How many were seen")
+                stage_in = ui.input("lifeStage", value=start["life_stage"],
+                                    autocomplete=[x for x in LIFE_STAGE_OPTIONS if x]) \
+                    .props("outlined dense")
+                basis_sel = ui.select(BASIS_OPTIONS, value=start["basis_of_record"],
+                                      label="basisOfRecord").props("outlined dense")
+            remarks_in = text_field("occurrenceRemarks", value=start["occurrence_remarks"])
+        with ui.row().classes("w-full items-center justify-between"):
+            conf_chk = ui.checkbox("Confidential", value=bool(start["confidential"])).props("dense") \
+                .tooltip("Withhold from public export. Local-only flag.")
+            with ui.row().classes("items-center gap-1") if footer_slot else nullcontext():
+                if footer_slot:
+                    footer_slot()
+
+    def values() -> dict:
+        return {"individual_count": count_in.value,
+                "life_stage": (stage_in.value or "").strip(),
+                "basis_of_record": basis_sel.value,
+                "occurrence_remarks": (remarks_in.value or "").strip(),
+                "confidential": int(conf_chk.value)}
+
+    def get_fields() -> dict:
+        v = values()
+        return v | {"individual_count": int(v["individual_count"]),
+                    "life_stage": v["life_stage"] or None,
+                    "occurrence_remarks": v["occurrence_remarks"] or None}
+
+    def blockers() -> list[dict]:
+        return [] if count_in.value is not None else [
+            {"what": "individualCount", "field": "individualCount", "text": "individualCount is missing"}]
+
+    def reset() -> None:
+        count_in.value, stage_in.value = _NEW["individual_count"], _NEW["life_stage"]
+        basis_sel.value, remarks_in.value = _NEW["basis_of_record"], ""
+        conf_chk.value = False
+
+    return {"card": card, "count_in": count_in, "get_fields": get_fields, "values": values,
+            "blockers": blockers, "reset": reset, "has_content": lambda: values() != _NEW}
+
+
+def build_observation_editor(session_factory, fo_id: int, *, framed: bool = True,
+                             media: Callable | None = None) -> dict | None:
+    """All of one saved observation but its event, staged until ``commit(session)``: its fields,
+    links, media and identifications. None: it is gone. ``media``: draws another media button
+    (the host of a specimen: that of the association).
+
+    ``commit`` returns the files to delete after the commit."""
+    with session_factory() as s:
+        fo = s.get(FieldOccurrence, fo_id)
+        if fo is None:
+            return None
+        initial = {k: getattr(fo, k) for k in fo_svc.FIELDS}
+    staged: list[dict] = []
+
+    def footer() -> None:
+        target = dict(target_kind="field_occurrence", target_id_getter=lambda: fo_id, deferred=True)
+        staged.append(build_external_id_button(
+            session_factory, tooltip="Links of this observation (iNaturalist URL)", **target))
+        if media:
+            media()
+        else:
+            staged.append(build_media_button(session_factory, tooltip="Media of this observation", **target))
+
+    form = build_observation_form(initial=initial, framed=framed, footer_slot=footer)
+    with ui.card().classes("w-full shadow-sm") if framed else ui.column().classes("w-full gap-2"):
+        if framed:
+            card_heading("Identifications")
+            ui.separator()
+        dets = build_identification_list(session_factory, fo_id=fo_id, deferred=True)
+    loaded = form["values"]()
+
+    def blockers() -> list[dict]:
+        out = form["blockers"]()
+        if dets["importing"]():
+            out.append({"what": "taxon", "field": None, "text": "The taxon is still being fetched"})
+        elif dets["half_entered"]():
+            out.append({"what": "taxon", "field": "Enter genus",
+                        "text": "Choose a taxon for the identification you started, or clear it"})
+        elif dets["editing"]():
+            out.append({"what": "identification", "field": None,
+                        "text": "An identification is still being edited"})
+        elif not dets["get_dets"]() and not dets["has_pending"]():
+            out.append({"what": "taxon", "field": "Enter genus", "text": "Taxon is missing"})
+        return out
+
+    def commit(session) -> list[str]:
+        fields = form["get_fields"]()
+        if fields["confidential"] == loaded["confidential"]:
+            del fields["confidential"]      # it may have been marked elsewhere meanwhile
+        fo_svc.update_field_occurrence(session, fo_id, **fields)
+        dets["commit"](session)
+        return [path for x in staged for path in x["commit"](session, fo_id) or []]
+
+    return {
+        "blockers": blockers, "commit": commit, "clear_entry": dets["clear_entry"],
+        # A complete identification still in its form is added, as everywhere.
+        "add_entered": lambda: not dets["has_pending"]() or dets["add_pending"](),
+        "has_changes": lambda: (form["values"]() != loaded or dets["has_changes"]() or dets["has_pending"]()
+                                or dets["half_entered"]() or dets["editing"]()
+                                or any(x["has_changes"]() for x in staged)),
+    }
+
+
+def refuse(blockers: list[dict]) -> bool:
+    """Say the first thing that keeps the observation from being saved, and go there."""
+    if not blockers:
+        return False
+    ui.notify(blockers[0]["text"] + ".", type="negative")
+    if blockers[0]["field"]:
+        ready_button.focus_field(blockers[0]["field"])
+    return True

@@ -787,11 +787,12 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     _assoc_deleted.append(row["id"])
                 _refresh_assoc_list()
 
-            def _assoc_commit(s) -> None:
+            def _assoc_commit(s) -> list[str]:
                 """Apply staged associations inside the card's Save transaction. The list
-                stays as it is: the save may still fail and be repeated."""
-                for ba_id in _assoc_deleted:
-                    bio_svc.remove_biological_association(s, ba_id)
+                stays as it is: the save may still fail and be repeated. Returns the files to
+                delete after the commit."""
+                orphans = [path for ba_id in _assoc_deleted
+                           for path in bio_svc.remove_biological_association(s, ba_id)]
                 for row in _assoc_rows:
                     if row["id"] is None:
                         # The object taxon is recorded as its own HumanObservation
@@ -804,6 +805,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                             taxon_id=row["taxon_id"],
                             identification_qualifier=row.get("qualifier"),
                         )
+                return orphans
 
             _refresh_assoc_list()
 
@@ -905,11 +907,11 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         id_state["commit"](s)
                         permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"](),
                                               loaded=spec["permit_field"]["loaded"])
-                        _assoc_commit(s)
+                        _assoc_orphans = _assoc_commit(s)
                         _sub["ls"]["commit"](s, co_id)
                         _sub["ext"]["commit"](s, co_id)
                         _sub["ann"]["commit"](s, co_id)
-                        _media_orphans = _sub["media"]["commit"](s, co_id) or []
+                        _media_orphans = _assoc_orphans + (_sub["media"]["commit"](s, co_id) or [])
                         ev_fields = _collect_ev_fields()
                         # Only write the shared event if the user unlocked it; in
                         # view mode this is a specimen-only save (the event — and
