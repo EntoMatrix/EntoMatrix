@@ -14,7 +14,7 @@ from sqlalchemy import Float, Integer, create_engine
 from sqlalchemy.orm import Session
 
 from app.models import (PrintQueue, BiologicalAssociation, CollectingEvent, CollectionObject, ExternalIdentifier,
-                        FieldOccurrence, LifeStageRecord, Media, MediaAttachment, Repository, Taxon,
+                        FieldOccurrence, LabelCode, LifeStageRecord, Media, MediaAttachment, Repository, Taxon,
                         TaxonDetermination)
 from app.services import annotations as ann
 from app.services import biological, external_ids, life_stage, persons, print_queue, printed_labels
@@ -353,3 +353,16 @@ def test_an_event_without_labels_has_no_panel_for_them(open_page, world):
 def test_nothing_sticks_out_sideways(open_page, path, width):
     page = open_page(path, width)
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+
+
+def test_the_labels_look_as_they_print(world, open_page):
+    """The print's own markup and measures: the identifier label with its QR code, 18 x 7 mm."""
+    with Session(world[2]) as s, s.begin():
+        s.add(LabelCode(code="TST-00001", status="assigned", collection_object_id=1,
+                        created_at=NOW, updated_at=NOW))
+    paper = open_page("/specimen/1").locator(".plab").filter(has_text="Identifier label").locator(".lbl-id")
+    expect(paper.locator("img.id-qr")).to_be_visible()
+    assert paper.locator(".id-text > div").all_inner_texts() == ["Test collection", "TST-", "00001"]
+    size = paper.evaluate("e => [e.offsetWidth, e.offsetHeight, e.querySelector('.id-text').scrollWidth"
+                          " - e.querySelector('.id-text').clientWidth]")
+    assert abs(size[0] / size[1] - 18 / 7) < 0.06 and size[2] <= 0

@@ -22,6 +22,7 @@ from app.config import get_config, printed_pdf_dir
 from app.services import file_manager
 from app.ui.form_section import boxed_button
 from app.ui.labels_help import help_for
+from app.ui.printed_labels_view import add_label_css
 from app.ui.plain_det_labels import build_plain_det_labels_card
 from app.ui.event_locality_labels import build_event_locality_labels_card
 
@@ -79,12 +80,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
             # toolbar gives the larger editor / open-in-Records / remove. The whole
             # sheet is zoomed via transform:scale, which scales pixels after layout so
             # lines never re-break (measured: browsers agree on the layout to <0.5 mm).
-            _pqcfg = get_config()
-            ui.add_head_html("<style>" + lbl_svc.preview_css({
-                "data":          _pqcfg.label_border_data,
-                "determination": _pqcfg.label_border_determination,
-                "identifier":    _pqcfg.label_border_identifier,
-            }, paper=_pqcfg.paper_format) + "</style>")
+            add_label_css()
             # A sheet that cannot be laid out (labels.LabelDoesNotFit) is explained here,
             # outside the scaled A4 preview, where the message can wrap.
             refusal_lbl = ui.label("").classes("text-sm text-negative mt-1") \
