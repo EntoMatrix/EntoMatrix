@@ -126,7 +126,7 @@ def test_saves_every_category_and_keeps_the_rest(world):
     expect(page.locator(".q-menu .q-item").filter(has_text="Overview")).to_be_visible()
     page.locator(".q-menu .q-item").filter(has_text="Records").click()
     _tab(page, "Digitize")
-    page.get_by_role("button", name="Single card").click()
+    page.get_by_role("button", name="Multi-card").click()
     page.get_by_text("ICZN", exact=True).click()
     _tab(page, "Labels")
     page.get_by_role("button", name="US Letter").click()
@@ -140,7 +140,7 @@ def test_saves_every_category_and_keeps_the_rest(world):
     assert {k: data[k] for k in ("launch_mode", "start_tab", "digitize_layout", "bio_assoc_default_codes",
                                  "paper_format", "label_border_data", "label_border_identifier",
                                  "tw_token", "theme", "tw_export_nonconsent")} == {
-        "launch_mode": "app", "start_tab": "records", "digitize_layout": "single_card",
+        "launch_mode": "app", "start_tab": "records", "digitize_layout": "normal",
         "bio_assoc_default_codes": ["ICN", "ICZN"], "paper_format": "Letter",
         "label_border_data": "none", "label_border_identifier": "black", "tw_token": "",
         "theme": "dark", "tw_export_nonconsent": "name_removed"}

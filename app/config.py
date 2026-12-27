@@ -90,7 +90,7 @@ class AppConfig:
     # Digitize-tab layout. "normal" → wide multi-card page (Specimen | Identifications
     # paired, Event + Bio full-width below). "single_card" → guided stepper showing one
     # card at a time, advancing card-to-card with the real Save on the last step.
-    digitize_layout: str = "normal"
+    digitize_layout: str = "single_card"
 
     # How the launcher opens the UI on startup. "tab" → the OS default browser, a
     # normal tab (works everywhere). "app" → a Chromium-class browser (Edge/Chrome/

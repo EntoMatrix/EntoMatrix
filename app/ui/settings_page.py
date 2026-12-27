@@ -186,8 +186,8 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     def digitize() -> None:
         _, body = form_section("Layout", "view_agenda")
         with body:
-            hint("All cards on one page, or one card at a time (← and → move between them).")
-            toggle("digitize_layout", {"normal": "Multi-card", "single_card": "Single card"})
+            hint("One card at a time (← and → move between them), or all cards on one page.")
+            toggle("digitize_layout", {"single_card": "Single card", "normal": "Multi-card"})
         _, body = form_section("Names offered for biological associations", "device_hub")
         with body:
             hint("The nomenclatural codes searched for the associated organism. "

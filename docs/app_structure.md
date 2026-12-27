@@ -65,16 +65,16 @@ not a page in the app, is the way to look at the database itself (decided 2026-1
 #### Digitize layout modes (decided)
 
 The Digitize tab offers two layouts, selectable in Settings and persisted as
-`AppConfig.digitize_layout` (`"normal"` | `"single_card"`); the toggle applies **live**
+`AppConfig.digitize_layout` (`"single_card"` | `"normal"`); the toggle applies **live**
 (no page reload, so unsaved form entry survives the switch). Both render the *same* cards —
 the choice only changes width and which cards are visible (one shared card tree, no
 duplicate form):
 
-- **Normal (default):** wide page (`max-w-7xl`) with **Specimen and Identifications paired
+- **Multi-card (`normal`):** wide page (`max-w-7xl`) with **Specimen and Identifications paired
   side-by-side**, Collecting Event + Biological Associations full-width below — fits more on
   one screen, less scrolling. (Chosen over a full two-column layout, which read as
   distracting.)
-- **Single card (guided stepper):** one card at a time (Specimen → Identifications →
+- **Single card (guided stepper, the default):** one card at a time (Specimen → Identifications →
   Collecting Event → Biological Associations) with a clickable step bar, Back/Next, and
   ←/→ arrow keys. **A specimen is still one Save** — the stepper only changes which card is
   visible and never commits per card; the single real Save lives on the last step. **Mounting
