@@ -185,7 +185,7 @@ def build_export_media(session_factory) -> dict:
         if n := svc.count(found.no_consent, of):
             parts.append(f"{n:,} left out: a collector has not consented (see Settings).")
             calm = False
-        if missing := svc.not_included(found):
+        if missing := svc.not_included(svc.count(found.to_check, of), svc.count(found.not_taken, of)):
             parts += missing
             calm = False
         _say(" ".join(parts), "base-soft" if calm else "warning")

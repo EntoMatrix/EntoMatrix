@@ -219,8 +219,8 @@ class Found:
     no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
-    to_check: int = 0                       # as in `table_export.Selection`, but only those with files
-    not_taken: int = 0
+    to_check: frozenset = frozenset()       # of a permit or project: objects still to check
+    not_taken: frozenset = frozenset()      # … and its field occurrences, when these are switched off
 
 
 not_included = table_export.not_included
@@ -268,7 +268,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     hidden_people = {p.full_name for p in people.values() if p.confidential}
     hidden_taxa = taxa.confidential_taxa(session)
     out: list[Item] = []
-    left_out, no_consent, unnamed = set(), set(), set()
+    left_out, no_consent, unnamed, to_check, left_behind = set(), set(), set(), set(), set()
 
     def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
         # The names the table leaves out are not told here either.
@@ -344,7 +344,10 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             co_id=None, number=" | ".join(sorted(numbers)) or None, collection="", taxon="", name="",
             words=event.locality or event.municipality or event.verbatim_locality or f"#{event_id}")
 
-    for records, marked in ((selection.hidden, left_out), (selection.unasked, no_consent)):
+    for records, marked in (
+            (selection.hidden, left_out), (selection.unasked, no_consent),
+            (table_export._load(session, CollectionObject, objects & set(unsure)), to_check),
+            (table_export._load(session, FieldOccurrence, seen & set(not_taken)), left_behind)):
         for r in records:
             kind = "field_occurrence" if isinstance(r, FieldOccurrence) else "collection_object"
             if (kind, r.id) in files:
@@ -358,7 +361,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
     return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
-                 len(objects & set(unsure)), len(seen & set(not_taken)))
+                 frozenset(to_check), frozenset(left_behind))
 
 
 def _owner(values: dict, target: tuple[str, int]) -> tuple[str, int]:

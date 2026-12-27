@@ -377,3 +377,16 @@ def test_a_long_name_in_another_script_is_still_a_file_name(tmp_path):
     name = mx.event_stem(Naming(), "event", "2024-05-11/2024-05-12", "მცხეთა-მთიანეთი " * 12)
     assert len(name.encode()) <= 120
     (tmp_path / f"{'EXC-1_' * 5}{name}_and_12_more_01.jpg").touch()
+
+
+def test_a_permit_says_what_is_not_among_the_files(session, beside, monkeypatch):
+    """Objects still to check and field occurrences, but only by the kind of file they have."""
+    monkeypatch.setattr(mx.table_export, "source_ids",
+                        lambda s, _: ([], [i for i, in s.query(FieldOccurrence.id)], [i for i, in s.query(CollectionObject.id)]))
+    found = mx.gather(session, source="permit:1")
+    everything = mx.gather(session, None, observation_ids=None)
+    assert found.items == () and found.to_check and found.not_taken
+    for kind in mx.SOURCES:
+        there = {i.record for i in everything.items if i.of == kind}
+        marked = mx.count(found.to_check | found.not_taken, {kind})
+        assert bool(marked) == bool(there), kind

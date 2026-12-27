@@ -318,9 +318,9 @@ def test_the_records_of_a_permit(session, specimens):
     seen = create_field_occurrence(session, collecting_event_id=plain.collecting_event_id,
                                    taxon_id=plain.determinations[0].taxon_id)
     permits.add_field_occurrences(session, permit.id, [seen.id])
-    assert te.not_included(te.select(session, source=key)) == ["1 field occurrence not included."]
-    assert te.not_included(te.select(session, source=key, observation_ids=None)) == []
-    assert te.not_included(te.Selection(to_check=5)) == ["5 still to check, not included."]
+    assert te.select(session, source=key).not_taken == 1 and te.not_included(0, 1) == ["1 field occurrence not included."]
+    assert te.select(session, source=key, observation_ids=None).not_taken == 0 and te.not_included(0, 0) == []
+    assert te.not_included(5, 0) == ["5 still to check, not included."]
 
     twin = Permit(title="Alps", kind=permits.PROJECT, mode=permits.MANUAL, date_from="2026-01-01",
                   created_at="x", updated_at="x")

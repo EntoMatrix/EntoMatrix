@@ -230,9 +230,9 @@ def _load(session: Session, model, ids):
     return [r for i in range(0, len(ids), 500) for r in query.filter(model.id.in_(ids[i:i + 500]))]
 
 
-def not_included(found) -> list[str]:
-    """What belongs, or may belong, to the chosen permit or project and is not in the export, in words."""
-    n, seen = found.to_check, found.not_taken
+def not_included(n: int, seen: int) -> list[str]:
+    """What belongs, or may belong, to the chosen permit or project and is not in the export, in words:
+    collection objects still to check, field occurrences."""
     return ([f"{n:,} still to check, not included."] if n else []) + (
         [f"{seen:,} field occurrence{'' if seen == 1 else 's'} not included."] if seen else [])
 

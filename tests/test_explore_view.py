@@ -218,6 +218,7 @@ def test_a_list_of_catalog_numbers_is_pasted(explore):
     page.wait_for_function("document.querySelector('#sent').textContent.split(',').length === 2")
 
     page.get_by_role("button", name="Clear all").click()
+    page.locator(".ex-chip").wait_for(state="detached")              # the bar is drawn anew
     page.get_by_role("button", name="Catalog numbers").click()
     page.get_by_role("dialog").get_by_label("Catalog numbers").fill("MUS-99")
     page.get_by_role("dialog").get_by_role("button", name="Add filter").click()
