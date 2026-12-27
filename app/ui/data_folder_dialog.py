@@ -2,6 +2,8 @@
 before anything reads a database)."""
 from __future__ import annotations
 
+import asyncio
+import logging
 from pathlib import Path
 from typing import Callable
 
@@ -12,6 +14,7 @@ from app.services import data_folder as svc
 from app.services.restart import restart
 from app.ui import dialog_keys
 
+_log = logging.getLogger(__name__)
 _SOFT = "color:var(--tp-base-soft)"
 _STOPS = {svc.OTHER, svc.REFUSED}
 
@@ -96,17 +99,26 @@ async def open_data_folder_dialog(current: Path, *, unsaved: Callable[[], object
                     note.set_text("Copying … please do not use the app in another window meanwhile.")
                     bar.set_visibility(True)
                     timer.activate()
+                    ui.run_javascript("window.tpSetScope && window.tpSetScope('Copying the data folder', true)")
                     await run.io_bound(svc.copy_data, current, folder, lambda p: done.update(part=p))
                 paths.choose(folder)
-            except (OSError, ValueError) as exc:
+                # Not a timer of the page: it may be gone, and going on with the old folder would
+                # put what is entered from now on where nobody looks for it.
+                asyncio.get_running_loop().call_later(0.7, restart)
+            except Exception as exc:
+                _log.warning("Data folder not changed", exc_info=True)
+                if note.is_deleted:
+                    return
+                ui.run_javascript("window.tpSetScope && window.tpSetScope('Copying the data folder', false)")
                 timer.deactivate()
                 bar.set_visibility(False)
                 note.set_text(f"Nothing was changed. {exc}")
                 for x in (go, cancel, box):
                     x.set_visibility(True)
                 return
-            note.set_text("The app is starting anew …")
-            ui.timer(0.5, restart, once=True)
+            if not note.is_deleted:
+                ui.run_javascript("window.tpSetScope && window.tpSetScope('Copying the data folder', false)")
+                note.set_text("The app is starting anew …")
 
         picked: dict = {}
         with ui.row().classes("w-full justify-end gap-2").style("order:9"):
@@ -153,7 +165,8 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
                     if picked["kind"] == svc.EMPTY:
                         svc.start_empty(folder)
                     paths.choose(folder)
-                except (OSError, ValueError) as exc:
+                except Exception as exc:
+                    _log.warning("Data folder not set", exc_info=True)
                     ui.notify(str(exc), type="negative")
                     return
                 go.disable()

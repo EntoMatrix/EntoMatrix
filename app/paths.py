@@ -25,6 +25,26 @@ def is_installed() -> bool:
     return (REPO / "installed.txt").is_file()
 
 
+def program() -> Path:
+    """The folder an update replaces: that of the code, on macOS the whole .app."""
+    return next((p for p in REPO.parents if p.suffix == ".app"), REPO)
+
+
+def use_bundled() -> None:
+    """Point the libraries to what an installer brought along. Before anything imports them."""
+    if not is_installed():
+        return
+    pango = REPO / "pango"
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(REPO / "browsers")
+    os.environ["FONTCONFIG_PATH"] = str(pango / "fonts")
+    if sys.platform == "win32":
+        # Both: the libraries are looked up on PATH, what they need themselves is not.
+        os.environ["WEASYPRINT_DLL_DIRECTORIES"] = str(pango)
+        if str(pango) not in os.environ["PATH"].split(os.pathsep):
+            os.environ["PATH"] = f"{pango}{os.pathsep}{os.environ['PATH']}"
+    # macOS reads its variable only when a program starts: packaging/macos/launcher.sh
+
+
 def user_dir() -> Path:
     """The system's folder for what an installed app remembers for this user."""
     if sys.platform == "win32":

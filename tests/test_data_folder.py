@@ -44,7 +44,8 @@ def data(tmp_path, database):
     (src / "start.lock").touch()
     shutil.copy(database, src / "collection.db")
     (src / "config.json").write_text(json.dumps(
-        {"media_dir": str(src / "media"), "printed_pdf_dir": str(tmp_path / "elsewhere"), "theme": "dark"}))
+        {"media_dir": str(src / "media"), "printed_pdf_dir": str(tmp_path / "elsewhere"), "theme": "dark",
+         "wcvp_dir": "../plants"}))
     return src
 
 
@@ -105,6 +106,17 @@ def test_what_a_folder_holds(tmp_path, data, database):
     assert svc.look_at(data).kind == svc.REFUSED
 
 
+def test_never_inside_the_program(copy_of_the_app, tmp_path, monkeypatch):
+    assert svc.look_at(copy_of_the_app / "data").kind == svc.EMPTY          # from the source: as ever
+    (copy_of_the_app / "installed.txt").touch()
+    assert svc.look_at(copy_of_the_app / "data").kind == svc.REFUSED
+    app = tmp_path / "Collection Database.app"
+    (app / "Contents" / "Resources").mkdir(parents=True)
+    (app / "Contents" / "Resources" / "installed.txt").touch()
+    monkeypatch.setattr(paths, "REPO", app / "Contents" / "Resources")
+    assert svc.look_at(app / "data").kind == svc.REFUSED and svc.look_at(tmp_path / "data").kind == svc.EMPTY
+
+
 def test_copy_everything_while_the_app_is_open(tmp_path, data):
     app = sqlite3.connect(data / "collection.db")
     app.execute("PRAGMA journal_mode = WAL")
@@ -119,9 +131,22 @@ def test_copy_everything_while_the_app_is_open(tmp_path, data):
         assert new.execute("SELECT count(*) FROM person WHERE full_name = 'Jane Doe'").fetchone() == (1,)
     new.close()
     settings = json.loads((dst / "config.json").read_text())
-    assert settings == {"media_dir": "media", "printed_pdf_dir": str(tmp_path / "elsewhere"), "theme": "dark"}
+    assert settings == {"media_dir": "media", "printed_pdf_dir": str(tmp_path / "elsewhere"), "theme": "dark",
+                        "wcvp_dir": str(data.parent / "plants")}
     assert json.loads((data / "config.json").read_text())["media_dir"] == str(data / "media")   # untouched
     app.close()
+
+
+def test_a_picture_removed_during_the_copy_does_not_stop_it(tmp_path, data):
+    for i in range(5):
+        (data / "media" / f"{i}.jpg").write_bytes(b"x" * 100)
+    svc.copy_data(data, tmp_path / "new", lambda part: (data / "media" / "4.jpg").unlink(missing_ok=True))
+    assert (tmp_path / "new" / "collection.db").exists() and (tmp_path / "new" / "media" / "3.jpg").exists()
+
+
+def test_a_drive_that_is_not_there(monkeypatch):
+    monkeypatch.setattr(Path, "exists", lambda self: False)
+    assert svc.look_at(Path("/Volumes/x").absolute()).kind == svc.REFUSED
 
 
 def test_a_failed_copy_leaves_nothing(tmp_path, data, monkeypatch):
@@ -230,6 +255,20 @@ def test_first_start(tmp_path, open_page):
     _wait_for(tmp_path / "restarted")
     assert (tmp_path / "data_folder.txt").read_text(encoding="utf-8").strip() == str(tmp_path / "My collection")
     assert (tmp_path / "My collection" / "collection.db").stat().st_size == 0
+
+
+def test_a_failed_copy_says_so_and_the_window_can_be_used(tmp_path, data, open_page):
+    from playwright.sync_api import expect
+    page = open_page("settings", str(data))
+    (data / "collection.db").write_bytes(b"broken" * 1000)
+    page.get_by_role("button", name="Change").click()
+    window = page.get_by_role("dialog")
+    window.get_by_label("Folder").fill(str(tmp_path / "Sammlung"))
+    window.get_by_role("button", name="Copy my data here").click()
+    expect(window.get_by_text("Nothing was changed.")).to_be_visible()
+    window.get_by_role("button", name="Cancel").click()
+    expect(window).to_have_count(0)
+    assert not (tmp_path / "Sammlung").exists() and not (tmp_path / "restarted").exists()
 
 
 def test_change_in_settings(tmp_path, data, open_page):

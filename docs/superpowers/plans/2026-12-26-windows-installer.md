@@ -10,6 +10,14 @@
 
 **Spec:** the decisions below (agreed in conversation, 2026-12-26)
 
+## Changed on 2026-12-27
+
+- macOS gets an installer too (`.dmg`, `packaging/macos/`). One script fills the folder for both systems.
+- The user chooses the data folder, at the first start and in Settings (`docs/app_structure.md`, "Where the data
+  folder is"). So there is no fixed folder in LOCALAPPDATA, as Task 2 below had it.
+- Tasks 1 to 4 are written; how it works is in `docs/releasing.md`. Open: the first green run at GitHub, the
+  comparison of a printed sheet, `v0.1.0`, name and licence.
+
 ## Global Constraints
 
 - Everything is inside the installer: no download on first start, no use of a Python that is already there.
@@ -17,7 +25,7 @@
 - Installing, updating and uninstalling never write to, move or delete a data folder.
 - An app run from the source goes on using `data/` beside the code. No existing database is moved.
 - Python 3.12. Playwright is pinned exactly, because its version decides the Chromium version.
-- Linux and macOS: readme instructions only (`uv sync`, `uv run run.py`), no script and no package.
+- Linux: readme instructions only (`uv run run.py`), no script and no package.
 - Installed per user, without administrator rights.
 - Do not start Task 2 before #190 is merged: both change `app/config.py`.
 

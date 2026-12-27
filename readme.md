@@ -53,45 +53,38 @@ Search taxon names, import them with synonymy status, authorship and their paren
 - Enrich collecting events with a habitat classification, by intersecting the coordinates with a habitat map. More metadata, e.g. plant lists for localities etc etc
 
 ## How to get it running
-Tested primarily on Linux, some testing also on Windows (Windows-specific bugs possible). Not tested on Mac yet.
-### Linux
-On Linux, having python and conda installed should be sufficient for a start to move forward:
-
-```bash
-git clone https://github.com/curculio-institute/CollectionDatabase # or just download the directory through your browser
-cd ./CollectionDatabase # enter the directory
-conda env create -f environment.yml # create a new conda environment from the template file, to install dependencies
-conda activate collection # activate the environment
-python run.py              # starts the app at http://127.0.0.1:8080
-```
-run.py creates the database on first start and migrates it on every later start, so there is nothing to set up by hand.
-
-**After those steps, you can run `start.sh` in a console** (or `python run.py` from a terminal with the conda environment activated) — this is the verbose/debug way, with logs printed to the terminal.
-
-**For everyday use, start it from your application menu.** The first time you run the app, it registers a *Collection Database* entry in your menu automatically (with the correct paths filled in). Launched that way the app runs with no terminal, and **closing the window shuts the server down** (you get a desktop notification), so nothing is left running in the background.
+Tested mostly on Linux. The tests also run on Windows and macOS, but few people use it there yet, so please report what does not work.
 
 ### Windows
-- [Download this directory as zip](https://github.com/curculio-institute/CollectionDatabase/archive/refs/heads/main.zip), extract content where you want to keep the program. Go into the extracted directory, copy its path to clipboard
-- [Download the Miniconda installer](https://www.anaconda.com/download/success), run it to install miniconda
-- Start the newly installed program "Anaconda Prompt"
-- write cd for change directory and paste the path that you copied from clipboard with a right-click, e.g. "cd C:\Users\Jakob\CollectionDatabase-main"
-- press enter, the command line is now within that directory
-- type this command, press enter: "conda eng create -f environment.yml"
-- follow instructions. Installing all the dependencies can take a while.
-- You successfully installed the program! From now on, you can simply start it by **double-clicking `Collection.vbs`** — it launches the app with no console window, and **closing the app window shuts the server down** (with a desktop notification). If the app ever misbehaves, run `Start-Collection.bat` instead: it keeps a console window open with the logs so you can see what went wrong.
+Once there is a release: download `CollectionDatabase-…-Windows-Setup.exe` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *Collection Database* from the Start menu.
 
-### macOS
-- Install [Miniforge or Miniconda](https://www.anaconda.com/download/success), then open Terminal and set the project up once:
+### macOS (Apple silicon)
+Once there is a release: download `CollectionDatabase-…-macOS.dmg` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
+
+### Where your data is
+The installed app asks at its first start where to keep the collection. You can change that in *Settings → Data folder*. Updating or removing the app never touches that folder. Choose one on your own disk: the database can be damaged in a folder that is synchronised with the cloud, or on a network drive.
+
+### Linux, or from the source
+You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Pango, which most desktops have already:
+
+| System | Pango |
+|--------|-------|
+| Debian, Ubuntu | `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0` |
+| Fedora | `sudo dnf install pango` |
+| Arch, Manjaro | `sudo pacman -S pango` |
+| macOS | `brew install pango` |
 
 ```bash
-git clone https://github.com/curculio-institute/CollectionDatabase # or download the zip and extract it
-cd ./CollectionDatabase
-conda env create -f environment.yml # install dependencies (can take a while)
+git clone https://github.com/curculio-institute/CollectionDatabase
+cd CollectionDatabase
+uv run run.py        # installs the packages at the first start, then opens the app
 ```
 
-- From now on, start it by **double-clicking `Collection.command`** in Finder — it starts the app detached and closes its own Terminal window, so no console is left behind, and **closing the app window shuts the server down** (with a desktop notification).
-- **The first time**, macOS Gatekeeper may block a downloaded script ("unidentified developer"): **right-click `Collection.command` → Open** once to approve it. (If double-clicking does nothing, make it executable first: `chmod +x Collection.command` in Terminal.)
-- App-window mode needs a Chromium-based browser (Chrome, Chromium, Edge or Brave); with none installed the app opens in a normal tab instead and tells you so. For a verbose/debug run with logs in the terminal, run `python run.py` from a Terminal with the `collection` environment activated.
+The app creates its database at the first start and migrates it at every later one. Its data is in the folder `data`, unless you choose another one in the settings.
+
+**On Linux, start it from your application menu** from then on: the first start adds an entry there. Launched that way the app runs without a terminal, and closing its window stops it. In a terminal, `uv run run.py` shows the log.
+
+With conda instead of uv: `conda env create -f environment.yml`, `conda activate collection`, `python run.py`. `Collection.vbs` (Windows) and `Collection.command` (macOS) start the app in that environment without a console.
 
 ## First steps
 In settings, add the TaxonWorks and TaxonPages URLs and the API token. Add a collection under Controlled Vocabularies and mark it as the default collection in settings — it stamps every new specimen and gives the catalog numbers their prefix. If you record host plants, download the World Checklist of Vascular Plants from the settings as well.

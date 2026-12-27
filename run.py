@@ -15,6 +15,19 @@ import logging
 import sys
 from pathlib import Path
 
+from app import paths as _paths
+
+_paths.use_bundled()
+
+# An installed app has no console: what would be printed goes to a file, of the last start only.
+if sys.stdout is None or _paths.is_installed():
+    try:
+        _paths.user_dir().mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(_paths.user_dir() / "log.txt", "w", encoding="utf-8", buffering=1)
+    except (OSError, _paths.NoDataFolder):
+        import os
+        sys.stdout = sys.stderr = open(os.devnull, "w")
+
 # Log lines carry '—'/'…'/'→' (see the service modules). A default Windows console
 # is cp850/cp1252, which cannot encode them, so every such record would trip a
 # "--- Logging error ---" traceback in the StreamHandler. Force UTF-8 so the visible
@@ -45,22 +58,23 @@ _cli = _args.parse_args()
 # and warns about on every measurement — harmless noise, so quiet it to errors.
 logging.getLogger("weasyprint").setLevel(logging.ERROR)
 
-# No data folder: ask for one instead of starting with an empty collection.
-from app import paths as _paths
+# An installer must not replace an app that is running: setup.iss asks for this name.
+if sys.platform == "win32":
+    import ctypes
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "CollectionDatabaseIsRunning")
 
+# No data folder: ask for one instead of starting with an empty collection.
 try:
     _paths.data_dir()
 except _paths.NoDataFolder as _exc:
     from app.services.early_server import app_is_serving as _serving
-    if _cli.no_browser and not _cli.auto_shutdown and _paths.chosen() is None:
-        raise SystemExit("No data folder is chosen. Start the app without --no-browser to choose one.")
     if _serving(8080):          # it was gone only after that one had started
         import app.services.launcher as _launcher
         _launcher.open_ui("http://127.0.0.1:8080/")
         raise SystemExit(0)
     logging.getLogger(__name__).warning("Data folder: %s", _exc or "none chosen yet")
     from app.ui.data_folder_dialog import run_first
-    run_first(str(_exc), auto_shutdown=_cli.auto_shutdown)
+    run_first(str(_exc), auto_shutdown=_cli.auto_shutdown, open_window=not _cli.no_browser)
     raise SystemExit(0)
 
 import app.ui.boot_screen as _boot_screen

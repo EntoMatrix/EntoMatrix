@@ -1,0 +1,42 @@
+# Releases: the installers for Windows and macOS
+
+Linux has none: the readme says how to run the app with uv.
+
+## Make a release
+
+1. Raise `version` in `pyproject.toml`, run `uv lock`, commit, push to `main`; the tests must be green.
+2. `git tag v0.1.0 && git push origin v0.1.0` (the same number; otherwise the build stops).
+3. GitHub builds both installers, tries them out (below) and puts them into a **draft** release. Nobody sees it yet.
+4. Try the files, on a computer that never had the app if possible. Print a label sheet and compare it with one
+   printed on Linux: the same line breaks, the same sizes.
+5. Write what is new, press *Publish*. Tick *pre-release* as long as few people have tried it.
+
+A pull request that changes `packaging/`, `uv.lock` or `run.py` builds both too; the files are at the bottom of its run.
+
+## What is in them
+
+`packaging/build_folder.py` fills one folder on each system: a Python of its own (from uv), the packages exactly as in
+`uv.lock`, the Chromium that Playwright brings, Pango from conda-forge with the licence texts, `app/`, `alembic/`,
+`run.py`, and `installed.txt` with the version. That file is how the app knows (`app/paths.py`).
+
+- **Windows** (`packaging/windows/setup.iss`, Inno Setup): for one user, no administrator rights. An update removes the
+  old program first. It does not go ahead while the app is open: `run.py` holds a named mutex, `setup.iss` asks for it.
+- **macOS** (`packaging/macos/build.sh`): an `.app` in a `.dmg`, Apple silicon only. Signed only for itself, so macOS
+  refuses the first start until *Open Anyway*. Avoiding that needs a paid Apple developer account; the same goes for
+  the warning of Windows and a certificate.
+- The installed app downloads nothing at its start and writes nothing into its folder. What it would print is in
+  `log.txt`, in the user's settings folder (`paths.user_dir()`).
+- The data folder is never inside the program, which an update replaces; the app refuses to use one there.
+
+## What is tried at GitHub
+
+`packaging/check.py` with the installed Python, downloads made to fail: a label sheet, the start, the page, a data folder
+with a space, an umlaut and a percent sign. `check.ps1` and `check.sh` add: start without a console, no update while the
+app is open (Windows), an update keeps the collection and nothing of the old version, uninstalling keeps the collection.
+
+**Not tried there:** the windows and questions a person sees, notifications, a real printer.
+
+## The name
+
+`APP_NAME` in `app/paths.py`, `AppName` in `setup.iss`, `name` in `macos/build.sh`. Decide before the first release: the
+settings folder of an installed app has this name.

@@ -6,7 +6,8 @@ one but without a current identification, or with a different one there.
 
 Hosts whose association was removed go too. Until now an observation could only be the host of a
 specimen, and removing the association left it behind, unseen; from here on it would be shown as
-something the user recorded. One that carries a link or a picture is kept.
+something the user recorded. One is kept if it carries anything of its own:
+a link, a picture, a remark, a count, a life stage, a sex, the confidential mark, a second identification.
 
 Native DROP COLUMN: STRICT, CHECKs and foreign keys of the table stay; nothing refers to the column.
 
@@ -32,12 +33,15 @@ def upgrade() -> None:
     unseen = ("SELECT id FROM field_occurrence fo WHERE NOT EXISTS (SELECT 1 FROM biological_association b "
               "WHERE b.object_field_occurrence_id = fo.id)"
               + "".join(f" AND NOT EXISTS (SELECT 1 FROM {t} x WHERE x.field_occurrence_id = fo.id)" for t in _CARRIES))
+    unseen += ''' AND coalesce("dwc:occurrenceRemarks", '') = '' AND coalesce("dwc:lifeStage", '') = ''
+        AND coalesce("dwc:sex", '') = '' AND "dwc:individualCount" = 1 AND confidential = 0
+        AND (SELECT count(*) FROM taxon_determination d WHERE d.field_occurrence_id = fo.id) < 2'''
     ids = op.get_bind().execute(text(unseen)).scalars().all()
     if ids:
         among = ",".join(map(str, ids))
         op.execute(f"DELETE FROM taxon_determination WHERE field_occurrence_id IN ({among})")
         op.execute(f"DELETE FROM field_occurrence WHERE id IN ({among})")
-        logging.getLogger("alembic").info("Removed %d host(s) whose association was removed before", len(ids))
+        logging.getLogger("alembic").info("Removed the hosts %s, whose association was removed before", ids)
     lost = op.get_bind().execute(text("""
         SELECT fo.id FROM field_occurrence fo
         LEFT JOIN taxon_determination td ON td.field_occurrence_id = fo.id AND td.is_current = 1

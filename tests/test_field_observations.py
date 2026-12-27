@@ -135,14 +135,14 @@ def _to(path, revision):
     upgrade(cfg, revision)
 
 
-def _old_database(path, *, det_sex=None, det=True, link=True):
+def _old_database(path, *, det_sex=None, det=True, link=True, sex="male", remark=None):
     _to(path, "0085")
     db = sqlite3.connect(path)
     db.execute("INSERT INTO collecting_event (id, created_at, updated_at) VALUES (1, 'x', 'x')")
     db.execute("""INSERT INTO taxon (id, "dwc:scientificName", "dwc:taxonRank", "dwc:nomenclaturalCode",
                   created_at, updated_at) VALUES (1, 'Aus bus', 'species', 'ICZN', 'x', 'x')""")
     db.execute("""INSERT INTO field_occurrence (id, "dwc:occurrenceID", collecting_event_id, "dwc:sex",
-                  created_at, updated_at) VALUES (1, 'u', 1, 'male', 'x', 'x')""")
+                  "dwc:occurrenceRemarks", created_at, updated_at) VALUES (1, 'u', 1, ?, ?, 'x', 'x')""", (sex, remark))
     if det:
         db.execute("""INSERT INTO taxon_determination (field_occurrence_id, taxon_id, "dwc:sex", is_current,
                       created_at, updated_at) VALUES (1, 1, ?, 1, 'x', 'x')""", (det_sex,))
@@ -161,11 +161,13 @@ def test_the_sex_moves_to_the_identification(tmp_path):
     assert db.execute("SELECT strict FROM pragma_table_list('field_occurrence')").fetchone() == (1,)
 
 
-def test_a_host_left_behind_by_its_association_does_not_turn_up_as_a_sighting(tmp_path):
-    db = _old_database(tmp_path / "a.db", link=False)
+@pytest.mark.parametrize("remark, left", [(None, 0), ("larvae in the stem", 1)])
+def test_a_host_left_behind_by_its_association_does_not_turn_up_as_a_sighting(tmp_path, remark, left):
+    """Unless it says something of its own: that is never deleted."""
+    db = _old_database(tmp_path / "a.db", link=False, sex=None, remark=remark)
     _to(tmp_path / "a.db", "0086")
     assert db.execute("SELECT (SELECT count(*) FROM field_occurrence),"
-                      " (SELECT count(*) FROM taxon_determination)").fetchone() == (0, 0)
+                      " (SELECT count(*) FROM taxon_determination)").fetchone() == (left, left)
 
 
 @pytest.mark.parametrize("case", [{"det": False}, {"det_sex": "female"}])

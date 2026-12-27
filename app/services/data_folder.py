@@ -14,12 +14,13 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.paths import DB_NAME, REPO
+from app.paths import DB_NAME, REPO, is_installed, program
 
 COLLECTION, EMPTY, OTHER, REFUSED = "collection", "empty", "other", "refused"
 
 # Of the running app, or made anew at each start. The database is copied by itself, last.
 _NOT_COPIED = {DB_NAME, f"{DB_NAME}-wal", f"{DB_NAME}-shm", "start.lock", "splash.html"}
+_FOLDERS = {"media_dir", "printed_pdf_dir", "wcvp_dir"}         # settings that name one
 _SYSTEM_FILES = {".DS_Store", "desktop.ini", "Thumbs.db", ".directory"}
 
 
@@ -37,9 +38,13 @@ def look_at(folder: Path) -> Folder:
     """What a folder holds, in words for the user."""
     if not folder.is_absolute():
         return Folder(REFUSED, "Please enter the whole path of the folder.")
+    if is_installed() and program() in (folder.resolve(), *folder.resolve().parents):
+        return Folder(REFUSED, "This is the folder of the program. An update empties it.")
     try:
         if not folder.exists():
-            above = next(p for p in folder.parents if p.exists())
+            above = next((p for p in folder.parents if p.exists()), None)
+            if above is None:
+                return Folder(REFUSED, f"There is no drive {folder.anchor}")
             if not above.is_dir() or not os.access(above, os.W_OK):
                 return Folder(REFUSED, f"No folder can be made in {above}.")
             return Folder(EMPTY, "This folder will be made.")
@@ -109,7 +114,8 @@ def copy_data(src: Path, dst: Path, progress: Callable[[float], None] = lambda p
     if (seen := look_at(dst)).kind != EMPTY:
         raise ValueError(seen.text)
     files = _files(src)
-    sizes = {f: (src / f).stat().st_size for f in files}
+    sizes = {f: (src / f).stat().st_size for f in files if (src / f).exists()}
+    files = list(sizes)
     db_size = (src / DB_NAME).stat().st_size
     total = sum(sizes.values()) + db_size
     above = next(p for p in (dst, *dst.parents) if p.exists())
@@ -127,12 +133,17 @@ def copy_data(src: Path, dst: Path, progress: Callable[[float], None] = lambda p
 
     def copy(name: Path) -> None:
         make_folder((dst / name).parent)
+        made.append(dst / name)
         for _ in range(3):          # the app may have written the file in between
-            if dst / name not in made:
-                made.append(dst / name)
-            shutil.copy2(src / name, dst / name)
-            if filecmp.cmp(src / name, dst / name, shallow=False):
-                return
+            try:
+                shutil.copy2(src / name, dst / name)
+                if filecmp.cmp(src / name, dst / name, shallow=False):
+                    return
+            except FileNotFoundError:
+                if (src / name).exists():
+                    raise
+                (dst / name).unlink(missing_ok=True)
+                return              # a picture removed in the app meanwhile
         raise OSError(f"{name} could not be copied unchanged.")
 
     try:
@@ -174,7 +185,8 @@ def copy_data(src: Path, dst: Path, progress: Callable[[float], None] = lambda p
 
 
 def _settings(src: Path, dst: Path) -> None:
-    """Folders in config.json that lie in the old data folder lie in the new one now."""
+    """A folder in config.json that lies in the old data folder lies in the new one now; any
+    other stays where it is, also if it was written relative to the old one."""
     path = dst / "config.json"
     if not path.exists():
         return
@@ -184,8 +196,8 @@ def _settings(src: Path, dst: Path) -> None:
         return                      # copied as it is; the app says that it cannot be read
     if not isinstance(data, dict):
         return
-    for key, value in data.items():
-        if isinstance(value, str) and value and Path(value).is_absolute() \
-                and src in Path(value).resolve().parents:
-            data[key] = Path(value).resolve().relative_to(src).as_posix()
+    for key in _FOLDERS & data.keys():
+        if isinstance(value := data[key], str) and value:
+            folder = (src / value).resolve()
+            data[key] = folder.relative_to(src).as_posix() if src in folder.parents else str(folder)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")

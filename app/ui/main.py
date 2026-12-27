@@ -856,6 +856,8 @@ def index(raining: bool = False):
       ::-webkit-scrollbar-track { background:var(--tp-base-muted); }
       ::-webkit-scrollbar-thumb { background:var(--tp-base-faint); border-radius:3px; }
             /* ── Beetle (ICZN) icon — from Scan230308213350-0001.svg via potrace */
+      /* NiceGUI's "Connection lost" box. Its own colours go by Quasar's theme, the text by ours. */
+      #popup#popup { background:var(--tp-base-foreground); color:var(--tp-base-content); border:1px solid var(--tp-warning); }
       /* Reusable inline beetle — <span class="beetle-icon"></span> */
       .beetle-icon {
         display: inline-block;
