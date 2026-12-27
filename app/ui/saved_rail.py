@@ -11,6 +11,14 @@ from nicegui import ui
 
 from app.ui import dialog_keys
 
+
+def read_as(element: ui.element, text: str) -> ui.element:
+    """The name a screen reader says. Not through ``.props(...)``: it parses the text, and a name
+    with a backslash would stop the whole page."""
+    element._props["aria-label"] = text
+    return element
+
+
 CSS = """<style>
 .ex-fav-rail { position: sticky; top: 8px; }
 .ex-fav-hd { font-size: .95rem; font-weight: 600; color: var(--tp-heading); padding: 2px 4px; }
@@ -96,9 +104,8 @@ def build_saved_rail(rail: ui.element, do: Actions, *, title: str, noun: str, em
                                 f'title="{html.escape(default_hint)}">star</span>')
                     name_html(entry.name, in_use or "")
                     row.on("click", lambda _, i=entry.id: do.use(i))
-                    with ui.button(icon="more_vert").props(
-                            f'flat dense round size=xs aria-label="Menu of {html.escape(entry.name)}"') \
-                            .on("click.stop", lambda: None), ui.menu().props("auto-close"):
+                    with read_as(ui.button(icon="more_vert").props("flat dense round size=xs"),
+                                 f"Menu of {entry.name}").on("click.stop", lambda: None), ui.menu().props("auto-close"):
                         ui.menu_item("Unset default" if entry.is_default else "Set as default",
                                      lambda i=entry.id, d=entry.is_default: then_refresh(
                                          do.set_default, None if d else i))

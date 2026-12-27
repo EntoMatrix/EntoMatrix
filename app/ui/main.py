@@ -1239,9 +1239,9 @@ def index(raining: bool = False):
                         explore_specimens=_explore_handle["specimen_ids"],
                         explore_observations=_explore_handle["observation_ids"])
 
-            def _export_shown(_=None) -> None:
+            async def _export_shown(_=None) -> None:
                 if main_tabs.value == "import" and _import_sub.value == "export":
-                    _export_handle["on_shown"]()
+                    await _export_handle["on_shown"]()
             _import_sub.on_value_change(_export_shown)
             main_tabs.on_value_change(_export_shown)
 

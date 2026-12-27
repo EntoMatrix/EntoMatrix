@@ -8,9 +8,10 @@ import pytest
 from openpyxl import load_workbook
 
 from app.models import (
-    Annotation, AnnotationTerm, CollectionObject, ExternalIdentifier, Taxon, TaxonDetermination,
+    Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Taxon,
+    TaxonDetermination,
 )
-from app.services import export_templates, permit_report, persons, table_export as te
+from app.services import biological, export_templates, permit_report, persons, table_export as te
 from app.services.table_export import Column
 from tests.test_permits import names, world  # noqa: F401
 
@@ -192,3 +193,63 @@ def test_templates(session):
 def test_ready_made(session):
     assert all(te.problem(te.ready_made(session, name), h) is None for name in te.READY_MADE for h in te.HEADERS)
     assert len(set(te.FIELDS)) == len(te.FIELDS)
+
+
+def test_what_is_named_besides_is_marked(session, specimens):
+    """With a switch off, an earlier identification or a host can name what is confidential."""
+    hidden = session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one()
+    hidden.confidential = 1
+    session.add(TaxonDetermination(collection_object_id=specimens["plain"], taxon_id=hidden.id, is_current=0))
+    relation = session.query(BiologicalRelationship).first()
+    if relation is None:
+        relation = BiologicalRelationship(name="feeds on")
+        session.add(relation)
+        session.flush()
+    host = session.query(Taxon).filter_by(scientific_name="Otiora armadillo").one()
+    a = biological.save_association_as_field_occurrence(
+        session, collection_object_id=specimens["synonym"], biological_relationship_id=relation.id, taxon_id=host.id)
+    session.flush()
+    session.expire_all()
+    a = session.get(CollectionObject, specimens["synonym"]).subject_associations[0]
+    a.object_field_occurrence.confidential = 1
+    session.flush()
+    ids, fields = [specimens["plain"], specimens["synonym"]], ["associatedTaxa", "previousIdentifications"]
+
+    selection, rows = _table(session, ids, fields)
+    assert selection.confidential == 0 and permit_report.UNNAMED_HOST in rows[1]["associatedTaxa"]
+    _, rows = _table(session, ids, fields, leave_out_taxa=False)
+    assert [r["confidential"] for r in rows] == ["taxon", ""] and "armadillo" not in rows[1]["associatedTaxa"]
+    _, rows = _table(session, ids, fields, leave_out_records=False)
+    assert [r["confidential"] for r in rows] == ["", "associated field observation"]
+    assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == permit_report.UNNAMED
+
+
+def test_an_earlier_identification_keeps_the_name_it_used(session, specimens):
+    other = session.query(Taxon).filter_by(scientific_name="Otiora armadillo").one()
+    session.add(TaxonDetermination(collection_object_id=specimens["plain"], taxon_id=other.id, is_current=0,
+                                   verbatim_identification="Curculioa armadillo Rossi, 1792", date_identified="1990"))
+    session.flush()
+    session.expire_all()
+    _, rows = _table(session, [specimens["plain"]], ["previousIdentifications"])
+    assert rows[0]["previousIdentifications"] == "Curculioa armadillo Rossi, 1792, 1990"
+
+
+@pytest.mark.parametrize("name, rank, parts", [
+    ("Taraxacum sect. Ruderalia", "section", ("Taraxacum", None, None, None)),
+    ("Taraxacum subg. Palustria", "subgenus", ("Taraxacum", None, None, "Palustria")),
+    ("Otiora (Nihus)", "subgenus", ("Otiora", None, None, "Nihus")),
+    ("Quercus robur var. pilosa", "variety", ("Quercus", "robur", "pilosa", None))])
+def test_the_parts_of_a_name(name, rank, parts):
+    got = te._classification(Taxon(id=1, scientific_name=name, taxon_rank=rank), {})
+    assert tuple(got[k] for k in ("genericName", "specificEpithet", "infraspecificEpithet", "subgenus")) == parts
+
+
+def test_an_attribute_no_longer_offered_is_still_exported(session, specimens):
+    term = AnnotationTerm(kind="data_attribute", name="length", allow_specimen=1)
+    session.add(term)
+    session.flush()
+    session.add(Annotation(collection_object_id=specimens["plain"], term_id=term.id, term_kind="data_attribute",
+                           value="6"))
+    term.allow_specimen = 0
+    session.flush()
+    assert "length" in {c.name for c in te.ready_made(session, "Everything")}

@@ -19,7 +19,7 @@ from app.services.table_export import Column
 from app.ui import saved_rail
 from app.ui.dwc_help import explain, mark
 from app.ui.form_section import boxed_button, form_section
-from app.ui.saved_rail import Actions, build_saved_rail
+from app.ui.saved_rail import Actions, build_saved_rail, read_as
 
 CSS = """<style>
 .xt { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 8px 0; width: 100%; }
@@ -98,7 +98,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     ui.add_head_html(saved_rail.CSS)
     # "template": the id of a saved one or the name of a ready-made one, with what it held.
     st: dict = {"columns": [], "template": None, "kept": None, "example": {}, "counted": None, "attributes": [],
-                "opened": False}
+                "opened": False, "turn": 0}
 
     def _with(fn):
         with session_factory() as s:
@@ -154,10 +154,10 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         rail = ui.column().classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1")
 
     # ── the specimens ─────────────────────────────────────────────────────────
-    def _choice() -> dict:
-        """What is chosen now, for `table_export.select`."""
+    def _choice(found: list[int] | None) -> dict:
+        """What is chosen now, for `table_export.select`. ``found``: the specimens in Explore."""
         filtered = which.value == "set"
-        ids = explore_specimens() if filtered else None
+        ids = found if filtered else None
         if filtered and ids is None:           # never "all", when the filter is gone meanwhile
             ids = []
         seen: list[int] | None = []
@@ -166,8 +166,12 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         return dict(co_ids=ids, observation_ids=seen, leave_out_records=records.value,
                     leave_out_taxa=hidden_taxa.value)
 
-    def _tell(selection) -> tuple:
-        """Its numbers, and says them. An export must hold what was said."""
+    def _numbers(selection) -> tuple:
+        """What the page says. An export must hold just this."""
+        return (len(selection.records), selection.left_out, selection.confidential, selection.nameless,
+                selection.no_consent)
+
+    def _tell(selection) -> None:
         total = len(selection.records)
         parts = [f"{_n(total, 'row')}."]
         if selection.left_out:
@@ -180,20 +184,32 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             parts.append(f"{selection.no_consent:,} left out: a collector has not consented (see Settings).")
         note.set_text(" ".join(parts))
         note.style(f"color:var(--tp-{'warning' if len(parts) > 1 else 'base-soft'})")
-        return (total, selection.left_out, selection.confidential, selection.nameless, selection.no_consent)
 
-    def _count() -> None:
-        found = explore_specimens()
+    async def _count(found: list[int] | None = None, *, asked: bool = False) -> None:
+        """In a thread, as it reads every specimen; if asked again meanwhile, only the last counts."""
+        found = found if asked else explore_specimens()
+        st["counted"], st["turn"] = None, st["turn"] + 1
+        turn = st["turn"]
         which.set_options({"set": "Filtered in Explore" + (f" ({len(found):,})" if found is not None else ""),
                            "all": "All specimens"}, value=which.value)
         which._props["options"][0]["disable"] = found is None        # nothing is filtered there
         ui.element.update(which)            # not its own, which writes the options anew
-        choice = _choice()
+        choice, chosen = _choice(found), list(st["columns"])
+        go.disable()
+        note.set_text("Counting …")
 
         def read(s):
-            selection = svc.select(s, choice["co_ids"], **{k: v for k, v in choice.items() if k != "co_ids"})
-            return _tell(selection), svc.example(s, selection), svc.attributes(s)
-        st["counted"], st["example"], st["attributes"] = _with(read)
+            selection = svc.select(s, **choice)
+            return selection, _numbers(selection), svc.example(s, selection), svc.attributes(s), \
+                svc.still_there(s, chosen)[1]
+        selection, numbers, example, attributes, gone = await asyncio.to_thread(_with, read)
+        if turn != st["turn"]:
+            return
+        st.update(counted=numbers, example=example, attributes=attributes)
+        _tell(selection)
+        if gone:
+            st["columns"] = [c for c in st["columns"] if c.title not in gone]
+            _say_gone(gone)
         _draw()
 
     # ── the columns ───────────────────────────────────────────────────────────
@@ -254,12 +270,13 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                     with ui.element("div").classes("xt-c").props(f"draggable=true data-at={i}") as cell:
                         with ui.element("div").classes("xt-f"):
                             _field(column)
-                            ui.button(icon="close", on_click=lambda _, i=i: _leave_out(i)).props(
-                                f'flat dense round size=xs aria-label="Leave out {html.escape(column.title)}"')
+                            read_as(ui.button(icon="close", on_click=lambda _, i=i: _leave_out(i)).props(
+                                "flat dense round size=xs"), f"Leave out {column.title}")
                         with ui.element("div").classes("xt-a"):
-                            alias = ui.input(value=column.alias, placeholder="Add an alias",
-                                             on_change=lambda e, i=i: _alias(i, e.value)).props(
-                                f'outlined dense aria-label="Alias of {html.escape(column.title)}"').classes("w-full")
+                            alias = read_as(ui.input(
+                                value=column.alias, placeholder="Add an alias",
+                                on_change=lambda e, i=i: _alias(i, e.value)).props("outlined dense"),
+                                f"Alias of {column.title}").classes("w-full")
                             alias.on("keydown.alt.left.prevent", lambda _, i=i: _move(i, i - 1, focus=True))
                             alias.on("keydown.alt.right.prevent", lambda _, i=i: _move(i, i + 1, focus=True))
                         value = st["example"].get(column.field)
@@ -271,7 +288,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         """Why it cannot be exported, beside the button and at the columns concerned."""
         reason = svc.problem(st["columns"], header.value)
         wrong.set_text(reason or "")
-        go.set_enabled(not reason)
+        go.set_enabled(not reason and st["counted"] is not None)
         table.classes(add="xt-plain") if header.value == "field" else table.classes(remove="xt-plain")
         names = [svc.heading(c, header.value).strip().casefold() for c in st["columns"]]
         for cell, name in zip(st["cells"], names):
@@ -314,6 +331,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         with table:
             ui.notify(text, **kwargs)
 
+    def _say_gone(gone: list[str]) -> None:
+        _say(f"No longer there and left out: {', '.join(gone)}", type="warning", timeout=8000)
+
     def _use_saved(template_id: int) -> None:
         try:
             columns, head, gone = _with(lambda s: templates.load(s, template_id))
@@ -323,7 +343,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             return
         _use(columns, template_id, head)
         if gone:
-            _say(f"No longer there and left out: {', '.join(gone)}", type="warning", timeout=8000)
+            _say_gone(gone)
 
     def _create(name: str) -> None:
         with session_factory() as s, s.begin():
@@ -374,15 +394,14 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
 
     # ── the file ──────────────────────────────────────────────────────────────
     async def _export() -> None:
-        columns, head, suffix, choice = list(st["columns"]), header.value, kind.value, _choice()
+        columns, head, suffix, choice = list(st["columns"]), header.value, kind.value, _choice(explore_specimens())
         name = _template_name()
 
         def write():
             with session_factory() as s:
-                selection = svc.select(s, choice["co_ids"], **{k: v for k, v in choice.items() if k != "co_ids"})
-                numbers = (len(selection.records), selection.left_out, selection.confidential,
-                           selection.nameless, selection.no_consent)
-                if numbers != st["counted"] or not selection.records:
+                selection = svc.select(s, **choice)
+                numbers = _numbers(selection)
+                if numbers != st["counted"] or not selection.records or svc.still_there(s, columns)[1]:
                     return numbers, None
                 data = svc.build(s, selection, columns, head, suffix)
             return numbers, permit_report.write(data, name, folder=exports_dir(), now=datetime.now(),
@@ -396,9 +415,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         finally:
             _check()
         if path is None:
-            _count()
+            await _count()
             ui.notify("No specimen to export." if not numbers[0] else
-                      "The specimens changed meanwhile. Look at the numbers and press Export again.", type="warning")
+                      "Something changed meanwhile. Look at the numbers and press Export again.", type="warning")
             return
         ui.notify(f"{_n(numbers[0], 'row')} saved as {path.name}", type="positive", timeout=8000)
         await asyncio.to_thread(file_manager.reveal, path)
@@ -408,11 +427,12 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             return next((t.name for t in _with(templates.list_templates) if t.id == st["template"]), "Export")
         return st["template"] or "Export"
 
-    def _on_shown() -> None:
+    async def _on_shown() -> None:
         """The specimens as they are now; at the first time the default template, too. The switches on
         privacy are on again: a file must not hold more than one thinks."""
         records.value = hidden_taxa.value = True
-        which.value = "set" if explore_specimens() is not None else "all"
+        found = explore_specimens()
+        which.value = "set" if found is not None else "all"
         if not st["opened"]:
             st["opened"] = True
             default = _with(templates.get_default)
@@ -420,7 +440,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                 _use_saved(default.id)
             else:
                 _use(_with(lambda s: svc.ready_made(s, "Short list")), "Short list")
-        _count()
+        await _count(found, asked=True)
 
     go.on_click(_export)
     for control in (which, records, hidden_taxa, observations):

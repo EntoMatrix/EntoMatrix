@@ -156,6 +156,16 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     {"street": "Street map", "satellite": "Satellite",
                      "satellite_labels": "Satellite + labels"},
                     label="Default map layer").props("outlined dense")
+        _, body = form_section("Export: consent of the collectors", "privacy_tip")
+        with body:
+            # A confidential collector is no preference, so it is said here but cannot be set
+            # (see AppConfig.tw_export_nonconsent).
+            hint("Holds for every export. Specimens of a person marked “confidential” are left out anyway. "
+                 "For persons who have not agreed to be named:")
+            config_fields["tw_export_nonconsent"] = ui.select(
+                {"name_removed": "Export the record with their name removed",
+                 "consented_only": "Export only data where the collector has consented"}) \
+                .props('outlined dense aria-label="Persons without consent"')
         header, body = form_section("Data folder", "folder_open")
         database = config_file._DATA_DIR / "collection.db"
         with header:
@@ -227,17 +237,6 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
 
         with header:
             button = boxed_button("Test connection", "wifi_tethering", test)
-        _, body = form_section("Export: consent of the collectors", "privacy_tip")
-        with body:
-            # A confidential collector is never exported; that is no preference, so it is
-            # said here but cannot be set (see AppConfig.tw_export_nonconsent).
-            hint("For TaxonWorks and for the tables of Import / Export. Specimens of a person marked "
-                 "“confidential” are never sent to TaxonWorks, and left out of a table unless you choose "
-                 "otherwise there. For persons who have not agreed to be named:")
-            config_fields["tw_export_nonconsent"] = ui.select(
-                {"name_removed": "Export the record with their name removed",
-                 "consented_only": "Export only data where the collector has consented"}) \
-                .props('outlined dense aria-label="Persons without consent"')
 
     def names() -> None:
         _, body = form_section("Source of plant names", "local_florist")

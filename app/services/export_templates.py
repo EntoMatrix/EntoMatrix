@@ -5,9 +5,9 @@ import json
 
 from sqlalchemy.orm import Session
 
-from app.models import AnnotationTerm, ExportTemplate
+from app.models import ExportTemplate
 from app.models.base import _utcnow
-from app.services.table_export import ATTRIBUTE, FIELDS, HEADERS, READY_MADE, Column
+from app.services.table_export import HEADERS, READY_MADE, Column, still_there
 
 
 def list_templates(session: Session) -> list[ExportTemplate]:
@@ -83,16 +83,9 @@ def set_default(session: Session, template_id: int | None) -> None:
 
 
 def load(session: Session, template_id: int) -> tuple[list[Column], str, list[str]]:
-    """(columns, header, what no longer exists). A data attribute counts only if id AND name are the
-    same: SQLite may give the id of a deleted one to the next. A renamed one is therefore gone too,
-    and said to be."""
+    """(columns, header, what no longer exists, see `table_export.still_there`). A renamed attribute
+    is gone too, and said to be."""
     saved = json.loads(_get(session, template_id).payload)
-    names = {f"{ATTRIBUTE}{t.id}": t.name for t in session.query(AnnotationTerm).filter(
-        AnnotationTerm.kind == "data_attribute")}
-    columns, gone = [], []
-    for c in saved["columns"]:
-        column = Column(c["field"], c.get("alias", ""), c.get("name", ""))
-        fits = names.get(column.field) == column.name if column.field.startswith(ATTRIBUTE) \
-            else column.field in FIELDS
-        columns.append(column) if fits else gone.append(column.title)
+    columns, gone = still_there(session, [
+        Column(c["field"], c.get("alias", ""), c.get("name", "")) for c in saved["columns"]])
     return columns, saved["header"], gone

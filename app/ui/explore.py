@@ -1115,15 +1115,18 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         ui.download(ex_svc.to_csv(rows), filename="collection_export.csv", media_type="text/csv")
     csv_btn.on_click(_export)
 
+    def _is_filtered() -> bool:
+        return bool(_all_facets()) or state["id_scope"] == {"past"}   # nearly every specimen has a verbatim one
+
     def _specimen_ids() -> list[int] | None:
-        if not _all_facets() and state["id_scope"] != {"past"}:   # nearly every specimen has a verbatim one
+        if not _is_filtered():
             return None
         return [r.co_id for r in _with(lambda s: ex_svc.query_specimens(
             s, state["groups"], id_scope=state["id_scope"]))]
 
     def _observation_ids() -> list[int] | None:
         """The field observations of the same filter; None if nothing is filtered."""
-        if not _all_facets():
+        if not _is_filtered():
             return None
         return [r.fo_id for r in _with(lambda s: ex_svc.query_observations(
             s, state["groups"], id_scope=state["id_scope"]))]

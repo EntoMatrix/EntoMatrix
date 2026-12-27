@@ -13,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, Person, Repository, Taxon, TaxonDetermination
+from app.models import AnnotationTerm, CollectionObject, Person, Repository, Taxon, TaxonDetermination
 from app.services import events, persons
 
 REPO = Path(__file__).parents[1]
@@ -39,7 +39,7 @@ def page():
         explore_specimens=lambda: found['ids'], explore_observations=lambda: [])
     def show(ids):
         found['ids'] = ids
-        handle['on_shown']()
+        return handle['on_shown']()
     ui.button('Show all', on_click=lambda: show(None))
     ui.button('Show one', on_click=lambda: show([1]))
 
@@ -183,14 +183,14 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     expect(_columns(page)).to_have_count(9)
     page.get_by_label("Alias of catalogNumber").fill("Nr.")
     _button(page, "Save as a new template").click()
-    page.locator(".q-dialog").get_by_label("Name").fill("Museum")
+    page.locator(".q-dialog").get_by_label("Name").fill("Museum & \\x")
     page.locator(".q-dialog").get_by_role("button", name="Save").click()
     entry = page.locator(".ex-fav--on")
     expect(entry).to_contain_text("Museum")
     expect(_button(page, "Save the changes")).to_have_count(0)
 
     _button(page, "Leave out sex").click()
-    expect(entry).to_contain_text("Museum · changed")
+    expect(entry).to_contain_text("Museum & \\x · changed")
     _button(page, "Save the changes").click()
     expect(entry).not_to_contain_text("changed")
     page.locator(".ex-fav", has_text="Everything").click()
@@ -199,7 +199,7 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     expect(_columns(page)).to_have_count(8)
     expect(page.get_by_label("Alias of catalogNumber")).to_have_value("Nr.")
 
-    _button(page, "Menu of Museum").click()
+    _button(page, "Menu of Museum & \\x").click()
     page.get_by_text("Set as default").click()
     expect(page.locator(".ex-fav-star")).to_have_count(1)
     page.reload()
@@ -207,7 +207,7 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     _button(page, "Show all").click()
     expect(page.locator(".ex-fav--on")).to_contain_text("Museum")              # the default opens
     expect(_columns(page)).to_have_count(8)
-    _button(page, "Menu of Museum").click()
+    _button(page, "Menu of Museum & \\x").click()
     page.get_by_text("Delete").click()
     expect(page.locator(".ex-fav--on")).to_have_count(0)
 
@@ -229,7 +229,7 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
         s.query(Person).filter_by(full_name="Ann Example").one().consent_approved = 0
     try:
         _button(page, "Export").click()
-        expect(page.get_by_text("The specimens changed meanwhile.")).to_be_visible()
+        expect(page.get_by_text("Something changed meanwhile.")).to_be_visible()
         expect(page.get_by_text("1 without the collectors’ names")).to_be_visible()
         assert len(_files(out)) == before
         _button(page, "Export").click()
@@ -238,3 +238,21 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
     finally:
         with Session(engine) as s, s.begin():
             s.query(Person).filter_by(full_name="Ann Example").one().consent_approved = 1
+
+
+def test_an_attribute_deleted_meanwhile_is_not_exported(page, server):
+    _, engine, out = server
+    with Session(engine) as s, s.begin():
+        s.add(AnnotationTerm(kind="data_attribute", name="C:\\users", allow_specimen=1))
+    _button(page, "Show all").click()
+    expect(_columns(page)).to_have_count(9)
+    expect(_button(page, "Export")).to_be_enabled()
+    page.locator(".xa-f", has_text="attribute: C:").click()
+    expect(page.get_by_label("Alias of attribute: C:\\users")).to_be_visible()
+    before = _files(out)
+    with Session(engine) as s, s.begin():
+        s.query(AnnotationTerm).filter_by(name="C:\\users").one().name = "colour"  # the id stays, as with a new term
+    _button(page, "Export").click()
+    expect(page.get_by_text("No longer there and left out: attribute: C:\\users")).to_be_visible()
+    expect(_columns(page)).to_have_count(9)
+    assert _files(out) == before

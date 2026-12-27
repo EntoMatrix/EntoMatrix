@@ -64,6 +64,7 @@ _LOCAL = {"collection", "administrative region"}
 
 
 UNNAMED = "(a confidential taxon, not named)"
+UNNAMED_HOST = "(a confidential field observation, not named)"
 
 
 def _heading(column: str) -> str:
@@ -87,8 +88,14 @@ def _lineage(taxon: Taxon | None, index: dict[int, Taxon]) -> dict[str, str]:
     return out
 
 
-def _associated(session: Session, co: CollectionObject, unnamed) -> str | None:
-    """"feeds on: Quercus robur | …" (dwc:associatedTaxa)."""
+def host_is_confidential(a) -> bool:
+    """The field observation this host was recorded as is flagged itself."""
+    return a.object_field_occurrence is not None and bool(a.object_field_occurrence.confidential)
+
+
+def _associated(session: Session, co: CollectionObject, unnamed, hide_hosts: bool) -> str | None:
+    """"feeds on: Quercus robur | …" (dwc:associatedTaxa). ``hide_hosts``: do not name a host whose
+    field observation is confidential."""
     texts = []
     for a in co.subject_associations:
         host = biological.association_host(session, a)
@@ -97,6 +104,8 @@ def _associated(session: Session, co: CollectionObject, unnamed) -> str | None:
             qualifier = rest[1] if len(rest) > 1 else None
             if biological.host_taxon(session, a)[0].id in unnamed:
                 name, qualifier = UNNAMED, None
+            elif hide_hosts and host_is_confidential(a):
+                name, qualifier = UNNAMED_HOST, None
             texts.append(f"{relation}: {taxa.compose_name_with_qualifier(name, qualifier)}")
     return " | ".join(texts) or None
 
@@ -142,7 +151,8 @@ def event_values(ev) -> dict:
     }
 
 
-def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], unnamed) -> dict:
+def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], unnamed,
+               hide_hosts: bool = False) -> dict:
     """Every value of a specimen by its term; also for the table export (`table_export`).
     ``unnamed``: taxa whose name must not be told."""
     return {
@@ -152,7 +162,7 @@ def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], 
         "collection": co.repository.collection_full_name, "basisOfRecord": co.basis_of_record,
         "individualCount": co.individual_count, "lifeStage": co.life_stage,
         "preparations": _name(co.preparation), "disposition": _name(co.disposition),
-        "materialEntityRemarks": co.occurrence_remarks, "associatedTaxa": _associated(session, co, unnamed),
+        "materialEntityRemarks": co.occurrence_remarks, "associatedTaxa": _associated(session, co, unnamed, hide_hosts),
         **identification_values(co.determinations, index), **event_values(co.collecting_event),
     }
 

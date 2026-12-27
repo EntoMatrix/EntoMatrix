@@ -12,12 +12,16 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from io import BytesIO, StringIO
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.config import get_config
-from app.models import Annotation, AnnotationTerm, CollectionObject, ExternalIdentifier, FieldOccurrence, Taxon
+from app.models import (
+    Annotation, AnnotationTerm, BiologicalAssociation, CollectingEvent, CollectionObject, ExternalIdentifier,
+    FieldOccurrence, Taxon,
+)
 from app.models.life_stage import LifeStageRecord
-from app.services import permit_report, taxa
+from app.services import biological, permit_report, taxa
 from app.services.permit_report import UNNAMED
 from app.services.type_status import told_taxon_ids
 
@@ -78,10 +82,25 @@ class Column:
 
 
 def attributes(session: Session) -> list[Column]:
-    """The data attributes a specimen or an event can have, each a field of its own."""
+    """The data attributes a specimen or an event can have, or has although it is no longer offered
+    in the forms; each a field of its own."""
+    used = {i for (i,) in session.query(Annotation.term_id).filter(or_(
+        Annotation.collection_object_id.is_not(None), Annotation.collecting_event_id.is_not(None))).distinct()}
     return [Column(f"{ATTRIBUTE}{t.id}", name=t.name)
             for t in session.query(AnnotationTerm).filter(AnnotationTerm.kind == "data_attribute")
-            .order_by(AnnotationTerm.name) if t.allow_specimen or t.allow_event]
+            .order_by(AnnotationTerm.name) if t.allow_specimen or t.allow_event or t.id in used]
+
+
+def still_there(session: Session, columns: list[Column]) -> tuple[list[Column], list[str]]:
+    """(the columns that still exist, the titles of the others). A data attribute counts only if id
+    AND name are the same: SQLite may give the id of a deleted one to the next."""
+    names = {f"{ATTRIBUTE}{t.id}": t.name for t in session.query(AnnotationTerm).filter(
+        AnnotationTerm.kind == "data_attribute")}
+    there, gone = [], []
+    for c in columns:
+        fits = names.get(c.field) == c.name if c.field.startswith(ATTRIBUTE) else c.field in FIELDS
+        there.append(c) if fits else gone.append(c.title)
+    return there, gone
 
 
 def is_darwin_core(field_name: str) -> bool:
@@ -126,6 +145,7 @@ class Selection:
     left_out: int = 0                          # confidential
     no_consent: int = 0                        # left out because a collector was not asked
     unnamed: frozenset[int] = frozenset()      # taxa that must not be named
+    hide_hosts: bool = False                   # nor hosts whose field observation is confidential
 
     @property
     def confidential(self) -> int:
@@ -149,22 +169,52 @@ def _reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
     return own, ["taxon"] if told_taxon_ids(record.determinations) & hidden.keys() else []
 
 
+def _named_besides(session: Session, record, hidden: dict[int, str]) -> tuple[bool, bool]:
+    """Whether an earlier identification or a host names a confidential taxon; whether a host's
+    field observation is confidential."""
+    hosts = record.subject_associations if isinstance(record, CollectionObject) else []
+    taxon = any(d.taxon_id in hidden for d in record.determinations) or (bool(hidden) and any(
+        host is not None and host.id in hidden for host, _ in (biological.host_taxon(session, a) for a in hosts)))
+    return taxon, any(permit_report.host_is_confidential(a) for a in hosts)
+
+
+def _load(session: Session, model, ids):
+    """The records with what `select` reads of them, in few queries. ``ids`` None: all."""
+    event = selectinload(model.collecting_event)
+    query = session.query(model).order_by(model.id).options(
+        selectinload(model.determinations), event.joinedload(CollectingEvent.recorded_by_person),
+        event.selectinload(CollectingEvent.further_collectors))
+    if model is CollectionObject:
+        query = query.options(selectinload(CollectionObject.subject_associations)
+                              .joinedload(BiologicalAssociation.object_field_occurrence)
+                              .selectinload(FieldOccurrence.determinations))
+    if ids is None:
+        return query.all()
+    ids = sorted(set(ids))
+    return [r for i in range(0, len(ids), 500) for r in query.filter(model.id.in_(ids[i:i + 500]))]
+
+
 def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_records: bool = True,
            leave_out_taxa: bool = True) -> Selection:
     """``co_ids`` None: every specimen. ``observation_ids`` None: every field observation."""
     hidden = taxa.confidential_taxa(session)
-    out = Selection(unnamed=frozenset(hidden) if leave_out_taxa else frozenset())
+    out = Selection(unnamed=frozenset(hidden) if leave_out_taxa else frozenset(),
+                    hide_hosts=leave_out_records)
     only_consented = (get_config().tw_export_nonconsent or "name_removed") != "name_removed"
     records: list = []
     for model, ids in ((CollectionObject, co_ids), (FieldOccurrence, observation_ids)):
-        if ids is None or ids:
-            wanted = None if ids is None else set(ids)
-            records += [r for r in session.query(model).order_by(model.id) if wanted is None or r.id in wanted]
+        records += _load(session, model, ids)
     for record in records:
         own, taxon = _reasons(record, hidden)
         if (own and leave_out_records) or (taxon and leave_out_taxa):
             out.left_out += 1
             continue
+        if not (leave_out_records and leave_out_taxa):       # then the file may name what it hides otherwise
+            named, host = _named_besides(session, record, hidden)
+            if named and not leave_out_taxa and not taxon:
+                taxon = ["taxon"]
+            if host and not leave_out_records:
+                own.append("associated field observation")
         people = record.collecting_event.collectors if record.collecting_event is not None else []
         unasked = any(not p.confidential and not p.consent_approved for p in people)
         if unasked and only_consented:
@@ -199,7 +249,7 @@ def _previous(determinations, unnamed) -> str | None:
     for d in sorted((d for d in determinations if not d.is_current),
                     key=lambda d: (d.date_identified or "", d.id), reverse=True):
         name = UNNAMED if d.taxon_id in unnamed else taxa.compose_name_with_qualifier(
-            taxa.format_scientific_name(d.taxon), d.identification_qualifier)
+            d.verbatim_identification or taxa.format_scientific_name(d.taxon), d.identification_qualifier)
         by = " ".join(filter(None, (d.identified_by_person.full_name if d.identified_by_person else "",
                                     d.date_identified)))
         texts.append(", ".join(filter(None, (name, by))))
@@ -215,15 +265,16 @@ def _classification(taxon: Taxon, index: dict[int, Taxon]) -> dict:
         at = index.get(at.parent_name_usage_id)
     by_rank = {(t.taxon_rank or "").lower(): t for t in reversed(chain)}
     genus, _, specific, infra = taxa.parse_scientific_name(taxon.scientific_name or "")
-    below = (taxon.taxon_rank or "").lower() in taxa.TAXON_RANKS[taxa.TAXON_RANKS.index("genus"):]
-    is_name = below and specific and not specific.startswith("(")
+    rank, order = (taxon.taxon_rank or "").lower(), taxa.TAXON_RANKS
+    below = rank in order[order.index("genus"):]
+    is_name = rank in order[order.index("species"):]           # not "Taraxacum sect. Ruderalia"
+    subgenus = by_rank["subgenus"].scientific_name.split("subg. ")[-1] if "subgenus" in by_rank else None
     if infra and infra.endswith("."):          # "Quercus robur var. pilosa"
         infra = (taxon.scientific_name or "").split()[-1]
     return {
         "higherClassification": SEPARATOR.join(t.scientific_name for t in reversed(chain[1:])) or None,
         **{rank: by_rank[rank].scientific_name if rank in by_rank else None for rank in _SINGLE_RANKS},
-        "subgenus": taxa.element_from_name(by_rank["subgenus"].scientific_name, "subgenus")
-        if "subgenus" in by_rank else None,
+        "subgenus": taxa.element_from_name(subgenus, "subgenus") if subgenus else None,
         "genericName": genus if below else None, "specificEpithet": specific if is_name else None,
         "infraspecificEpithet": infra if is_name else None,
         "taxonomicStatus": "synonym" if accepted is not None else "accepted",
@@ -252,7 +303,8 @@ class _Values:
         specimen = isinstance(record, CollectionObject)
         event = record.collecting_event
         if specimen:
-            row = permit_report.record_row(self.session, record, self.index, self.selection.unnamed)
+            row = permit_report.record_row(self.session, record, self.index, self.selection.unnamed,
+                                           self.selection.hide_hosts)
         else:
             row = {"basisOfRecord": record.basis_of_record, "individualCount": record.individual_count,
                    "lifeStage": record.life_stage, "materialEntityRemarks": record.occurrence_remarks,
