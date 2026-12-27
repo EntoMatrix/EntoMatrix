@@ -104,6 +104,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `inaturalist.py` | Reads iNaturalist observations by link: name, date, place, observer; distance and time to an existing event |
 | `identifiers.py` | `reserve_sequential_codes(coll_code, n)` → `(batch_id, codes_list)` — always unpack the tuple |
 | `labels.py` | WeasyPrint HTML → PDF for data (locality/date/collector), determination, and identifier labels |
+| `window_icon.py` | Windows: gives the app window its taskbar icon in the size of the screen, again whenever the browser sets its small one |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |
 | `printed_labels.py` | What was printed when with which text (`printed_label`), whether the record still says so, print one label again |
 | `table_export.py`, `export_templates.py` | The table of Import / Export → Export: fields, selection with its privacy rules, file; the saved columns (`export.md`) |

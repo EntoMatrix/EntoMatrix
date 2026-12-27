@@ -21,7 +21,7 @@ cat > "$app/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>$name</string>
   <key>CFBundleExecutable</key><string>$name</string>
-  <key>CFBundleIdentifier</key><string>org.curculio-institute.entomatrix</string>
+  <key>CFBundleIdentifier</key><string>io.github.entomatrix</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundlePackageType</key><string>APPL</string>

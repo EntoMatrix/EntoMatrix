@@ -6,8 +6,8 @@ index that helps you type it is managed.
 Owns the *what/why* of plant names. Dropdown visuals belong in `docs/design.md`; the
 schema is in `app/models/` and the migrations. Tracked in issues [#98] (WCVP source) and [#99] (re-check).
 
-[#98]: https://github.com/curculio-institute/CollectionDatabase/issues/98
-[#99]: https://github.com/curculio-institute/CollectionDatabase/issues/99
+[#98]: https://github.com/EntoMatrix/EntoMatrix/issues/98
+[#99]: https://github.com/EntoMatrix/EntoMatrix/issues/99
 
 ---
 
@@ -181,7 +181,7 @@ Therefore:
 Each row shows: `🌿` (ICN), the name in italics, the authorship, WCVP's status, and the
 family in muted text. Accepted names rank first, then replaced-by-X, then refused.
 
-[#39]: https://github.com/curculio-institute/CollectionDatabase/issues/39
+[#39]: https://github.com/EntoMatrix/EntoMatrix/issues/39
 
 ---
 

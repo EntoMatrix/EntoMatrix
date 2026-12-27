@@ -227,6 +227,7 @@ def open_page(tmp_path):
             time.sleep(0.1)
         page.goto(f"http://127.0.0.1:{port}/{path}")
         return page
+    go.running = running
     try:
         with sync.sync_playwright() as p:
             browser = p.chromium.launch(channel="chromium")
@@ -255,6 +256,35 @@ def test_first_start(tmp_path, open_page):
     _wait_for(tmp_path / "restarted")
     assert (tmp_path / "data_folder.txt").read_text(encoding="utf-8").strip() == str(tmp_path / "My collection")
     assert (tmp_path / "My collection" / "collection.db").stat().st_size == 0
+    expect(page.get_by_text("EntoMatrix is starting …")).to_be_visible()
+    open_page.running[0].kill()                                      # the app goes away, as at the real restart
+    page.wait_for_function("document.getElementById('popup').ariaHidden === 'false'")
+    page.wait_for_timeout(3000)                                      # NiceGUI's notice comes after two seconds
+    expect(page.locator("#popup")).to_be_hidden()
+
+
+def test_hidden_folders_are_not_offered(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.ui import data_folder_dialog as d
+    for name in ("Berry", "AppData", ".cache"):
+        (tmp_path / name).mkdir()
+    assert [p.name for p in d._folders(tmp_path)] == ["AppData", "Berry"]
+    # One drive that does not answer must not empty the list, nor stop the page.
+    real = d.os.stat
+    def stat(path, *args, **kwargs):
+        if str(path).endswith("AppData"):
+            raise TimeoutError(110, "Connection timed out")
+        return real(path, *args, **kwargs)
+    if sys.platform != "win32":                # there isdir asks Windows itself, not os.stat
+        with monkeypatch.context() as m:
+            m.setattr(d.os, "stat", stat)
+            assert [p.name for p in d._folders(tmp_path)] == ["Berry"]
+    # Windows: AppData is hidden; Berry has an icon of its own, so "system", and Explorer shows it.
+    monkeypatch.setattr(d.os, "lstat", lambda p: SimpleNamespace(st_file_attributes=0x12 if p.name == "AppData" else 0x14))
+    assert [p.name for p in d._folders(tmp_path)] == ["Berry"]
+    monkeypatch.setattr(d.os, "lstat", lambda p: SimpleNamespace(st_flags=0x8000))                 # macOS
+    assert d._is_hidden(Path("/Users/ann/Library")) and not d._is_hidden(Path("/Volumes"))
 
 
 def test_a_failed_copy_says_so_and_the_window_can_be_used(tmp_path, data, open_page):
