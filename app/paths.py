@@ -45,6 +45,10 @@ def use_bundled() -> None:
         if str(pango) not in os.environ["PATH"].split(os.pathsep):
             os.environ["PATH"] = f"{pango}{os.pathsep}{os.environ['PATH']}"
     # macOS reads its variable only when a program starts: packaging/macos/launcher.sh
+    if sys.platform == "darwin":
+        # Else Playwright notes beside its Chromium that the system has what it needs, again every 30 days
+        # (coreBundle.js, DEPENDENCIES_VALIDATED), and the signature of the .app is no longer valid.
+        os.environ["PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS"] = "1"
 
 
 def user_dir() -> Path:
