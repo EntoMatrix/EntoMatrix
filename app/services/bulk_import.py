@@ -130,6 +130,10 @@ def _resolve_code(norm_row: dict[str, str], default_code: str | None
     return code, None
 
 
+# What stands where the author is expected, but means doubt or a rank ("f." is forma; Fabricius is "F.").
+_NOT_AN_AUTHOR = re.compile(r"(\?|(cf|aff|nr|sp|spp|ssp|subsp|indet|agg|gr|var|subvar|f|subf|forma|ab|nov)(\.|\s|$))")
+
+
 def _chain_for_name(norm_row: dict[str, str], code: str
                     ) -> tuple[list[dict] | None, str | None, str]:
     """Build the root→leaf lineage chain for a row's scientificName. Returns
@@ -146,6 +150,9 @@ def _chain_for_name(norm_row: dict[str, str], code: str
         return None, "no scientificName in this row", ""
 
     bare_name, inline_author = taxa_svc.split_scientific_name_authorship(raw_name)
+    if _NOT_AN_AUTHOR.match(inline_author):
+        return None, ("scientificName holds a qualifier or an abbreviated rank (cf., sp., var. …): "
+                      "put it into identificationQualifier or taxonRank"), bare_name
     author = _row_get(norm_row, _AUTHORSHIP) or inline_author or None
 
     genus, subgenus, specific, infra = taxa_svc.parse_scientific_name(bare_name)
@@ -156,8 +163,6 @@ def _chain_for_name(norm_row: dict[str, str], code: str
 
     explicit_rank = _row_get(norm_row, _RANK).lower() or None
     if explicit_rank:
-        if explicit_rank not in taxa_svc.ranks_for(code):
-            return None, f"rank {explicit_rank!r} is not valid for {code}", bare_name
         leaf_rank = explicit_rank
     else:
         leaf_rank = "subgenus" if subgenus and not specific else taxa_svc.rank_from_parse(specific, infra)
@@ -166,6 +171,8 @@ def _chain_for_name(norm_row: dict[str, str], code: str
         if leaf_rank == "genus" and not specific:
             return (None, "single-word name needs a taxonRank column "
                     "(is it a genus, family, order?)", bare_name)
+    if leaf_rank not in taxa_svc.ranks_for(code):
+        return None, f"rank {leaf_rank!r} is not valid for {code}", bare_name
 
     chain: list[dict] = []
     for col, rank in _ANCESTOR_COLUMNS.items():
@@ -186,9 +193,9 @@ def _chain_for_name(norm_row: dict[str, str], code: str
         # column of that rank; columns below it are not its ancestors.
         same = next((c["name"] for c in chain if c["rank"] == leaf_rank), bare_name)
         if taxa_svc.split_scientific_name_authorship(same)[0].casefold() != bare_name.casefold():
-            return None, f"scientificName is the {leaf_rank} {bare_name}, but the column {leaf_rank} says {same}", bare_name
+            return None, f"scientificName and the column {leaf_rank} name two different ones", bare_name
         chain = [c for c in chain if rank_order.index(c["rank"]) < leaf_i]
-        chain.append({"name": bare_name, "rank": leaf_rank, "code": code, "authorship": None})
+        chain.append({"name": bare_name.capitalize(), "rank": leaf_rank, "code": code, "authorship": None})
     if genus and _below_or_at_leaf("genus"):
         chain.append({"name": genus, "rank": "genus", "code": code, "authorship": None})
     if subgenus and _below_or_at_leaf("subgenus"):
@@ -208,7 +215,7 @@ def _chain_for_name(norm_row: dict[str, str], code: str
     if chain[-1]["rank"] != leaf_rank or (subgenus and not _below_or_at_leaf("subgenus")) \
             or (specific and not _below_or_at_leaf("species")) \
             or (infra and not _below_or_at_leaf("subspecies")):
-        return None, f"taxonRank says {leaf_rank}, but {raw_name!r} is not read as one", bare_name
+        return None, f"scientificName is not written like a {leaf_rank}, which taxonRank says it is", bare_name
 
     chain[-1]["authorship"] = author            # authorship belongs to the named leaf
     return chain, None, chain[-1]["name"]

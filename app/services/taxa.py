@@ -698,6 +698,8 @@ def split_scientific_name_authorship(scientific_name: str) -> tuple[str, str]:
         kept.append(tok)
     while len(kept) > 2 and kept[-1].lower() in _AUTHOR_PARTICLES:
         kept.pop()                           # "… violaceus de" → the "de" opens "de Geer"
+    if len(kept) == 2 and len(parts) > 2 and kept[1] in _AUTHOR_PARTICLES:
+        kept.pop()                           # "Genus de Geer": no species is called "de"
     author = " ".join(parts[len(kept):])
     return (" ".join(kept), author)
 

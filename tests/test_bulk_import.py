@@ -194,7 +194,31 @@ def test_columns_below_a_family_are_not_its_name():
     ("species", "Otiorhynchus sulcatus alpinus", "ICZN", {}),
     ("subgenus", "Dorymerus", "ICZN", {}),
     ("genus", "Otiorhynchus (Dorymerus)", "ICZN", {}),
-    ("variety", "Quercus robur var. pilosa", "ICN", {})])
+    ("subgenus", "Otiorhynchus (Dorymerus)", "ICVCN", {})])
 def test_a_name_that_does_not_fit_its_rank_is_refused(rank, name, code, columns):
     chain, error, _ = _chain(rank, name, code, **columns)
     assert chain is None and rank in error
+    assert name not in error                                # one line per reason, not one per name
+
+
+@pytest.mark.parametrize("rank, name", [
+    ("", "Otiorhynchus (Dorymerus) cf. sulcatus"), ("subgenus", "Otiorhynchus (Dorymerus) sp."),
+    ("genus", "Otiorhynchus cf. sulcatus"), ("tribe", "Otiorhynchini indet."),
+    ("variety", "Quercus robur var. pilosa"), ("species", "Quercus robur f. pilosa")])
+def test_doubt_is_not_taken_for_the_author(rank, name):
+    chain, error, _ = _chain(rank, name, "ICN" if name.startswith("Q") else "ICZN")
+    assert chain is None and "qualifier" in error
+
+
+@pytest.mark.parametrize("rank, name, leaf, author", [
+    ("family", "CURCULIONIDAE", "Curculionidae", None),     # never a second one in capitals
+    ("genus", "Forbicina de Geer, 1774", "Forbicina", "de Geer, 1774"),
+    ("species", "Carabus granulatus F., 1775", "Carabus granulatus", "F., 1775"),
+    ("species", "Carabus violaceus de Geer", "Carabus violaceus", "de Geer")])
+def test_name_and_author_are_told_apart(rank, name, leaf, author):
+    chain, error, _ = _chain(rank, name)
+    assert error is None and (chain[-1]["name"], chain[-1]["authorship"]) == (leaf, author)
+
+
+def test_an_inferred_rank_must_exist_in_the_code():
+    assert _chain("", "Genus (Subgenus)", "ICVCN")[0] is None
