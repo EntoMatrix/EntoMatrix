@@ -7,6 +7,7 @@ alive while another category or tab is shown, so an install keeps running.
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import replace
 from typing import Callable
 
@@ -17,7 +18,7 @@ import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
 import app.config as config_file
 from app.config import get_config, reload_config, save_config
-from app.services import file_manager, first_setup, launcher
+from app.services import file_manager, first_setup, launcher, table_export
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
 from app.ui import main_tabs, step_keys
@@ -31,12 +32,30 @@ from app.ui.name_sources_settings import build_name_sources, hint
 from app.ui.person_field import build_person_field
 from app.ui.setup_assistant import open_setup_assistant
 
+_log = logging.getLogger(__name__)
+
 SCOPE = "Settings"      # name in the unsaved-changes banner
 
 _CATEGORIES = {"general": ("General", "tune"), "digitize": ("Digitize", "edit_note"),
                "labels": ("Labels", "label"), "names": ("Name sources", "menu_book"),
                "taxonworks": ("TaxonWorks", "cloud_sync")}
 _CODES = {"ICN": "🌿 ICN", "ICZN": "ICZN", "ICNP": "ICNP", "ICVCN": "ICVCN"}
+# In the order of `table_export.privacy_steps`: its key, the question, where the mark is set.
+_PRIVACY_STEPS = (
+    ("collection object", "Is the collection object marked confidential?", ""),
+    ("collecting event", "Is its collecting event confidential?", "Goes for all its collection objects."),
+    ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons."),
+    ("taxon", "Is its taxon confidential?", "Marked itself, below a marked taxon, or a synonym of one."),
+    ("unasked", "Has one of its collectors not agreed to be named?", "All without “Agreed to be named” in Controlled Vocabularies, Persons."),
+    ("full", "None of these", ""),
+)
+_PRIVACY_CSS = """<style>
+.pv-step { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 260px); gap: 12px;
+           align-items: center; padding: 6px 0; min-height: 40px; }
+.pv-step + .pv-step { border-top: 1px solid var(--tp-base-muted); }
+.pv-n { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .pv-step { grid-template-columns: minmax(0, 1fr) 56px; } }
+</style>"""
 _BORDERS = {"black": "Black", "none": "None"}
 _BORDER_FIELDS = {"label_border_data": "Data", "label_border_determination": "Determination",
                   "label_border_identifier": "Identifier"}
@@ -49,6 +68,8 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     Returns ``open()`` (call when the page is shown) and ``has_content()``."""
     config_fields: dict[str, object] = {}       # AppConfig attribute → its widget
     code_boxes: dict[str, object] = {}
+    privacy_counts: dict[str, ui.label] = {}
+    ui.add_head_html(_PRIVACY_CSS)
     people: dict[str, dict] = {}                # pd_svc.set_defaults argument → person field
     seen: dict = {}                             # the values as loaded or last saved
     loading = [False]
@@ -156,20 +177,28 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     {"street": "Street map", "satellite": "Satellite",
                      "satellite_labels": "Satellite + labels"},
                     label="Default map layer").props("outlined dense")
-        _, body = form_section("Export: consent of the collectors", "privacy_tip")
+        _, body = form_section("Privacy: what an export leaves out", "privacy_tip")
         with body:
-            # A confidential collector is no preference, so it is said here but cannot be set
-            # (see AppConfig.tw_export_nonconsent).
-            hint("For what goes to other people: the tables of Import / Export, and TaxonWorks if it is used. "
-                 "Collection objects of a person marked “confidential” are left out there, unless you switch that off "
-                 "for a table. For persons who have not agreed to be named:"
-                 if get_config().taxonworks_enabled else
-                 "For the tables of Import / Export. Collection objects of a person marked “confidential” are left out "
-                 "there, unless you switch that off for a table. For persons who have not agreed to be named:")
-            config_fields["tw_export_nonconsent"] = ui.select(
-                {"name_removed": "Export the record with their name removed",
-                 "consented_only": "Export only data where the collector has consented"}) \
-                .props('outlined dense aria-label="Persons without consent"')
+            # Only consent is a choice: a mark that could be switched off here would mean nothing
+            # (AppConfig.tw_export_nonconsent; docs/export.md "Privacy").
+            hint("Checked from top to bottom; a collection object is counted where the first answer is yes. It holds for "
+                 "the tables, pictures and files of Import / Export"
+                 + (" and for TaxonWorks" if get_config().taxonworks_enabled else "") + ". The Export page can include "
+                 "confidential records in a file, never by itself.")
+            with ui.element("div").classes("pv-steps"):
+                for step, question, note in _PRIVACY_STEPS:
+                    with ui.element("div").classes("pv-step").props(f'data-step="{step}"'):
+                        with ui.element("div"):
+                            ui.label(question).classes("text-sm")
+                            if note:
+                                hint(note)
+                        privacy_counts[step] = ui.label("…").classes("text-sm pv-n")
+                        if step == "unasked":
+                            config_fields["tw_export_nonconsent"] = ui.select(
+                                {"name_removed": "Without the collector’s name", "consented_only": "Leave out"}) \
+                                .props('outlined dense aria-label="Collectors who have not agreed to be named"')
+                        else:
+                            ui.label("Exported in full" if step == "full" else "Left out").classes("text-sm")
         header, body = form_section("Data folder", "folder_open")
         database = config_file._DATA_DIR / "collection.db"
         with header:
@@ -353,7 +382,23 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     bar.set_visibility(False)
     load()
 
+    async def count_privacy() -> None:
+        def count() -> dict[str, int]:
+            with session_factory() as s:
+                return table_export.privacy_steps(s)
+        try:
+            counts = await asyncio.to_thread(count)
+        except Exception:
+            _log.exception("The privacy overview could not be counted")
+            counts = {}
+        for step, label in privacy_counts.items():
+            if not label.is_deleted:
+                label.set_text(f"{counts[step]:,}" if step in counts else "?")
+
+    ui.timer(0.1, count_privacy, once=True)
+
     def open_page() -> None:
+        ui.timer(0, count_privacy, once=True)       # marks may have changed since
         if not has_content():       # what is not saved yet stays
             reload_config()         # edited by hand, or in a second window
             load()

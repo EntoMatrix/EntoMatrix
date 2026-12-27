@@ -177,6 +177,23 @@ def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], lis
     return own, ["taxon"] if told_taxon_ids(record.determinations) & hidden.keys() else []
 
 
+def _unasked(record) -> bool:
+    """A collector who is not confidential, but has not agreed to be named either."""
+    event = record.collecting_event
+    return event is not None and any(not p.confidential and not p.consent_approved for p in event.collectors)
+
+
+def privacy_steps(session: Session) -> dict[str, int]:
+    """For the overview in Settings: every collection object once, at the first step that applies to it
+    (`confidential_reasons`, then consent); "full" is the rest."""
+    hidden = taxa.confidential_taxa(session)
+    out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "full"), 0)
+    for record in _load(session, CollectionObject, None):
+        own, taxon = confidential_reasons(record, hidden)
+        out[(own + taxon + (["unasked"] if _unasked(record) else []) + ["full"])[0]] += 1
+    return out
+
+
 def _named_besides(session: Session, record, hidden: dict[int, str]) -> tuple[bool, bool]:
     """Whether an earlier identification or a host names a confidential taxon; whether a host's
     field observation is confidential."""
@@ -223,8 +240,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
                 taxon = ["taxon"]
             if host and not leave_out_records:
                 own.append("associated field occurrence")
-        people = record.collecting_event.collectors if record.collecting_event is not None else []
-        unasked = any(not p.confidential and not p.consent_approved for p in people)
+        unasked = _unasked(record)
         if unasked and only_consented:
             out.unasked.append(record)
             continue

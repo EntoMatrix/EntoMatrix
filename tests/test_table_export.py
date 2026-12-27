@@ -252,3 +252,18 @@ def test_an_attribute_no_longer_offered_is_still_exported(session, specimens):
     term.allow_specimen = 0
     session.flush()
     assert "length" in {c.name for c in te.ready_made(session, "Everything")}
+
+
+def test_the_overview_counts_every_object_at_its_first_step(session, specimens):
+    before = te.privacy_steps(session)
+    assert (before["collector"], before["taxon"], before["unasked"]) == (1, 0, 1)
+    session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one().confidential = 1
+    session.get(CollectionObject, specimens["person"]).confidential = 1         # and its collector
+    session.get(CollectionObject, specimens["synonym"]).collecting_event.confidential = 1
+    session.flush()
+    session.expire_all()
+    steps = te.privacy_steps(session)
+    assert sum(steps.values()) == sum(before.values()) == session.query(CollectionObject).count()
+    assert [steps[k] for k in ("collection object", "collecting event", "collector", "taxon", "unasked")] == [1, 1, 0, 1, 1]
+    selection = te.select(session, None)
+    assert (selection.left_out, len(selection.records)) == (3, steps["unasked"] + steps["full"])

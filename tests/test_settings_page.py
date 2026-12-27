@@ -16,7 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.models import Repository
+from app.models import CollectionObject, Repository
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -273,3 +273,23 @@ def test_a_first_page_that_is_not_there_is_overview(monkeypatch):
         cfg = app_config.AppConfig(start_tab=chosen, tw_token=token, tw_on=True, tw_base="https://tw.example")
         monkeypatch.setattr(main_tabs, "get_config", lambda: cfg)
         assert main_tabs.start_tab() == shown
+
+
+def test_the_privacy_overview_counts_and_its_choice_is_saved(world):
+    page, engine, config = world
+    count = lambda step: page.locator(f'[data-step="{step}"] .pv-n')            # noqa: E731
+    expect(count("full")).to_have_text("0")
+    with Session(engine) as s, s.begin():
+        own = s.query(Repository).filter_by(is_default=1).one().id
+        for n, secret in ((1, 0), (2, 1), (3, 1)):
+            s.add(CollectionObject(catalog_number=f"OWN-{n}", repository_id=own, individual_count=1, confidential=secret,
+                                   basis_of_record="PreservedSpecimen", created_at=NOW, updated_at=NOW))
+    page.get_by_role("tab", name="other").click()
+    page.get_by_role("button", name="gear").click()                             # counted again when it opens
+    expect(count("collection object")).to_have_text("2")
+    expect(count("full")).to_have_text("1")
+    page.get_by_label("Collectors who have not agreed to be named").click()
+    page.locator(".q-menu .q-item").filter(has_text="Leave out").click()
+    _save(page)
+    expect(page.locator("#log")).to_have_text("saved tw_export_nonconsent")
+    assert json.loads(config.read_text())["tw_export_nonconsent"] == "consented_only"

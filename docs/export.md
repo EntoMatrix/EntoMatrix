@@ -81,6 +81,11 @@ Decided by the user, 2026-12-27.
 - Export writes only what was said on the page: the numbers (rows, left out, confidential, without names) are taken
   again, and if one differs, nothing is written until the second click.
 
+- **The overview in Settings** ("Privacy: what an export leaves out", asked for by the user) shows these rules as steps, with the number of
+  collection objects at each (`table_export.privacy_steps`: each once, at the first step that applies). Only the last step, consent,
+  is a choice. A confidential collector stays "left out": without the name only, `identifiedBy`, the label text and the
+  remarks could still tell it.
+
 ## Templates
 
 - A template is the columns, their aliases, their order and the kind of header. **Not** the specimens; those are a
