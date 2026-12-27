@@ -1060,6 +1060,10 @@ def test_permits_in_the_specimen_form(open_page, server):
         page.get_by_role("button", name="Lock permits").click()
         bar = page.get_by_role("button", name="Locked: Loan 7")
         expect(bar).to_be_visible()
+        # At GitHub the cursor once came back here 5 s later: Quasar puts it into a field only when no
+        # list or hint is fading any more. So wait for that.
+        page.mouse.move(0, 0)
+        expect(page.locator(".q-menu, .q-tooltip")).to_have_count(0)
         _choose_collection(page)
         _replace_number(page, "PM-1")
         checks = page.locator(".tp-check")
