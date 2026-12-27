@@ -1,4 +1,6 @@
 """eligible_taxon_ids shares taxa_to_export's eligibility walk."""
+import pytest
+
 from app.models import Taxon
 from app.models.base import _utcnow
 from app.services.specimens import create_collection_object, create_determination
@@ -40,3 +42,22 @@ def test_eligible_specimen_maps_to_taxon_and_confidential_is_absent(session):
     session.flush()
     assert eligible_taxon_ids([ok, secret]) == {"JJPC-10001": (sp.id,)}
     assert [t.id for t in taxa_to_export(session, [ok, secret])] == [sp.id]
+
+
+def test_a_failed_otu_lookup_is_no_match_without_otu(session, monkeypatch):
+    """Else "Look them up again" says that the name is not on this server, and offers to clear its id."""
+    import asyncio
+
+    from app.services import tw_sync
+
+    async def names(name):
+        return [{"id": 5, "cached": name, "type": "Protonym", "rank": "species", "cached_is_valid": True}]
+
+    async def fails(_id):
+        raise tw_sync.tw.TaxonWorksUnreachable("it answered 503.")
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_exact", names)
+    monkeypatch.setattr(tw_sync.tw, "fetch_otu_id_for_taxon_name", fails)
+    (check,) = asyncio.run(tw_sync.check_names(session, [_species(session)]))
+    assert check.status == "error" and check.blocks_export and "503" in " ".join(check.notes)
+    with pytest.raises(tw_sync.tw.TaxonWorksUnreachable, match="1 of 1 names, so nothing was changed.*503"):
+        tw_sync.reconcile_otu_ids(session, [check])
