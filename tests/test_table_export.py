@@ -62,7 +62,7 @@ def test_every_field_is_known_to_the_values(session, specimens):
     co = session.get(CollectionObject, specimens["plain"])
     co.determinations[0].taxon                                                 # it has one
     filled = te._Values(session, selection).of(co, False)
-    assert set(te.FIELDS) - filled.keys() <= {"tags"}
+    assert set(te.FIELDS) - filled.keys() <= {"tags", "occurrenceID"}      # the latter: field occurrences only
 
 
 def test_who_is_left_out(session, specimens, consent):
@@ -265,5 +265,11 @@ def test_the_overview_counts_every_object_at_its_first_step(session, specimens):
     steps = te.privacy_steps(session)
     assert sum(steps.values()) == sum(before.values()) == session.query(CollectionObject).count()
     assert [steps[k] for k in ("collection object", "collecting event", "collector", "taxon", "unasked")] == [1, 1, 0, 1, 1]
+    assert steps["besides"] == 0
     selection = te.select(session, None)
     assert (selection.left_out, len(selection.records)) == (3, steps["unasked"] + steps["full"])
+    hidden = session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one()
+    session.add(TaxonDetermination(collection_object_id=specimens["plain"], taxon_id=hidden.id, is_current=0))
+    session.flush()
+    session.expire_all()
+    assert te.privacy_steps(session) == steps | {"besides": 1, "full": steps["full"] - 1}

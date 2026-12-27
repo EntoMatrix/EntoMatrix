@@ -33,7 +33,7 @@ CONFIDENTIAL = "confidential"                 # the extra last column
 GROUPS: dict[str, tuple[str, ...]] = {
     "Collection object": (
         "catalogNumber", "otherCatalogNumbers", "institutionCode", "collectionCode", "collectionName",
-        "basisOfRecord", "individualCount", "lifeStage", "lifeStageHistory", "preparations", "disposition",
+        "occurrenceID", "basisOfRecord", "individualCount", "lifeStage", "lifeStageHistory", "preparations", "disposition",
         "materialEntityRemarks"),
     "Identification": (
         "scientificName", "scientificNameAuthorship", "identificationQualifier", "taxonRank", "genericName",
@@ -185,12 +185,13 @@ def _unasked(record) -> bool:
 
 def privacy_steps(session: Session) -> dict[str, int]:
     """For the overview in Settings: every collection object once, at the first step that applies to it
-    (`confidential_reasons`, then consent); "full" is the rest."""
+    (`confidential_reasons`, consent, `_named_besides`); "full" is the rest."""
     hidden = taxa.confidential_taxa(session)
-    out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "full"), 0)
+    out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "besides", "full"), 0)
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
-        out[(own + taxon + (["unasked"] if _unasked(record) else []) + ["full"])[0]] += 1
+        first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
+        out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
     return out
 
 
@@ -331,6 +332,7 @@ class _Values:
                                            self.selection.hide_hosts)
         else:
             row = permit_report.field_occurrence_row(record, self.index)
+            row["occurrenceID"] = record.occurrence_id          # it has no catalog number
         for ours, theirs in _REPORT_NAME.items():
             row[ours] = row.get(theirs)
         current = next((d for d in record.determinations if d.is_current), None)

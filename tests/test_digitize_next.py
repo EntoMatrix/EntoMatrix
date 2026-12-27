@@ -15,6 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from tests.server_log import read_log
 from app.models import BiologicalRelationship, CollectingEvent, Repository, Taxon
 from app.services.identifiers import reserve_sequential_codes
 from app.services.validation import missing_event_fields
@@ -209,7 +210,7 @@ def server(tmp_path_factory):
                     pytest.fail("server did not start:\n" + log_path.read_text())
                 time.sleep(0.1)
             yield f"http://127.0.0.1:{port}/", engine
-            assert "Traceback" not in log_path.read_text(), log_path.read_text()[-3000:]
+            assert "Traceback" not in read_log(log_path), log_path.read_text()[-3000:]
         finally:
             proc.terminate()
             proc.wait(timeout=10)

@@ -258,7 +258,7 @@ def test_the_data_folder_opens_with_the_database_selected(world):
     page.get_by_role("button", name="Open", exact=True).click()
     revealed = config.parent / "revealed"
     for _ in range(50):
-        if revealed.exists():
+        if revealed.exists() and revealed.read_text():          # there, and written
             break
         time.sleep(0.1)
     assert revealed.read_text() == str(config.parent / "collection.db")
@@ -278,7 +278,7 @@ def test_a_first_page_that_is_not_there_is_overview(monkeypatch):
 def test_the_privacy_overview_counts_and_its_choice_is_saved(world):
     page, engine, config = world
     count = lambda step: page.locator(f'[data-step="{step}"] .pv-n')            # noqa: E731
-    expect(count("full")).to_have_text("0")
+    expect(count("full")).to_have_text("…")                                     # nothing is counted until it opens
     with Session(engine) as s, s.begin():
         own = s.query(Repository).filter_by(is_default=1).one().id
         for n, secret in ((1, 0), (2, 1), (3, 1)):

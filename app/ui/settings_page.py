@@ -47,8 +47,10 @@ _PRIVACY_STEPS = (
     ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons."),
     ("taxon", "Is its taxon confidential?", "Marked itself, below a marked taxon, or a synonym of one."),
     ("unasked", "Has one of its collectors not agreed to be named?", "All without “Agreed to be named” in Controlled Vocabularies, Persons."),
+    ("besides", "Does it name something confidential?", "An earlier identification or an associated organism."),
     ("full", "None of these", ""),
 )
+_PRIVACY_RESULT = {"besides": "Without that name", "full": "Exported in full"}       # the others: left out
 _PRIVACY_CSS = """<style>
 .pv-step { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 260px); gap: 12px;
            align-items: center; padding: 6px 0; min-height: 40px; }
@@ -184,7 +186,9 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
             hint("Checked from top to bottom; a collection object is counted where the first answer is yes. It holds for "
                  "the tables, pictures and files of Import / Export"
                  + (" and for TaxonWorks" if get_config().taxonworks_enabled else "") + ". The Export page can include "
-                 "confidential records in a file, never by itself.")
+                 "confidential records in a file, never by itself."
+                 + (" TaxonWorks also gets nothing without a catalog number or with an uncertain identification."
+                    if get_config().taxonworks_enabled else ""))
             with ui.element("div").classes("pv-steps"):
                 for step, question, note in _PRIVACY_STEPS:
                     with ui.element("div").classes("pv-step").props(f'data-step="{step}"'):
@@ -198,7 +202,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                                 {"name_removed": "Without the collector’s name", "consented_only": "Leave out"}) \
                                 .props('outlined dense aria-label="Collectors who have not agreed to be named"')
                         else:
-                            ui.label("Exported in full" if step == "full" else "Left out").classes("text-sm")
+                            ui.label(_PRIVACY_RESULT.get(step, "Left out")).classes("text-sm")
         header, body = form_section("Data folder", "folder_open")
         database = config_file._DATA_DIR / "collection.db"
         with header:
@@ -382,7 +386,12 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     bar.set_visibility(False)
     load()
 
+    turn = [0]
+
     async def count_privacy() -> None:
+        turn[0] += 1
+        mine = turn[0]
+
         def count() -> dict[str, int]:
             with session_factory() as s:
                 return table_export.privacy_steps(s)
@@ -391,14 +400,14 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         except Exception:
             _log.exception("The privacy overview could not be counted")
             counts = {}
+        if mine != turn[0]:                         # a later count is on its way
+            return
         for step, label in privacy_counts.items():
             if not label.is_deleted:
                 label.set_text(f"{counts[step]:,}" if step in counts else "?")
 
-    ui.timer(0.1, count_privacy, once=True)
-
     def open_page() -> None:
-        ui.timer(0, count_privacy, once=True)       # marks may have changed since
+        ui.timer(0, count_privacy, once=True)       # only now: it reads the whole collection
         if not has_content():       # what is not saved yet stays
             reload_config()         # edited by hand, or in a second window
             load()
