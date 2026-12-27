@@ -46,6 +46,7 @@ from app.ui.mode_row import build_mode_row
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
 from app.ui.explore import build_explore_panel
+from app.ui.export_tab import build_export_tab
 import app.ui.record_summary as _record_summary
 import app.ui.boot_screen as _boot_screen
 import app.services.auto_shutdown as _auto_shutdown
@@ -931,7 +932,7 @@ def index(raining: bool = False):
                     ui.tab("digitize", label="Specimen Digitization", icon=icons.DIGITIZE)
                     ui.tab("records",  label="Records",               icon="edit_note")
                     ui.tab("explore",  label="Explore",               icon="travel_explore")
-                    ui.tab("import",   label="Import",                icon="upload_file")
+                    ui.tab("import",   label="Import / Export",       icon="swap_vert")
                     ui.tab("batch",    label="Batch tools",           icon="checklist")
                     ui.tab("taxonomy", label="Taxonomy",              icon="account_tree")
                     ui.tab("labels",   label="Labels",                icon="label")
@@ -986,6 +987,7 @@ def index(raining: bool = False):
         _import_row, _mark_import = build_mode_row([
             ("assign", "Import & Assign", "upload_file", "var(--tp-mode-standard)"),
             ("bulk",   "Bulk import",     "library_add", "var(--tp-mode-visiting)"),
+            ("export", "Export",          "save_alt",    "var(--tp-mode-standard)"),
         ], "assign", lambda v: _import_sub.set_value(v))
         _import_row.bind_visibility_from(main_tabs, "value", lambda v: v == "import")
 
@@ -1198,7 +1200,7 @@ def index(raining: bool = False):
                 _refreshers["explore"] = _explore_handle["refresh"]
 
         # ================================================================
-        # TAB: IMPORT — row-by-row (Import & Assign) + wholesale (Bulk import)
+        # TAB: IMPORT / EXPORT — row-by-row (Import & Assign), wholesale (Bulk import), Export
         # ================================================================
         with ui.tab_panel("import"):
             # Two ways to import share one tab: Import & Assign stamps one specimen at
@@ -1230,6 +1232,18 @@ def index(raining: bool = False):
                 with ui.tab_panel("bulk").classes("tp-sub-panel"):
                     with ui.column().classes("w-full max-w-[88rem] mx-auto pt-2 pb-16 gap-4"):
                         build_bulk_import_tab(_sf, _refreshers)
+
+                with ui.tab_panel("export").classes("tp-sub-panel"):
+                    _export_handle = build_export_tab(
+                        _sf, open_explore=lambda: main_tabs.set_value("explore"),
+                        explore_specimens=_explore_handle["specimen_ids"],
+                        explore_observations=_explore_handle["observation_ids"])
+
+            def _export_shown(_=None) -> None:
+                if main_tabs.value == "import" and _import_sub.value == "export":
+                    _export_handle["on_shown"]()
+            _import_sub.on_value_change(_export_shown)
+            main_tabs.on_value_change(_export_shown)
 
         # ================================================================
         # TAB: BATCH TOOLS

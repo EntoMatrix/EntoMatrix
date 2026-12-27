@@ -23,6 +23,8 @@ import app.ui.record_summary as rs
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, form_section
 from app.ui.remembered import remember, remembered
+from app.ui import saved_rail
+from app.ui.saved_rail import Actions, build_saved_rail
 from app.ui.specimen_map import build_specimen_map, start_drawing
 from app.ui.theme_tokens import THEMES
 from app.ui.annotation_chips import add_chip_css, chip_html
@@ -113,16 +115,6 @@ _CSS = """<style>
            padding: 2px 6px 2px 10px; font-size: .82rem; }
 .ex-chip .ex-x { cursor: pointer; color: var(--tp-base-faint); font-weight: 700; }
 .ex-chip .ex-x:hover { color: var(--tp-danger); }
-/* favorites rail (#137): quick-buttons for saved searches, in the left margin */
-.ex-fav-rail { position: sticky; top: 8px; }
-.ex-fav-hd { font-size: .95rem; font-weight: 600; color: var(--tp-heading); padding: 2px 4px; }
-.ex-fav { display: flex; align-items: center; gap: 4px; width: 100%; border-radius: 8px;
-          padding: 5px 6px 5px 9px; cursor: pointer; font-size: .86rem; line-height: 1.2;
-          border: 1px solid transparent; }
-.ex-fav:hover { background: var(--tp-hover); border-color: var(--tp-base-border); }
-.ex-fav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-fav-star { color: var(--tp-warning); flex-shrink: 0; font-size: 1rem; }
-.ex-fav-empty { font-size: .78rem; color: var(--tp-base-faint); padding: 2px 6px; line-height: 1.4; }
 /* flat specimen list — the same two-line record-summary row as the Records picker,
    given the picker's clickable/hover/separator chrome */
 .ex-spec-row { padding: 6px 10px; border-radius: 6px; cursor: pointer;
@@ -333,6 +325,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     """Returns ``refresh``, ``open_groups(groups, view)`` and ``specimen_ids()``: the specimens of
     the search, for Batch tools, or None while nothing is filtered (that would be all there are)."""
     ui.add_head_html(_CSS)
+    ui.add_head_html(saved_rail.CSS)
     ui.add_head_html(rs.CSS)
     add_chip_css()                       # annotation facets render as coloured term chips
     # ECharts renders to canvas, so it can't inherit the app's `.dark` CSS theme — its
@@ -1128,6 +1121,13 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         return [r.co_id for r in _with(lambda s: ex_svc.query_specimens(
             s, state["groups"], id_scope=state["id_scope"]))]
 
+    def _observation_ids() -> list[int] | None:
+        """The field observations of the same filter; None if nothing is filtered."""
+        if not _all_facets():
+            return None
+        return [r.fo_id for r in _with(lambda s: ex_svc.query_observations(
+            s, state["groups"], id_scope=state["id_scope"]))]
+
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):
         """Replace the current search with `groups` (used by apply-favorite)."""
@@ -1161,88 +1161,18 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             ui.notify(f"{res['stale']} filter(s) in this favorite no longer exist and "
                       "were skipped.", type="warning")
 
-    def _save_current():
-        if not _all_facets():
-            ui.notify("Add at least one filter before saving a favorite.", type="warning")
-            return
-        dlg = ui.dialog()
-        with dlg, ui.card().classes("gap-2 min-w-[320px]"):
-            ui.label("Save this search as a favorite").classes("text-sm font-medium")
-            name_in = ui.input("Name").props("outlined dense autofocus").classes("w-full")
-
-            def do_save():
-                try:
-                    _write(lambda s: fav_svc.create(s, name_in.value, state["groups"]))
-                except ValueError as e:
-                    ui.notify(str(e), type="warning"); return
-                dlg.close(); _refresh_favorites()
-                ui.notify("Favorite saved.", type="positive")
-
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=do_save).props("dense no-caps unelevated") \
-                    .classes(dialog_keys.ENTER)
-        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-        dlg.open()
-
-    def _rename_favorite(fav_id, current):
-        dlg = ui.dialog()
-        with dlg, ui.card().classes("gap-2 min-w-[320px]"):
-            ui.label("Rename favorite").classes("text-sm font-medium")
-            name_in = ui.input("Name", value=current) \
-                .props("outlined dense autofocus").classes("w-full")
-
-            def do_rename():
-                try:
-                    _write(lambda s: fav_svc.rename(s, fav_id, name_in.value))
-                except ValueError as e:
-                    ui.notify(str(e), type="warning"); return
-                dlg.close(); _refresh_favorites()
-
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=do_rename).props("dense no-caps unelevated") \
-                    .classes(dialog_keys.ENTER)
-        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-        dlg.open()
-
-    def _delete_favorite(fav_id):
-        _write(lambda s: fav_svc.delete(s, fav_id))
-        _refresh_favorites()
-
-    def _toggle_default(fav_id, make_default):
-        _write(lambda s: fav_svc.set_default(s, fav_id if make_default else None))
-        _refresh_favorites()
-
-    def _refresh_favorites():
-        fav_rail.clear()
-        favs = _with(lambda s: fav_svc.list_searches(s))
-        with fav_rail:
-            ui.html('<div class="ex-fav-hd">★ Favorites</div>')
-            if not favs:
-                ui.html('<div class="ex-fav-empty">No favorites yet. Build a search, then '
-                        '“Save current search”.</div>')
-            for fav in favs:
-                is_def = bool(fav.is_default)
-                row = ui.element("div").classes("ex-fav")
-                with row:
-                    if is_def:
-                        ui.html('<span class="ex-fav-star material-icons" '
-                                'title="Applied when Explore opens">star</span>')
-                    ui.html(f'<span class="ex-fav-name" title="{_html.escape(fav.name)}">'
-                            f'{_html.escape(fav.name)}</span>')
-                    # the row (minus the ⋮) applies the favorite
-                    row.on("click", lambda _, fid=fav.id: _apply_favorite(fid))
-                    menu_btn = ui.button(icon="more_vert") \
-                        .props("flat dense round size=xs").on("click.stop", lambda: None)
-                    with menu_btn, ui.menu().props("auto-close"):
-                        ui.menu_item("Set as default" if not is_def else "Unset default",
-                                     lambda fid=fav.id, d=is_def: _toggle_default(fid, not d))
-                        ui.menu_item("Rename",
-                                     lambda fid=fav.id, nm=fav.name: _rename_favorite(fid, nm))
-                        ui.menu_item("Delete", lambda fid=fav.id: _delete_favorite(fid))
-            ui.button("Save current search", icon="star_border", on_click=_save_current) \
-                .props("flat dense no-caps size=sm").classes("mt-1 self-start")
+    _refresh_favorites = build_saved_rail(
+        fav_rail, Actions(
+            entries=lambda: _with(lambda s: fav_svc.list_searches(s)),
+            use=_apply_favorite,
+            create=lambda name: _write(lambda s: fav_svc.create(s, name, state["groups"])),
+            rename=lambda i, name: _write(lambda s: fav_svc.rename(s, i, name)),
+            delete=lambda i: _write(lambda s: fav_svc.delete(s, i)),
+            set_default=lambda i: _write(lambda s: fav_svc.set_default(s, i)),
+            refuse=lambda: None if _all_facets() else "Add at least one filter before saving a favorite."),
+        title="Favorites", noun="favorite", save_label="Save current search",
+        empty="No favorites yet. Build a search, then “Save current search”.",
+        default_hint="Applied when Explore opens")
 
     _render_groups()   # renders the first (empty) search group + Add-another button
     # Apply the default favorite on open, if one is set (otherwise the empty search).
@@ -1252,4 +1182,5 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     else:
         _refresh()
     _refresh_favorites()
-    return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids}
+    return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids,
+            "observation_ids": _observation_ids}

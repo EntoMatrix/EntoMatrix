@@ -10,7 +10,7 @@
 
 ### App tabs
 
-A tab with several ways of working (Digitize, Import) or lists (Taxonomy: ICZN, ICN, all codes) shows them as buttons in the bar below the tabs,
+A tab with several ways of working (Digitize, Import / Export) or lists (Taxonomy: ICZN, ICN, all codes) shows them as buttons in the bar below the tabs,
 always built with `mode_row.build_mode_row`.
 
 The title at the top left is the name of the default collection (`header_title.py`), "Collection" until
@@ -19,7 +19,7 @@ one is chosen.
 `app/ui/main.py` is the **page shell** — head scripts, the tab bar, the unsaved-changes
 banner — and calls one `build_…` function per tab. **Every tab's UI lives in its
 own module** (`digitize_tab.py`, `records_tab.py`, `explore.py`, `taxonomy_tab.py`,
-`labels_tab.py` — Labels *and* the Print queue —, `import_assign.py`, `bulk_import_tab.py`,
+`labels_tab.py` — Labels *and* the Print queue —, `import_assign.py`, `bulk_import_tab.py`, `export_tab.py`,
 `tw_sync_tab.py`, `batch_tab.py`, `controlled_vocab_tab.py`); the small `*_field.py` /
 `*_panel.py` / `*_form.py` files are widgets shared between tabs. Digitize, Taxonomy and
 Labels were extracted from `main.py` on 2026-10-06 as pure moves. Still inline in
@@ -39,7 +39,7 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 | **Taxonomy** | Checklist tree (family → synonyms). Filter by rank and by code (the buttons in the header). "Reorder" adds boxes to the families and above, to arrange them in drawer order (`drawer_order.py`). Flat or indented, and down to which rank it is open, is remembered in `config.json` (`checklist_view.py`). Links to TaxonPages. Rebuilds on every tab switch and on every save (via `_refreshers["taxonomy_tree"]`). |
 | **Labels** | Generate identifier label batches (4-char codes). Preview + download PDF. Reprint a whole batch if unused. Staged-codes dashboard. Also queues **plain identification labels** (no specimen) — N copies of a chosen name + determiner/date/sex/type status/qualifier. |
 | **Print queue** | Preview and print all staged labels in one grouped PDF (per queue addition; data/identifier/determination column-aligned per specimen). Saves the PDF to `printed_pdf_dir` on print, then clears the queue. |
-| **Import** | Two sub-tabs under one tab. **Import & Assign** — the row-by-row retroactive-digitisation flow (upload a DwC CSV; live-filter rows; assign taxon + per-specimen fields; save). **Bulk import** — wholesale, staged import of specimen **records** (#39), modelled on TaxonWorks' Import Dataset: upload → stage every row (writes nothing) → status grid + per-reason blocker list → import the `ready` rows, resumable via a cursor. Service: `app/services/bulk_import.py`. See "Bulk import" below. |
+| **Import / Export** | Three sub-tabs under one tab. **Import & Assign** — the row-by-row retroactive-digitisation flow (upload a DwC CSV; live-filter rows; assign taxon + per-specimen fields; save). **Bulk import** — wholesale, staged import of specimen **records** (#39), modelled on TaxonWorks' Import Dataset: upload → stage every row (writes nothing) → status grid + per-reason blocker list → import the `ready` rows, resumable via a cursor. Service: `app/services/bulk_import.py`. See "Bulk import" below. **Export** — specimens as an Excel or CSV table with chosen columns (`export.md`). |
 | **TaxonWorks** | Sync with the TaxonWorks mirror (#149). Only present while TaxonWorks is on (`taxonworks_enabled`, `taxonworks.md` §5c). Checks every taxon name against the configured instance **before** anything is emitted, reports withheld (privacy) / refused (TW would reject) / redacted specimens, emits the DwC **TSV** for TW's DwC-A Import, and reconciles per-instance OTU ids. See §5c for the contract. |
 | **Permits/Projects/Loans** | Permits and projects: named sets of specimens with conditions, limits and a report (#180), see `permits.md`. Loans in both directions (#186), see `loans.md`. |
 | **Batch tools** | **Use the filtered set from Explore** takes the specimens found there, on a click only (#195; the only way to build a set, #192; off while nothing is filtered, or it would be the whole collection), **Drop this set** empties the page. It bulk-applies one op: add an updated identification (#189), set disposition, mark as confidential (the specimens or their collecting events, #150), or reassign to another collection (#78). An event is shared, so its mark also withholds specimens outside the set, even in other collections: the confirmation counts them first. The working collection is the home collection for every new set; specimens in other collections are named as left out, and a click works on those instead. Cross-collection specimens can **never** be listed or modified (see below). Service: `app/services/batch_ops.py`. |
@@ -106,6 +106,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `labels.py` | WeasyPrint HTML → PDF for data (locality/date/collector), determination, and identifier labels |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |
 | `printed_labels.py` | What was printed when with which text (`printed_label`), whether the record still says so, print one label again |
+| `table_export.py`, `export_templates.py` | The table of Import / Export → Export: fields, selection with its privacy rules, file; the saved columns (`export.md`) |
 | `dwc_import.py` | Parse DwC CSV, field aliasing, row-to-form-field mapping |
 | `media.py` | Content-addressed media store (store/dedup/verify/delete) + attachment CRUD (attach to specimen/event/association) |
 | `external_ids.py` | External resource identifier CRUD (attach to specimen/association) |

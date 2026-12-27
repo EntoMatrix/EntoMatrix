@@ -2,6 +2,11 @@
 
 Linux has none: the readme says how to run the app with uv.
 
+## Version numbers
+
+[Semantic versioning](https://semver.org), counted from what the user sees: **0.1.1** only repairs, **0.2.0** adds something,
+**1.0.0** is the first one that is called finished. Below 1.0.0 a new feature may also change how something works.
+
 ## Make a release
 
 1. Raise `version` in `pyproject.toml`, run `uv lock`, commit, push to `main`; the tests must be green.

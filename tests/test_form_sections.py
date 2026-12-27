@@ -317,8 +317,8 @@ def test_help_mode_lights_every_line_of_a_wrapped_value(page):
 def test_every_tab_and_mode_is_explained():
     source = (Path(dwc_help.__file__).parent / "main.py").read_text("utf-8")
     tabs = re.findall(r'ui\.tab\("\w+",\s*label="([^"]+)"', source)
-    modes = re.findall(r'\("(?:standard|mounting|visiting|observation|assign|bulk)",\s*"([^"]+)"', source)
-    assert len(modes) == 6 and set(tabs + modes) == set(dwc_help.TABS)
+    modes = re.findall(r'\("(?:standard|mounting|visiting|observation|assign|bulk|export)",\s*"([^"]+)"', source)
+    assert len(modes) == 7 and set(tabs + modes) == set(dwc_help.TABS)
 
 
 def test_mark_keeps_nothing_as_nothing_and_refuses_an_unknown_term():

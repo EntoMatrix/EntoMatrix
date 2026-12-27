@@ -19,7 +19,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/design.md` | *How the UI is built*: UI conventions, widget and layout specs, templates (field-filling tiers, custom dropdown, grouped print sheet) |
 | `docs/field_occurrence.md` | Field observations (`field_occurrence`): hosts and sightings (#193), iNaturalist |
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
-| `docs/export.md` | Export page (planned): fields, headings, templates, privacy |
+| `docs/export.md` | Export page: fields, headings, templates, privacy |
 | `docs/releasing.md` | Installers for Windows and macOS, releases |
 | `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
 | `docs/loans.md` | Loans (#186): outgoing and incoming, returns, digitizing the contents of a loan |
@@ -97,7 +97,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0086). Rules that apply everywhere:
+Schema is in production use (migrations through 0087). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -153,6 +153,8 @@ Schema is in production use (migrations through 0086). Rules that apply everywhe
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
   synonyms, computed by `taxa.confidential_taxa`) means **drop the record, never
   obscure it**; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
+  The table export may include them only when switched off by hand, marked in the file; the consent setting
+  (`tw_export_nonconsent`) holds for every export.
 
 ## Specimen workflows → `docs/workflows.md`
 

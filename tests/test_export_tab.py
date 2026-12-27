@@ -1,0 +1,240 @@
+"""Import / Export → Export in the browser: the header of the table as the editor, templates, the file."""
+import csv
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from alembic.command import upgrade
+from alembic.config import Config
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.models import CollectionObject, Person, Repository, Taxon, TaxonDetermination
+from app.services import events, persons
+
+REPO = Path(__file__).parents[1]
+_SERVER = """
+import sys
+from pathlib import Path
+from nicegui import ui, app as ng_app
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app.ui import dialog_keys, dwc_help, export_tab, form_section, theme_tokens
+export_tab.exports_dir = lambda: Path(sys.argv[3])
+shown = []
+export_tab.file_manager.reveal = shown.append               # opens no window
+factory = sessionmaker(create_engine(sys.argv[2]))
+found = {'ids': None}
+
+@ui.page('/')
+def page():
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    for css in (form_section.CSS, dwc_help.HEAD_HTML):
+        ui.add_head_html(css)
+    handle = export_tab.build_export_tab(factory, open_explore=lambda: None,
+        explore_specimens=lambda: found['ids'], explore_observations=lambda: [])
+    def show(ids):
+        found['ids'] = ids
+        handle['on_shown']()
+    ui.button('Show all', on_click=lambda: show(None))
+    ui.button('Show one', on_click=lambda: show([1]))
+
+ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
+"""
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("export")
+    db_url = f"sqlite:///{tmp / 'test.db'}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    now = "2026-01-01T00:00:00"
+    with Session(engine) as s, s.begin():
+        persons.get_or_create_person(s, full_name="Ann Example").consent_approved = 1
+        taxon = Taxon(scientific_name="Otiorhynchus", taxon_rank="genus", nomenclatural_code="ICZN",
+                      created_at=now, updated_at=now)
+        for r in s.query(Repository):
+            r.is_default = 0
+        s.flush()
+        home = Repository(collection_full_name="Example Collection", collection_code="EXC", is_default=1,
+                          created_at=now, updated_at=now)
+        s.add_all([taxon, home])
+        s.flush()
+        for i in (1, 2, 3):
+            event = events.create_collecting_event(s, event_date=f"2024-05-1{i}", locality="Mittenwald",
+                                                   **persons.recorded_by_ids(s, "Ann Example"))
+            co = CollectionObject(catalog_number=f"EXC-{i}", repository_id=home.id, collecting_event_id=event.id,
+                                  confidential=int(i == 3), created_at=now, updated_at=now)
+            s.add(co)
+            s.flush()
+            s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=taxon.id, is_current=1,
+                                     created_at=now, updated_at=now))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    log_path, out = tmp / "server.log", tmp / "exports"
+    with log_path.open("w") as log:
+        proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(out)], cwd=REPO,
+                                stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                with socket.socket() as sock:
+                    if sock.connect_ex(("127.0.0.1", port)) == 0:
+                        break
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail("server did not start:\n" + log_path.read_text())
+                time.sleep(0.1)
+            yield f"http://127.0.0.1:{port}/", engine, out
+            assert "Traceback" not in log_path.read_text(), log_path.read_text()[-3000:]
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+@pytest.fixture
+def page(server):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chromium")
+        page = browser.new_page(viewport={"width": 1300, "height": 1000})
+        page.set_default_timeout(8000)
+        page.goto(server[0])
+        page.wait_for_function("window.did_handshake")
+        yield page
+        browser.close()
+
+
+def _button(page, name):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+def _columns(page):
+    return page.locator(".xt-c")
+
+
+def _names(page, *expected):
+    expect(page.locator(".xt-f > div:first-child")).to_have_text(list(expected))
+
+
+def _files(out):
+    return sorted(p.name for p in out.glob("*")) if out.exists() else []
+
+
+def _wait_for_file(page, out, n):
+    for _ in range(80):
+        if len(_files(out)) >= n:
+            return max(out.glob("*"), key=lambda p: p.stat().st_mtime_ns)
+        page.wait_for_timeout(100)
+    raise AssertionError(f"only {_files(out)}")
+
+
+def test_from_the_first_field_to_the_file(page, server):
+    _, engine, out = server
+    _button(page, "Show all").click()
+    expect(_columns(page)).to_have_count(9)                                    # "Short list" at first
+    expect(page.get_by_role("button", name="Filtered in Explore")).to_be_disabled()
+    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+
+    _button(page, "Clear").click()
+    expect(_button(page, "Export")).to_be_disabled()
+    expect(page.get_by_text("Add at least one field.")).to_be_visible()
+    for name in ("catalogNumber", "locality", "scientificName"):
+        page.locator(".xa-f").get_by_text(name, exact=True).click()
+        expect(page.locator(".xt-f").get_by_text(name, exact=True)).to_be_visible()
+    expect(_columns(page).first).to_contain_text("EXC-1")                      # the example
+    expect(page.locator(".xa-f").get_by_text("locality", exact=True)).to_have_count(0)
+
+    alias = page.get_by_label("Alias of locality")
+    alias.fill("Fundort")
+    page.get_by_label("Alias of scientificName").fill("fundort")
+    expect(page.get_by_text("Two columns are called “fundort”.")).to_be_visible()
+    expect(page.locator(".xt-twice")).to_have_count(2)
+    expect(_button(page, "Export")).to_be_disabled()
+    page.get_by_label("Alias of scientificName").fill("Art")
+    expect(_button(page, "Export")).to_be_enabled()
+
+    alias.press("Alt+ArrowLeft")                                               # moved by the keys …
+    _names(page, "locality", "catalogNumber", "scientificName")
+    expect(page.get_by_label("Alias of locality")).to_be_focused()
+    expect(page.get_by_label("Alias of locality")).to_have_value("Fundort")
+    names = page.locator(".xt-f > div:first-child")
+    names.nth(2).drag_to(_columns(page).nth(0), target_position={"x": 5, "y": 12})        # … and the mouse
+    _names(page, "scientificName", "locality", "catalogNumber")
+
+    _button(page, "Field name and alias").click()
+    _button(page, "CSV").click()
+    _button(page, "Export").click()
+    path = _wait_for_file(page, out, 1)
+    assert path.name.startswith("Export ") and path.suffix == ".csv"
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        assert list(csv.reader(f)) == [["scientificName", "locality", "catalogNumber"], ["Art", "Fundort", ""],
+                                       ["Otiorhynchus", "Mittenwald", "EXC-1"], ["Otiorhynchus", "Mittenwald", "EXC-2"]]
+
+
+def test_a_template_is_saved_changed_and_opened_again(page, server):
+    _button(page, "Show all").click()
+    expect(_columns(page)).to_have_count(9)
+    page.get_by_label("Alias of catalogNumber").fill("Nr.")
+    _button(page, "Save as a new template").click()
+    page.locator(".q-dialog").get_by_label("Name").fill("Museum")
+    page.locator(".q-dialog").get_by_role("button", name="Save").click()
+    entry = page.locator(".ex-fav--on")
+    expect(entry).to_contain_text("Museum")
+    expect(_button(page, "Save the changes")).to_have_count(0)
+
+    _button(page, "Leave out sex").click()
+    expect(entry).to_contain_text("Museum · changed")
+    _button(page, "Save the changes").click()
+    expect(entry).not_to_contain_text("changed")
+    page.locator(".ex-fav", has_text="Everything").click()
+    expect(page.get_by_text("All fields are in the table.")).to_be_visible()
+    page.locator(".ex-fav", has_text="Museum").click()
+    expect(_columns(page)).to_have_count(8)
+    expect(page.get_by_label("Alias of catalogNumber")).to_have_value("Nr.")
+
+    _button(page, "Menu of Museum").click()
+    page.get_by_text("Set as default").click()
+    expect(page.locator(".ex-fav-star")).to_have_count(1)
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    _button(page, "Show all").click()
+    expect(page.locator(".ex-fav--on")).to_contain_text("Museum")              # the default opens
+    expect(_columns(page)).to_have_count(8)
+    _button(page, "Menu of Museum").click()
+    page.get_by_text("Delete").click()
+    expect(page.locator(".ex-fav--on")).to_have_count(0)
+
+
+def test_confidential_only_when_switched_off_and_on_again_next_time(page, server):
+    _, engine, out = server
+    _button(page, "Show all").click()
+    said = page.get_by_text("1 confidential in the file, marked in a last column.")
+    page.get_by_text("Leave out confidential specimens").click()
+    expect(said).to_be_visible()
+    expect(page.get_by_text("3 rows.")).to_be_visible()
+    _button(page, "Show one").click()                                          # come back later
+    expect(said).to_have_count(0)
+    expect(page.get_by_text("1 row.")).to_be_visible()                         # and what Explore filtered
+
+    # Another one is confidential since the page was opened: said before anything is written.
+    before = len(_files(out))
+    with Session(engine) as s, s.begin():
+        s.query(Person).filter_by(full_name="Ann Example").one().consent_approved = 0
+    try:
+        _button(page, "Export").click()
+        expect(page.get_by_text("The specimens changed meanwhile.")).to_be_visible()
+        expect(page.get_by_text("1 without the collectors’ names")).to_be_visible()
+        assert len(_files(out)) == before
+        _button(page, "Export").click()
+        path = _wait_for_file(page, out, before + 1)
+        assert path.name.startswith("Short list ") and path.suffix == ".xlsx"
+    finally:
+        with Session(engine) as s, s.begin():
+            s.query(Person).filter_by(full_name="Ann Example").one().consent_approved = 1

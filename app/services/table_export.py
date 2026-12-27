@@ -281,7 +281,16 @@ class _Values:
             key, text = ("tags", a.term.name) if a.term_kind == "tag" else (f"{ATTRIBUTE}{a.term_id}", a.value)
             if text and text not in texts[key]:
                 texts[key].append(text)
-        return row | {key: SEPARATOR.join(found) for key, found in texts.items()}
+        row |= {key: SEPARATOR.join(found) for key, found in texts.items()}
+        return {key: int(v) if isinstance(v, float) and v.is_integer() else v for key, v in row.items()}   # 50, not 50.0
+
+
+def example(session: Session, selection: Selection) -> dict:
+    """The values of the first record, to show what each field holds."""
+    if not selection.records:
+        return {}
+    record, _, blank_name = selection.records[0]
+    return _Values(session, selection).of(record, blank_name)
 
 
 def rows(session: Session, selection: Selection, columns: list[Column]) -> list[list]:

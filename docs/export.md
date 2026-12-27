@@ -1,8 +1,9 @@
-# Export (planned, not built)
+# Export
 
-Design of 2026-12-27, for the version after 0.1.0. To click through: `data/mockups/export.html`, pictures `export_*.png` beside it (not in git).
+Since version 0.2.0. Page: `app/ui/export_tab.py`; what is written: `app/services/table_export.py`; templates:
+`app/services/export_templates.py`.
 
-**Import** becomes **Import / Export**, with **Export** as its third page: a table of specimens, one row each, with
+**Export** is the third page of **Import / Export**: a table of specimens, one row each, with
 the fields the user chooses. Nothing in the database is changed. It is not the TaxonWorks export (`taxonworks.md`
 §5c), and bulk import is not promised to read the file back: today it would lose or change things. Whoever wants to
 move a whole collection copies the data folder.
@@ -17,8 +18,8 @@ move a whole collection copies the data folder.
    example value. Dragged into
    order, or moved with Alt+← / Alt+→; ✕ takes one out.
 3. **Add a field:** those not in the table yet, grouped like the cards of the forms, with a search. A click puts one
-   last. "?" shows the Darwin Core definition of every field, here and in the table (`dwc_help`); the texts still
-   missing in `dwc_terms.json` are added.
+   last. "?" shows the Darwin Core definition of every field, here and in the table (`dwc_help`); the text comes
+   from `dwc_terms.json`, or from `export_tab._OWN_TEXT` for what is no Darwin Core term.
 4. **Header in the file:** *Alias* (the field name where there is none), *Field name and alias* (two rows), or *Field
    name (Darwin Core)*.
 5. **Export** as **Excel** (.xlsx, at first) or **CSV**: saved in `exports/` of the data folder under the template's name
@@ -72,13 +73,14 @@ Decided by the user, 2026-12-27.
 - While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
   confidential taxon, not named)", as in the reports on permits and loans (`permit_report._associated`).
 - With a switch off, the file gets a last column `confidential` with the reason, as nobody may pass it on unawares.
+- Export writes only what was said on the page: the numbers (rows, left out, confidential, without names) are taken
+  again, and if one differs, nothing is written until the second click.
 
 ## Templates
 
 - A template is the columns, their aliases, their order and the kind of header. **Not** the specimens; those are a
   favorite in Explore.
-- The list on the right is the favorites rail of Explore, **taken out of `explore.py` and shared**, as is the service
-  behind it: a click uses one; ⋮ has Set as default, Rename, Delete. After a change "Save the changes" appears.
+- The list on the right is the favorites rail of Explore, shared (`app/ui/saved_rail.py`): a click uses one; ⋮ has Set as default, Rename, Delete. After a change "Save the changes" appears.
 - **Ready-made** (in the code, without ⋮): Short list, Everything.
 - Table `export_template`, built like `saved_search`. In the database, because it refers to data attributes: by id
   **and** name, as SQLite may give a deleted id to the next new term. What no longer fits is dropped when the template is
@@ -89,7 +91,10 @@ Decided by the user, 2026-12-27.
 Kept exports, links to permits, projects and loans, "only what was not exported yet", fixed extra columns, merged fields,
 converted values (user, 2026-12-27: feature creep).
 
+## Field observations
+
+"Also the field observations" adds them as rows, off at first; `basisOfRecord` tells them apart.
+
 ## Open, for the user
 
-- Does the CSV button in Explore go? Proposed: yes, once Export is there, as "Send to Batch tools" did.
-- Field observations as rows of the same file, off at first? Proposed: yes; `basisOfRecord` tells them apart.
+- Does the CSV button in Explore go? Proposed: yes, as "Send to Batch tools" did.

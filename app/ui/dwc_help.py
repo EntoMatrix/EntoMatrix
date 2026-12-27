@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.services.table_export import FIELDS, is_darwin_core
+
 # Labels that are not the term's own name.
 _LABELS = {
     "latitude": "decimalLatitude",
@@ -107,11 +109,13 @@ TABS = {
         "saved.",
     "Explore": "Search and filter the whole database: as a checklist, as events, on a map or "
         "as statistics.",
-    "Import": "Import from CSV file, two modes available.",
+    "Import / Export": "Import from a CSV file, in two ways, or write specimens into a table of your own.",
     "Import & Assign": "For specimens with digital record outside of this system, but no "
         "identifier. Import records from a CSV file while assigning physical identifier labels.",
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
         "listed; nothing is saved until you start the import. Specimens need a catalog number.",
+    "Export": "Write specimens into an Excel or CSV file, with the columns, headings and order you "
+        "choose. Nothing in the database is changed.",
     "Batch tools": "Change many specimens at once: set their disposition, move them to another "
         "collection, or add them to a permit, project or loan. The specimens are those you filtered in Explore.",
     "Taxonomy": "View & manage the taxon names in your database.",
@@ -124,7 +128,7 @@ TABS = {
         "places, preparations and more. Correct entries or merge duplicates.",
 }
 # Terms given to ``mark`` or found by a placeholder, beyond those above.
-_UNLABELLED = {"scientificName"}
+_UNLABELLED = {"scientificName", *(f for f in FIELDS if is_darwin_core(f))}
 USED = {*LABELS.values(), *SHEET_LABELS.values(), *CLASSES.values(), *_UNLABELLED}
 
 

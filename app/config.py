@@ -197,6 +197,11 @@ def permit_reports_dir() -> Path:
     return _DATA_DIR / "permit_reports"
 
 
+def exports_dir() -> Path:
+    """Where the tables written by Import / Export → Export are saved."""
+    return _DATA_DIR / "exports"
+
+
 def loan_lists_dir() -> Path:
     """Where the lists of loaned specimens are saved."""
     return _DATA_DIR / "loan_lists"

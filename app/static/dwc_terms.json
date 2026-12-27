@@ -43,6 +43,18 @@
    "examples": "`the genus Truncorotaloides as published by Brönnimann et al. in 1953 in the Journal of Paleontology Vol. 27(6) p. 817-820`",
    "issued": "2023-09-18"
   },
+  "acceptedNameUsage": {
+   "prefix": "dwc",
+   "definition": "The full name, with authorship and date information if known, of the currently valid (zoological) or accepted (botanical) dwc:Taxon.",
+   "examples": "`Tamias minimus` (valid name for `Eutamias minimus`)",
+   "issued": "2025-06-12"
+  },
+  "associatedTaxa": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of identifiers or names of dwc:Taxon records and the associations of this dwc:Occurrence to each of them.",
+   "examples": "`\"host\":\"Quercus alba\"`; `\"host\":\"gbif.org/species/2879737\"`; `\"parasitoid of\":\"Cyclocephala signaticollis\" | \"predator of\":\"Apis mellifera\"`",
+   "issued": "2023-06-28"
+  },
   "basisOfRecord": {
    "prefix": "dwc",
    "definition": "The specific nature of the data record.",
@@ -55,11 +67,29 @@
    "examples": "`145732`; `145732a`; `2008.1334`; `R-4313`",
    "issued": "2026-05-26"
   },
+  "class": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the class in which the dwc:Taxon is classified.",
+   "examples": "`Mammalia`; `Hepaticopsida`",
+   "issued": "2023-06-28"
+  },
   "collectionCode": {
    "prefix": "dwc",
    "definition": "A name, acronym, coden, or initialism identifying a collection.",
    "examples": "`Mammals`; `Hildebrandt`; `EBIRD`; `VP`",
    "issued": "2026-05-26"
+  },
+  "continent": {
+   "prefix": "dwc",
+   "definition": "The name of the continent in which the dcterms:Location occurs.",
+   "examples": "`Africa`; `Antarctica`; `Asia`; `Europe`; `North America`; `Oceania`; `South America`",
+   "issued": "2023-06-28"
+  },
+  "coordinatePrecision": {
+   "prefix": "dwc",
+   "definition": "A decimal representation of the precision of the coordinates given in the dwc:decimalLatitude and dwc:decimalLongitude.",
+   "examples": "`0.00001` (normal GPS limit for decimal degrees); `0.000278` (nearest second); `0.01667` (nearest minute); `1.0` (nearest degree)",
+   "issued": "2023-06-28"
   },
   "coordinateUncertaintyInMeters": {
    "prefix": "dwc",
@@ -73,6 +103,12 @@
    "examples": "`Denmark`; `Colombia`; `España`",
    "issued": "2023-06-28"
   },
+  "countryCode": {
+   "prefix": "dwc",
+   "definition": "The standard code for the country in which the dcterms:Location occurs.",
+   "examples": "`AR`; `SV`; `XZ`; `ZZ`",
+   "issued": "2026-05-26"
+  },
   "county": {
    "prefix": "dwc",
    "definition": "The full, unabbreviated name of the next smaller administrative region than stateProvince (county, shire, department, etc.) in which the dcterms:Location occurs.",
@@ -84,6 +120,12 @@
    "definition": "The date on which the dwc:Identification was made.",
    "examples": "`1963-03-08T14:07-06:00` (8 Mar 1963 at or after 2:07pm and before 2:08pm in the time zone six hours earlier than UTC); `2009-02-20T08:40Z` (20 February 2009 at or after 8:40am and before 8:41 UTC); `2018-08-29T15:19` (29 August 2018 at or after 3:19pm and before 3:20pm local time); `1809-02-12` (within the day 12 February 1809); `1906-06` (in the month of June 1906); `1971` (in the year 1971); `2007-03-01T13:00:00Z/2008-05-11T15:30:00Z` (some time within the interval beginning 1 March 2007 at 1pm UTC and before 11 May 2008 at 3:30pm UTC); `1900/1909` (some time within the interval between the beginning of the year 1900 and before the year 1909); `2007-11-13/15` (some time in the interval between the beginning of 13 November 2007 and before 15 November 2007)",
    "issued": "2026-10-13"
+  },
+  "day": {
+   "prefix": "dwc",
+   "definition": "The integer day of the month on which the dwc:Event occurred.",
+   "examples": "`9`; `28`",
+   "issued": "2023-06-28"
   },
   "decimalLatitude": {
    "prefix": "dwc",
@@ -109,16 +151,94 @@
    "examples": "`1963-03-08T14:07-06:00` (8 Mar 1963 at or after 2:07pm and before 2:08pm in the time zone six hours earlier than UTC); `2009-02-20T08:40Z` (20 February 2009 at or after 8:40am and before 8:41 UTC); `2018-08-29T15:19` (29 August 2018 at or after 3:19pm and before 3:20pm local time); `1809-02-12` (within the day 12 February 1809); `1906-06` (in the month of June 1906); `1971` (in the year 1971); `2007-03-01T13:00:00Z/2008-05-11T15:30:00Z` (some time within the interval beginning 1 March 2007 at 1pm UTC and before 11 May 2008 at 3:30pm UTC); `1900/1909` (some time within the interval between the beginning of the year 1900 and before the year 1909); `2007-11-13/15` (some time in the interval between the beginning of 13 November 2007 and before 15 November 2007)",
    "issued": "2026-05-26"
   },
+  "eventRemarks": {
+   "prefix": "dwc",
+   "definition": "Comments or notes about the dwc:Event.",
+   "examples": "`After the recent rains the river is nearly at flood stage.`",
+   "issued": "2023-06-28"
+  },
+  "family": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the family in which the dwc:Taxon is classified.",
+   "examples": "`Felidae`; `Monocleaceae`",
+   "issued": "2023-06-28"
+  },
   "fieldNumber": {
    "prefix": "dwc",
    "definition": "An identifier given to a dwc:Event in the field.",
    "examples": "`RV Sol 87-03-08`",
    "issued": "2026-05-26"
   },
+  "genericName": {
+   "prefix": "dwc",
+   "definition": "The genus part of the dwc:scientificName without authorship.",
+   "examples": "`Felis` (for scientificName `Felis concolor`, with accompanying values of `Puma concolor` in acceptedNameUsage and `Puma` in genus)",
+   "issued": "2023-06-28"
+  },
+  "genus": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the genus in which the dwc:Taxon is classified.",
+   "examples": "`Puma`; `Monoclea`",
+   "issued": "2023-06-28"
+  },
+  "geodeticDatum": {
+   "prefix": "dwc",
+   "definition": "The ellipsoid, geodetic datum, or spatial reference system (SRS) upon which the geographic coordinates given in dwc:decimalLatitude and dwc:decimalLongitude are based.",
+   "examples": "`EPSG:4326`; `WGS84`; `NAD27`; `Campo Inchauspe`; `European 1950`; `Clarke 1866`; `not recorded`",
+   "issued": "2025-06-12"
+  },
+  "georeferenceProtocol": {
+   "prefix": "dwc",
+   "definition": "A description or reference to a dwc:Protocol used to determine a spatial footprint, coordinates, and uncertainties.",
+   "examples": "`Georeferencing Quick Reference Guide (Zermoglio et al. 2020, https://doi.org/10.35035/e09p-h128)`",
+   "issued": "2026-05-26"
+  },
+  "georeferenceRemarks": {
+   "prefix": "dwc",
+   "definition": "Comments or notes about the spatial description determination, explaining assumptions made in addition or opposition to the those formalized in the method referred to in dwc:georeferenceProtocol.",
+   "examples": "`Assumed distance by road (Hwy. 101)`",
+   "issued": "2025-06-12"
+  },
+  "georeferenceSources": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of maps, gazetteers, or other resources used to georeference a dcterms:Location, described specifically enough to allow anyone in the future to use the same resources.",
+   "examples": "`GeoLocate`; `GeoPick`; `https://www.geonames.org/`; `USGS 1:24000 Florence Montana Quad 1967 | Terrametrics 2008 on Google Earth`",
+   "issued": "2026-05-26"
+  },
+  "georeferenceVerificationStatus": {
+   "prefix": "dwc",
+   "definition": "A categorical description of the extent to which the georeference has been verified to represent the best possible spatial description for the dcterms:Location of the dwc:Occurrence.",
+   "examples": "`unable to georeference`; `requires georeference`; `requires verification`; `verified by data custodian`; `verified by contributor`",
+   "issued": "2023-06-28"
+  },
+  "georeferencedBy": {
+   "prefix": "dwc",
+   "definition": "A name for a dcterms:Agent responsible for providing a georeference.",
+   "examples": "`Brad Millen (ROM)`; `Kristina Yamamoto | Janet Fang`",
+   "issued": "2026-05-26"
+  },
+  "georeferencedDate": {
+   "prefix": "dwc",
+   "definition": "The date on which the dcterms:Location was georeferenced.",
+   "examples": "`1963-03-08T14:07-06:00` (8 Mar 1963 at or after 2:07pm and before 2:08pm in the time zone six hours earlier than UTC); `2009-02-20T08:40Z` (20 February 2009 at or after 8:40am and before 8:41 UTC); `2018-08-29T15:19` (29 August 2018 at or after 3:19pm and before 3:20pm local time); `1809-02-12` (within the day 12 February 1809); `1906-06` (in the month of June 1906); `1971` (in the year 1971); `2007-03-01T13:00:00Z/2008-05-11T15:30:00Z` (some time within the interval beginning 1 March 2007 at 1pm UTC and before 11 May 2008 at 3:30pm UTC); `1900/1909` (some time within the interval between the beginning of the year 1900 and before the year 1909); `2007-11-13/15` (some time in the interval between the beginning of 13 November 2007 and before 15 November 2007)",
+   "issued": "2025-06-12"
+  },
   "habitat": {
    "prefix": "dwc",
    "definition": "A category or description of the habitat in which the dwc:Event occurred.",
    "examples": "`oak savanna`; `pre-cordilleran steppe`",
+   "issued": "2023-06-28"
+  },
+  "higherClassification": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of taxa names terminating at the rank immediately superior to the referenced dwc:Taxon.",
+   "examples": "`Plantae | Tracheophyta | Magnoliopsida | Ranunculales | Ranunculaceae | Ranunculus`; `Animalia`; `Animalia | Chordata | Vertebrata | Mammalia | Theria | Eutheria | Rodentia | Hystricognatha | Hystricognathi | Ctenomyidae | Ctenomyini | Ctenomys`",
+   "issued": "2023-06-28"
+  },
+  "higherGeography": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of geographic names less specific than the information captured in the dwc:locality term.",
+   "examples": "`North Atlantic Ocean`; `South America | Argentina | Patagonia | Parque Nacional Nahuel Huapi | Neuquén | Los Lagos` with accompanying values `South America` (continent) `Argentina` (country), `Neuquén` (first order division), and `Los Lagos` (second order division)",
    "issued": "2023-06-28"
   },
   "identificationQualifier": {
@@ -145,6 +265,12 @@
    "examples": "`0`; `1`; `25`",
    "issued": "2023-06-28"
   },
+  "infraspecificEpithet": {
+   "prefix": "dwc",
+   "definition": "The name of the lowest or terminal infraspecific of the dwc:scientificName.",
+   "examples": "`concolor` (for scientificName `Puma concolor concolor`); `oxyadenia` (for scientificName `Quercus agrifolia var. oxyadenia`); `laxa` (for scientificName `Cheilanthes hirta f. laxa`); `scaberrima` (for scientificName `Indigofera charlieriana var. scaberrima`)",
+   "issued": "2026-05-26"
+  },
   "institutionCode": {
    "prefix": "dwc",
    "definition": "A name (or acronym) in use by an institution having custody of a resource.",
@@ -157,6 +283,12 @@
    "examples": "`Nosy Be`; `Bikini Atoll`; `Vancouver`; `Viti Levu`; `Zanzibar`",
    "issued": "2023-06-28"
   },
+  "kingdom": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the kingdom in which the dwc:Taxon is classified.",
+   "examples": "`Animalia`; `Archaea`; `Bacteria`; `Chromista`; `Fungi`; `Plantae`; `Protozoa`; `Viruses`",
+   "issued": "2023-06-28"
+  },
   "lifeStage": {
    "prefix": "dwc",
    "definition": "An age class or life stage of a dwc:Organism.",
@@ -167,6 +299,12 @@
    "prefix": "dwc",
    "definition": "The specific description of the place.",
    "examples": "`Bariloche, 25 km NNE via Ruta Nacional 40 (=Ruta 237)`; `Queets Rainforest, Olympic National Park`",
+   "issued": "2023-06-28"
+  },
+  "locationRemarks": {
+   "prefix": "dwc",
+   "definition": "Comments or notes about the dcterms:Location.",
+   "examples": "`under water since 2005`",
    "issued": "2023-06-28"
   },
   "materialEntityRemarks": {
@@ -187,10 +325,22 @@
    "examples": "`-100`; `802`",
    "issued": "2026-05-26"
   },
+  "month": {
+   "prefix": "dwc",
+   "definition": "The integer month in which the dwc:Event occurred.",
+   "examples": "`1` (January); `10` (October)",
+   "issued": "2023-06-28"
+  },
   "municipality": {
    "prefix": "dwc",
    "definition": "The full, unabbreviated name of the next smaller administrative region than county (city, municipality, etc.) in which the dcterms:Location occurs. Do not use this term for a nearby named place that does not contain the actual dcterms:Location.",
    "examples": "`Holzminden`; `Araçatuba`; `Ga-Segonyana`",
+   "issued": "2023-06-28"
+  },
+  "nomenclaturalCode": {
+   "prefix": "dwc",
+   "definition": "The nomenclatural code (or codes in the case of an ambiregnal name) under which the dwc:scientificName is constructed.",
+   "examples": "`ICN`; `ICZN`; `BC`; `ICNCP`; `BioCode`",
    "issued": "2023-06-28"
   },
   "occurrenceRemarks": {
@@ -199,17 +349,35 @@
    "examples": "`found dead on road`",
    "issued": "2023-06-28"
   },
+  "order": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the order in which the dwc:Taxon is classified.",
+   "examples": "`Carnivora`; `Monocleales`",
+   "issued": "2023-06-28"
+  },
   "otherCatalogNumbers": {
    "prefix": "dwc",
    "definition": "A list (concatenated and separated) of previous or alternate fully qualified catalog numbers or other human-used identifiers for the same dwc:MaterialEntity, whether in the current or any other data set or collection.",
    "examples": "`FMNH:Mammal:1234`; `NPS YELLO6778 | MBG 33424`",
    "issued": "2026-05-26"
   },
+  "phylum": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the phylum or division in which the dwc:Taxon is classified.",
+   "examples": "`Chordata` (phylum); `Bryophyta` (division)",
+   "issued": "2023-06-28"
+  },
   "preparations": {
    "prefix": "dwc",
    "definition": "A list (concatenated and separated) of preparations and preservation methods for a dwc:MaterialEntity.",
    "examples": "`fossil`; `cast`; `photograph`; `DNA extract`; `skin | skull | skeleton`; `whole animal (EtOH) | tissue (EDTA)`",
    "issued": "2026-05-26"
+  },
+  "previousIdentifications": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of previous assignments of names to the dwc:Organism.",
+   "examples": "`Chalepidae`; `Pinus abies`; `Anthus sp., field ID by G. Iglesias | Anthus correndera, expert ID by C. Cicero 2009-02-12 based on morphology`",
+   "issued": "2023-06-28"
   },
   "recordedBy": {
    "prefix": "dwc",
@@ -235,11 +403,23 @@
    "examples": "`Coleoptera` (order); `Vespertilionidae` (family); `Manis` (genus); `Ctenomys sociabilis` (genus + specificEpithet); `Ambystoma tigrinum diaboli` (genus + specificEpithet + infraspecificEpithet); `Roptrocerus typographi (Györfi, 1952)` (genus + specificEpithet + scientificNameAuthorship); `Quercus agrifolia var. oxyadenia (Torr.) J.T. Howell` (genus + specificEpithet + taxonRank + infraspecificEpithet + scientificNameAuthorship); `×Agropogon littoralis (Sm.) C. E. Hubb.`; `Mentha ×smithiana R. A. Graham`; `Agrostis stolonifera L. × Polypogon monspeliensis (L.) Desf.`",
    "issued": "2026-05-26"
   },
+  "scientificNameAuthorship": {
+   "prefix": "dwc",
+   "definition": "The authorship information for the dwc:scientificName formatted according to the conventions of the applicable dwc:nomenclaturalCode.",
+   "examples": "`(Torr.) J.T. Howell`; `(Martinovský) Tzvelev`; `(Györfi, 1952)`",
+   "issued": "2023-06-28"
+  },
   "sex": {
    "prefix": "dwc",
    "definition": "A sex of a dwc:Organism.",
    "examples": "`female`; `male`; `hermaphrodite`",
    "issued": "2026-05-26"
+  },
+  "specificEpithet": {
+   "prefix": "dwc",
+   "definition": "The name of the first or species epithet of the dwc:scientificName.",
+   "examples": "`concolor`; `gottschei`",
+   "issued": "2023-06-28"
   },
   "stateProvince": {
    "prefix": "dwc",
@@ -247,11 +427,59 @@
    "examples": "`Montana`; `Minas Gerais`; `Córdoba`",
    "issued": "2023-06-28"
   },
+  "subfamily": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the subfamily in which the dwc:Taxon is classified.",
+   "examples": "`Periptyctinae`; `Orchidoideae`; `Sphindociinae`",
+   "issued": "2023-06-28"
+  },
+  "subgenus": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the subgenus in which the dwc:Taxon is classified.",
+   "examples": "`Abacetus (Parastygis)`; `Dicranum subgen. Orthodicranum`",
+   "issued": "2025-06-12"
+  },
+  "superfamily": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the superfamily in which the dwc:Taxon is classified.",
+   "examples": "`Achatinoidea`; `Cerithioidea`; `Helicoidea`; `Hypsibioidea`; `Valvatoidea`; `Zonitoidea`",
+   "issued": "2023-07-07"
+  },
+  "taxonRank": {
+   "prefix": "dwc",
+   "definition": "The taxonomic rank of the most specific name in the dwc:scientificName.",
+   "examples": "`subspecies`; `varietas`; `forma`; `species`; `genus`; `nothogenus`; `nothospecies`; `nothosubspecies`",
+   "issued": "2026-05-26"
+  },
+  "taxonomicStatus": {
+   "prefix": "dwc",
+   "definition": "The status of the use of the dwc:scientificName as a label for a taxon. Requires taxonomic opinion to define the scope of a dwc:Taxon. Rules of priority then are used to define the taxonomic status of the nomenclature contained in that scope, combined with the experts opinion. It must be linked to a specific taxonomic reference that defines the concept.",
+   "examples": "`invalid`; `misapplied`; `homotypic synonym`; `accepted`",
+   "issued": "2023-06-28"
+  },
+  "tribe": {
+   "prefix": "dwc",
+   "definition": "The full scientific name of the tribe in which the dwc:Taxon is classified.",
+   "examples": "`Ortaliini`; `Arethuseae`",
+   "issued": "2023-06-28"
+  },
   "typeStatus": {
    "prefix": "dwc",
    "definition": "A list (concatenated and separated) of nomenclatural types (type status, typified scientific name, publication) applied to the subject.",
    "examples": "`holotype of Ctenomys sociabilis. Pearson O. P., and M. I. Christie. 1985. Historia Natural, 5(37):388`; `holotype of Pinus abies | holotype of Picea abies`",
    "issued": "2023-06-28"
+  },
+  "verbatimCoordinateSystem": {
+   "prefix": "dwc",
+   "definition": "A coordinate format for dwc:verbatimLatitude and dwc:verbatimLongitude or dwc:verbatimCoordinates.",
+   "examples": "`decimal degrees`; `degrees decimal minutes`; `degrees minutes seconds`; `UTM`",
+   "issued": "2026-05-26"
+  },
+  "verbatimCoordinates": {
+   "prefix": "dwc",
+   "definition": "Verbatim original spatial coordinates of a dcterms:Location.",
+   "examples": "`41 05 54S 121 05 34W`; `17T 630000 4833400`",
+   "issued": "2026-05-26"
   },
   "verbatimElevation": {
    "prefix": "dwc",
@@ -282,6 +510,12 @@
    "definition": "An original textual description of a dcterms:Location.",
    "examples": "`25 km NNE Bariloche por R. Nac. 237`",
    "issued": "2026-05-26"
+  },
+  "year": {
+   "prefix": "dwc",
+   "definition": "The four-digit year in which the dwc:Event occurred, according to the Common Era Calendar.",
+   "examples": "`1160`; `2008`",
+   "issued": "2023-06-28"
   }
  }
 }

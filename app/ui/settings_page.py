@@ -231,8 +231,9 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         with body:
             # A confidential collector is never exported; that is no preference, so it is
             # said here but cannot be set (see AppConfig.tw_export_nonconsent).
-            hint("Specimens of a person marked “confidential” are never exported. For persons "
-                 "who have not agreed to be named:")
+            hint("For TaxonWorks and for the tables of Import / Export. Specimens of a person marked "
+                 "“confidential” are never sent to TaxonWorks, and left out of a table unless you choose "
+                 "otherwise there. For persons who have not agreed to be named:")
             config_fields["tw_export_nonconsent"] = ui.select(
                 {"name_removed": "Export the record with their name removed",
                  "consented_only": "Export only data where the collector has consented"}) \
