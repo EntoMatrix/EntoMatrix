@@ -53,7 +53,7 @@ Search taxon names, import them with synonymy status, authorship and their paren
 - Enrich collecting events with a habitat classification, by intersecting the coordinates with a habitat map. More metadata, e.g. plant lists for localities etc etc
 
 ## How to get it running
-Tested mostly on Linux. Windows and macOS is not tested as part of development, so please report if something does not work.
+Developed and tested mostly on Linux. On Windows, only the setup was tested, it was never tested on macOS.
 
 ### Windows
 Once there is a release: download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
