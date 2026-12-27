@@ -13,7 +13,8 @@ from app.models import CollectingEvent, ExternalIdentifier, FieldOccurrence, Tax
 from app.models.base import _utcnow
 from app.services.taxa import compose_full_name, format_scientific_name
 
-FIELDS = ("basis_of_record", "individual_count", "life_stage", "occurrence_remarks", "confidential")
+BASIS_OF_RECORD = "HumanObservation"        # always, so it is none of the fields that can be set
+FIELDS = ("individual_count", "life_stage", "occurrence_remarks", "confidential")
 
 
 def create_field_occurrence(
@@ -34,7 +35,8 @@ def create_field_occurrence(
     transaction."""
     from app.services.specimens import create_determination
     now = _utcnow()
-    fo = FieldOccurrence(collecting_event_id=collecting_event_id, created_at=now, updated_at=now)
+    fo = FieldOccurrence(collecting_event_id=collecting_event_id, basis_of_record=BASIS_OF_RECORD,
+                         created_at=now, updated_at=now)
     _set_fields(fo, fields)
     session.add(fo)
     session.flush()

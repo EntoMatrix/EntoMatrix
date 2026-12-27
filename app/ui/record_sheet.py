@@ -638,7 +638,7 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
         media += _media_items(s, "collecting_event", fo.collecting_event_id, "Collecting event")
         links = _links(s, *targets)
         facts = {"Individuals": fo.individual_count, "Life stage": fo.life_stage,
-                 "Basis of record": fo.basis_of_record, "Remarks": fo.occurrence_remarks}
+                 "Basis of record": fo.basis_of_record, "Occurrence remarks": fo.occurrence_remarks}
         place, ev = format_place(fo.collecting_event), _event_data(fo.collecting_event)
 
     with ui.card().classes("w-full shadow-sm"):

@@ -42,6 +42,8 @@ def test_observation_with_its_identification(session, world):
     assert (det.sex, det.verbatim_identification) == ("male", "Otiorhynchus iratus")
     with pytest.raises(ValueError, match="catalog_number"):
         fo_svc.update_field_occurrence(session, fo.id, catalog_number="A9")
+    with pytest.raises(ValueError, match="basis_of_record"):
+        fo_svc.update_field_occurrence(session, fo.id, basis_of_record="MachineObservation")
 
 
 def test_identifications_of_an_observation_like_a_specimens(session, world):

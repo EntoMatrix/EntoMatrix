@@ -15,7 +15,8 @@ PAGE = """
 def observation(dark: bool = False):
     ui.dark_mode(dark)
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
-    for css in (form_section.CSS, ready_button.CSS, dialog_keys.HEAD_HTML):
+    from app.ui import dwc_help
+    for css in (form_section.CSS, ready_button.CSS, dialog_keys.HEAD_HTML, dwc_help.HEAD_HTML):
         ui.add_head_html(css)
     ui.query('body').classes('dark' if dark else '')
     from app.ui.field_occurrence_editor import open_field_occurrence_editor
@@ -82,3 +83,17 @@ def test_an_emptied_field_is_said_and_not_guessed(window):
     expect(page.locator(".q-dialog")).to_have_count(1)
     with Session(engine) as s:
         assert s.get(FieldOccurrence, 1).individual_count == 1
+
+
+def test_basis_of_record_is_fixed_and_explained(window):
+    page, _ = window
+    basis = page.get_by_label("basisOfRecord")
+    expect(basis).to_have_value("HumanObservation")
+    expect(basis).not_to_be_editable()
+    page.keyboard.press("Alt+Shift+Slash")
+    for term in ("individualCount", "lifeStage", "occurrenceRemarks", "Occurrence"):
+        expect(page.locator(f".dwc-bubble[data-dwc={term}]").first).to_be_visible()
+    expect(page.locator(".dwc-bubble[data-dwc=basisOfRecord]")).to_have_count(0)     # one, not two
+    page.locator(".dwc-bubble[data-dwc='help:']").hover()
+    for text in ("dwc:basisOfRecord", "The specific nature of the data record.", "Always HumanObservation"):
+        expect(page.locator("#dwc-pop")).to_contain_text(text)

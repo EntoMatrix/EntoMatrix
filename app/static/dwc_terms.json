@@ -25,6 +25,12 @@
    "examples": "`the entire contents of a trawl`; `a subset of the contents of a trawl`; `the body of a fish`; `the stomach contents of a fish`; `a rock containing fossils`; `a fossil within a rock`; `an herbarium sheet with its attached plant specimen`; `a flower on a plant specimen`; `a pollen grain`; `a specific water sample`; `an isolated molecule of DNA`",
    "issued": "2026-05-26"
   },
+  "Occurrence": {
+   "prefix": "dwc",
+   "definition": "A dwc:Event that establishes the state of a dwc:Organism at a particular place and time.",
+   "examples": "`a wolf pack on the shore of Kluane Lake in 1988`; `a virus in a plant leaf in the New York Botanical Garden at 15:29 on 2014-10-23`; `a fungus in Central Park in the summer of 1929`; `a male lance-tailed manakin in a courtship display on Isla Boca Brava`",
+   "issued": "2026-05-26"
+  },
   "ResourceRelationship": {
    "prefix": "dwc",
    "definition": "A relationship of one rdfs:Resource (http://www.w3.org/2000/01/rdf-schema#Resource) to another.",
@@ -185,6 +191,12 @@
    "prefix": "dwc",
    "definition": "The full, unabbreviated name of the next smaller administrative region than county (city, municipality, etc.) in which the dcterms:Location occurs. Do not use this term for a nearby named place that does not contain the actual dcterms:Location.",
    "examples": "`Holzminden`; `Araçatuba`; `Ga-Segonyana`",
+   "issued": "2023-06-28"
+  },
+  "occurrenceRemarks": {
+   "prefix": "dwc",
+   "definition": "Comments or notes about the dwc:Occurrence.",
+   "examples": "`found dead on road`",
    "issued": "2023-06-28"
   },
   "otherCatalogNumbers": {

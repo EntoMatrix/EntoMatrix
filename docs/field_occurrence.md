@@ -50,7 +50,7 @@ Parallel to `collection_object`, stripped of the "physically held" columns.
 | `id` | PK |
 | `occurrence_id` (TEXT, UNIQUE, NOT NULL) | **The stable identity** — a generated UUID, DwC `occurrenceID`. This is the key resolution to the catalog-number problem: observations are keyed by `occurrenceID`, held specimens by `catalogNumber`; the specimen invariant is untouched. Used for export and diffing. |
 | `collecting_event_id` FK → `collecting_event` (NOT NULL, ON DELETE RESTRICT) | An observation shares the where/when model with specimens; `recordedBy` lives on the event, exactly as for specimens. |
-| `dwc:basisOfRecord` (TEXT, NOT NULL, CHECK ∈ {HumanObservation, MachineObservation}, default HumanObservation) | Observation basis. Deliberately **not** the specimen CHECK set. |
+| `dwc:basisOfRecord` (TEXT, NOT NULL, CHECK ∈ {HumanObservation, MachineObservation}, default HumanObservation) | **Always `HumanObservation`** (decided 2026-12-27): the app writes it (`field_occurrence.BASIS_OF_RECORD`), the form only shows it. The CHECK still allows `MachineObservation`. |
 | `dwc:individualCount` (INTEGER, NOT NULL, default 1, CHECK ≥ 0) | mirrors `collection_object` |
 | `dwc:lifeStage` (TEXT, nullable) | |
 | `dwc:occurrenceRemarks` (TEXT, nullable) | |

@@ -13,16 +13,14 @@ import app.services.field_occurrence as fo_svc
 from app.models import FieldOccurrence
 from app.ui import ready_button
 from app.ui.card_heading import card_heading
+from app.ui.dwc_help import TERMS, explain
 from app.ui.external_id_panel import build_external_id_button
 from app.ui.form_section import field_grid, form_section, text_field
 from app.ui.identification_list import build_identification_list
 from app.ui.media_panel import build_media_button
 from app.vocab import LIFE_STAGE_OPTIONS
 
-# The field_occurrence CHECK (migration 0059); what the app fills in comes first.
-BASIS_OPTIONS = ["HumanObservation", "MachineObservation"]
-_NEW = {"individual_count": 1, "life_stage": "", "basis_of_record": BASIS_OPTIONS[0],
-        "occurrence_remarks": "", "confidential": 0}
+_NEW = {"individual_count": 1, "life_stage": "", "occurrence_remarks": "", "confidential": 0}
 
 
 def build_observation_form(*, initial: dict | None = None, heading: str = "Field observation",
@@ -54,8 +52,11 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
                 stage_in = ui.input("lifeStage", value=start["life_stage"],
                                     autocomplete=[x for x in LIFE_STAGE_OPTIONS if x]) \
                     .props("outlined dense")
-                basis_sel = ui.select(BASIS_OPTIONS, value=start["basis_of_record"],
-                                      label="basisOfRecord").props("outlined dense")
+                explain(ui.input("basisOfRecord", value=start.get("basis_of_record") or fo_svc.BASIS_OF_RECORD)
+                        .props("outlined dense readonly tabindex=-1"),
+                        "dwc:basisOfRecord", TERMS["basisOfRecord"]["definition"],
+                        "Always HumanObservation for a field observation: somebody saw it, and nothing was "
+                        "collected. The app fills it in. What was collected is entered as a specimen.")
             remarks_in = text_field("occurrenceRemarks", value=start["occurrence_remarks"])
         with ui.row().classes("w-full items-center justify-between"):
             conf_chk = ui.checkbox("Confidential", value=bool(start["confidential"])).props("dense") \
@@ -67,7 +68,6 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
     def values() -> dict:
         return {"individual_count": count_in.value,
                 "life_stage": (stage_in.value or "").strip(),
-                "basis_of_record": basis_sel.value,
                 "occurrence_remarks": (remarks_in.value or "").strip(),
                 "confidential": int(conf_chk.value)}
 
@@ -83,7 +83,7 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
 
     def reset() -> None:
         count_in.value, stage_in.value = _NEW["individual_count"], _NEW["life_stage"]
-        basis_sel.value, remarks_in.value = _NEW["basis_of_record"], ""
+        remarks_in.value = ""
         conf_chk.value = False
 
     return {"card": card, "count_in": count_in, "get_fields": get_fields, "values": values,
@@ -101,7 +101,7 @@ def build_observation_editor(session_factory, fo_id: int, *, framed: bool = True
         fo = s.get(FieldOccurrence, fo_id)
         if fo is None:
             return None
-        initial = {k: getattr(fo, k) for k in fo_svc.FIELDS}
+        initial = {k: getattr(fo, k) for k in (*fo_svc.FIELDS, "basis_of_record")}
     staged: list[dict] = []
 
     def footer() -> None:

@@ -36,7 +36,7 @@ _LABELS = {
 _TERMS = """
 basisOfRecord catalogNumber collectionCode country county dateIdentified disposition
 eventDate fieldNumber habitat identifiedBy individualCount institutionCode island lifeStage
-locality materialEntityRemarks municipality otherCatalogNumbers preparations recordedBy
+locality materialEntityRemarks municipality occurrenceRemarks otherCatalogNumbers preparations recordedBy
 samplingProtocol sex stateProvince typeStatus verbatimEventDate verbatimIdentification
 verbatimLabel verbatimLocality
 """.split()
@@ -51,6 +51,8 @@ SHEET_LABELS = {
     "Basis of record": "basisOfRecord",
     "Other catalog #s": "otherCatalogNumbers",
     "Remarks": "materialEntityRemarks",
+    "Individuals": "individualCount",
+    "Occurrence remarks": "occurrenceRemarks",
     "Country": "country",
     "State / province": "stateProvince",
     "County": "county",
@@ -77,6 +79,8 @@ CLASSES = {
     "specimens": "MaterialEntity",
     "specimens to be labeled": "MaterialEntity",
     "in the collection": "MaterialEntity",
+    "observation": "Occurrence",
+    "field observations": "Occurrence",
     "identifications": "Identification",
     "set identification": "Identification",
     "name": "Taxon",
@@ -97,6 +101,9 @@ TABS = {
         "Everything is added to the print queue.",
     "Digitize other Collection": "For specimens without a digital record and either no identifier "
         "or a numbering system distinct from yours. Use for material in other collections.",
+    "Field observation": "For what you saw but did not collect. It gets an identification and a "
+        "collecting event like a specimen, but no catalog number and no labels. The host of a "
+        "specimen is entered with the specimen, under Biological Associations.",
     "Records": "Look up, correct or reprint one specimen or collecting event that is already "
         "saved.",
     "Explore": "Search and filter the whole database: as a checklist, as events, on a map or "
@@ -184,7 +191,8 @@ window.dwcHelp = (function(){
       const t = Object.keys(DATA.tabs).find(k => e.textContent.trim().endsWith(k));
       if (t) found.set(e, 'tab:' + t); });
     document.querySelectorAll('[data-dwc-term]').forEach(e => found.set(e, e.dataset.dwcTerm));
-    document.querySelectorAll('[data-help]').forEach(e => found.set(e, 'help:'));
+    document.querySelectorAll('[data-help]').forEach(e =>     // Quasar gives it to the input
+      found.set(e.matches('input, textarea') && e.closest('.q-field') || e, 'help:'));
     document.querySelectorAll(PLACEHOLDERS).forEach(i => put(i, 'scientificName'));
     found.delete(null);
     return found;
@@ -269,7 +277,8 @@ window.dwcHelp = (function(){
   function leave(){ clearTimeout(hideTimer); hideTimer = setTimeout(hide, 250); }
   function show(f){
     const b = bubbles.get(f), term = b.dataset.dwc, d = DATA.terms[term],
-          own = term === 'help:', tab = own ? f.dataset.help : term.startsWith('tab:') && term.slice(4);
+          own = term === 'help:' && (f.dataset.help ? f : f.querySelector('[data-help]')).dataset,
+          tab = own ? own.help : term.startsWith('tab:') && term.slice(4);
     hide();
     if (!pop) {
       pop = document.createElement('div'); pop.id = 'dwc-pop'; document.body.append(pop);
@@ -280,7 +289,7 @@ window.dwcHelp = (function(){
       e.textContent = text; if (cls) e.className = cls; pop.append(e); return e; };
     pop.replaceChildren();
     line('b', tab || d.prefix + ':' + term + (/^[A-Z]/.test(term) ? ' (class)' : ''));
-    if (own) f.dataset.helpText.split('\\n').forEach(t => line('p', t));
+    if (own) own.helpText.split('\\n').forEach(t => line('p', t));
     else line('p', tab ? DATA.tabs[tab] : d.definition);
     pop.style.width = own ? '460px' : '';
     if (!tab && d.examples) {

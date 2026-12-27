@@ -1633,7 +1633,7 @@ visible labels, so **a new or renamed one needs a line in the matching dict**:
 | Explained | Dict | Text |
 |---|---|---|
 | Darwin Core field of a form | `LABELS` | official definition, up to four examples, link to `dwc.tdwg.org/list/` |
-| panel standing for a class (Specimen → `MaterialEntity`, Identifications → `Identification`, Collecting Event → `Event`, Place → `dcterms:Location`, Biological Associations → `ResourceRelationship`, Name → `Taxon`) | `CLASSES` | the same, for the class |
+| panel standing for a class (Specimen → `MaterialEntity`, Identifications → `Identification`, Observation → `Occurrence`, Collecting Event → `Event`, Place → `dcterms:Location`, Biological Associations → `ResourceRelationship`, Name → `Taxon`) | `CLASSES` | the same, for the class |
 | row of the read-only Records pages | `SHEET_LABELS` | the same |
 | value shown without a label (name, date, collector …) | wrap it in `mark(term, html)` | the same |
 | tab, sub-tab, Digitize mode | `TABS` | our own: what it is for |
