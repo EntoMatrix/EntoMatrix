@@ -1,9 +1,10 @@
 """Condensed, read-only record "sheet" for the Records tab (#137).
 
-A specimen (or event) shown as a museum-style sheet: identity + media + map +
-grouped details on one wide page, composed only from what is present — empty
-groups don't render, so a rich record looks rich and a bare one looks clean. An
-**Edit** button hands off to the existing editable form (`on_edit`), unchanged.
+A specimen (or event) shown as a museum-style sheet: three columns of panels over the full
+width, composed only from what is present — empty groups don't render, so a rich record looks
+rich and a bare one looks clean. Every stored field has its place here
+(tests/test_record_sheet.py), and what can belong to the specimen, its event or a host stands
+with its owner. An **Edit** button hands off to the existing editable form (`on_edit`).
 
 Everything is snapshotted inside one session and rendered from plain values, so no
 lazy-load touches a detached instance after the session closes.
@@ -17,12 +18,11 @@ from nicegui import ui
 
 import app.ui.record_summary as rs
 from app.ui.dwc_help import mark
-from app.ui.map_picker import build_map_picker, add_map_assets
+from app.ui.map_picker import add_map_assets
 from app.ui.permit_field import KINDS
 from app.ui.specimen_map import build_specimen_map
-from app.config import get_config
 
-from app.models import CollectionObject, CollectingEvent
+from app.models import BiologicalAssociation, CollectionObject, CollectingEvent
 import app.services.loans as loans_svc
 import app.services.permits as permits_svc
 import app.services.identifiers as id_svc
@@ -33,9 +33,13 @@ import app.services.external_ids as extid_svc
 import app.services.life_stage as ls_svc
 import app.services.annotations as ann_svc
 from app.ui.annotation_chips import add_chip_css, annotations_html
+from app.ui.annotation_panel import build_annotation_button
+from app.ui.external_id_panel import build_external_id_button
+from app.ui.media_panel import build_media_button
 import app.services.print_queue as pq_svc
 from app.services import dwc_export
-from app.services.taxa import format_scientific_name
+import app.services.field_occurrence as fo_svc
+import app.services.taxa as taxa_svc
 from app.services.type_status import type_status_text
 from app.services.label_text import format_place, people_text
 from app.services.labels import format_elevation
@@ -51,28 +55,34 @@ CSS = """<style>
                 font-size: .86rem; }
 .rsheet-grid dt { color: var(--tp-base-soft, #9ca3af); }
 .rsheet-grid dd { margin: 0; }
-.rsheet-src-hd { font-size: .74rem; font-weight: 700; color: var(--tp-secondary, #0369a1);
-                 margin: 10px 0 4px; }
-.rsheet-src-hd:first-child { margin-top: 0; }
-.rsheet-mcard  { width: 200px; }
-.rsheet-thumb  { width: 200px; max-height: 200px; object-fit: cover; border-radius: 8px;
-                 border: 1px solid var(--tp-base-border, #e2e8f0); cursor: zoom-in; background:#f1f5f9; }
-.rsheet-mcap   { font-size: .78rem; margin-top: 3px; }
-.rsheet-mmeta  { font-size: .7rem; color: var(--tp-base-soft, #9ca3af); line-height: 1.4; }
+.rsheet-cols  { display: grid; gap: 16px; width: 100%; align-items: start;
+                grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr); }
+.rsheet-cols--event { grid-template-columns: minmax(0,1fr) minmax(0,1.25fr) minmax(0,.85fr); }
+.rsheet-col   { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 1350px) { .rsheet-cols { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 860px)  { .rsheet-cols { grid-template-columns: minmax(0,1fr); } }
+.rsheet-place { font-size: 1rem; font-weight: 500; line-height: 1.35; }
+.rsheet-pic   { width: 100%; max-height: 420px; object-fit: contain; display: block; border-radius: 6px;
+                background: var(--tp-base-background); cursor: zoom-in; }
+.rsheet-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.rsheet-thumb { width: 84px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
+                font: inherit; font-size: .7rem; color: var(--tp-base-soft); }
+.rsheet-thumb img { width: 84px; height: 62px; object-fit: cover; border-radius: 5px; opacity: .75;
+                border: 2px solid transparent; }
+.rsheet-thumb--on img { opacity: 1; border-color: var(--tp-secondary); }
+.rsheet-thumb span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsheet-mcap  { font-size: .85rem; font-weight: 500; }
+.rsheet-owner { font-size: .9rem; }
+.rsheet-of    { margin: 4px 0 10px; padding-left: 12px; border-left: 1px solid var(--tp-base-border); }
 .rsheet-file   { display: inline-flex; align-items: center; gap: 6px; font-size: .82rem;
                  padding: 5px 10px; border-radius: 8px; border: 1px solid var(--tp-base-border,#e2e8f0);
                  text-decoration: none; color: inherit; }
 .rsheet-file:hover { background: rgba(3,105,161,.07); }
-.rsheet-src    { font-size: .62rem; text-transform: uppercase; letter-spacing: .04em;
-                 color: var(--tp-secondary, #0369a1); background: rgba(3,105,161,.10);
-                 border-radius: 4px; padding: 0 5px; }
 .rsheet-type   { font-size: .68rem; font-weight: 800; letter-spacing: .05em; color: #fff;
                  background: #b91c1c; border-radius: 4px; padding: 1px 7px; text-transform: uppercase; }
 .rsheet-det    { border-bottom: 1px solid var(--tp-base-border,#eef2f6); padding: 5px 0; font-size: .88rem; }
 .rsheet-det:last-child { border-bottom: none; }
-.rsheet-det .cur { font-weight: 600; }
 .rsheet-muted  { color: var(--tp-base-soft, #9ca3af); font-size: .8rem; }
-.rsheet-sublink { font-size: .8rem; margin: 2px 0 0 14px; }
 </style>"""
 
 
@@ -89,18 +99,59 @@ def _media_items(session, kind: str, target_id: int, source: str) -> list[dict]:
             "name": m.original_filename or m.relative_path.rsplit("/", 1)[-1],
             "caption": a.caption or "",
             "is_primary": bool(a.is_primary),
-            "source": source,          # what it depicts: Specimen / Event / Biological association
+            "source": source,          # what it shows: Specimen / Collecting event / the host's name
             "license": m.license,
             "rights_holder": rh.full_name if rh else None,
             "capture_date": m.capture_date,
             "title": m.title,
+            "creator": m.creator,
+            "origin": m.source,
+            "remarks": m.remarks,
             "dims": dims,
         })
     return out
 
 
-def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=None) -> None:
-    """Render the read-only specimen sheet into the current container."""
+def _links(session, *targets: tuple[str, int]) -> list[dict]:
+    return [{"value": e.value, "label": e.label, "source": e.source, "remarks": e.remarks}
+            for kind, i in targets
+            for e in extid_svc.list_identifiers(session, target_kind=kind, target_id=i)]
+
+
+def _association(session, row) -> tuple[dict, list[dict]]:
+    """One biological association with everything that hangs off it or off the observation it
+    points at, and the media of both, named after the host."""
+    a = session.get(BiologicalAssociation, row.id)
+    taxon, qualifier = bio_svc.host_taxon(session, a)
+    name = taxa_svc.render_full_name_of(taxon, qualifier=qualifier) if taxon \
+        else _html.escape(row.object_label)
+    short = (taxon.scientific_name if taxon else row.object_label) or "Host"
+    targets = [("biological_association", a.id)]
+    fo, observed = a.object_field_occurrence, {}
+    if fo is not None:
+        targets.append(("field_occurrence", fo.id))
+        det = fo_svc.current_determination(session, fo)
+        by = det.identified_by_person.full_name if det and det.identified_by_person else None
+        now = taxa_svc.compose_full_name(session, det.taxon) if det else ""
+        observed = {
+            "Identified by": " · ".join(filter(None, (by, det.date_identified))) if det else None,
+            "Identified as": det.verbatim_identification
+                             if det and det.verbatim_identification != now else None,
+            "Identification remarks": det.identification_remarks if det else None,
+            "Observed": " · ".join(filter(None, (
+                f"{fo.individual_count}×" if fo.individual_count > 1 else "", fo.sex, fo.life_stage))),
+            "Observation remarks": fo.occurrence_remarks,
+        }
+    media = [m for kind, i in targets for m in _media_items(session, kind, i, short)]
+    return {"id": a.id, "fo_id": fo.id if fo else None, "short": short,
+            "rel": row.rel_name, "name": name, "fields": observed | {"Notes": a.notes},
+            "links": _links(session, *targets),
+            "annotations": annotations_html(ann_svc.views_for(session, "association", a.id))}, media
+
+
+def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on_open_event=None) -> None:
+    """Render the specimen sheet into the current container. ``on_changed``: something was
+    added with one of its buttons, which save at once; build the sheet anew."""
     ui.add_head_html(rs.CSS)
     ui.add_head_html(CSS)
     add_chip_css()
@@ -153,6 +204,11 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
         }
         det_hist = [{
             "name": (d.taxon.scientific_name or "") if d.taxon else (d.verbatim_identification or ""),
+            # The name used back then, only where the taxon is called something else today.
+            "used": d.verbatim_identification if d.taxon and d.verbatim_identification
+                    != taxa_svc.compose_full_name(s, d.taxon) else None,
+            "sex": d.sex,
+            "remarks": d.identification_remarks,
             "rank": d.taxon.taxon_rank if d.taxon else None,
             "authorship": d.taxon.scientific_name_authorship if d.taxon else None,
             "by": d.identified_by_person.full_name if d.identified_by_person else None,
@@ -160,37 +216,24 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
             "qualifier": d.identification_qualifier,
             "type_status": d.type_status,
             "current": bool(d.is_current),
-        } for d in dets]
-        # Everything hangs off the specimen (#137): media + external ids attach to the
-        # specimen, its event, AND each biological association — so gather all three arcs,
-        # labelling media by WHAT IT DEPICTS.
+        } for d in sorted(dets, key=lambda d: not d.is_current)]
+        # Media, links and annotations hang off the specimen, its event or a host (#137):
+        # each is gathered with its owner's name.
         media = _media_items(s, "collection_object", co_id, "Specimen")
         if ev:
-            media += _media_items(s, "collecting_event", ev.id, "Event")
+            media += _media_items(s, "collecting_event", ev.id, "Collecting event")
         assocs = []
-        for a in bio_svc.get_associations_for_specimen(s, co_id):
-            # External identifiers can hang off the association itself OR off its field
-            # occurrence (the host observation — where an iNaturalist URL naturally lives,
-            # since the iNat observation *is* the host observation). Gather both arcs.
-            ext_rows = extid_svc.list_identifiers(
-                s, target_kind="biological_association", target_id=a.id)
-            if a.object_field_occurrence_id:
-                ext_rows += extid_svc.list_identifiers(
-                    s, target_kind="field_occurrence", target_id=a.object_field_occurrence_id)
-            a_ext = [{"value": e.value, "label": e.label} for e in ext_rows]
-            assocs.append({"rel": a.rel_name, "label": a.object_label,
-                           "qualifier": a.identification_qualifier, "ext_ids": a_ext,
-                           "annotations": annotations_html(
-                               ann_svc.views_for(s, "association", a.id))})
-            media += _media_items(s, "biological_association", a.id, "Biological association")
-        life_stages = [{"stage": r.life_stage, "basis": r.basis_of_record, "date": r.event_date}
-                       for r in ls_svc.list_life_stages(s, co_id)]
-        ext_ids = [{"value": e.value, "label": e.label} for e in
-                   extid_svc.list_identifiers(s, target_kind="collection_object", target_id=co_id)]
+        for row in bio_svc.get_associations_for_specimen(s, co_id):
+            assoc, its_media = _association(s, row)
+            assocs.append(assoc)
+            media += its_media
+        life_stages = [{"stage": r.life_stage, "basis": r.basis_of_record, "date": r.event_date,
+                        "remarks": r.remarks} for r in ls_svc.list_life_stages(s, co_id)]
+        links = _links(s, ("collection_object", co_id))
 
         annotations = {
             "Specimen": annotations_html(ann_svc.views_for(s, "specimen", co_id)),
-            "Event": annotations_html(ann_svc.views_for(s, "event", ev.id)) if ev else "",
+            "Collecting event": annotations_html(ann_svc.views_for(s, "event", ev.id)) if ev else "",
         }
 
         place = format_place(ev) if ev else ""
@@ -232,10 +275,34 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_open_event=
             type="positive")
         return True
 
-    _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, media,
+    def _add_buttons(kind: str, target_id: int, of: str, *, link=None, tags=False, named=True) -> None:
+        _adders(session_factory, kind, target_id, of, link=link, tags=tags, named=named,
+                on_close=on_changed)
+
+    _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, media,
                      place, ev_data, on_edit=on_edit, on_open_event=on_open_event,
                      on_reprint=_reprint, already_queued=already_queued,
-                     annotations=annotations, permits=permits, loans=loans)
+                     annotations=annotations, permits=permits, loans=loans,
+                     add_buttons=_add_buttons, co_id=co_id)
+
+
+def _adders(session_factory, kind: str, target_id: int, of: str, *, on_close, link=None,
+            tags: bool = False, named: bool = True) -> None:
+    """The buttons that add something to one record of the sheet: media, a link (``link``: the
+    record it belongs to) and tags. ``of`` names the record in the windows and tooltips."""
+    build_media_button(session_factory, target_kind=kind, target_id_getter=lambda: target_id,
+                       icon="add_photo_alternate", label="Add media" if named else "",
+                       tooltip=f"Media of {of}", on_close=on_close)
+    if link:
+        build_external_id_button(session_factory, target_kind=link[0],
+                                 target_id_getter=lambda: link[1], label="Add link" if named else "",
+                                 tooltip=f"Links of {of}, e.g. an iNaturalist observation",
+                                 on_close=on_close)
+    if tags:
+        build_annotation_button(
+            session_factory, target={"collection_object": "specimen", "collecting_event": "event"}[kind],
+            target_id_getter=lambda: target_id, label="Tags" if named else "",
+            tooltip=f"Tags & attributes of {of}", on_close=on_close)
 
 
 def sp_svc_count(session, ev_id: int) -> int:
@@ -273,7 +340,7 @@ def _co_summary(session, co) -> dict:
     }
 
 
-def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_open_specimen=None,
+def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_open_specimen=None,
                       on_open_event=None) -> None:
     """Read-only collecting-event sheet: the place (map + habitat media) and the specimens
     collected there, each linking to its own record."""
@@ -300,6 +367,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_open_specimen=
             "verbatim_locality": ev.verbatim_locality,
         }
         detail = {
+            "Continent": ev.continent,
             "Country": ev.country_obj.name if ev.country_obj else None,
             "State / province": ev.state_province_obj.name if ev.state_province_obj else None,
             "Region": ev.administrative_region_obj.name if ev.administrative_region_obj else None,
@@ -308,25 +376,44 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_open_specimen=
             "Island": ev.island_obj.name if ev.island_obj else None,
             "Elevation": format_elevation(ev.minimum_elevation_in_meters,
                                           ev.maximum_elevation_in_meters) or None,
-            "Verbatim elevation": ev.verbatim_elevation,
+            "Field number": ev.field_number,
+            "Location remarks": ev.location_remarks,
+            "Event remarks": ev.event_remarks,
+        }
+        original = {
+            "Original label": ev.verbatim_label,
             "Verbatim locality": ev.verbatim_locality,
             "Verbatim date": ev.verbatim_event_date,
+            "Verbatim elevation": ev.verbatim_elevation,
+            "Verbatim coordinates": ev.verbatim_coordinates,
+            "Coordinate system": ev.verbatim_coordinate_system,
+            # The datum of every coordinate entered here; only another one says something.
+            "Datum": ev.geodetic_datum if ev.geodetic_datum != "WGS84" else None,
+            "Coordinate precision": ev.coordinate_precision,
+            "Georeferenced by": ev.georeferenced_by,
+            "Georeferenced on": ev.georeferenced_date,
+            "Protocol": ev.georeference_protocol,
+            "Sources": ev.georeference_sources,
+            "Verification": ev.georeference_verification_status,
+            "Georeference remarks": ev.georeference_remarks,
         }
-        media = _media_items(s, "collecting_event", ev_id, "Event")
+        media = _media_items(s, "collecting_event", ev_id, "Collecting event")
         specimens = [_co_summary(s, co) for co in ev.collection_objects]
         nearby = ev_svc.nearest_events(s, ev_id, n=5)
         ann_html = annotations_html(ann_svc.views_for(s, "event", ev_id))
 
     from app.ui.event_locality_labels import open_event_locality_dialog
-    _render_event(place, ev_data, detail, media, specimens, nearby,
+    _render_event(place, ev_data, detail, original, media, specimens, nearby,
                   on_edit=on_edit, on_open_specimen=on_open_specimen, on_open_event=on_open_event,
                   on_print_labels=lambda: open_event_locality_dialog(session_factory, ev_id),
-                  annotations=ann_html)
+                  annotations=ann_html,
+                  add_buttons=lambda: _adders(session_factory, "collecting_event", ev_id,
+                                              "this collecting event", tags=True, on_close=on_changed))
 
 
-def _render_event(place, ev, detail, media, specimens, nearby, *,
+def _render_event(place, ev, detail, original, media, specimens, nearby, *,
                   on_edit, on_open_specimen, on_open_event, on_print_labels=None,
-                  annotations: str = "") -> None:
+                  annotations: str = "", add_buttons) -> None:
     # ── locality banner ──
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-start gap-3 w-full no-wrap"):
@@ -337,8 +424,9 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
                 meta = _event_meta_html(ev)
                 if meta:
                     ui.html(f'<div class="rsheet-muted">{meta}</div>')
-            # Same order as the specimen sheet: Edit, then its print action.
+            # Same order as the specimen sheet: what can be added, Edit, then its print action.
             with ui.row().classes("items-center gap-2 shrink-0"):
+                add_buttons()
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
                 if on_print_labels:
                     # Locality labels for this event without a specimen (nothing recorded).
@@ -346,55 +434,51 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
                         .props("no-caps outline") \
                         .tooltip("Add locality labels for this event to the print queue")
 
-    with ui.row().classes("w-full gap-4 items-start"):
-        with ui.column().classes("flex-1 min-w-0 gap-4"):
-            by_id = {sp["co_id"]: sp for sp in specimens}
-            _sheet_map(ev, list(by_id) or [0],
-                       lambda i: (_specimen_popup(by_id[i], place, ev) if i in by_id
-                                  else rs.event_html(summary=place, n_specimens=0,
-                                                     confidential=ev["confidential"])),
-                       on_open=on_open_specimen if by_id else None)
-            with ui.card().classes("w-full shadow-sm"):
-                ui.html(f'<div class="rsheet-hd">Specimens ({len(specimens)})</div>')
-                if specimens:
-                    for sp in specimens:
-                        row = ui.html(rs.specimen_html(
-                            catalog=sp["catalog"], name=sp["name"], rank=sp["rank"],
-                            authorship=sp["authorship"], qualifier=sp["qualifier"],
-                            hosts=sp["hosts"], sex=sp["sex"],
-                            count=sp["count"], locality="", identified_by=sp["identified_by"],
-                            date_identified=sp["date_identified"],
-                            confidential=sp["confidential"],
-                            event_confidential=sp["event_confidential"],
-                confidential_taxon=sp["confidential_taxon"],
-                            recorded_by_state=sp["recorded_by_state"],
-                            determination_reasons=sp["determination_reasons"],
-                        )).classes("ex-spec-row w-full")
-                        if on_open_specimen:
-                            row.on("click", lambda _, c=sp["co_id"]: on_open_specimen(c))
-                else:
-                    ui.html('<div class="rsheet-muted">No specimens.</div>')
-            if media:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Habitat media</div>')
-                    _media_block(media)
-
-        with ui.column().classes("w-full lg:w-96 shrink-0 gap-4"):
-            if ev["lat"] is not None and ev["lon"] is not None:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Location</div>')
-                    _coord_map(ev["lat"], ev["lon"], ev["unc"])
-            if annotations:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Annotations</div>')
-                    ui.html(annotations)
-            if any(detail.values()):
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Details</div>')
+    by_id = {sp["co_id"]: sp for sp in specimens}
+    with ui.element("div").classes("rsheet-cols rsheet-cols--event"):
+        with ui.element("div").classes("rsheet-col"):
+            has_point = ev["lat"] is not None and ev["lon"] is not None
+            if has_point or any(detail.values()):
+                head, body = _panel("Place")
+                with body:
+                    _sheet_map(ev, list(by_id) or [0],
+                               lambda i: (_specimen_popup(by_id[i], place, ev) if i in by_id
+                                          else rs.event_html(summary=place, n_specimens=0,
+                                                             confidential=ev["confidential"])),
+                               head, on_open=on_open_specimen if by_id else None)
+                    _coordinates(ev)
                     _grid(detail)
+            if any(original.values()):
+                with _panel("Original label & georeference")[1]:
+                    _grid(original)
+        with ui.element("div").classes("rsheet-col"):
+            with _panel(f"Specimens ({len(specimens)})")[1].classes(remove="gap-2", add="gap-0"):
+                for sp in specimens:
+                    row = ui.html(rs.specimen_html(
+                        catalog=sp["catalog"], name=sp["name"], rank=sp["rank"],
+                        authorship=sp["authorship"], qualifier=sp["qualifier"],
+                        hosts=sp["hosts"], sex=sp["sex"],
+                        count=sp["count"], locality="", identified_by=sp["identified_by"],
+                        date_identified=sp["date_identified"],
+                        confidential=sp["confidential"],
+                        event_confidential=sp["event_confidential"],
+                        confidential_taxon=sp["confidential_taxon"],
+                        recorded_by_state=sp["recorded_by_state"],
+                        determination_reasons=sp["determination_reasons"],
+                    )).classes("ex-spec-row w-full")
+                    if on_open_specimen:
+                        row.on("click", lambda _, c=sp["co_id"]: on_open_specimen(c))
+                if not specimens:
+                    ui.html('<div class="rsheet-muted">No specimens.</div>')
+        with ui.element("div").classes("rsheet-col"):
+            if media:
+                with _panel("Media")[1]:
+                    _media_block(media)
+            if annotations:
+                with _panel("Tags & attributes")[1]:
+                    ui.html(annotations)
             if nearby:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Nearby events</div>')
+                with _panel("Nearby events")[1].classes(remove="gap-2", add="gap-0"):
                     for e in nearby:
                         km = e["distance_m"] / 1000
                         dist = f"{e['distance_m']:.0f} m" if km < 1 else f"{km:.1f} km"
@@ -407,10 +491,10 @@ def _render_event(place, ev, detail, media, specimens, nearby, *,
                             row.on("click", lambda _, i=e["id"]: on_open_event(i))
 
 
-def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, media,
+def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, media,
                      place, ev, *, on_edit, on_open_event, on_reprint=None,
                      already_queued=False, annotations: dict | None = None,
-                     permits=(), loans=()) -> None:
+                     permits=(), loans=(), add_buttons, co_id: int) -> None:
     # ── identity banner ──
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-start gap-3 w-full no-wrap"):
@@ -436,6 +520,8 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                         f'  ·  <span class="rsheet-muted">{_html.escape(ident["collection"] or "")}</span>'
                         f'  {det}  {lock}{consent}{doubt}')
             with ui.row().classes("items-center gap-2 shrink-0"):
+                add_buttons("collection_object", co_id, "this specimen",
+                            link=("collection_object", co_id), tags=True)
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
                 if on_reprint:
                     # The tooltip lives on a wrapper, not the button: a disabled Quasar
@@ -459,58 +545,68 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, ext_ids, 
                     reprint_btn.on("click", _do_reprint)
                     _set_reprint_disabled(already_queued)
 
-    # ── two zones: left (media / determinations / ecology) · right (where·when / curatorial) ──
-    with ui.row().classes("w-full gap-4 items-start"):
-        with ui.column().classes("flex-1 min-w-0 gap-4"):
+    def collection() -> None:
+        if any(curatorial.values()):
+            with _panel("In the collection")[1]:
+                _grid(curatorial)
+
+    with ui.element("div").classes("rsheet-cols"):
+        with ui.element("div").classes("rsheet-col"):
             if media:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Media</div>')
+                with _panel("Media")[1]:
                     _media_block(media)
             if det_hist:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Identifications</div>')
+                with _panel("Identifications")[1].classes(remove="gap-2", add="gap-0"):
                     _det_block(det_hist)
-            if assocs or life_stages or ext_ids:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Life &amp; ecology</div>')
-                    _ecology_block(assocs, life_stages, ext_ids)
-            _sheet_map(ev, [0], lambda _: _specimen_popup(ident, place, ev))
-
-        with ui.column().classes("w-full lg:w-96 shrink-0 gap-4"):
-            with ui.card().classes("w-full shadow-sm"):
-                with ui.row().classes("items-center gap-2"):
-                    ui.html('<div class="rsheet-hd" style="margin-bottom:0">Collecting event</div>')
-                    if ev["event_id"] and on_open_event:
-                        ui.button("open", icon="open_in_new",
-                                  on_click=lambda: on_open_event(ev["event_id"])) \
-                            .props("flat dense no-caps size=sm")
-                _where_block(place, ev)
-            if any(curatorial.values()):
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">In the collection</div>')
-                    _grid(curatorial)
-            if loans:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Loans</div>')
-                    for v, back in loans:
-                        ui.html(_loan_html(v, back))
-            for kind in dict.fromkeys(c.kind for c, _ in permits):
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html(f'<div class="rsheet-hd">{KINDS[kind][1]}</div>')
-                    for c, e in permits:
-                        if c.kind != kind:
-                            continue
-                        how = {"covered": "fits its conditions" if kind == permits_svc.PROJECT
-                               else "covered", "added": "added by you"}.get(e.group, "to check")
-                        ui.html(f'<div>{_html.escape(c.title)} <span class="rsheet-muted">· {how}</span>'
-                                + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'
-                                          for r in e.reasons) + "</div>")
+        with ui.element("div").classes("rsheet-col"):
+            if ev["event_id"]:
+                head, body = _panel("Collecting event")
+                with body:
+                    if place:
+                        ui.html(f'<div class="rsheet-place">{mark("Location", _html.escape(place))}</div>')
+                    _grid({"Date": ev["date"],
+                           "Collected by": people_text(ev["recorded_by"]) if ev["recorded_by"] else None,
+                           "Habitat": ev["habitat"], "Sampling protocol": ev["protocol"]})
+                    _coordinates(ev)
+                    if on_open_event:
+                        with head:
+                            ui.button("open", icon="open_in_new",
+                                      on_click=lambda: on_open_event(ev["event_id"])) \
+                                .props("flat dense no-caps size=sm")
+                    _sheet_map(ev, [0], lambda _: _specimen_popup(ident, place, ev), head)
+            if assocs or life_stages or links:
+                with _panel("Life & ecology")[1]:
+                    _ecology_block(assocs, life_stages, links, add_buttons)
+        with ui.element("div").classes("rsheet-col"):
+            collection()
             shown = {k: v for k, v in (annotations or {}).items() if v}
             if shown:
-                with ui.card().classes("w-full shadow-sm"):
-                    ui.html('<div class="rsheet-hd">Annotations</div>')
+                with _panel("Tags & attributes")[1]:
                     for label, html in shown.items():
                         ui.html(f'<div class="rsheet-muted">{label}</div>{html}')
+            if loans or permits:
+                kinds = list(dict.fromkeys(c.kind for c, _ in permits))
+                title = [KINDS[k][1] for k in kinds] + (["Loans"] if loans else [])
+                with _panel(", ".join(title))[1]:
+                    for v, back in loans:
+                        ui.html(_loan_html(v, back))
+                    for c, e in sorted(permits, key=lambda p: kinds.index(p[0].kind)):
+                        how = {"covered": "fits its conditions" if c.kind == permits_svc.PROJECT
+                               else "covered", "added": "added by you"}.get(e.group, "to check")
+                        kind = f"{KINDS[c.kind][0].lower()}, " if len(title) > 1 and c.kind else ""
+                        ui.html(f'<div>{_html.escape(c.title)} <span class="rsheet-muted">· {kind}{how}</span>'
+                                + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'
+                                          for r in e.reasons) + "</div>")
+
+
+def _panel(title: str) -> tuple:
+    """A panel of the sheet: its heading row, for buttons at the right, and its body."""
+    with ui.card().classes("w-full shadow-sm gap-2"):
+        with ui.row().classes("w-full items-center gap-1 no-wrap") as head:
+            ui.html(f'<div class="rsheet-hd" style="margin:0">{_html.escape(title)}</div>')
+            ui.space()
+        body = ui.column().classes("w-full gap-2")
+    return head, body
 
 
 def _loan_html(v, back: str | None) -> str:
@@ -523,12 +619,16 @@ def _loan_html(v, back: str | None) -> str:
             f'{" style=color:var(--tp-danger)" if late else ""}>· {when}</span></div>')
 
 
+def _rows_html(fields: dict[str, str]) -> str:
+    """Label and value (HTML) per row; "" when no row has a value."""
+    rows = "".join(f"<dt>{_html.escape(k)}</dt><dd>{v}</dd>" for k, v in fields.items() if v)
+    return f'<dl class="rsheet-grid">{rows}</dl>' if rows else ""
+
+
 def _grid(fields: dict) -> None:
-    rows = "".join(
-        f'<dt>{_html.escape(k)}</dt><dd>{_html.escape(str(v))}</dd>'
-        for k, v in fields.items() if v)
-    if rows:
-        ui.html(f'<dl class="rsheet-grid">{rows}</dl>')
+    html = _rows_html({k: _html.escape(str(v)) for k, v in fields.items() if v is not None})
+    if html:
+        ui.html(html)
 
 
 def _event_meta_html(ev: dict) -> str:
@@ -550,35 +650,58 @@ def _det_block(dets) -> None:
         name = mark("scientificName", rs.name_html(
             d["name"], d["rank"], d["authorship"], d["qualifier"])) if d["name"] else "—"
         ty = " " + _type_html(d["type_status"])
+        sex = " " + mark("sex", rs._bits(d["sex"], None))
         cur = ' <span class="rs-badge">current</span>' if d["current"] else ""
         meta = "  ·  ".join(x for x in (
             mark("identifiedBy", _html.escape(f'det. {d["by"]}' if d["by"] else "")),
             mark("dateIdentified", _html.escape(d["date"] or ""))) if x)
-        meta_html = f'<div class="rsheet-muted">{meta}</div>' if meta else ""
-        cls = "rsheet-det cur" if d["current"] else "rsheet-det"
-        ui.html(f'<div class="{cls}">{name}{ty}{cur}{meta_html}</div>')
+        used = mark("verbatimIdentification", taxa_svc.render_full_name_frozen(
+            d["used"], qualifier=d["qualifier"], taxon_rank=d["rank"]) if d["used"] else "")
+        lines = [f'<div class="rsheet-muted">{x}</div>'
+                 for x in (meta, used and f"identified as {used}") if x]
+        if d["remarks"]:
+            lines.append(f'<div>{mark("identificationRemarks", _html.escape(d["remarks"]))}</div>')
+        cls = "rsheet-det rsheet-det--cur" if d["current"] else "rsheet-det"
+        ui.html(f'<div class="{cls}">{name}{sex}{ty}{cur}{"".join(lines)}</div>').classes("w-full")
 
 
-def _ecology_block(assocs, life_stages, ext_ids) -> None:
+def _links_html(links) -> str:
+    out = []
+    for e in links:
+        text = _html.escape(e["label"] or e["value"])
+        # Only a web address becomes a link: the value is free text.
+        web = e["value"].lower().startswith(("http://", "https://"))
+        shown = (f'<a href="{_html.escape(e["value"])}" target="_blank" rel="noopener">{text}</a>'
+                 if web else text if not e["label"] else f'{text}: {_html.escape(e["value"])}')
+        more = " · ".join(_html.escape(x) for x in (e["source"], e["remarks"]) if x)
+        out.append(f'<div>🔗 {shown}{f" <span class=rsheet-muted>· {more}</span>" if more else ""}</div>')
+    return "".join(out)
+
+
+def _ecology_block(assocs, life_stages, links, add_buttons) -> None:
+    """Each fact under its owner: first the specimen's own, then per association its host's."""
+    if life_stages or links:
+        stages = "".join("<div>" + " · ".join(
+            f'<span class="rsheet-muted">{_html.escape(x)}</span>' if i > 1 else _html.escape(x)
+            for i, x in enumerate((r["stage"], r["date"], r["basis"], r["remarks"])) if x) + "</div>"
+            for r in life_stages)
+        ui.html('<div class="rsheet-owner">This specimen</div><div class="rsheet-of">'
+                + _rows_html({"Life stages": stages, "Links": _links_html(links)}) + "</div>") \
+            .classes("w-full")
     for a in assocs:
-        q = f' {_html.escape(a["qualifier"])}' if a["qualifier"] else ""
-        # the association's own external identifiers (e.g. the iNaturalist observation of the
-        # host) — indented under the association so nothing that was recorded is dropped.
-        links = "".join(
-            f'<div class="rsheet-sublink">🔗 <a href="{_html.escape(e["value"])}" target="_blank" '
-            f'rel="noopener">{_html.escape(e["label"] or e["value"])}</a></div>'
-            for e in a["ext_ids"])
-        ui.html(f'<div class="rsheet-det">{mark("relationshipOfResource", _html.escape(a["rel"]))}{q} '
-                f'<em>{_html.escape(a["label"])}</em>{links}{a.get("annotations", "")}</div>')
-    if life_stages:
-        chain = " → ".join(
-            _html.escape(" ".join(x for x in (r["stage"], r["date"]) if x)) for r in life_stages)
-        ui.html(f'<div class="rsheet-det">life stages: {chain}</div>')
-    for e in ext_ids:
-        lbl = _html.escape(e["label"] or e["value"])
-        url = _html.escape(e["value"])
-        ui.html(f'<div class="rsheet-det">🔗 <a href="{url}" target="_blank" '
-                f'rel="noopener">{lbl}</a></div>')
+        fields = {k: _html.escape(str(v)) for k, v in a["fields"].items() if v}
+        inner = _rows_html(fields | {"Links": _links_html(a["links"])}) + a["annotations"]
+        with ui.element("div").classes("w-full"):
+            with ui.row().classes("w-full items-center gap-0 no-wrap"):
+                ui.html(f'<div class="rsheet-owner">'
+                        f'{mark("relationshipOfResource", _html.escape(a["rel"]))} {a["name"]}</div>') \
+                    .classes("flex-1 min-w-0")
+                # An iNaturalist page of the host is one of its observation, as in the editor.
+                add_buttons("biological_association", a["id"], a["short"], named=False,
+                            link=("field_occurrence", a["fo_id"]) if a["fo_id"]
+                            else ("biological_association", a["id"]))
+            if inner:
+                ui.html(f'<div class="rsheet-of">{inner}</div>')
 
 
 def _specimen_popup(sp: dict, place: str, ev: dict) -> str:
@@ -593,24 +716,23 @@ def _specimen_popup(sp: dict, place: str, ev: dict) -> str:
         determination_reasons=sp["determination_reasons"])
 
 
-def _sheet_map(ev: dict, ids: list[int], popup_html, *, on_open=None) -> None:
-    """The event's place in the page: one dot per id, with the uncertainty circle."""
+def _sheet_map(ev: dict, ids: list[int], popup_html, head, *, on_open=None) -> None:
+    """The event's place in its panel: one dot per id, with the uncertainty circle; the zoom
+    buttons go into the panel's heading row ``head``."""
     if ev["lat"] is None or ev["lon"] is None:
         return
-    with ui.card().classes("w-full shadow-sm"):
-        with ui.row().classes("w-full items-center justify-between"):
-            ui.html('<div class="rsheet-hd">Map</div>')
-            zooms = ui.row().classes("items-center gap-1").props('role=group aria-label="Zoom"')
-        build_specimen_map([(i, ev["lat"], ev["lon"], ev["unc"]) for i in ids], popup_html,
-                           height="340px", on_open=on_open, zooms=zooms, wheel_zoom=False)
+    with head:
+        zooms = ui.row().classes("items-center gap-1 no-wrap").props('role=group aria-label="Zoom"')
+    build_specimen_map([(i, ev["lat"], ev["lon"], ev["unc"]) for i in ids], popup_html,
+                       height="340px", on_open=on_open, zooms=zooms, wheel_zoom=False)
 
 
-def _coord_map(lat, lon, unc) -> None:
-    """Coordinates + copy button + a read-only 'View on map'. Shared by the specimen and
-    event sheets so the map/copy behaviour is defined once."""
+def _coordinates(ev: dict) -> None:
+    """Coordinates with their copy button, on both sheets."""
+    lat, lon, unc = ev["lat"], ev["lon"], ev["unc"]
     if lat is None or lon is None:
         return
-    unc_html = mark("coordinateUncertaintyInMeters", f'±{int(unc)} m' if unc else "")
+    unc_html = mark("coordinateUncertaintyInMeters", f"±{int(unc)} m" if unc else "")
     # Copy exactly like Specimen Digitization: lat, lon, radius — tab-separated.
     copy_text = f'{lat}\t{lon}\t{"" if unc is None else int(unc)}'
 
@@ -618,66 +740,54 @@ def _coord_map(lat, lon, unc) -> None:
         ui.run_javascript(f"navigator.clipboard.writeText({json.dumps(t)})")
         ui.notify("Coordinates copied", type="positive")
 
-    with ui.row().classes("items-center gap-1 mt-1"):
+    with ui.row().classes("items-center gap-1"):
         ui.html(f'<span class="rsheet-muted">{mark("decimalLatitude", f"{lat:.5f}")}, '
                 f'{mark("decimalLongitude", f"{lon:.5f}")} {unc_html}</span>')
         ui.button(icon="content_copy", on_click=_copy).props("flat dense round size=sm") \
             .tooltip("Copy latitude, longitude and radius (tab-separated)")
-    # read_only baked in at build time → the dot is locked from init (can't be dragged),
-    # regardless of the async open (set_readonly around open() races init and loses).
-    _map = build_map_picker(lambda *_: None,
-                            default_layer=get_config().map_default_layer, read_only=True)
-
-    def _view_map(m=_map):
-        m["fly_to"](lat, lon, unc)   # opens + places the point (init-safe)
-    ui.button("View on map", icon="place", on_click=_view_map) \
-        .props("flat dense no-caps size=sm").classes("mt-1")
 
 
-def _where_block(place, ev) -> None:
-    # place is geography only (no date/collector) — those follow on the meta line, so the
-    # block never repeats itself. The "open event" link lives beside the card header.
-    if place:
-        ui.html(f'<div style="font-size:.9rem">{mark("Location", _html.escape(place))}</div>')
-    meta = _event_meta_html(ev)
-    if meta:
-        ui.html(f'<div class="rsheet-muted mt-1">{meta}</div>')
-    _coord_map(ev["lat"], ev["lon"], ev["unc"])
-
-
-def _media_item_meta(m) -> str:
-    """The metadata lines shown under a media item: caption, then category · dims,
-    licence, © rights holder, capture date — each only when present."""
-    lines = []
-    if m["caption"]:
-        lines.append(f'<div class="rsheet-mcap">{_html.escape(m["caption"])}</div>')
-    tech = "  ·  ".join(x for x in (m["category"], m["dims"], m["capture_date"]) if x)
-    if tech:
-        lines.append(f'<div class="rsheet-mmeta">{_html.escape(tech)}</div>')
-    if m["license"]:
-        lines.append(f'<div class="rsheet-mmeta">{_html.escape(m["license"])}</div>')
-    if m["rights_holder"]:
-        lines.append(f'<div class="rsheet-mmeta">© {_html.escape(m["rights_holder"])}</div>')
-    return "".join(lines)
+def _media_text(m) -> str:
+    """Under a file: what it shows and is called, then who, when and under which licence."""
+    title = " · ".join(_html.escape(x) for x in (m["title"], m["caption"]) if x)
+    meta = " · ".join(_html.escape(x) for x in (
+        m["source"], m["category"], m["capture_date"], m["dims"], m["creator"],
+        m["rights_holder"] and f'© {m["rights_holder"]}', m["license"], m["origin"], m["remarks"]) if x)
+    return (f'<div class="rsheet-mcap">{title}</div>' if title else "") + \
+        f'<div class="rsheet-muted">{meta}</div>'
 
 
 def _media_block(media) -> None:
-    from collections import OrderedDict
-    groups: "OrderedDict[str, list]" = OrderedDict()
+    """One picture large, all of them small below, each named after what it shows; other files
+    as links."""
+    pictures = [m for m in media if m["category"] == "Image"]
+    pages, thumbs = [], []
+
+    def show(n: int) -> None:
+        for i, page in enumerate(pages):
+            page.set_visibility(i == n)
+        for i, thumb in enumerate(thumbs):
+            thumb.classes(add="rsheet-thumb--on") if i == n else thumb.classes(remove="rsheet-thumb--on")
+
+    for m in pictures:
+        url = _html.escape(m["url"])
+        pages.append(ui.html(
+            f'<a href="{url}" target="_blank" rel="noopener"><img class="rsheet-pic" src="{url}" '
+            f'loading="lazy" alt="{_html.escape(m["caption"] or m["name"])}"></a>{_media_text(m)}')
+            .classes("w-full"))
+    if len(pictures) > 1:
+        with ui.element("div").classes("rsheet-thumbs"):
+            for i, m in enumerate(pictures):
+                with ui.element("button").classes("rsheet-thumb").props('type=button') \
+                        .on("click", lambda _, i=i: show(i)) as thumb:
+                    ui.html(f'<img src="{_html.escape(m["url"])}" loading="lazy" '
+                            f'alt="{_html.escape(m["caption"] or m["name"])}">'
+                            f'<span>{_html.escape(m["source"])}</span>')
+                thumbs.append(thumb)
+    show(next((i for i, m in enumerate(pictures) if m["is_primary"]), 0))
     for m in media:
-        groups.setdefault(m["source"], []).append(m)
-    for source, items in groups.items():
-        # the source label says WHAT THE MEDIA DEPICTS (Specimen / Event / Biological assoc.)
-        ui.html(f'<div class="rsheet-src-hd">{_html.escape(source)}</div>')
-        with ui.row().classes("gap-3 flex-wrap items-start"):
-            for m in items:
-                with ui.element("div").classes("rsheet-mcard"):
-                    if m["category"] == "Image":
-                        ui.html(f'<a href="{_html.escape(m["url"])}" target="_blank" rel="noopener">'
-                                f'<img class="rsheet-thumb" src="{_html.escape(m["url"])}"></a>')
-                    else:
-                        icon = _CAT_ICON.get(m["category"], "insert_drive_file")
-                        ui.html(f'<a class="rsheet-file" href="{_html.escape(m["url"])}" '
-                                f'target="_blank" rel="noopener"><span class="material-icons" '
-                                f'style="font-size:18px">{icon}</span>{_html.escape(m["name"])}</a>')
-                    ui.html(_media_item_meta(m))
+        if m["category"] != "Image":
+            icon = _CAT_ICON.get(m["category"], "insert_drive_file")
+            ui.html(f'<a class="rsheet-file" href="{_html.escape(m["url"])}" target="_blank" '
+                    f'rel="noopener"><span class="material-icons" style="font-size:18px">{icon}</span>'
+                    f'{_html.escape(m["name"])}</a>{_media_text(m)}')

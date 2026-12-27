@@ -1622,8 +1622,8 @@ beside a row, never on the text.
 ### Specimen map
 
 Owner: `app/ui/specimen_map.py` (`build_specimen_map`), modelled on the TaxonPages map. Used by
-Explore → Map (between Events and Dashboard) and by the Records sheets: above the specimen list
-on an event, at the end of the left column on a specimen; also for the area of a permit, where
+Explore → Map (between Events and Dashboard) and by the Records sheets, in the panel of the place
+or event; also for the area of a permit, where
 `start_drawing` lets the user click a polygon on it (docs/permits.md → Area).
 
 - **One dot per specimen.** 12 px; dots closer than 14 px form a numbered 22 px circle
@@ -1709,6 +1709,24 @@ is the `sell` icon (`annotation_panel.py`, same bound / staged structure as the 
 - **Unlinked terms** carry a small "local" badge; a term linked to TaxonWorks does not.
 
 ---
+
+## Records — the specimen and event sheets
+
+`app/ui/record_sheet.py`, reworked 2026-12-27 (design approved by the user in a mockup).
+
+- **Three columns over the full width**, two below 1350 px, one below 860 px. Specimen: media and
+  identifications · the event with its map, life & ecology · in the collection, tags, permits and
+  loans. Event: the place · specimens · media and nearby events.
+- **Plain panels**: thin grey border, small grey heading, no icon. The form sections' coloured edge
+  is for forms; on a page to read it was "too pushy".
+- **Every stored field is shown, and nothing that is empty.** `tests/test_record_sheet.py` fills
+  every column and looks for it on the page, so a column added later is asked for by itself.
+- **Each fact stands with its owner.** Links, media, tags and remarks can belong to the specimen, its
+  event or a host. A link of the specimen is under "This specimen", one of the plant under the
+  plant, and each picture says what it shows. Never list them together without the owner.
+- **Adding without "Edit":** media, links and tags have named buttons at the top (for the
+  specimen or event) and small ones beside each host. They are the shared windows in their bound
+  mode and save at once.
 
 ## TaxonWorks tab — the page (#184)
 

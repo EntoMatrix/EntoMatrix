@@ -31,10 +31,13 @@ def build_external_id_button(
     on_change: Optional[Callable[[], None]] = None,
     tooltip: str = "Resource identifiers",
     deferred: bool = False,
+    label: Optional[str] = None,
+    on_close: Optional[Callable[[], None]] = None,
 ) -> dict:
     """`deferred` (Records): the record exists, but adds/deletes are staged until the
     card's Save calls commit(session, target_id). Without it a click wrote immediately,
-    which contradicts the card's single "Save changes" button."""
+    which contradicts the card's single "Save changes" button. ``label`` and ``on_close``: as
+    in ``build_media_button``."""
     staged_items: list[dict] = staged_store if staged_store is not None else []
     # Deferred bookkeeping: ids of existing rows to delete, and values to create.
     _pending_delete: list[int] = []
@@ -48,13 +51,16 @@ def build_external_id_button(
             return len(staged_items)
         return len(_entries())
 
-    btn = ui.button(icon="link", on_click=lambda: _open()).props("flat dense round") \
-        .tooltip(tooltip)
+    btn = (ui.button(label, icon="link", on_click=lambda: _open()).props("flat dense no-caps size=sm")
+           if label is not None else
+           ui.button(icon="link", on_click=lambda: _open()).props("flat dense round")).tooltip(tooltip)
     with btn:
         badge = ui.badge("0", color="secondary").props("floating")
     badge.set_visibility(False)
 
     def refresh():
+        if label is not None:
+            return
         n = _count()
         badge.set_text(str(n))
         badge.set_visibility(n > 0)
@@ -164,6 +170,8 @@ def build_external_id_button(
         # open leaves a hidden dialog behind, and the person/vocab fields inside it keep
         # their 2 s DB-refresh timers running forever.
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+        if on_close:
+            dlg.on_value_change(lambda e: on_close() if not e.value else None)
         dlg.open()
 
     def _sync_after_close():

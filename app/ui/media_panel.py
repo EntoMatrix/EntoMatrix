@@ -80,8 +80,12 @@ def build_media_button(
     icon: str = "collections",
     tooltip: str = "Media",
     deferred: bool = False,
+    label: Optional[str] = None,
+    on_close: Optional[Callable[[], None]] = None,
 ) -> dict:
-    """Returns a dict with:
+    """``label``: a small button with this text ("" = its icon only) and no count badge, for a
+    page that shows the files itself.
+    ``on_close``: called when the window was closed. Returns a dict with:
       - ``button``      the ui.button (with count badge)
       - ``refresh``     re-read the count + badge
       - ``has_content`` () -> bool   (staged: any staged files; bound: any attachments)
@@ -148,13 +152,16 @@ def build_media_button(
         with session_factory() as s:
             return media_svc.count_attachments(s, target_kind=target_kind, target_id=tid)
 
-    btn = ui.button(icon=icon, on_click=lambda: _open()).props("flat dense round") \
-        .tooltip(tooltip)
+    btn = (ui.button(label, icon=icon, on_click=lambda: _open()).props("flat dense no-caps size=sm")
+           if label is not None else
+           ui.button(icon=icon, on_click=lambda: _open()).props("flat dense round")).tooltip(tooltip)
     with btn:
         badge = ui.badge("0", color="secondary").props("floating")
     badge.set_visibility(False)
 
     def refresh():
+        if label is not None:
+            return
         n = _count()
         badge.set_text(str(n))
         badge.set_visibility(n > 0)
@@ -443,6 +450,8 @@ def build_media_button(
         # open leaves a hidden dialog behind, and the person/vocab fields inside it keep
         # their 2 s DB-refresh timers running forever.
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+        if on_close:
+            dlg.on_value_change(lambda e: on_close() if not e.value else None)
         dlg.open()
 
     def _sync_after_close():

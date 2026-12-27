@@ -127,7 +127,10 @@ def build_annotation_button(
     deferred: bool = False,
     on_change: Optional[Callable[[], None]] = None,
     tooltip: str = "Annotations",
+    label: Optional[str] = None,
+    on_close: Optional[Callable[[], None]] = None,
 ) -> dict:
+    """``label`` and ``on_close``: as in ``build_media_button``."""
     add_chip_css()
     staged_items: list[dict] = staged_store if staged_store is not None else []
     pending: dict = {"items": None}          # deferred: None = untouched since load
@@ -153,8 +156,9 @@ def build_annotation_button(
             return list(pending["items"])
         return list(snapshot["items"])
 
-    btn = ui.button(icon="sell", on_click=lambda: _open()).props("flat dense round") \
-        .tooltip(tooltip)
+    btn = (ui.button(label, icon="sell", on_click=lambda: _open()).props("flat dense no-caps size=sm")
+           if label is not None else
+           ui.button(icon="sell", on_click=lambda: _open()).props("flat dense round")).tooltip(tooltip)
     with btn:
         badge = ui.badge("0", color="secondary").props("floating")
     badge.set_visibility(False)
@@ -162,6 +166,8 @@ def build_annotation_button(
     def refresh() -> None:
         if not staged:
             snapshot["items"] = _db_items()
+        if label is not None:
+            return
         n = len(_current())
         badge.set_text(str(n))
         badge.set_visibility(n > 0)
@@ -302,6 +308,8 @@ def build_annotation_button(
                 ui.button("Save & close", on_click=_save_close).props("color=secondary").classes(dialog_keys.ENTER)
         # #65: rebuilt per open, so delete on close or its timers leak.
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+        if on_close:
+            dlg.on_value_change(lambda e: on_close() if not e.value else None)
         dlg.open()
 
     def commit(session, target_id: int) -> None:

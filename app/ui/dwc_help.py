@@ -60,6 +60,16 @@ SHEET_LABELS = {
     "Verbatim elevation": "verbatimElevation",
     "Verbatim locality": "verbatimLocality",
     "Verbatim date": "verbatimEventDate",
+    "Original label": "verbatimLabel",
+    "Field number": "fieldNumber",
+    "Date": "eventDate",
+    "Collected by": "recordedBy",
+    "Habitat": "habitat",
+    "Sampling protocol": "samplingProtocol",
+    "Life stages": "lifeStage",
+    "Identified by": "identifiedBy",
+    "Identified as": "verbatimIdentification",
+    "Identification remarks": "identificationRemarks",
 }
 # Panel headings, in lower case and without a count → the class whose terms the panel holds.
 CLASSES = {
