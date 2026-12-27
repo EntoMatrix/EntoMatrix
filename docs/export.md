@@ -47,6 +47,12 @@ point, UTF-8 with a mark); a German Excel does not split it by itself, which its
 - **Reared specimens:** `eventDate` is the day the larva was found, `lifeStage` the preserved adult;
   `lifeStageHistory` tells the stages with their dates (`data_model.md`).
 - **One row per specimen.** Several values are joined with ` | `. No row per host or identification, no joining of tables.
+- **Worked out from what is stored** (user, 2026-12-27), never stored themselves and empty where the data does not
+  say: `previousIdentifications` (the older determinations, newest first: name as determined with its qualifier, by
+  whom, when; joined with ` | `; a confidential taxon is not named), `year` / `month` / `day` (only the parts the
+  date has; empty where an interval spans several), `higherClassification`, the single ranks from `kingdom` to
+  `subgenus`, `specificEpithet`, `infraspecificEpithet`, `taxonomicStatus`, `higherGeography`.
+  Nothing is worked out that would have to be guessed or looked up elsewhere.
 - Every data attribute is a field of its own, named "attribute: <name>", so that it cannot be taken for a term of that
   name. Those on the specimen and on its event count, not those on an association.
 - Not built from `dwc_export.occurrence_row`: that serves TaxonWorks and changes values for it (`verbatimLocality`).
