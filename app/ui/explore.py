@@ -1123,7 +1123,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     csv_btn.on_click(_export)
 
     def _specimen_ids() -> list[int] | None:
-        if not _all_facets():        # nor by the identifications alone: every specimen has a verbatim one
+        if not _all_facets() and state["id_scope"] != {"past"}:   # nearly every specimen has a verbatim one
             return None
         return [r.co_id for r in _with(lambda s: ex_svc.query_specimens(
             s, state["groups"], id_scope=state["id_scope"]))]

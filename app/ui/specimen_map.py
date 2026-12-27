@@ -249,7 +249,9 @@ window.spMap = (function () {
     function double() { if (corners.length > 2) end(true); }
     function key(e) {
       if (!box.isConnected) return end(false);
-      if (e.target.closest && e.target.closest('input, textarea, [contenteditable=true]')) return;
+      // The map's own layer buttons keep the focus after a click: those are inside the box.
+      if (!box.contains(e.target) && e.target.closest
+          && e.target.closest('input, textarea, [contenteditable=true]')) return;
       var windows = document.querySelectorAll('.q-dialog'), top = windows[windows.length - 1];
       if (top && !top.contains(box)) return;            // typed elsewhere: not meant for the map
       if (e.key === 'Escape') end(false);

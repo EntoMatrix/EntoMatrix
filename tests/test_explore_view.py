@@ -281,8 +281,12 @@ def test_an_area_drawn_on_the_map_is_a_filter(explore, large):
         assert page.locator(".sp-corner").count() == 2
         search.fill("")
         search.blur()
+    else:                                                # the map's own buttons keep the focus: still its keys
+        page.locator(".q-dialog .leaflet-control-layers").hover()
+        page.locator(".q-dialog .leaflet-control-layers-selector").nth(1).click()
     page.keyboard.press("Escape")                        # given up: nothing is filtered
     page.get_by_text("Click the corners.").wait_for(state="hidden")
+    assert page.locator(".q-dialog").count() == large
     assert page.locator(".ex-chip").count() == 0
     select.click()
     _draw(page, [AROUND[0], AROUND[2], AROUND[1], AROUND[3]])
@@ -337,3 +341,10 @@ def test_extra_filters_have_one_apply(explore):
     chips.filter(has_text="on loan").wait_for(state="detached")
     page.get_by_role("button", name="for batch").click()
     page.wait_for_function("document.querySelector('#sent').textContent === 'None'")
+    page.get_by_role("button").filter(has_text="tune").click()       # but "past" alone does limit
+    dialog.get_by_text("Verbatim").click()
+    dialog.get_by_text("Past identifications").click()
+    dialog.get_by_role("button", name="Apply").click()
+    dialog.wait_for(state="detached")
+    page.get_by_role("button", name="for batch").click()
+    page.wait_for_function("document.querySelector('#sent').textContent === '[]'")
