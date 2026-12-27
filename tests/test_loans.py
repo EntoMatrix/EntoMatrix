@@ -55,6 +55,7 @@ def test_outgoing_comes_back_one_by_one(session, world):
     assert (v.name, v.title, v.entered, v.back, v.away) == ("Bea Borrower", "Bea Borrower, 7", 3, 0, 3)
     loans.set_returned(session, loan, cos[0], "2024-02-01")
     assert (loans.view(session, loan).back, loans.view(session, loan).status) == (1, OVERDUE)
+    time.sleep(0.05)                                     # the clock of Windows ticks every 15 ms
     loans.return_all(session, loan, "2024-03-01")
     v = loans.view(session, loan)
     assert (v.status, v.returned_on, v.away) == (RETURNED, "2024-03-01", 0)
