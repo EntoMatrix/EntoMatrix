@@ -1,4 +1,5 @@
 """Which folder the data is in, and copying it to another one."""
+import os
 import json
 import shutil
 import socket
@@ -365,3 +366,15 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
         page.emulate_media(color_scheme="light")
         page.wait_for_function("""!document.body.classList.contains('body--dark')
             && !document.documentElement.classList.contains('dark')""")
+
+
+def test_every_start_has_a_log_of_its_own(tmp_path):
+    hung = paths.new_log(tmp_path)
+    hung.write_text("the reason")
+    for i in range(20):                                # clicked again and again
+        (hung.parent / f"2026-01-01 1200{i:02} 7.txt").write_text("")
+    old = hung.parent / "2025-01-01 120000 7.txt"
+    old.write_text("")
+    os.utime(old, (time.time() - 31 * 86400,) * 2)
+    paths.new_log(tmp_path)
+    assert hung.read_text() == "the reason" and not old.exists() and len(list(hung.parent.iterdir())) == 21

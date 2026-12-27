@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -18,9 +19,6 @@ DB_NAME = "collection.db"
 
 class NoDataFolder(RuntimeError):
     """No data folder is chosen yet, or the chosen one is not there."""
-
-
-PREVIOUS_LOG = "log_previous.txt"         # beside log.txt: that of the start before the last (run.py)
 
 
 def is_installed() -> bool:
@@ -113,3 +111,18 @@ def data_dir() -> Path:
                            + (f"holds no {DB_NAME}." if folder.is_dir() else "is not there.")
                            + " If it is on another drive, connect it and try again.")
     return folder
+
+
+def new_log(folder: Path) -> Path:
+    """Where this start writes: a file of its own, as a start that hangs is followed by others that
+    must not wipe out the reason, however often the icon is clicked. Each stays for 30 days."""
+    logs = folder / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    now = datetime.now()
+    for old in logs.glob("*.txt"):
+        try:
+            if now.timestamp() - old.stat().st_mtime > 30 * 86400:
+                old.unlink()
+        except OSError:                        # Windows: still being written
+            pass
+    return logs / f"{now:%Y-%m-%d %H%M%S} {os.getpid()}.txt"

@@ -19,17 +19,10 @@ from app import paths as _paths
 
 _paths.use_bundled()
 
-# An installed app has no console: what would be printed goes to a file. The one of the start before
-# is kept: whoever looks for the reason of a start that failed has started the app again by then.
+# An installed app has no console: what would be printed goes to a file.
 if sys.stdout is None or _paths.is_installed():
     try:
-        _paths.user_dir().mkdir(parents=True, exist_ok=True)
-        _log_file = _paths.user_dir() / "log.txt"
-        try:
-            _log_file.replace(_log_file.with_name(_paths.PREVIOUS_LOG))
-        except OSError:         # there is none yet, or another start has it open
-            pass
-        sys.stdout = sys.stderr = open(_log_file, "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = open(_paths.new_log(_paths.user_dir()), "w", encoding="utf-8", buffering=1)
     except (OSError, _paths.NoDataFolder):
         import os
         sys.stdout = sys.stderr = open(os.devnull, "w")

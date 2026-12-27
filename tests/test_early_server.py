@@ -147,5 +147,5 @@ def test_an_installed_app_names_its_log(tmp_path, known):
         print(boot_screen.start_document())"""
     page = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(known)], cwd=REPO, capture_output=True,
                           text=True, encoding="utf-8", check=True, env={**__import__("os").environ, "PYTHONUTF8": "1"}).stdout
-    assert (str(tmp_path / "log_previous.txt") if known else "file log_previous.txt") in page
+    assert (str(tmp_path / "logs") if known else "its folder “logs”") in page
     assert "Start-Collection.bat" not in page
