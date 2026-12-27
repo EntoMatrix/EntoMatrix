@@ -384,8 +384,7 @@ def test_a_reused_events_empty_fields_are_named(open_page):
     page.locator(".q-menu .q-item").first.click()
     expect(page.locator(".ready-note:visible")).to_contain_text(
         "Recommended: Coordinates, country, state/province, municipality, date, recorded by")
-    page.wait_for_timeout(500)                                       # the border colour fades
-    assert _outline(page, "municipality") is None
+    _expect_outline(page, "municipality", None)
 
 
 def test_a_button_that_is_not_ready_stays_readable_under_the_mouse(open_page):
