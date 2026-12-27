@@ -26,8 +26,9 @@ class Fake:
     def find(self, name):
         return self.answers.pop(0) if self.answers else []
 
-    def show(self, window):
+    def show(self, window, maximised):
         self.shown.append(window)
+        self.maximised = maximised
 
 
 ONE, TWO, SEARCH = (7, "EntoMatrix - Edge"), (9, "EntoMatrix - Edge"), (5, "EntoMatrix - Search - Edge")
@@ -44,6 +45,12 @@ def test_a_window_from_before_gives_way_to_a_new_one():
     assert wf.look(windows, "EntoMatrix", 5, before={SEARCH}) and windows.shown == [7]
     windows = Fake(*[[ONE]] * 20)                       # opened beside another tab of it: the same title
     assert wf.look(windows, "EntoMatrix", 5, before={ONE}, new_within=0.5) and windows.shown == [7]
+
+
+def test_the_app_window_is_maximised_a_browser_window_is_not():
+    for maximised in (True, False):
+        windows = Fake([ONE])
+        assert wf.look(windows, "EntoMatrix", 5, maximised=maximised) and windows.maximised == maximised
 
 
 def test_the_address_to_type():

@@ -9,11 +9,20 @@ app does: in app mode the chromeless window *is* the app.
 Gated behind ``--auto-shutdown`` (only the front-door launchers pass it) so a
 developer running ``run.py`` keeps a server that survives reloads and tab-closes.
 
-A window counts as closed when its page says so (the ``pagehide`` beacon in
-session_resume.py). A connection that merely goes silent does not: an open "leave page?"
-dialog or a frozen tab looks exactly like that, and quitting then would take the user's
-unsaved form with it. A silent window is given up only once NiceGUI drops its session,
-after ``session_resume.RECONNECT_SECONDS`` (this also covers a crashed browser).
+**Only a window that says so is closed** (the ``pagehide`` beacon in session_resume.py, sent as
+the browser really leaves the page). Silence never quits, however long: an open "leave page?"
+dialog, a frozen tab and a sleeping computer look exactly like a crash from here. Until
+2026-12-27 a window silent for ten minutes was given up. On Windows the clock of asyncio goes on
+during sleep (GetTickCount64), so on waking the ten minutes were over at once and the app was gone
+before the page could reconnect.
+
+Not the browser's process instead: the window belongs to the user's ordinary browser, so the
+program we start only hands the address over and ends at once. A browser profile of its own would
+give a process to watch, but it stays alive with every label PDF opened from the app.
+
+What this leaves open is a browser that crashed: the server stays, the next start opens a window
+on it, and when that one is closed the crashed one, silent for ``_LOST_SECONDS`` more, no longer
+holds the server.
 
 Two guards, both needed:
 - **A grace window** after the last window is gone, so a page *reload* or navigation
@@ -34,7 +43,7 @@ import asyncio
 import logging
 import time
 
-from nicegui import background_tasks
+from nicegui import Client, background_tasks
 
 from app.services import notify as _notify
 from app.services import session_resume as _session_resume
@@ -43,6 +52,7 @@ _log = logging.getLogger(__name__)
 
 _GRACE_SECONDS = 8.0        # survive a reload before deciding the window is gone
 _STARTUP_SECONDS = 60.0     # if no window connects by now, the browser never opened
+_LOST_SECONDS = 600.0       # after a close: how long another, silent window still holds the server
 
 
 _last_request: float | None = None
@@ -56,7 +66,7 @@ def page_requested() -> None:
 
 
 def register(app, *, grace: float = _GRACE_SECONDS,
-             startup_grace: float = _STARTUP_SECONDS) -> None:
+             startup_grace: float = _STARTUP_SECONDS, lost: float = _LOST_SECONDS) -> None:
     """Wire close-to-quit onto the NiceGUI *app*. Call before ui.run()."""
     clients: set[str] = set()
     last_connect: float | None = None
@@ -74,32 +84,33 @@ def register(app, *, grace: float = _GRACE_SECONDS,
             return 0
         return max(0, _last_request + startup_grace - time.perf_counter())
 
-    async def _quit_if_none_left(reason: str) -> None:
+    def _any_connected() -> bool:
+        return any((c := Client.instances.get(i)) is not None and c.has_socket_connection for i in clients)
+
+    async def _quit_if_none_left() -> None:
         nonlocal quitting
-        if clients:
-            return
         await asyncio.sleep(grace)
-        while not clients and (left := _opening()):
-            await asyncio.sleep(min(left, 1))
-        if clients or quitting:         # a window came back within the grace window
+        waited = 0.0                    # counted in steps, not by the clock: sleep does not count
+        while not _any_connected():
+            clients.intersection_update(Client.instances)
+            if not (clients and waited < lost) and not _opening():
+                break
+            step = min(1.0, lost / 4)
+            await asyncio.sleep(step)
+            waited += step
+        else:                           # one is open; it will say when it closes
+            return
+        if quitting:
             return
         quitting = True
-        _log.info("%s — shutting down the server.", reason)
+        _log.info("Last window closed — shutting down the server.")
         _notify.notify("EntoMatrix", "The app has been shut down.")
         app.shutdown()
 
+    @_session_resume.on_window_closed
     def _on_closed(client_id: str) -> None:
         clients.discard(client_id)
-        background_tasks.create(_quit_if_none_left("Last window closed"),
-                                name="quit after last window closed")
-
-    _session_resume.on_window_closed(_on_closed)
-
-    @app.on_disconnect
-    async def _on_disconnect(client) -> None:
-        # Fires only when the page did not come back within its reconnect timeout.
-        clients.discard(client.id)
-        await _quit_if_none_left("Last window lost and did not reconnect")
+        background_tasks.create(_quit_if_none_left(), name="quit after last window closed")
 
     async def _startup_guard() -> None:
         await asyncio.sleep(startup_grace)

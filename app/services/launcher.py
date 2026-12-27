@@ -216,9 +216,8 @@ def open_ui(url: str, mode: str = "tab") -> bool:
         if browser is not None:
             try:
                 # --start-maximized fills the screen instead of opening a slim
-                # default window (verified in --app mode on Linux/KDE). If a future
-                # platform is found to ignore it in --app mode, add an explicit
-                # --window-size there rather than for everyone.
+                # default window (verified in --app mode on Linux/KDE). Windows ignores it
+                # where the browser runs already (seen 2026-12-27): window_front does it there.
                 # start_new_session detaches the browser from our process group, so
                 # it survives run.py exiting immediately after (the attach path) and
                 # is not taken down when the server is later restarted/stopped.
@@ -227,10 +226,12 @@ def open_ui(url: str, mode: str = "tab") -> bool:
                 # "chrome-127.0.0.1__-Default", identical across ports, --class
                 # ignored). The taskbar-icon match is handled compositor-side via
                 # that app_id in desktop_entry's StartupWMClass, not here.
+                show = _window_front.watch(APP_NAME, nothing_came=lambda: None, maximised=True)
                 subprocess.Popen(
                     browser + [f"--app={url}", "--start-maximized"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     start_new_session=True)
+                show()
                 _log.info("Opened app window via %s", Path(browser[0]).name)
                 return True
             except Exception as exc:  # launch failed → degrade to a normal tab, loudly

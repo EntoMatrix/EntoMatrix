@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
+from app.services.session_resume import RECONNECT_SECONDS
+
 REPO = Path(__file__).resolve().parents[1]
 
 # Prunes every second with no minimum age, so a session NiceGUI would delete after 60 s
@@ -27,7 +29,7 @@ from app.services import auto_shutdown, notify, session_resume
 
 notify.notify = lambda *a, **k: None
 session_resume.install(ng_app)
-auto_shutdown.register(ng_app, grace=3)
+auto_shutdown.register(ng_app, grace=3, lost=4)
 ng_app.timer(1, lambda: Client.prune_instances(client_age_threshold=0.5))
 
 @ui.page('/', reconnect_timeout=float(sys.argv[2]))
@@ -132,15 +134,40 @@ def test_reload_does_not_quit(serve, browser):
     expect(page.get_by_text("server has:")).to_be_visible()
 
 
-def test_window_lost_without_a_word_quits_after_the_timeout(serve, browser):
-    proc, url, log = serve(reconnect=2)
+def test_a_crashed_window_does_not_hold_the_server_for_good(serve, browser):
+    proc, url, log = serve(reconnect=600)
     ctx = browser.new_context()
     page = ctx.new_page()
     page.add_init_script("navigator.sendBeacon = () => true")   # a crash sends nothing
     _fill(page, url)
     ctx.close()
+    time.sleep(8)
+    assert proc.poll() is None                  # it may as well be asleep
+    page = browser.new_page()                   # the next start opens a window on the same server
+    _fill(page, url)
+    page.close(run_before_unload=True)
     proc.wait(timeout=20)
-    assert "did not reconnect" in log.read_text()
+    assert "Last window closed" in log.read_text()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no signals")
+def test_after_sleep_the_app_goes_on(serve, browser):
+    """A stopped process sees what one on Windows sees after sleep: the clock went on, and every
+    timer is over at once."""
+    import signal
+    proc, url, _ = serve(reconnect=RECONNECT_SECONDS)
+    page = browser.new_page()
+    _fill(page, url)
+    proc.send_signal(signal.SIGSTOP)
+    time.sleep(25)                              # the page notices, too
+    proc.send_signal(signal.SIGCONT)
+    page.wait_for_timeout(9000)
+    assert proc.poll() is None
+    page.get_by_label("locality").click()
+    page.keyboard.press("End")
+    page.keyboard.type("!")
+    page.get_by_role("button", name="echo").click()
+    expect(page.get_by_text("server has: Barberino di Mugello!")).to_be_visible(timeout=15000)
 
 
 def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(serve, browser):
@@ -160,7 +187,7 @@ def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(ser
     assert "Last window closed" in log.read_text()
 
 
-def test_app_page_keeps_sessions_for_minutes():
+def test_app_page_keeps_sessions():
     src = (REPO / "app" / "ui" / "main.py").read_text(encoding="utf-8")
     assert '@ui.page("/", reconnect_timeout=RECONNECT_SECONDS)' in src
 

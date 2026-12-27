@@ -207,8 +207,10 @@ The durability guarantee and the three mechanisms that back it (#41):
 - **A silent window is not a closed one (`session_resume.py`, `auto_shutdown.py`).** An open
   "leave page?" dialog freezes the page, so to the server it looks disconnected; close-to-quit
   used to stop the server after ~14 s of that, under a form with unsaved edits. Now a page's
-  session is kept for `RECONNECT_SECONDS` (10 min) and the page resumes it with the form intact,
-  while a real close is reported by the page itself (`pagehide` beacon) and quits after 8 s. The
+  session is kept as long as the server runs and the page resumes it with the form intact,
+  while a real close is reported by the page itself (`pagehide` beacon) and quits after 8 s.
+  **No timeout may quit:** a limit of 10 min stopped the app when a Windows computer woke up,
+  because its clock goes on during sleep. The
   timeout is set on the page, not in `ui.run` (NiceGUI derives its ping interval from the global
   one), and NiceGUI's own prune of disconnected sessions older than 60 s is replaced. Input made while
   disconnected is held until the page has identified itself again (NiceGUI dropped it silently,

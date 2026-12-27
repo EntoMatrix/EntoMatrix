@@ -9,8 +9,10 @@ server underneath it (seen 2026-12-24).
 
 So silence and closing are told apart:
 
-- **Silent** (dialog open, frozen tab, laptop asleep): the session is kept for
-  ``RECONNECT_SECONDS`` and the page resumes it with the form intact. This is set on the
+- **Silent** (dialog open, frozen tab, laptop asleep): the session is kept, in effect for as long
+  as the server runs (``RECONNECT_SECONDS``), and the page resumes it with the form intact. No
+  shorter time works: on Windows asyncio's clock goes on during sleep, so any timeout is over
+  the moment the computer wakes, before the page is back. This is set on the
   page (``ui.page(reconnect_timeout=…)``), not in ``ui.run``, because NiceGUI derives its
   ping interval from the global value (nicegui.py ``_startup``) and a lost connection
   would then go unnoticed for minutes.
@@ -40,7 +42,7 @@ from nicegui import Client, background_tasks, ui
 
 _log = logging.getLogger(__name__)
 
-RECONNECT_SECONDS = 600.0    # how long a silent page may come back to its form
+RECONNECT_SECONDS = 365 * 86400.0      # how long a silent page may come back to its form
 _CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
 
 _CLOSED_ROUTE = "/_window_closed"
@@ -71,12 +73,13 @@ window.addEventListener('pagehide', function(){{
 _closed_handlers: list[Callable[[str], None]] = []
 
 
-def on_window_closed(handler: Callable[[str], None]) -> None:
+def on_window_closed(handler: Callable[[str], None]) -> Callable[[str], None]:
     """Call *handler* with the client id when a page reports that it was really left.
 
     It is called again once the page's session is dropped, so it must tolerate repeats.
     """
     _closed_handlers.append(handler)
+    return handler
 
 
 def _prune_instances(cls, *, client_age_threshold: float = 60.0) -> None:
