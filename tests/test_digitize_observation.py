@@ -93,6 +93,7 @@ def importing(open_page, server):  # noqa: F811
 
 def test_import_from_inaturalist(importing):
     page, engine, said = importing
+    expect(page.locator(".ce-title:visible", has_text="Or import from iNaturalist")).to_be_visible()
     titles = page.locator(".ce-title:visible").all_text_contents()
     assert titles.index("Or import from iNaturalist") == titles.index("Observation") + 1
     _look_up(page, 1)
