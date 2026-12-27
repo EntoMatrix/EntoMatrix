@@ -56,10 +56,10 @@ Search taxon names, import them with synonymy status, authorship and their paren
 Developed and tested mostly on Linux. On Windows, only the setup was tested, it was never tested on macOS.
 
 ### Windows
-Once there is a release: download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
+Once there is a release: download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
 
 ### macOS (Apple silicon)
-Once there is a release: download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/curculio-institute/CollectionDatabase/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
+Once there is a release: download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
 
 ### Where your data is
 The installed app asks at its first start where to keep the collection. You can change that in *Settings → Data folder*. Updating or removing the app never touches that folder. Choose one on your own disk: the database can be damaged in a folder that is synchronised with the cloud, or on a network drive.
@@ -75,8 +75,8 @@ You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and 
 | macOS | `brew install pango` |
 
 ```bash
-git clone https://github.com/curculio-institute/CollectionDatabase
-cd CollectionDatabase
+git clone https://github.com/EntoMatrix/EntoMatrix
+cd EntoMatrix
 uv run run.py        # installs the packages at the first start, then opens the app
 ```
 

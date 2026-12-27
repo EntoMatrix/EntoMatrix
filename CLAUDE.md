@@ -35,7 +35,7 @@ defined by `app/models/` plus the DDL in `alembic/versions/`, or ask the databas
 ## Roadmap / open tasks
 
 Bugs and tasks are **GitHub issues** on
-[`curculio-institute/CollectionDatabase`](https://github.com/curculio-institute/CollectionDatabase/issues)
+[`EntoMatrix/EntoMatrix`](https://github.com/EntoMatrix/EntoMatrix/issues)
 (`gh issue list`, `gh issue view <n> --comments`), not in this file. Close with
 `gh issue close <n>` and reference it in the commit (`Fixes #1`).
 

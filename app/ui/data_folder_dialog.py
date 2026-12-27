@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import stat
 from pathlib import Path
 from typing import Callable
 
@@ -19,9 +21,28 @@ _SOFT = "color:var(--tp-base-soft)"
 _STOPS = {svc.OTHER, svc.REFUSED}
 
 
+# The app goes away for a moment and the page waits for it: NiceGUI's "Connection lost" would sound
+# like a mistake. It may say so again if the app is not back by then.
+_AWAY_JS = """if (!document.getElementById('tp-away')) document.head.insertAdjacentHTML('beforeend',
+    '<style id="tp-away">#popup#popup { display:none }</style>');
+    setTimeout(() => document.getElementById('tp-away')?.remove(), 90000);"""
+
+
+def _is_hidden(path: Path) -> bool:
+    """What Windows Explorer and the Finder do not show either: AppData, Cookies, Library …"""
+    if path.name.startswith("."):
+        return True
+    try:
+        seen = os.lstat(path)
+    except OSError:
+        return True
+    return bool(getattr(seen, "st_file_attributes", 0) & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)
+                or getattr(seen, "st_flags", 0) & stat.UF_HIDDEN)
+
+
 def _folders(folder: Path) -> list[Path]:
     try:
-        return sorted((p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")),
+        return sorted((p for p in folder.iterdir() if p.is_dir() and not _is_hidden(p)),
                       key=lambda p: p.name.casefold())
     except OSError:
         return []
@@ -118,6 +139,7 @@ async def open_data_folder_dialog(current: Path, *, unsaved: Callable[[], object
                 return
             if not note.is_deleted:
                 ui.run_javascript("window.tpSetScope && window.tpSetScope('Copying the data folder', false)")
+                ui.run_javascript(_AWAY_JS)
                 note.set_text("The app is starting anew …")
 
         picked: dict = {}
@@ -150,14 +172,26 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
 
         ui.timer(0, same_theme, once=True)
         ui.add_head_html(f"{theme_tokens.CHOOSE_JS}<style>{theme_tokens.CSS}body{{background:var(--tp-base-background)}}</style>")
-        with ui.card().classes("w-full max-w-2xl mx-auto mt-8 gap-3"):
+
+        def start() -> None:
+            card.clear()
+            with card:
+                with ui.row().classes("items-center gap-3 no-wrap"):
+                    ui.spinner(size="md")
+                    ui.label(f"{paths.APP_NAME} is starting …").classes("text-xl font-medium")
+                ui.label("This page goes on by itself. The first start takes a little longer.") \
+                    .classes("text-sm").style(_SOFT)
+                ui.run_javascript(_AWAY_JS)
+                ui.timer(0.5, restart, once=True)
+
+        with ui.card().classes("w-full max-w-2xl mx-auto mt-8 gap-3") as card:
             ui.label("Where should your collection be kept?" if not problem
                      else "The data folder was not found").classes("text-xl font-medium")
             ui.label(problem or "The database, pictures and settings go into this folder. It is yours: updating "
                                 "or removing the app never touches it. Better not a folder that is "
                                 "synchronised with the cloud, or a network drive.").classes("text-sm")
             if problem:
-                ui.button("Try again", icon="refresh", on_click=restart).props("no-caps")
+                ui.button("Try again", icon="refresh", on_click=start).props("no-caps")
                 ui.label("Or choose another folder:").classes("text-sm mt-2")
 
             def changed(_folder: Path, seen: svc.Folder) -> None:
@@ -176,9 +210,7 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
                     _log.warning("Data folder not set", exc_info=True)
                     ui.notify(str(exc), type="negative")
                     return
-                go.disable()
-                go.set_text("Starting …")
-                ui.timer(0.5, restart, once=True)
+                start()
 
             picked: dict = {}
             with ui.row().classes("w-full justify-end").style("order:9"):
