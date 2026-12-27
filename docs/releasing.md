@@ -14,7 +14,7 @@ Linux has none: the readme says how to run the app with uv.
 3. GitHub builds both installers, tries them out (below) and puts them into a **draft** release. Nobody sees it yet.
 4. Try the files, on a computer that never had the app if possible. Print a label sheet and compare it with one
    printed on Linux: the same line breaks, the same sizes.
-5. Write what is new, press *Publish*. Tick *pre-release* as long as few people have tried it.
+5. Write what is new, press *Publish*. With the tick *pre-release* the app tells nobody about it (below).
 
 A pull request that changes `packaging/`, `uv.lock` or `run.py` builds both too; the files are at the bottom of its run.
 

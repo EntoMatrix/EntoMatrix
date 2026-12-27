@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from app import config
+from app import config, paths
 from app.services.geocoding import USER_AGENT
 
 PROJECT = "https://github.com/EntoMatrix/EntoMatrix"
@@ -36,6 +36,7 @@ class Found:
     version: str                # of the newest release, "" = none is published
     published: str = ""         # its date
     url: str = PROJECT + "/releases"
+    asked_by: str = ""          # the version of the app that asked
 
 
 def _numbers(version: str) -> tuple[int, ...] | None:
@@ -56,11 +57,13 @@ def _path() -> Path:
 
 
 def last() -> Found | None:
-    """None if never checked, or if the note cannot be read: it is only asked for again."""
+    """None if this version has not checked yet (the note of the one before says nothing after an
+    update), or if the note cannot be read: it is only asked for again."""
     try:
         found = Found(**json.loads(_path().read_text(encoding="utf-8")))
         datetime.fromisoformat(found.checked_at)
-        return found if not found.version or _numbers(found.version) else None
+        return found if found.asked_by == paths.version() and (not found.version or _numbers(found.version)) \
+            else None
     except (OSError, ValueError, TypeError, AttributeError):
         return None
 
@@ -96,7 +99,11 @@ async def check() -> Found:
 
 async def _ask() -> dict | None:
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT_S, headers=USER_AGENT) as client:
+        new_client = httpx.AsyncClient(timeout=_TIMEOUT_S, headers=USER_AGENT)
+    except (ImportError, ValueError) as exc:        # it reads the proxy of the system; SOCKS is not built in
+        raise CheckFailed(f"The proxy set on this computer cannot be used: {exc}") from exc
+    try:
+        async with new_client as client:
             r = await client.get(_API, headers={"Accept": "application/vnd.github+json"})
             if r.status_code == 404:            # nothing is published
                 return None
@@ -118,11 +125,11 @@ async def _ask() -> dict | None:
 def _read(answer: dict | None) -> Found:
     now = datetime.now().isoformat(timespec="seconds")
     if answer is None:
-        return Found(now, "")
+        return Found(now, "", asked_by=paths.version())
     try:
         version, url, day = answer["tag_name"], answer["html_url"], (answer["published_at"] or "")[:10]
         if _numbers(version) and url.startswith(PROJECT + "/"):
-            return Found(now, version.strip().removeprefix("v"), day, url)
+            return Found(now, version.strip().removeprefix("v"), day, url, paths.version())
     except (KeyError, TypeError, AttributeError):
         pass
     raise CheckFailed("GitHub's answer could not be read.")

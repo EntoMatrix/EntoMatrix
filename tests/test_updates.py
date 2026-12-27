@@ -1,5 +1,6 @@
 """Looking for a newer version at GitHub, and the card in Overview."""
 import asyncio
+import json
 import re
 from datetime import datetime, timedelta
 
@@ -64,6 +65,20 @@ def test_once_a_day_and_only_if_wanted(github):
     assert not updates.is_due(datetime.now() + timedelta(days=1))
 
 
+def test_an_update_asks_anew(github, monkeypatch):
+    asyncio.run(updates.check())
+    monkeypatch.setattr(paths, "version", lambda: "0.4.0")
+    assert updates.last() is None and updates.is_due()
+
+
+@pytest.mark.parametrize("error", [ImportError("Using SOCKS proxy, but …"), ValueError("Unknown scheme for proxy")])
+def test_a_proxy_that_cannot_be_used_is_named(github, monkeypatch, error):
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: _raise(error))
+    with pytest.raises(updates.CheckFailed, match="proxy set on this computer.*" + str(error)[:10]):
+        asyncio.run(updates.check())
+    assert not updates.is_due()
+
+
 def test_nothing_published_is_no_failure(github):
     github["answer"] = lambda request: httpx.Response(404)
     found = asyncio.run(updates.check())
@@ -94,7 +109,9 @@ def test_a_failure_names_its_cause_and_keeps_the_last_answer(github, answer, sai
 
 
 def test_a_broken_note_is_asked_for_again(github):
-    for text in ("", "[]", '{"a": 1}', '{"checked_at": "x", "version": "0.1.0"}', '{"checked_at": 5, "version": ""}'):
+    for text in ("", "[]", '{"a": 1}', json.dumps({"checked_at": "2027-01-01T00:00:00", "version": "x",
+                                                   "asked_by": paths.version()}),
+                 '{"checked_at": "x", "version": "0.1.0"}', '{"checked_at": 5, "version": ""}'):
         config.update_check_path().write_text(text)
         assert updates.last() is None and updates.is_due()
 

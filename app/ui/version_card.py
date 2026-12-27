@@ -1,7 +1,6 @@
 """The card "Version" of Overview: which one this is, whether there is a newer one, and the button to look."""
 from __future__ import annotations
 
-import dataclasses
 import logging
 from datetime import datetime
 
@@ -62,8 +61,9 @@ def build_version_card() -> dict:
                 ui.icon("check_circle", size="22px").style("color:var(--tp-success)")
                 ui.label("This is the newest version").classes("text-sm")
             else:
-                ui.label(f"Not published yet; the newest published version is {found.version}" if found.version
-                         else "No version is published yet").classes("text-sm").style(_SOFT)
+                # Not published, or a pre-release: GitHub's answer leaves those out.
+                ui.label(f"Newer than the newest regular release, {found.version}" if found.version
+                         else "There is no regular release yet").classes("text-sm").style(_SOFT)
         if newer > 0:
             update.set_visibility(True)
             with update:
@@ -91,7 +91,7 @@ def build_version_card() -> dict:
 
     def switch(on: bool) -> None:
         try:
-            config.save_config(dataclasses.replace(config.get_config(), update_check=on))
+            config.save_value("update_check", on)
         except OSError as exc:
             ui.notify(f"The setting could not be saved: {exc}", type="negative")
 
