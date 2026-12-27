@@ -205,8 +205,12 @@ def test_a_large_text_arrives_and_a_too_large_one_is_told(serve, browser):
     page.get_by_role("button", name="echo").click()
     page.wait_for_function("document.body.innerText.length > 3000000", timeout=20000)
     field.focus()
-    assert page.evaluate(paste, 1_000_000) is True and page.evaluate(paste, 3_000_000) is False     # 3 + 3
+    assert page.evaluate(paste, 9_000_000) is True and page.evaluate(paste, 12_000_000) is False     # 3 + 12
     expect(page.get_by_text("Not pasted: the text is too long")).to_be_visible()
+    field.select_text()
+    assert page.evaluate(paste, 12_000_000) is True         # instead of the 3
+    field.fill("y" * 17_000_000)                            # not pasted: dropped with the mouse
+    expect(page.get_by_text("Not taken, enter it again")).to_be_visible()
     field.fill("small again")
     page.get_by_role("button", name="echo").click()
     expect(page.get_by_text("server has: small again")).to_be_visible(timeout=15000)

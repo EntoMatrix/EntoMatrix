@@ -54,7 +54,7 @@ RECONNECT_SECONDS = 365 * 86400.0      # how long a silent page may come back to
 _CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
 
 _MAX_BYTES = 16_000_000      # uvicorn takes 16 MiB; engineio only 1 MB unless told, less than some borders
-_MAX_CHARACTERS = 5_000_000  # in one field; up to 3 bytes each
+_MAX_TEXT = 14_000_000       # in one field: room for the rest of the message and for escaped characters
 
 _CLOSED_ROUTE = "/_window_closed"
 _HEAD = f"""<script>
@@ -63,12 +63,16 @@ window.addEventListener('pagehide', function(){{
 }});
 // A message over the server's limit breaks the connection, and again when it is sent again. Refused
 // before it is in the field, or the field would show one text and the server have another.
-document.addEventListener('paste', function(e){{
-  var text = e.clipboardData && e.clipboardData.getData('text'), field = e.target;
-  if (!text || text.length + ((field && field.value) || '').length <= {_MAX_CHARACTERS}) return;
-  e.preventDefault(); e.stopImmediatePropagation();
+function tooLong(text){{ return text.length > {_MAX_TEXT // 4} && new Blob([text]).size > {_MAX_TEXT}; }}
+function tellTooLong(what){{
   Quasar.Notify.create({{type: 'negative', position: 'bottom', timeout: 8000, message:
-    'Not pasted: the text is too long ({_MAX_CHARACTERS // 1_000_000} million characters at most).'}});
+    what + ': the text is too long ({_MAX_TEXT // 1_000_000} MB at most).'}});
+}}
+document.addEventListener('paste', function(e){{
+  var text = e.clipboardData && e.clipboardData.getData('text'), f = e.target, old = (f && f.value) || '';
+  if (!text || !tooLong(old.slice(0, f.selectionStart || 0) + text + old.slice(f.selectionEnd || 0))) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  tellTooLong('Not pasted');
 }}, true);
 (function sendInputUntilConfirmed(){{
   var s = window.socket;
@@ -83,6 +87,10 @@ document.addEventListener('paste', function(e){{
   }});
   s.emit = function(name, data, ack){{
     if (name === 'event') {{
+      if (tooLong(JSON.stringify(data))) {{        // dropped into the field, or a label with a picture
+        tellTooLong('Not taken, enter it again before you save');
+        return s;
+      }}
       var d = Object.assign({{}}, data, {{n: ++count}});
       open.push(d);
       if (!away) sendEvent(d);
