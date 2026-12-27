@@ -1,14 +1,14 @@
 """Convenience launcher: python run.py [--no-browser] [--auto-shutdown]
 
 --no-browser suppresses auto-opening the UI (for headless/debug runs, e.g.
-start.sh or a Playwright-driven test on a spare port). Without it the app opens
+a Playwright-driven test on a spare port). Without it the app opens
 per config.launch_mode: a normal browser tab, or a chromeless app window.
 
 --auto-shutdown makes the server quit when the last browser window closes (with a
-desktop notification). The no-terminal front-door launchers (Collection.vbs / the
+desktop notification). The no-terminal front-door launchers (an installed app, the
 generated .desktop entry) pass it so closing the window quits the app like a native
-desktop app — no invisible server left running. A plain `python run.py` / start.sh
-run omits it, so a developer's reloads and tab-closes never kill the server.
+desktop app — no invisible server left running. A plain `python run.py`
+omits it, so a developer's reloads and tab-closes never kill the server.
 """
 import argparse
 import logging
@@ -30,9 +30,8 @@ if sys.stdout is None or _paths.is_installed():
 
 # Log lines carry '—'/'…'/'→' (see the service modules). A default Windows console
 # is cp850/cp1252, which cannot encode them, so every such record would trip a
-# "--- Logging error ---" traceback in the StreamHandler. Force UTF-8 so the visible
-# launcher (Start-Collection.bat) shows clean logs; a no-op where stdout is UTF-8 or
-# absent (pythonw front door).
+# "--- Logging error ---" traceback in the StreamHandler. Force UTF-8 so a start
+# from a console shows clean logs; a no-op where stdout is UTF-8 or absent (pythonw).
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]

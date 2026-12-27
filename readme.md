@@ -84,7 +84,7 @@ The app creates its database at the first start and migrates it at every later o
 
 **On Linux, start it from your application menu** from then on: the first start adds an entry there. Launched that way the app runs without a terminal, and closing its window stops it. In a terminal, `uv run run.py` shows the log.
 
-With conda instead of uv: `conda env create -f environment.yml`, `conda activate collection`, `python run.py`. `Collection.vbs` (Windows) and `Collection.command` (macOS) start the app in that environment without a console.
+With conda instead of uv: `conda env create -f environment.yml`, `conda activate collection`, `python run.py`.
 
 ## First steps
 At the first start an assistant asks for your name, your collection with its abbreviation (every catalog number begins with it), and whether you want to connect to TaxonWorks. All of it can be changed later.

@@ -7,7 +7,7 @@ trap. So we make closing the last window quit the server, the way a native deskt
 app does: in app mode the chromeless window *is* the app.
 
 Gated behind ``--auto-shutdown`` (only the front-door launchers pass it) so a
-developer running ``start.sh`` keeps a server that survives reloads and tab-closes.
+developer running ``run.py`` keeps a server that survives reloads and tab-closes.
 
 A window counts as closed when its page says so (the ``pagehide`` beacon in
 session_resume.py). A connection that merely goes silent does not: an open "leave page?"
