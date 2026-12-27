@@ -91,9 +91,11 @@ def build_version_card() -> dict:
 
     def switch(on: bool) -> None:
         try:
-            config.save_value("update_check", on)
+            saved, why = config.save_value("update_check", on), "the file with the settings cannot be read"
         except OSError as exc:
-            ui.notify(f"The setting could not be saved: {exc}", type="negative")
+            saved, why = False, str(exc)
+        if not saved:
+            ui.notify(f"This counts only until the app is closed; it could not be saved: {why}", type="negative")
 
     async def check_if_due() -> None:
         if updates.is_due():

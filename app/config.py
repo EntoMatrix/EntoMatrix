@@ -386,22 +386,38 @@ def _keep_unreadable() -> None:
         logging.getLogger(__name__).warning("Unreadable config.json kept as %s", kept)
 
 
-def save_value(name: str, value) -> None:
+def save_value(name: str, value) -> bool:
     """Write one value, leaving every other one in the file as it is: for what the app remembers
     by itself, which must not write back cached values or defaults. An unreadable file is not
-    touched. OSError when it cannot be written."""
+    touched: False then, which matters where the user has chosen the value. OSError when it cannot be
+    written."""
     setattr(get_config(), name, value)
     default = getattr(AppConfig(), name)
     try:
         data = _read_file()
     except ValueError:
-        return
+        return False
     if data is None:
         if value != default:
             save_config(get_config())
     elif data.get(name, default) != value:
         data[name] = value
-        _CONFIG_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        _write_file(data)
+    return True
+
+
+def _write_file(data: dict) -> None:
+    # encoding is explicit so config.json round-trips identically on every platform
+    # (the Windows default is cp1252, which would choke on any non-ASCII value).
+    # Beside it first, then swapped: a full disk must not leave half a file.
+    new = _CONFIG_PATH.with_name(_CONFIG_PATH.name + ".new")
+    try:
+        new.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        if _CONFIG_PATH.exists():
+            shutil.copymode(_CONFIG_PATH, new)
+        os.replace(new, _CONFIG_PATH)
+    finally:
+        new.unlink(missing_ok=True)
 
 
 def save_theme(theme: str) -> None:
@@ -411,17 +427,7 @@ def save_theme(theme: str) -> None:
 def save_config(cfg: AppConfig) -> None:
     global _instance, load_problem
     _keep_unreadable()
-    # encoding is explicit so config.json round-trips identically on every platform
-    # (the Windows default is cp1252, which would choke on any non-ASCII value).
-    # Beside it first, then swapped: a full disk must not leave half a file.
-    new = _CONFIG_PATH.with_name(_CONFIG_PATH.name + ".new")
-    try:
-        new.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
-        if _CONFIG_PATH.exists():
-            shutil.copymode(_CONFIG_PATH, new)
-        os.replace(new, _CONFIG_PATH)
-    finally:
-        new.unlink(missing_ok=True)
+    _write_file(asdict(cfg))
     load_problem = None         # only now: a failed write changes nothing
     _instance = cfg
 

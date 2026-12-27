@@ -72,5 +72,19 @@ def test_a_remembered_view_writes_only_itself(tmp_path, monkeypatch):
     config.save_value("checklist_view", "indented")
     assert json.loads(path.read_text("utf-8")) == {"tw_base": "edited by hand", "checklist_view": "indented"}
     path.write_text("{broken", encoding="utf-8")
-    config.save_value("checklist_view", "flat")
+    assert not config.save_value("checklist_view", "flat")          # said by whoever has to
     assert path.read_text("utf-8") == "{broken" and config.get_config().checklist_view == "flat"
+
+
+def test_a_full_disk_leaves_the_file_whole(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text('{"tw_token": "t"}', encoding="utf-8")
+    monkeypatch.setattr(config, "_CONFIG_PATH", path)
+    monkeypatch.setattr(config, "_instance", config.AppConfig())
+
+    def full(*_):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(config.os, "replace", full)
+    with pytest.raises(OSError):
+        config.save_value("update_check", False)
+    assert path.read_text("utf-8") == '{"tw_token": "t"}' and list(tmp_path.iterdir()) == [path]
