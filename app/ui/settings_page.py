@@ -98,9 +98,11 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         header, body = form_section("Default collection", "museum")
 
         async def assistant() -> None:
+            edited = has_content()          # stays; Save writes only what was changed here
             if not await open_setup_assistant(session_factory):
                 return
-            load()
+            if not edited:
+                load()
             if await confirm(title="Load the page again?", action_label="Reload now", action_color="secondary",
                              body="Your answers are saved. The page has to be loaded again for them. Entries you "
                                   "have not saved and a table loaded in Import & Assign are lost then."):

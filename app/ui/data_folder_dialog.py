@@ -141,7 +141,12 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
 
     @ui.page("/")
     def page() -> None:
-        ui.dark_mode(None)
+        dark = ui.dark_mode(None)
+
+        async def same_theme() -> None:     # Quasar's own colours, as main.py _init_theme
+            dark.set_value(await ui.run_javascript("document.documentElement.classList.contains('dark')"))
+
+        ui.timer(0, same_theme, once=True)
         ui.add_head_html(f"{theme_tokens.CHOOSE_JS}<style>{theme_tokens.CSS}body{{background:var(--tp-base-background)}}</style>")
         with ui.card().classes("w-full max-w-2xl mx-auto mt-8 gap-3"):
             ui.label("Where should your collection be kept?" if not problem

@@ -163,6 +163,17 @@ def test_settings_that_cannot_be_written_leave_nothing_set_up(opened):
     expect(page.get_by_text("finished True")).to_be_visible()
 
 
+def test_refused_because_of_another_window_the_settings_file_stays(opened):
+    from playwright.sync_api import expect
+    page, sf, config = opened
+    _two_steps(page)
+    with sf() as s, s.begin():
+        first_setup.save(s, person="Ann Example", collection="Another", code="XYZ")
+    page.get_by_role("button", name="Finish").click()
+    expect(page.get_by_role("alert")).to_contain_text("another window")
+    assert not config.exists()
+
+
 def test_a_name_too_long_for_the_label_is_said(opened):
     from playwright.sync_api import expect
     page, *_ = opened

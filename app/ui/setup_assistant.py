@@ -159,9 +159,9 @@ async def open_setup_assistant(session_factory) -> bool:
             wanted = {"tw_on": bool(use_tw.value)}
             if use_tw.value:
                 wanted |= {"tw_base": base.value.strip(), "tw_token": token.value.strip()}
-            save_config(replace(reload_config(), **wanted))     # first: if it fails, nothing is set up yet
             with session_factory() as s, s.begin():
                 first_setup.save(s, person=person.value, collection=collection.value, code=code.value)
+                save_config(replace(reload_config(), **wanted))     # both or, if one is refused, neither
         except Exception as exc:
             _log.warning("Setup not saved", exc_info=True)
             say(f"Not saved: {exc}")

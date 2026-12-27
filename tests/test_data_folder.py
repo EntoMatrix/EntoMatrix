@@ -292,9 +292,14 @@ def test_change_in_settings(tmp_path, data, open_page):
     assert (tmp_path / "Sammlung" / "data" / "media" / "ab" / "abc.jpg").exists() and (data / "collection.db").exists()
 
 
-def test_first_start_can_be_read_on_a_dark_system(open_page):
+@pytest.mark.parametrize("system, chosen, card", [("dark", None, "rgb(38, 38, 38)"), ("light", "dark", "rgb(38, 38, 38)"),
+                                                  ("dark", "light", "rgb(255, 255, 255)")])
+def test_first_page_has_one_theme(open_page, system, chosen, card):
     page = open_page()
-    page.emulate_media(color_scheme="dark")
+    page.emulate_media(color_scheme=system)
+    if chosen:
+        page.evaluate("c => localStorage.setItem('tp-theme', c)", chosen)
     page.reload()
     page.locator(".q-card").wait_for()
-    page.wait_for_function("getComputedStyle(document.querySelector('.q-card')).backgroundColor === 'rgb(38, 38, 38)'")
+    page.wait_for_function("""([card, dark]) => getComputedStyle(document.querySelector('.q-card')).backgroundColor === card
+        && document.body.classList.contains('body--dark') === dark""", arg=[card, card == "rgb(38, 38, 38)"])
