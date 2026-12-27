@@ -7,7 +7,8 @@ one but without a current identification, or with a different one there.
 Hosts whose association was removed go too. Until now an observation could only be the host of a
 specimen, and removing the association left it behind, unseen; from here on it would be shown as
 something the user recorded. One is kept if it carries anything of its own:
-a link, a picture, a remark, a count, a life stage, a sex, the confidential mark, a second identification.
+a link, a picture, a remark, a count, a life stage, a sex, the confidential mark, a second identification,
+or an identification that says more than a name by the collector, which every host was given.
 
 Native DROP COLUMN: STRICT, CHECKs and foreign keys of the table stay; nothing refers to the column.
 
@@ -35,7 +36,13 @@ def upgrade() -> None:
               + "".join(f" AND NOT EXISTS (SELECT 1 FROM {t} x WHERE x.field_occurrence_id = fo.id)" for t in _CARRIES))
     unseen += ''' AND coalesce("dwc:occurrenceRemarks", '') = '' AND coalesce("dwc:lifeStage", '') = ''
         AND coalesce("dwc:sex", '') = '' AND "dwc:individualCount" = 1 AND confidential = 0
-        AND (SELECT count(*) FROM taxon_determination d WHERE d.field_occurrence_id = fo.id) < 2'''
+        AND (SELECT count(*) FROM taxon_determination d WHERE d.field_occurrence_id = fo.id) < 2
+        AND NOT EXISTS (SELECT 1 FROM taxon_determination d JOIN collecting_event e ON e.id = fo.collecting_event_id
+            WHERE d.field_occurrence_id = fo.id AND (
+                coalesce(d."dwc:dateIdentified", '') || coalesce(d."dwc:identificationQualifier", '')
+                || coalesce(d."dwc:typeStatus", '') || coalesce(d."dwc:identificationRemarks", '')
+                || coalesce(d."dwc:sex", '') <> ''
+                OR (d.identified_by_id IS NOT NULL AND d.identified_by_id IS NOT e.recorded_by_id)))'''
     ids = op.get_bind().execute(text(unseen)).scalars().all()
     if ids:
         among = ",".join(map(str, ids))

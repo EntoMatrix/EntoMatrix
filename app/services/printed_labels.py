@@ -171,16 +171,21 @@ def specimen_labels(session: Session, co_id: int) -> list[LabelState]:
     return out
 
 
-def print_label(session: Session, co_id: int, kind: str) -> bool:
+_AS_LAST = object()
+
+
+def print_label(session: Session, co_id: int, kind: str, override=_AS_LAST) -> bool:
     """Queue one label of a specimen: again as it was printed, edits by hand included, or with
-    today's data where the record has changed. False: it is in the queue already."""
+    today's data where the record has changed. False: it is in the queue already.
+    ``override``: the text of an earlier print instead of the last one's, None for today's data."""
     state = next((x for x in specimen_labels(session, co_id) if x.kind == kind), None)
     if state is None:
         raise ValueError("This specimen no longer has the data for this label.")
     if state.state == QUEUED:
         return False
     row = {"label_code_id": _code_of(session, co_id).id} if kind == "identifier" \
-        else {"collection_object_id": co_id, "text_override": lbl.canonical_override(state.override)}
+        else {"collection_object_id": co_id, "text_override": lbl.canonical_override(
+            state.override if override is _AS_LAST else override)}
     if kind == "determination":
         row["taxon_determination_id"] = _current_determination(session.get(CollectionObject, co_id)).id
     session.add(PrintQueue(label_type=kind, print_group_id=pq.reprint_group(session),

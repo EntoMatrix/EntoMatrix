@@ -19,7 +19,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from sqlalchemy import func, and_, or_, not_, false, true, exists, select
-from sqlalchemy.orm import Session, joinedload, aliased
+from sqlalchemy.orm import Session, joinedload, selectinload, aliased
 
 from app.services.type_status import type_status_text, typed_determinations
 from app.models import (
@@ -646,6 +646,10 @@ def query_observations(session: Session, filters: list[dict] | None = None, *, c
     idx = _taxon_index(session)
     q = _matching(session, FieldOccurrence, filters or [], idx, combine=combine, id_scope=id_scope) \
         .filter(*where)
+    A = BiologicalAssociation
+    specimen = selectinload(FieldOccurrence.object_associations).joinedload(A.subject_collection_object)
+    q = q.options(selectinload(FieldOccurrence.object_associations).joinedload(A.biological_relationship),
+                  specimen.selectinload(CollectionObject.determinations).joinedload(TaxonDetermination.taxon))
     hidden = confidential_taxa(session)
     rows = []
     for fo, td, ev in q.order_by(FieldOccurrence.updated_at.desc(), FieldOccurrence.id.desc()).limit(limit):
@@ -660,6 +664,23 @@ def query_observations(session: Session, filters: list[dict] | None = None, *, c
             count=fo.individual_count, **_shared_fields(t, td, ev, []),
         ))
     return rows
+
+
+def recent_observations(session: Session, *, limit: int, also: int | None = None) -> list[SpecimenRow]:
+    """The sightings and the hosts changed last, up to ``limit`` of each, so that many hosts do not
+    push the sightings out. ``also``: one that is listed however old it is."""
+    F = FieldOccurrence
+    is_host = F.object_associations.any()
+    newest = [select(F.id).where(kind).order_by(F.updated_at.desc(), F.id.desc()).limit(limit).subquery()
+              for kind in (is_host, ~is_host)]
+    return query_observations(session, where=[or_(F.id == also, *(F.id.in_(select(n.c.id)) for n in newest))])
+
+
+def observations_signature(session: Session) -> tuple:
+    """Changes whenever a row of ``recent_observations`` may look different; cheap to ask."""
+    return tuple(tuple(session.execute(select(func.count(), func.max(T.updated_at)).select_from(T)).one())
+                 for T in (FieldOccurrence, TaxonDetermination, BiologicalAssociation, CollectingEvent,
+                           CollectionObject, Taxon, Person))
 
 
 def _shared_fields(t: Taxon | None, td, ev, assoc_names: list[str]) -> dict:

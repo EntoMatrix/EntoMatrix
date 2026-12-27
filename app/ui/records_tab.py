@@ -132,10 +132,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         #           is what makes the box a search over all of them and not just the name.
         #   html  — the RICH row shown in the dropdown, with the name italicised BY RANK and the
         #           authorship left roman (taxa.scientific_name_html owns that convention).
-        def _specimen_rows() -> list[dict]:
+        def _specimen_rows(also: int | None = None) -> list[dict]:
             """One row per specimen: a PLAIN label (Quasar filters + echoes it) and the RICH
             html (record_summary — the single owner of how a record is summarised)."""
-            rows = _with_session(lambda s: sp_svc.recent_specimens(s, limit=1000))
+            rows = _with_session(lambda s: sp_svc.recent_specimens(s, limit=1000, also=also))
             out: list[dict] = []
             for r in rows:
                 common = dict(
@@ -165,15 +165,25 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 })
             return out
 
-        def _observation_rows() -> list[dict]:
-            return [{"value": r.fo_id, "label": rs.explore_row_plain(r), "html": rs.explore_row_html(r)}
-                    for r in _with_session(lambda s: explore_svc.query_observations(s, limit=1000))]
+        _obs_seen: dict = {}
+
+        def _observation_rows(also: int | None = None) -> list[dict]:
+            """Asked every two seconds, so nothing is built while nothing has changed."""
+            now = _with_session(explore_svc.observations_signature), also
+            if _obs_seen.get("signature") != now:
+                _obs_seen["rows"] = [
+                    {"value": r.fo_id, "label": rs.explore_row_plain(r), "html": rs.explore_row_html(r)}
+                    for r in _with_session(lambda s: explore_svc.recent_observations(s, limit=1000, also=also))]
+                _obs_seen["signature"] = now
+            return _obs_seen["rows"]
 
         _recent_box: list = [None]     # the start list, while it is on the page
 
         def _rich_select(label: str, load_rows, *, active) -> tuple:
             """A search box whose list shows the rich rows of ``load_rows``. Returns it and its
-            rows. Kept up to date while ``active()``.
+            rows. Kept up to date while ``active()``. ``load_rows`` is given the open record and
+            includes it however old it is: a value that is not in the list is dropped by
+            NiceGUI, and the form would close with what was typed in it.
 
             Two NiceGUI facts make this awkward, and both bite silently:
               * Select maps option values to their INDEX in the props
@@ -212,7 +222,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             select._update_options = _keeping_html
 
             def apply() -> None:
-                new_rows = load_rows()
+                new_rows = load_rows(select.value)
                 same = [(r["value"], r["label"]) for r in new_rows] == \
                     [(r["value"], r["label"]) for r in rows]
                 rows[:] = new_rows              # marks such as "confidential" are only in the html
@@ -249,6 +259,11 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         def _apply_event_opts() -> None:
             opts = _event_opts()
+            open_id = ev_select.value           # stays in the list, see _rich_select
+            if open_id is not None and open_id not in opts:
+                with session_factory() as s:
+                    if ev := s.get(CollectingEvent, open_id):
+                        opts[open_id] = ev_svc.format_event_summary(ev)
             # Order-sensitive: plain dict `==` ignores insertion order, so an event
             # reordered to the top by an edit that doesn't change its summary text
             # (e.g. only county or elevation, neither shown by format_locality_label)

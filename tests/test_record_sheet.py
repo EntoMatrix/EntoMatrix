@@ -369,13 +369,15 @@ def test_the_labels_look_as_they_print(world, open_page):
     size = paper.evaluate("e => [e.offsetWidth, e.offsetHeight, e.querySelector('.id-text').scrollWidth"
                           " - e.querySelector('.id-text').clientWidth]")
     assert abs(size[0] / size[1] - 18 / 7) < 0.06 and size[2] <= 0
-    before = paper.bounding_box()["width"]
-    paper.hover()
-    page = paper.page
+    before, page = paper.bounding_box(), paper.page
+    row = page.locator(".plab").filter(has_text="Identifier label")
+    row.locator(".plab-paper").hover()
     page.wait_for_timeout(400)
-    box = paper.bounding_box()
-    assert box["width"] > 2 * before
+    box, state = paper.bounding_box(), row.locator(".plab-state").bounding_box()
+    assert box["width"] > 2 * before["width"]
+    assert box["y"] + box["height"] <= state["y"]           # what is said of the label stays readable
     # All of it can be seen: no panel cuts it off, and it lies on top.
+    page.add_style_tag(content=".plab-paper > .single-label { pointer-events: auto !important }")
     for x, y in ((3, 3), (box["width"] - 3, 3), (box["width"] - 3, box["height"] - 3)):
         assert paper.evaluate("(e, [x, y]) => e.contains(document.elementFromPoint(x, y))",
                               [box["x"] + x, box["y"] + y])

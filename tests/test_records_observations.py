@@ -50,7 +50,10 @@ ng_app.add_static_files('/static', 'app/static')
 sf = sessionmaker(create_engine(sys.argv[2]))
 
 @ui.page('/')
-def page(event: int = 0, observation: int = 0, dark: bool = False):
+def page(event: int = 0, observation: int = 0, dark: bool = False, limit: int = 0):
+    if limit:
+        real = records_tab.explore_svc.recent_observations
+        records_tab.explore_svc.recent_observations = lambda s, **k: real(s, **{**k, 'limit': limit})
     ui.dark_mode(dark)
     ui.query('body').classes('dark' if dark else '')
     add_map_assets()
@@ -224,6 +227,18 @@ def test_delete_an_observation(world):
     expect(page.locator(".tp-recent-row")).to_have_count(1)
     with Session(engine) as s:
         assert [f.id for f in s.query(FieldOccurrence)] == [1]
+
+
+def test_an_old_observation_stays_open_while_others_are_added(world):
+    """It is not among those the search box lists: its form must not close with what was typed."""
+    page, engine = world[0]("?observation=2&limit=1"), world[1]
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_label("individualCount").fill("7")
+    with Session(engine) as s, s.begin():
+        for _ in range(2):
+            fo_svc.create_field_occurrence(s, collecting_event_id=1, taxon_id=s.query(Taxon).first().id)
+    page.wait_for_timeout(5000)                             # two rounds of the timer
+    expect(page.get_by_label("individualCount")).to_have_value("7")
 
 
 def test_search_among_observations(world):

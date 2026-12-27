@@ -16,9 +16,12 @@ from app.ui.event_locality_labels import open_event_locality_dialog
 CSS = """<style>
 .plab       { display: flex; gap: 12px; align-items: center; width: 100%; padding: 7px 0;
               border-top: 1px solid var(--tp-base-border); }
-.plab-paper { flex: none; zoom: 1.75;          /* the label as it prints, only larger */
-              transform-origin: left center; transition: transform .12s ease-out .1s; }
-.plab-paper:hover { transform: scale(2.4); position: relative; z-index: 20; }     /* nothing moves aside */
+.plab-paper { flex: none; zoom: 1.75; }        /* the label as it prints, only larger */
+.plab-paper > .single-label { transform-origin: left bottom; transition: transform .12s ease-out .1s; }
+/* Under the mouse: enlarged above its line, so what the line says of it stays readable. It must
+   not catch the mouse there, or it would flicker. */
+.plab-paper:hover > .single-label { transform: translateY(-103%) scale(2.4); position: relative;
+              z-index: 20; pointer-events: none; }
 .plab-name  { font-size: .88rem; font-weight: 500; }
 .plab-state { display: flex; gap: 4px; align-items: center; font-size: .8rem; color: var(--tp-base-soft); }
 .plab-state .material-icons { font-size: 15px; }
@@ -143,7 +146,7 @@ def build_event_labels(session_factory, event_id: int, body, *, card) -> None:
             """Through the specimens: only their labels name the host."""
             try:
                 with session_factory() as s, s.begin():
-                    n = sum(svc.print_label(s, co_id, "data") for co_id in x.co_ids)
+                    n = sum(svc.print_label(s, co_id, "data", x.override) for co_id in x.co_ids)
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
                 return

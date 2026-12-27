@@ -170,6 +170,27 @@ def test_a_host_left_behind_by_its_association_does_not_turn_up_as_a_sighting(tm
                       " (SELECT count(*) FROM taxon_determination)").fetchone() == (left, left)
 
 
+@pytest.mark.parametrize("column, value", [("dwc:dateIdentified", "2024-06-15"), ("dwc:sex", "male"),
+                                           ("dwc:identificationQualifier", "cf."), ("identified_by_id", 1)])
+def test_nor_is_a_host_whose_identification_says_more(tmp_path, column, value):
+    db = _old_database(tmp_path / "a.db", link=False, sex=None)
+    db.execute("INSERT INTO person (id, full_name, created_at, updated_at) VALUES (1, 'Jane Doe', 'x', 'x')")
+    db.execute(f'UPDATE taxon_determination SET "{column}" = ?', (value,))
+    db.commit()
+    _to(tmp_path / "a.db", "0086")
+    assert db.execute("SELECT count(*) FROM field_occurrence").fetchone() == (1,)
+
+
+def test_many_hosts_do_not_push_the_sightings_out(session, world):
+    host, seen = world["ba"].object_field_occurrence, world["seen"]
+    older = fo_svc.create_field_occurrence(session, collecting_event_id=world["de"].id, taxon_id=world["sp1"].id)
+    host.updated_at, seen.updated_at, older.updated_at = "2030", "2029", "2001"
+    session.flush()
+    found = lambda **more: [r.fo_id for r in ex.recent_observations(session, limit=1, **more)]  # noqa: E731
+    assert found() == [host.id, seen.id]
+    assert found(also=older.id) == [host.id, seen.id, older.id]     # the open one stays listed
+
+
 @pytest.mark.parametrize("case", [{"det": False}, {"det_sex": "female"}])
 def test_no_sex_is_lost_on_the_way(tmp_path, case):
     db = _old_database(tmp_path / "a.db", **case)

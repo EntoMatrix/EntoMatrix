@@ -91,6 +91,20 @@ def test_again_exactly_as_printed_with_the_edit_by_hand(session, co):
     assert _states(session, co)["data"].state == pl.PRINTED
 
 
+def test_an_earlier_print_is_printed_again_as_it_was(session, co):
+    """Edited by hand the first time, not the second: the event's row of the first prints the edit."""
+    pl.print_label(session, co.id, "data")
+    pq.set_override_for_identical(session, session.query(PrintQueue).one().id, "<div>By hand</div>")
+    _print(session)
+    pl.print_label(session, co.id, "data", None)
+    _print(session, "2026-11-01 09:00")
+    rows = {x.edited: x for x in pl.event_labels(session, co.collecting_event_id)}
+    for edited, text in ((True, "<div>By hand</div>"), (False, None)):
+        pl.print_label(session, co.id, "data", rows[edited].override)
+        assert session.query(PrintQueue).one().text_override == text
+        pl.unqueue_label(session, co.id, "data")
+
+
 def test_a_new_identification_makes_the_label_outdated(session, co):
     pq.reprint_specimen(session, co.id)
     _print(session)
