@@ -706,7 +706,8 @@ def find_catalog_numbers(session: Session, text: str, *,
     known = record_find.numbers(session, repository_id=repository_id)
     whole = (text or "").strip()                # "2024,12" may be one number
     pieces = [whole] if whole in known else [
-        " ".join(p.replace("|", " ").split()) for p in re.split(r"[,;\t\r\n]+", whole)]     # any kind of space
+        p.strip() if p.strip() in known else " ".join(p.split())        # any kind of space, unless stored so
+        for p in re.split(r"[,;|\t\r\n]+", whole)]
     found, problems = [], []
     for piece in filter(None, pieces):
         # Whole first: "EXC 2024 12" is one number, and its "12" may be somebody else's.

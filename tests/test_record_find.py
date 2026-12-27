@@ -82,6 +82,10 @@ def test_every_word_is_found_somewhere(session, world):
     session.get(CollectionObject, twelve).catalog_number = "RF-12,RF-1"          # in two collections
     assert permits.find_catalog_numbers(session, "RF-12,RF-1")[0] == []
     session.get(CollectionObject, twelve).catalog_number = "RF-12"
+    session.get(CollectionObject, foreign).catalog_number = "RF-12 OWN-RF-1"
+    assert permits.find_catalog_numbers(session, "RF-12 | OWN-RF-1") == ([twelve, one], [])
+    session.get(CollectionObject, foreign).catalog_number = "RF-12  7"
+    assert permits.find_catalog_numbers(session, "RF-12  7, OWN-RF-1") == ([foreign, one], [])
     session.get(CollectionObject, foreign).catalog_number = "RF-1"
     assert permits.find_catalog_numbers(session, "OWN\u00a0RF-1, RF-12\u00a0") == ([one, twelve], [])
     session.get(CollectionObject, twelve).catalog_number = "RF-12"
