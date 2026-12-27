@@ -5,7 +5,8 @@ buttons, so they cannot drift from what the buttons do. ``mark`` declares a pair
 one (another tab, another layout) is ignored.
 
 The arrows are left alone in a field or an open list (the cursor needs them), with a
-modifier key (Alt+← is the browser's Back), and behind an open dialog or map.
+modifier key (Alt+← is the browser's Back), and behind an open dialog or map: only the steps in
+it answer then.
 """
 from __future__ import annotations
 
@@ -23,8 +24,8 @@ HEAD_HTML = """<script>
     if (a && (a.isContentEditable || a.closest('input, textarea, select, .q-field, '
         + '.q-menu, .q-slider, .leaflet-container'))) return;
     if (a && tabbed && a.closest('.q-tab')) return;     // moving along the tabs by keyboard
-    if (Array.from(document.querySelectorAll('.q-dialog, .mp-overlay')).some(inView)) return;
-    var bar = Array.from(document.querySelectorAll('[data-steps]')).filter(inView)[0];
+    var over = Array.from(document.querySelectorAll('.q-dialog, .mp-overlay')).filter(inView).pop();
+    var bar = Array.from((over || document).querySelectorAll('[data-steps]')).filter(inView)[0];
     if (!bar) return;
     var b = document.querySelector('[data-steps-' + (e.key === 'ArrowRight' ? 'next' : 'prev')
                                    + '="' + bar.dataset.steps + '"]');

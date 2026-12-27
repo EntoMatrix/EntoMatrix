@@ -87,4 +87,4 @@ The app creates its database at the first start and migrates it at every later o
 With conda instead of uv: `conda env create -f environment.yml`, `conda activate collection`, `python run.py`. `Collection.vbs` (Windows) and `Collection.command` (macOS) start the app in that environment without a console.
 
 ## First steps
-In settings, add the TaxonWorks and TaxonPages URLs and the API token. Add a collection under Controlled Vocabularies and mark it as the default collection in settings — it stamps every new specimen and gives the catalog numbers their prefix. If you record host plants, download the World Checklist of Vascular Plants from the settings as well.
+At the first start an assistant asks for your name, your collection with its abbreviation (every catalog number begins with it), and whether you want to connect to TaxonWorks. All of it can be changed later. If you record host plants, download the World Checklist of Vascular Plants from the settings as well.

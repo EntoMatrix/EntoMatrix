@@ -226,6 +226,15 @@ def _outline(page, label):
             .borderTopColor] || null; }""", label)
 
 
+def _expect_outline(page, label, colour):
+    """The colour fades in, on a slow computer later than one thinks."""
+    for _ in range(50):
+        if _outline(page, label) == colour:
+            return
+        page.wait_for_timeout(100)
+    assert _outline(page, label) == colour, label
+
+
 def test_next_blocks_adds_and_recommends(open_page, server):
     page = open_page("single_card")
     nxt, save = _button(page, "Next"), _button(page, "Save specimen")
@@ -252,8 +261,8 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     expect(nxt).not_to_have_class(REQUIRED)
     expect(nxt).to_have_class(RECOMMENDED)
     expect(note).to_contain_text("2 recommended fields are empty")
-    page.wait_for_timeout(500)                                       # the colour fades in
-    assert [_outline(page, f) for f in ("identifiedBy", "dateIdentified")] == ["orange"] * 2
+    for field in ("identifiedBy", "dateIdentified"):
+        _expect_outline(page, field, "orange")
     nxt.click()                                                      # adds and moves on
     expect(chip.nth(2)).to_have_class(re.compile("active"))
     expect(chip.nth(1)).to_have_class(re.compile("step-recommended"))
@@ -262,7 +271,7 @@ def test_next_blocks_adds_and_recommends(open_page, server):
     expect(note).to_contain_text("6 recommended fields are empty")
     for field in ("latitude", "longitude", "country", "stateProvince", "municipality",
                   "eventDate", "recordedBy"):
-        assert _outline(page, field) == "orange", field
+        _expect_outline(page, field, "orange")
     assert _outline(page, "locality") is None
     page.get_by_label("latitude").fill("47.5")
     page.get_by_label("eventDate", exact=True).fill("2021-05-06")

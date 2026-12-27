@@ -138,6 +138,20 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `tw_flow.py` | The graph of the TaxonWorks page, pure (design.md "TaxonWorks tab — the page"). |
 | `tw_export_view.py` | What blocks the export, in words with a button each, and the specimens that are ready (same section). |
 
+### Setup assistant (`setup_assistant.py`, `services/first_setup.py`)
+
+A window at the start of a new collection: your name, your collection and its abbreviation, TaxonWorks (without,
+or with a guide to the project token). It comes after the question for the data folder.
+
+- **Only for an empty database:** no default collection and no specimen (`first_setup.needed`). So it never
+  appears over an existing collection. "Later" puts it off until the next start; until then *Settings →
+  General → Default collection* has a button for it.
+- **Nothing is stored before Finish.** Then the name becomes all three default names, the collection the
+  default collection (database), TaxonWorks goes into `config.json`, and the page is loaded again.
+- **The TaxonWorks connection is tried first;** if it fails, the reason is shown and one can correct it, save
+  it all the same (no internet at the moment), or go without.
+- The abbreviation is asked for with the first catalog number it leads to: it is printed on every label.
+
 ### Where the data folder is
 
 `app/paths.py` is the only place that works it out (config, database and Alembic ask it).

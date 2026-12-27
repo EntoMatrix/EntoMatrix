@@ -14,7 +14,7 @@ import os
 import sys
 
 from app.ui import dwc_help, error_notice, form_section, ready_button, specimen_map, step_keys
-from app.ui import dialog_keys, icons, select_keys
+from app.ui import dialog_keys, icons, select_keys, setup_assistant
 from nicegui import ui, app, run
 from fastapi.responses import HTMLResponse
 
@@ -1428,7 +1428,14 @@ def index(raining: bool = False):
 
     main_tabs.on_value_change(_push_active_scope)
     # Out here, not beside the tab panels: Quasar draws only panels there, no window.
-    ui.timer(1.5, _overview_handle["remind"], once=True)
+    async def _greet() -> None:
+        if setup_assistant.is_due(_sf):
+            if await setup_assistant.open_setup_assistant(_sf):
+                ui.navigate.reload()
+        else:
+            await _overview_handle["remind"]()
+
+    ui.timer(1.5, _greet, once=True)
     _import_sub.on_value_change(_push_active_scope)
 
     # #172: clicking a scope name in the unsaved-changes banner jumps to that tab.

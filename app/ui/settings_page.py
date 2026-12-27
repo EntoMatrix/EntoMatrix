@@ -17,7 +17,7 @@ import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
 import app.config as config_file
 from app.config import get_config, reload_config, save_config
-from app.services import file_manager, launcher
+from app.services import file_manager, first_setup, launcher
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
 from app.ui import step_keys
@@ -27,6 +27,7 @@ from app.ui.live_select import set_options_if_changed
 from app.ui.media_panel import _license_options
 from app.ui.name_sources_settings import build_name_sources, hint
 from app.ui.person_field import build_person_field
+from app.ui.setup_assistant import open_setup_assistant
 
 SCOPE = "Settings"      # name in the unsaved-changes banner
 
@@ -93,7 +94,21 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
 
     def general() -> None:
         nonlocal collection_sel
-        _, body = form_section("Default collection", "museum")
+        header, body = form_section("Default collection", "museum")
+
+        async def assistant() -> None:
+            if await open_setup_assistant(session_factory):
+                ui.navigate.reload()
+
+        with header:
+            setup_btn = boxed_button("Setup assistant", "auto_fix_high", assistant)
+
+        def offer() -> None:
+            with session_factory() as s:
+                setup_btn.set_visibility(first_setup.needed(s))
+
+        offer()
+        ui.timer(2.0, offer)
         with body:
             hint("Your own collection: new specimens belong to it, and its code begins their "
                  "catalog numbers. Its name and codes are edited in Controlled Vocabularies.")
