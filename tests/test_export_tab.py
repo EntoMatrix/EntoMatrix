@@ -19,6 +19,7 @@ from app.services import events, persons
 REPO = Path(__file__).parents[1]
 _SERVER = """
 import sys
+import time
 from pathlib import Path
 from nicegui import ui, app as ng_app
 from sqlalchemy import create_engine
@@ -28,7 +29,14 @@ export_tab.exports_dir = lambda: Path(sys.argv[3])
 shown = []
 export_tab.file_manager.reveal = shown.append               # opens no window
 factory = sessionmaker(create_engine(sys.argv[2]))
-found = {'ids': None}
+found = {'ids': None, 'slow': 0, 'broken': False}
+select = export_tab.svc.select
+def slowly(*args, **kwargs):
+    time.sleep(found['slow'])
+    if found['broken']:
+        raise RuntimeError('database is locked')
+    return select(*args, **kwargs)
+export_tab.svc.select = slowly
 
 @ui.page('/')
 def page():
@@ -42,6 +50,9 @@ def page():
         return handle['on_shown']()
     ui.button('Show all', on_click=lambda: show(None))
     ui.button('Show one', on_click=lambda: show([1]))
+    ui.button('Slow', on_click=lambda: found.update(slow=1.5))
+    ui.button('Broken', on_click=lambda: found.update(broken=True))
+    ui.button('Well again', on_click=lambda: found.update(slow=0, broken=False))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -256,3 +267,35 @@ def test_an_attribute_deleted_meanwhile_is_not_exported(page, server):
     expect(page.get_by_text("No longer there and left out: attribute: C:\\users")).to_be_visible()
     expect(_columns(page)).to_have_count(9)
     assert _files(out) == before
+
+
+def test_working_while_it_counts(page, server):
+    _, engine, out = server
+    _button(page, "Show all").click()
+    expect(page.get_by_text("2 rows.")).to_be_visible()
+    _button(page, "Slow").click()
+    try:
+        page.get_by_text("Leave out confidential taxa").click()
+        expect(page.get_by_text("Counting …")).to_be_visible()
+        expect(_button(page, "Export")).to_be_disabled()
+        page.get_by_label("Alias of locality").press_sequentially("Fundort im Feld", delay=150)    # longer than the count
+        expect(page.get_by_label("Alias of locality")).to_have_value("Fundort im Feld")
+        expect(page.get_by_label("Alias of locality")).to_be_focused()
+        expect(_button(page, "Export")).to_be_enabled()
+
+        before = len(_files(out))                      # a count started while it writes does not stop it
+        _button(page, "Export").click()
+        expect(_button(page, "Export")).to_be_disabled()
+        page.get_by_text("Leave out confidential taxa").click()
+        _wait_for_file(page, out, before + 1)
+        expect(page.get_by_text("Something changed meanwhile.")).to_have_count(0)
+
+        _button(page, "Broken").click()
+        page.get_by_text("Leave out confidential taxa").click()
+        expect(page.get_by_text("could not be counted: database is locked")).to_be_visible()
+        _button(page, "Well again").click()
+        _button(page, "Count again").click()
+        expect(page.get_by_text("2 rows.")).to_be_visible()
+        expect(_button(page, "Count again")).to_have_count(0)
+    finally:
+        _button(page, "Well again").click()

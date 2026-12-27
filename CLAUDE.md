@@ -154,7 +154,7 @@ Schema is in production use (migrations through 0087). Rules that apply everywhe
   synonyms, computed by `taxa.confidential_taxa`) means **drop the record, never
   obscure it**; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
   The table export may include them only when switched off by hand, marked in the file; the consent setting
-  (`tw_export_nonconsent`) holds for every export.
+  (`tw_export_nonconsent`) holds for it and for TaxonWorks.
 
 ## Specimen workflows → `docs/workflows.md`
 
