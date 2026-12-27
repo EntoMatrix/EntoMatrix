@@ -58,7 +58,8 @@ def page(event: int = 0, observation: int = 0, dark: bool = False, limit: int = 
     ui.query('body').classes('dark' if dark else '')
     add_map_assets()
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
-    for css in (form_section.CSS, ready_button.CSS, dialog_keys.HEAD_HTML):
+    from app.ui import dwc_help
+    for css in (form_section.CSS, ready_button.CSS, dialog_keys.HEAD_HTML, dwc_help.HEAD_HTML):
         ui.add_head_html(css)
     with ui.column().classes('w-full'):
         handle = records_tab.build_records_tab(sf)
@@ -178,6 +179,19 @@ def test_the_sheet_of_an_observation(world):
         "href", "https://www.inaturalist.org/observations/77")
     expect(_panel(page, "Collecting event")).to_contain_text("Observed by")
     expect(page.get_by_text("In the collection")).to_have_count(0)
+
+
+def test_the_box_of_an_event_is_explained(world):
+    page = world[0]("?event=1")
+    expect(_panel(page, "Field observations")).to_be_visible()
+    page.keyboard.press("Alt+Shift+Slash")
+    page.locator(".dwc-bubble[data-dwc='help:']").hover()
+    texts = page.locator("#dwc-pop p")
+    expect(texts.nth(0)).to_contain_text("without a physical specimen")
+    expect(texts.nth(0)).to_contain_text("a plant list")
+    expect(texts.nth(1)).to_contain_text("HumanObservation")
+    expect(texts.nth(2)).to_contain_text("are listed too")
+    expect(_panel(page, "Field observations").locator(".ex-spec-row", has_text="Petasites")).to_have_count(1)
 
 
 def test_edit_an_observation_and_give_it_its_own_event(world):

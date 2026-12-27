@@ -17,7 +17,7 @@ import json
 from nicegui import ui
 
 import app.ui.record_summary as rs
-from app.ui.dwc_help import mark
+from app.ui.dwc_help import explain, mark
 from app.ui.map_picker import add_map_assets
 from app.ui.printed_labels_view import build_event_labels, build_specimen_labels
 from app.ui.permit_field import KINDS
@@ -48,6 +48,15 @@ from app.services.labels import format_elevation
 
 _CAT_ICON = {"Image": "image", "Sound": "volume_up", "Video": "movie",
              "Document": "description", "Sequence": "biotech", "Other": "insert_drive_file"}
+
+_WHY_OBSERVATIONS = (
+    "Field observations",
+    "Add insect observations without a physical specimen, or other species that were observed at "
+    "that event (e.g. a plant list).",
+    "Each one is saved with the basisOfRecord HumanObservation: somebody saw it, and nothing was "
+    "collected. It has its own identification, but no catalog number and no labels.",
+    "The hosts of the specimens from this event are listed too. They are entered with the "
+    "specimen and removed there.")
 
 CSS = """<style>
 .rsheet-hero  { font-size: 1.5rem; line-height: 1.2; }
@@ -471,7 +480,7 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
                     _specimen_row(sp, on_open_specimen)
                 if not specimens:
                     ui.html('<div class="rsheet-muted">No specimens.</div>')
-            head, body = _panel(f"Field observations ({len(observations)})")
+            head, body = _panel(f"Field observations ({len(observations)})", why=_WHY_OBSERVATIONS)
             with head:
                 ui.button("Add field observations", icon="add", on_click=on_add_observations) \
                     .props("flat dense no-caps size=sm") \
@@ -689,11 +698,14 @@ def _event_labels(session_factory, ev_id: int) -> None:
     build_event_labels(session_factory, ev_id, body, card=body.parent_slot.parent)
 
 
-def _panel(title: str) -> tuple:
-    """A panel of the sheet: its heading row, for buttons at the right, and its body."""
+def _panel(title: str, *, why: tuple[str, ...] = ()) -> tuple:
+    """A panel of the sheet: its heading row, for buttons at the right, and its body. ``why``: the
+    text behind its "?", for a panel that needs more than the class it stands for."""
     with ui.card().classes("w-full shadow-sm gap-2"):
         with ui.row().classes("w-full items-center gap-1 no-wrap") as head:
-            ui.html(f'<div class="rsheet-hd" style="margin:0">{_html.escape(title)}</div>')
+            heading = ui.label(title).classes("rsheet-hd").style("margin:0")
+            if why:
+                explain(heading, *why)
             ui.space()
         body = ui.column().classes("w-full gap-2")
     return head, body

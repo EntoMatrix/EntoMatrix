@@ -80,7 +80,6 @@ CLASSES = {
     "specimens to be labeled": "MaterialEntity",
     "in the collection": "MaterialEntity",
     "observation": "Occurrence",
-    "field observations": "Occurrence",
     "identifications": "Identification",
     "set identification": "Identification",
     "name": "Taxon",
