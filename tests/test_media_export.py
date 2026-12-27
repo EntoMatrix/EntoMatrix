@@ -179,6 +179,18 @@ def test_a_collector_without_consent_is_not_named_as_photographer(session, fille
     assert mx.gather(session, [filled[0].id]).unnamed == frozenset()
 
 
+def test_pictures_of_a_confidential_collector_stay_out_though_the_table_only_leaves_the_name(
+        session, filled, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "_instance", config.AppConfig(export_confidential_collector="name_removed"))
+    filled[0].collecting_event.recorded_by_person = Person(full_name="Bea Hidden", confidential=1, created_at="x",
+                                                           updated_at="x")
+    session.flush()
+    found = mx.gather(session, [filled[0].id])
+    assert (found.items, mx.count(found.left_out, OWN)) == ((), 1)
+    assert mx.gather(session, [filled[0].id], leave_out_records=False).items
+
+
 def test_only_those_chosen(session, filled):
     assert {i.co_id for i in mx.gather(session, [filled[1].id]).items} == {filled[1].id}
     assert mx.gather(session, []).items == ()

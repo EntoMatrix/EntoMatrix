@@ -290,6 +290,10 @@ def test_the_privacy_overview_counts_and_its_choice_is_saved(world):
     expect(count("full")).to_have_text("1")
     page.get_by_label("Collectors who have not agreed to be named").click()
     page.locator(".q-menu .q-item").filter(has_text="Leave out").click()
+    expect(page.locator(".q-menu")).to_have_count(0)
+    page.get_by_label("Confidential collectors").click()
+    page.locator(".q-menu .q-item").filter(has_text="Without the collector").click()
     _save(page)
-    expect(page.locator("#log")).to_have_text("saved tw_export_nonconsent")
-    assert json.loads(config.read_text())["tw_export_nonconsent"] == "consented_only"
+    expect(page.locator("#log")).to_have_text("saved export_confidential_collector,tw_export_nonconsent")
+    saved = json.loads(config.read_text())
+    assert (saved["tw_export_nonconsent"], saved["export_confidential_collector"]) == ("consented_only", "name_removed")

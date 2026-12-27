@@ -190,8 +190,7 @@ apart:
   the import dataset has a core-record-identifier namespace set and drops it silently
   otherwise (`:378-383`), and whether `/identifiers` returns that type usably is unprobed.
 
-All three are absolute, with **no setting**, for the same reason rule 3 (a confidential collector)
-has none: the importer is CREATE-ONLY, so a record published too early can be neither
+Certainty and identity are absolute, with **no setting** (privacy has two, about collectors): the importer is CREATE-ONLY, so a record published too early can be neither
 corrected nor deleted through the API, while a record withheld today exports fine tomorrow.
 
 **The reason travels with the specimen, not in a list of its own (decided 2026-07-29, #170).**

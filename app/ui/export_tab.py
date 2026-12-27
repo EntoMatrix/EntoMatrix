@@ -193,7 +193,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         if selection.confidential:
             parts.append(f"{selection.confidential:,} confidential in the file, marked in a last column.")
         if selection.nameless:
-            parts.append(f"{selection.nameless:,} without the collectors’ names (no consent, see Settings).")
+            parts.append(f"{selection.nameless:,} without the collectors’ names (see Settings).")
         if selection.no_consent:
             parts.append(f"{selection.no_consent:,} left out: a collector has not consented (see Settings).")
         note.set_text(" ".join(parts))

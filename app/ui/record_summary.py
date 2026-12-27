@@ -41,10 +41,8 @@ import app.services.taxonworks as tw_svc
 # flag is a normal curatorial state. Amber is also how closed-access padlocks are rendered.
 _LOCK_AMBER = "var(--tp-warning)"
 _CONSENT_GREEN = "var(--tp-success)"
-# Red is reserved for the ONE state that is unconditional and has no setting — a confidential
-# collector is never exported, in any form (CLAUDE.md §5c rule 3). Every other withholding
-# reason in this file is amber ("restricted, not wrong"); this is the one exception, because
-# unlike the rest it cannot be resolved by a policy choice, only by the person's own flag.
+# Red is reserved for a record withheld because its collector is confidential (`export_decision`,
+# rule 3). Every other withholding reason in this file is amber ("restricted, not wrong").
 _PERSON_RED = "var(--tp-danger)"
 
 
@@ -89,7 +87,7 @@ _CONSENT_TOOLTIP = {
     # least informative tooltip (a bare "Confidential", which never said what follows
     # from it or that the collector, not the specimen, is the reason).
     "confidential": ("Withheld from export: the collector (recordedBy) is flagged "
-                     "confidential, which withholds the whole record."),
+                     "confidential, which withholds the whole record (see Settings, Privacy)."),
     "blocked": ("Withheld from export: the collector (recordedBy) has not consented, and "
                 "“Export only data where the collector has consented” is active."),
     "redacted": "Will be exported with the collector’s name removed.",

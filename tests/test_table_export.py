@@ -8,7 +8,7 @@ import pytest
 from openpyxl import load_workbook
 
 from app.models import (
-    Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Taxon,
+    Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Person, Taxon,
     TaxonDetermination,
 )
 from app.services import biological, export_templates, permit_report, persons, table_export as te
@@ -19,7 +19,7 @@ from tests.test_permits import names, world  # noqa: F401
 @pytest.fixture(autouse=True)
 def consent(monkeypatch):
     """The setting on collectors nobody asked; "name_removed" as in a new installation."""
-    config = SimpleNamespace(tw_export_nonconsent="name_removed")
+    config = SimpleNamespace(tw_export_nonconsent="name_removed", export_confidential_collector="left_out")
     monkeypatch.setattr(te, "get_config", lambda: config)
     return config
 
@@ -273,3 +273,36 @@ def test_the_overview_counts_every_object_at_its_first_step(session, specimens):
     session.flush()
     session.expire_all()
     assert te.privacy_steps(session) == steps | {"besides": 1, "full": steps["full"] - 1}
+
+
+def test_a_confidential_collector_without_the_name(session, specimens, consent):
+    consent.export_confidential_collector = "name_removed"
+    person = session.query(Person).filter_by(full_name="Con Fidential").one()
+    co = session.get(CollectionObject, specimens["person"])
+    ev = co.collecting_event
+    ev.verbatim_label, ev.event_remarks, ev.locality = "leg. C.F.", "with FIDENTIAL's net", "Fidential"
+    co.occurrence_remarks = "confidentially kept"
+    co.determinations[0].identified_by_id = person.id
+    session.flush()
+    fields = ["catalogNumber", "recordedBy", "identifiedBy", "verbatimLabel", "eventRemarks", "locality",
+              "materialEntityRemarks"]
+    selection, rows = _table(session, specimens.values(), fields)
+    row = next(r for r in rows if r["catalogNumber"] == "TE-3")
+    assert list(row.values()) == ["TE-3", "", "", "", "", "Fidential", "confidentially kept"]
+    assert (selection.left_out, selection.nameless, selection.confidential) == (0, 2, 0)
+    # Switched off by hand: with the name, and marked.
+    _, rows = _table(session, specimens.values(), fields, leave_out_records=False)
+    row = next(r for r in rows if r["catalogNumber"] == "TE-3")
+    assert (row["recordedBy"], row["confidential"]) == ("Con Fidential", "collector")
+    # Another reason still leaves it out; so does a second collector nobody asked, if Settings say so.
+    ev.confidential = 1
+    session.flush()
+    assert te.select(session, [co.id]).left_out == 1
+
+
+def test_names_of_taxa_are_not_taken_for_the_person():
+    row = {"scientificName": "Carabus Müller, 1821", "scientificNameAuthorship": "Müller, 1821",
+           "verbatimLocality": "Garten Müller", "TW:DataAttribute:CollectionObject:x": "von müller", "country": "Austria"}
+    out = te.take_out_names(row, ["Eva Müller"])
+    assert [k for k, v in out.items() if not v] == ["verbatimLocality", "TW:DataAttribute:CollectionObject:x"]
+    assert te.take_out_names(row, []) is row

@@ -22,6 +22,7 @@ from app.models import (
 )
 from app.models.life_stage import LifeStageRecord
 from app.services import biological, permit_report, taxa
+from app.services.dwc_export import take_out_names
 from app.services.permit_report import UNNAMED
 from app.services.type_status import told_taxon_ids
 
@@ -140,8 +141,8 @@ def problem(columns: list[Column], header: str) -> str | None:
 @dataclass
 class Selection:
     """What an export would hold. ``records``: (specimen or field observation, reasons why it is
-    confidential, whether its collector's name is taken out)."""
-    records: list[tuple[object, tuple[str, ...], bool]] = field(default_factory=list)
+    confidential, why its collector's name is taken out: "unasked", "confidential" or "" for not)."""
+    records: list[tuple[object, tuple[str, ...], str]] = field(default_factory=list)
     hidden: list[object] = field(default_factory=list)       # left out: confidential
     unasked: list[object] = field(default_factory=list)      # left out: a collector was not asked
     unnamed: frozenset[int] = frozenset()      # taxa that must not be named
@@ -161,7 +162,7 @@ class Selection:
 
     @property
     def nameless(self) -> int:
-        return sum(blank for _, _, blank in self.records)
+        return sum(bool(blank) for _, _, blank in self.records)
 
 
 def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
@@ -227,11 +228,15 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
     out = Selection(unnamed=frozenset(hidden) if leave_out_taxa else frozenset(),
                     hide_hosts=leave_out_records)
     only_consented = (get_config().tw_export_nonconsent or "name_removed") != "name_removed"
+    without_name = leave_out_records and get_config().export_confidential_collector == "name_removed"
     records: list = []
     for model, ids in ((CollectionObject, co_ids), (FieldOccurrence, observation_ids)):
         records += _load(session, model, ids)
     for record in records:
         own, taxon = confidential_reasons(record, hidden)
+        secret = without_name and "collector" in own
+        if secret:
+            own.remove("collector")
         if (own and leave_out_records) or (taxon and leave_out_taxa):
             out.hidden.append(record)
             continue
@@ -245,7 +250,8 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
         if unasked and only_consented:
             out.unasked.append(record)
             continue
-        out.records.append((record, tuple(own + taxon), unasked))
+        out.records.append((record, tuple(own + taxon),
+                            "confidential" if secret else "unasked" if unasked else ""))
     return out
 
 
@@ -324,7 +330,7 @@ class _Values:
             self.notes["co", a.collection_object_id].append(a)
             self.notes["ev", a.collecting_event_id].append(a)
 
-    def of(self, record, blank_name: bool) -> dict:
+    def of(self, record, blank_name: str) -> dict:
         specimen = isinstance(record, CollectionObject)
         event = record.collecting_event
         if specimen:
@@ -357,6 +363,8 @@ class _Values:
             if text and text not in texts[key]:
                 texts[key].append(text)
         row |= {key: SEPARATOR.join(found) for key, found in texts.items()}
+        if blank_name == "confidential":
+            row = take_out_names(row, [p.full_name for p in event.collectors if p.confidential])
         return {key: int(v) if isinstance(v, float) and v.is_integer() else v for key, v in row.items()}   # 50, not 50.0
 
 

@@ -522,8 +522,7 @@ Three rules govern the set, and they are what keep it from growing into a row of
   sub-reasons collapses them into one glyph and lists them all in its tooltip — the
   padlock has always done this for own-vs-event confidentiality, and the question mark
   does the same for "qualified", "not to species", and "no current identification".
-- **Red is reserved for the one state no setting can resolve** — a confidential collector
-  is never exported in any form. Everything else withholding is amber ("restricted, not
+- **Red is reserved for a record withheld because its collector is confidential.** Everything else withholding is amber ("restricted, not
   wrong"), and the still-exported `redacted` state is grey: it is informational, so its
   tooltip must not read as a withholding ("exported with the collector's name removed").
 - **Every tooltip is a sentence naming its own consequence**, in `confidential_reason`'s

@@ -44,12 +44,17 @@ _CODES = {"ICN": "🌿 ICN", "ICZN": "ICZN", "ICNP": "ICNP", "ICVCN": "ICVCN"}
 _PRIVACY_STEPS = (
     ("collection object", "Is the collection object marked confidential?", ""),
     ("collecting event", "Is its collecting event confidential?", "Goes for all its collection objects."),
-    ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons."),
+    ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons. “Without the name” also takes out the "
+     "label text, links, and remarks or identifiers that name them; initials are not found. Pictures and files stay "
+     "left out."),
     ("taxon", "Is its taxon confidential?", "Marked itself, below a marked taxon, or a synonym of one."),
     ("unasked", "Has one of its collectors not agreed to be named?", "All without “Agreed to be named” in Controlled Vocabularies, Persons."),
     ("besides", "Does it name something confidential?", "An earlier identification or an associated organism."),
     ("full", "None of these", ""),
 )
+_PRIVACY_CHOICES = {        # step: (AppConfig attribute, its value for "Leave out", label)
+    "collector": ("export_confidential_collector", "left_out", "Confidential collectors"),
+    "unasked": ("tw_export_nonconsent", "consented_only", "Collectors who have not agreed to be named")}
 _PRIVACY_RESULT = {"besides": "Without that name", "full": "Exported in full"}       # the others: left out
 _PRIVACY_CSS = """<style>
 .pv-step { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 260px); gap: 12px;
@@ -181,8 +186,8 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     label="Default map layer").props("outlined dense")
         _, body = form_section("Privacy: what an export leaves out", "privacy_tip")
         with body:
-            # Only consent is a choice: a mark that could be switched off here would mean nothing
-            # (AppConfig.tw_export_nonconsent; docs/export.md "Privacy").
+            # The two steps about persons are a choice (AppConfig); the other marks could not be
+            # switched off here without meaning nothing (docs/export.md "Privacy").
             hint("Checked from top to bottom; a collection object is counted where the first answer is yes. It holds for "
                  "the tables, pictures and files of Import / Export"
                  + (" and for TaxonWorks" if get_config().taxonworks_enabled else "") + ". The Export page can include "
@@ -197,10 +202,11 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                             if note:
                                 hint(note)
                         privacy_counts[step] = ui.label("…").classes("text-sm pv-n")
-                        if step == "unasked":
-                            config_fields["tw_export_nonconsent"] = ui.select(
-                                {"name_removed": "Without the collector’s name", "consented_only": "Leave out"}) \
-                                .props('outlined dense aria-label="Collectors who have not agreed to be named"')
+                        if step in _PRIVACY_CHOICES:
+                            attribute, leave_out, what = _PRIVACY_CHOICES[step]
+                            config_fields[attribute] = ui.select(
+                                {leave_out: "Leave out", "name_removed": "Without the collector’s name"}) \
+                                .props(f'outlined dense aria-label="{what}"')
                         else:
                             ui.label(_PRIVACY_RESULT.get(step, "Left out")).classes("text-sm")
         header, body = form_section("Data folder", "folder_open")

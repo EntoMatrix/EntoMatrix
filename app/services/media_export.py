@@ -245,6 +245,9 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
         session, objects if co_ids is None else objects & set(co_ids),
         observation_ids=seen if observation_ids is None else seen & set(observation_ids),
         leave_out_records=leave_out_records, leave_out_taxa=leave_out_taxa)
+    # A picture, of the label above all, can tell a confidential collector: nobody can take the name out of it.
+    selection.hidden += [record for record, _, blank in selection.records if blank == "confidential"]
+    selection.records = [r for r in selection.records if r[2] != "confidential"]
 
     files: dict[tuple[str, int], list] = {}
     for kind, ids in with_files.items():
@@ -259,7 +262,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
     out: list[Item] = []
     left_out, no_consent, unnamed = set(), set(), set()
 
-    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
+    def add(of: str, target: tuple[str, int], event, blank_name: str, reasons: tuple[str, ...], **values) -> None:
         # The names the table leaves out are not told here either.
         unasked = {p.full_name for p in event.collectors} if blank_name and event is not None else set()
         for x in files.get(target, ()):

@@ -144,11 +144,14 @@ class AppConfig:
     # This supersedes the former `confidential_person_label`, which is why that setting
     # is gone (it was only ever read by an export that did not exist yet).
 
-    # A `confidential` recordedBy is NEVER exported — the record is withheld entirely,
-    # unconditionally, with no setting to loosen it. That is the whole point of the flag:
-    # it is set on the rare person who must not be published, so it is not a preference.
-    #
-    # The ONE setting below governs only the undecided middle — a person who is neither
+    # What happens to the records of a `confidential` collector (user, 2026-12-27; before, they
+    # were always left out):
+    #   "left_out"     → they are not exported (default)
+    #   "name_removed" → exported without anything that tells the name
+    #                    (`dwc_export.take_out_names`); their pictures and files stay left out
+    export_confidential_collector: str = "left_out"
+
+    # The setting below governs only the undecided middle — a person who is neither
     # confidential nor `consent_approved` (nobody has asked them yet):
     #   "name_removed"   → export the record with that person's name removed (default —
     #                      #149 Step 3.2 states redaction as the primary behaviour)

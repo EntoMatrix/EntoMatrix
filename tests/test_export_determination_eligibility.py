@@ -21,6 +21,7 @@ import pytest
 import app.config as config
 from app.models import CollectingEvent, Person, Taxon
 from app.models.base import _utcnow
+from app.services import dwc_export
 from app.services.dwc_export import export_decision
 from app.services.specimens import create_collection_object, create_determination
 from app.services.taxa import compose_scientific_name
@@ -188,6 +189,23 @@ def test_a_confidential_recorder_state_is_confidential(session, species):
     decision = export_decision(co)
     assert decision.recorded_by_state == "confidential"
     assert not decision.eligible
+
+
+def test_a_confidential_recorder_can_be_exported_without_the_name(session, species, monkeypatch):
+    monkeypatch.setattr(config, "_instance", config.AppConfig(
+        media_dir="unused", export_confidential_collector="name_removed"))
+    co = _specimen_with_recorder(session, "JJPC-10017", species[0], confidential=True)
+    co.collecting_event.event_remarks = "Net of J. Collector"
+    current = next(d for d in co.determinations if d.is_current)
+    current.identified_by_id = co.collecting_event.recorded_by_id
+    session.flush()
+    session.refresh(current)
+    decision = export_decision(co)
+    assert decision.eligible and decision.recorded_by_state == "redacted"
+    assert "is confidential" in decision.blank_notes[0]
+    row = dwc_export.occurrence_row(session, co)
+    assert (row["recordedBy"], row["identifiedBy"], row["eventRemarks"]) == ("", "", "")
+    assert row["catalogNumber"] == "JJPC-10017"
 
 
 def test_an_unconsented_recorder_under_the_default_policy_is_redacted_not_withheld(
