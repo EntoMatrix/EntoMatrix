@@ -293,6 +293,7 @@ def test_records_are_found_by_name_place_and_number(world):
     search.press("Enter")                               # as a scanner does
     expect(page.get_by_text("1 collection object added.")).to_be_visible()
     _expect_decisions(engine, [(2, "added")])
+    expect(page.locator(".pm-row")).to_have_count(1)       # drawn anew, with an empty field
     with Session(engine) as s, s.begin():
         s.query(CollectionObject).filter_by(catalog_number="TST-3").one().catalog_number = "TST-33"
     search.fill("TST-3")                                # does not exist, but is part of one that does
@@ -300,20 +301,28 @@ def test_records_are_found_by_name_place_and_number(world):
     search.press("Enter")
     expect(page.get_by_text("“TST-3” is no catalog number")).to_be_visible()
     _expect_decisions(engine, [(2, "added")])
+    expect(page.locator(".pm-row")).to_have_count(1)       # drawn anew, with an empty field
     search.fill("TST-4, TST-9")
     page.get_by_text("Add the one collection object").click()
     expect(page.locator(".q-notification").filter(has_text="TST-9 not found")).to_be_visible()
     _expect_decisions(engine, [(2, "added"), (4, "added")])
+    expect(page.locator(".pm-row")).to_have_count(2)       # drawn anew, with an empty field
     with Session(engine) as s, s.begin():
         s.query(CollectionObject).filter_by(catalog_number="TST-5").one().catalog_number = "7"
     search.fill("TST-1,")                               # as pasted out of a list
     expect(rows.first).to_have_class(re.compile("dropdown-item--active"))
     search.press("Enter")
     _expect_decisions(engine, [(2, "added"), (4, "added"), (1, "added")])
+    expect(page.locator(".pm-row")).to_have_count(3)       # drawn anew, with an empty field
     search.fill("7")                                    # one character is a number too
     expect(rows.first).to_have_class(re.compile("dropdown-item--active"))
     search.press("Enter")
     _expect_decisions(engine, [(2, "added"), (4, "added"), (1, "added"), (5, "added")])
+    expect(page.locator(".pm-row")).to_have_count(4)       # drawn anew, with an empty field
+    search.fill("7 TST-1")                              # numbers, or words of a record: both are offered
+    expect(page.get_by_text("Add these 2 collection objects")).to_be_visible()
+    search.fill(", ".join(f"NO-{n}" for n in range(13)))
+    expect(page.get_by_text("NO-12 not found")).to_be_visible()
     search.fill("no such thing")
     expect(page.get_by_text("Nothing found.")).to_be_visible()
     page.get_by_role("button", name="Field occurrences 1").click()

@@ -66,6 +66,8 @@ def test_every_word_is_found_somewhere(session, world):
     assert record_find.numbered(session, "OWN-RF-1") == record_find.numbered(session, "RF-1", repository_id=own) == one
     assert record_find.numbered(session, "RF-1") is None                # in two collections: not guessed
     assert record_find.numbered(session, "RF-12; ") == twelve == _found(session, "RF-1", first=twelve)[0]
+    assert permits.find_catalog_numbers(session, "OWN-RF-1, RF-12, OWN-RF-12, RF-1") == (
+        [one, twelve], ["RF-1 exists in 2 collections; add it in Records"])
     assert _found(session, " ".join(f"RF-{n}" for n in range(300))) == []
     assert _found(session, "%") == _found(session, "  ") == []          # no wildcards
     assert _found(session, "robur") == [] and _found(session, "robur mill", observations=True) == [-fo]

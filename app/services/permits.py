@@ -700,7 +700,8 @@ def find_catalog_numbers(session: Session, text: str, *,
                          repository_id: int | None = None) -> tuple[list[int], list[str]]:
     """Specimens for typed or pasted catalog numbers: (ids, what is wrong with the rest).
     A number is unique only within its collection, so one found twice is not guessed;
-    ``repository_id`` looks only in that collection."""
+    ``repository_id`` looks only in that collection. "EXC-12" is taken as shown, too."""
+    from app.services import record_find
     where = {} if repository_id is None else {"repository_id": repository_id}
     found, problems = [], []
 
@@ -708,13 +709,14 @@ def find_catalog_numbers(session: Session, text: str, *,
         return session.query(CollectionObject).filter_by(catalog_number=number, **where).all()
     for number in batch_ops.split_catalog_numbers(session, text, repository_id):
         rows = _with(number)
-        if len(rows) == 1:
-            found.append(rows[0].id)
+        shown = None if rows else record_find.numbered(session, number, repository_id=repository_id)
+        if len(rows) == 1 or shown:
+            found.append(shown or rows[0].id)
         elif rows:
             problems.append(f"{number} exists in {len(rows)} collections; add it in Records")
         else:
             problems.append(f"{number} not found")
-    return found, problems
+    return list(dict.fromkeys(found)), problems
 
 
 def add_document(session: Session, permit_id: int, data: bytes, filename: str) -> PermitDocument:

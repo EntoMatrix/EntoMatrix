@@ -59,10 +59,8 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
         found, problems = _numbers(text)
         several = len(found) + len(problems) > 1 and bool(found)
         with session_factory() as s:
-            meant = found[0] if len(found) == 1 and not problems else \
-                record_find.numbered(s, text, repository_id=repository_id)
-            rows = [] if several and not problems else record_find.find(
-                s, text, repository_id=repository_id, observations=observations, first=meant)
+            meant = found[0] if len(found) == 1 and not problems else None
+            rows = record_find.find(s, text, repository_id=repository_id, observations=observations, first=meant)
         listing.clear()
         with listing:
             if several:                     # several numbers, not words of one record
@@ -84,9 +82,9 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
                 if len(some) >= record_find.LIMIT:
                     ui.label("There are more. Type another word.").classes("tw-dropdown-empty")
             if not rows and not several:
-                ui.label("Nothing found." if len(record_find.words_of(text)) <= record_find.MAX_WORDS else
-                         "None of these is a catalog number, and they are too many words for a search.") \
-                    .classes("tw-dropdown-empty")
+                too_many = len(record_find.words_of(text)) > record_find.MAX_WORDS      # not searched: a list
+                for line in problems if too_many else ["Nothing found."]:
+                    ui.label(line).classes("tw-dropdown-empty")
 
     def _not_taken() -> None:
         """Enter that chose nothing: the script swallows it otherwise."""
@@ -99,7 +97,7 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
         if st["task"]:
             st["task"].cancel()
         text = (e.value or "").strip()
-        if not text or (len(text) == 1 and not _numbers(text)[0]):      # "7" may be a number
+        if not text:                        # one character may be a whole number: "7"
             listing.style("display:none")
             listing.clear()
             mark_term(listing, text)

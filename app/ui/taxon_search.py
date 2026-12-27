@@ -1114,9 +1114,13 @@ def build_taxon_search(
                     await fill_col
 
                 if not any(isinstance(el, (ui.label, ui.html)) for el in dropdown.descendants()):
-                    with dropdown:              # an empty box is no answer
-                        ui.label("Nothing found.").classes("tw-dropdown-empty")
-                    _show_dropdown()
+                    dropdown.clear()            # an empty box is no answer
+                    if term == state.get("_seeded"):    # not typed: covers nothing below the field
+                        _hide_dropdown()
+                    else:
+                        with dropdown:
+                            ui.label("Nothing found.").classes("tw-dropdown-empty")
+                        _show_dropdown()
 
             except asyncio.CancelledError:
                 pass
@@ -1130,7 +1134,7 @@ def build_taxon_search(
         name known ahead of time (e.g. an imported host plant, #6). Clears any
         prior selection first so `_on_search` is not short-circuited."""
         _clear()
-        term = (text or "").strip()
+        term = state["_seeded"] = (text or "").strip()
         search_inp.value = term
         _on_search(SimpleNamespace(value=term))
 
