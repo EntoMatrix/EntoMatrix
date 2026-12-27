@@ -378,3 +378,17 @@ def test_every_start_has_a_log_of_its_own(tmp_path):
     os.utime(old, (time.time() - 31 * 86400,) * 2)
     paths.new_log(tmp_path)
     assert hung.read_text() == "the reason" and not old.exists() and len(list(hung.parent.iterdir())) == 21
+
+
+def test_the_log_holds_no_token(tmp_path):
+    import logging
+    log = paths.open_log(tmp_path / "x.txt")
+    handler = logging.StreamHandler(log)
+    try:
+        raise ValueError("503 for url 'https://x.org/api/v1/otus?id=1&project_token=SeCrEt&per=5' — é")
+    except ValueError:
+        handler.emit(logging.LogRecord("a", logging.ERROR, "", 0, "failed", (), sys.exc_info()))
+    print("Token token=abc123", file=log)
+    text = (tmp_path / "x.txt").read_text(encoding="utf-8")            # there at once, not only at the end
+    assert "SeCrEt" not in text and "abc123" not in text
+    assert "project_token=…&per=5' — é" in text

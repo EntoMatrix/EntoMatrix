@@ -7,7 +7,9 @@ plugged in, stops the start, because an empty collection in its place would look
 """
 from __future__ import annotations
 
+import io
 import os
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -126,3 +128,16 @@ def new_log(folder: Path) -> Path:
         except OSError:                        # Windows: still being written
             pass
     return logs / f"{now:%Y-%m-%d %H%M%S} {os.getpid()}.txt"
+
+
+class _Log(io.TextIOWrapper):
+    """Leaves out what gives access to TaxonWorks: an error of its server names the whole address,
+    and a log is sent to whoever is asked for help."""
+
+    def write(self, text: str) -> int:
+        super().write(re.sub(r"(\w*token=)[^&\s'\"]+", r"\1…", text, flags=re.I))
+        return len(text)
+
+
+def open_log(path: Path) -> io.TextIOBase:
+    return _Log(open(path, "wb"), encoding="utf-8", line_buffering=True)

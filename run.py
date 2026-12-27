@@ -22,7 +22,7 @@ _paths.use_bundled()
 # An installed app has no console: what would be printed goes to a file.
 if sys.stdout is None or _paths.is_installed():
     try:
-        sys.stdout = sys.stderr = open(_paths.new_log(_paths.user_dir()), "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = _paths.open_log(_paths.new_log(_paths.user_dir()))
     except (OSError, _paths.NoDataFolder):
         import os
         sys.stdout = sys.stderr = open(os.devnull, "w")
