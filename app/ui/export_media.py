@@ -84,7 +84,7 @@ def build_export_media(session_factory) -> dict:
                 "of": {"collection_object"}}
 
     with ui.element("div").classes("ce-form"):
-        with form_section("Files", "folder_open")[1]:
+        with ui.element("div").classes("w-full") as which, form_section("Files", "folder_open")[1]:
             sources = ui.row().classes("items-center gap-x-6 gap-y-1").props('role=group aria-label="Files of"')
             kinds = ui.row().classes("items-center gap-x-6 gap-y-1").props('role=group aria-label="Kinds of files"')
         with form_section("File names", "drive_file_rename_outline")[1]:
@@ -152,7 +152,7 @@ def build_export_media(session_factory) -> dict:
         for_tw = after.value == "taxonworks"        # then all of it is fixed
         for x in without:
             x.set_visibility(after.value in ("number", "both"))
-        for x in (*between, sources, kinds):
+        for x in (*between, which):
             x.set_visibility(not for_tw)
         found = st["found"]
         if found is None:
@@ -167,6 +167,9 @@ def build_export_media(session_factory) -> dict:
         if p.by_taxon:
             parts.append(f"{p.by_taxon:,} without a catalog number {'is' if p.by_taxon == 1 else 'are'} "
                          "named after the taxon.")
+        if for_tw and (n := sum(len({i.owner for i in items}) > 1 for _, items in p.files)):
+            parts.append(f"{n:,} of several objects: TaxonWorks shows {'it' if n == 1 else 'them'} with the first only, "
+                         f"see {svc.LIST_NAME}.")
         for why, n in Counter(why for why, _ in {(why, i.owner) for i, why in p.left}).items():
             parts.append(f"{n:,} {why}, see {svc.LIST_NAME}.")
         if n := svc.count(found.left_out, of):

@@ -9,11 +9,11 @@ _TABS = {
     "digitize": ("Specimen Digitization", icons.DIGITIZE),
     "records": ("Records", "edit_note"),
     "explore": ("Explore", "travel_explore"),
-    "import": ("Import / Export", "swap_vert"),
     "batch": ("Batch tools", "checklist"),
     "taxonomy": ("Taxonomy", "account_tree"),
     "labels": ("Labels", "label"),
     "permits": ("Permits/Projects/Loans", "gavel"),
+    "import": ("Import / Export", "swap_vert"),
     "twsync": ("TaxonWorks", "cloud_sync"),
     "vocab": ("Controlled Vocabularies", "manage_accounts"),
 }
