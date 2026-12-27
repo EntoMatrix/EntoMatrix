@@ -1132,6 +1132,11 @@ follow this pattern. Inject them via `ui.add_head_html(_CSS)` (import from
 
 ### Keyboard navigation
 
+Every list gets `person_field.keep_cursor(dropdown)`: a press in it leaves the cursor in the field.
+Without it the field's blur closes the list 0.2 s after the press, and a button held longer
+chooses nothing (0.1.1 on Windows). The input has `autocomplete=off`, so the browser's own
+suggestions, which choose nothing here, do not lie over the list.
+
 All custom dropdowns get arrow-key and Enter navigation automatically via a single
 client-side JS event-delegation handler defined in `person_field._NAV_SCRIPT`.
 

@@ -18,7 +18,7 @@ import html as _html
 from nicegui import ui
 
 # Reuse the person field's dropdown CSS + keyboard-nav script (single source).
-from app.ui.person_field import _CSS, _NAV_SCRIPT, mark_term
+from app.ui.person_field import _CSS, _NAV_SCRIPT, keep_cursor, mark_term
 
 
 def build_choice_field(
@@ -47,7 +47,7 @@ def build_choice_field(
     wrap = ui.element("div").style("position:relative").classes(
         f"custom-dropdown-field {classes}")
     with wrap:
-        inp = ui.input(label, value="").props("outlined dense clearable").classes("w-full")
+        inp = ui.input(label, value="").props("outlined dense clearable autocomplete=off").classes("w-full")
         sel_display = ui.element("div").classes("pf-selected-display").style("display:none")
         with sel_display:
             ui.label(label).classes("pf-selected-label")
@@ -55,6 +55,7 @@ def build_choice_field(
             clear_btn = ui.html('<span class="pf-clear-btn" title="Clear">✕</span>')
             clear_btn.on("click", lambda _: _clear())
         dropdown = ui.element("div").classes("pf-dropdown").style("display:none")
+        keep_cursor(dropdown)
 
     def _enter_selected(clean: str, *, notify: bool = True) -> None:
         _value[0] = clean

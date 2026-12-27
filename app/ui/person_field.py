@@ -149,6 +149,13 @@ def mark_term(dropdown, term: str) -> None:
     dropdown.update()
 
 
+def keep_cursor(dropdown) -> None:
+    """A press in the list leaves the cursor in the field. The field closes its list 0.2 s after it lost the
+    cursor, so a button held longer closed it under the finger and nothing was chosen; dragging its
+    scroll bar closed it as well (0.1.1 on Windows, 2026-12-27)."""
+    dropdown.on("mousedown.prevent", js_handler="() => {}")
+
+
 _CSS = """<style>
 /* ── person field ── */
 .pf-dropdown {
@@ -234,7 +241,7 @@ def build_person_field(
     with wrap:
         inp = (
             ui.input(label, value="")
-            .props("outlined dense clearable")
+            .props("outlined dense clearable autocomplete=off")
             .classes("w-full")
         )
 
@@ -254,6 +261,7 @@ def build_person_field(
             .classes("pf-dropdown")
             .style("display:none")
         )
+        keep_cursor(dropdown)
 
         # Tier-2 push_pin sits *inside* the field (right edge). It is only shown
         # while the field is empty (selected state hides it), so it never collides

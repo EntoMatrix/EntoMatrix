@@ -18,7 +18,7 @@ import html as _html
 
 from nicegui import ui
 
-from app.ui.person_field import _NAV_SCRIPT, mark_term
+from app.ui.person_field import _NAV_SCRIPT, keep_cursor, mark_term
 
 PREDEFINED = [
     "Holotype", "Paratype", "Lectotype", "Paralectotype", "Neotype", "Syntype",
@@ -52,7 +52,7 @@ def build_type_status_field(
     with wrap:
         inp = (
             ui.input(label, value="")
-            .props("outlined dense clearable")
+            .props("outlined dense clearable autocomplete=off")
             .classes("w-full")
         )
 
@@ -73,6 +73,7 @@ def build_type_status_field(
             .classes("pf-dropdown")
             .style("display:none")
         )
+        keep_cursor(dropdown)
 
     # ── state transitions ─────────────────────────────────────────────────────
 

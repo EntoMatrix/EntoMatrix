@@ -34,7 +34,7 @@ import app.services.taxonworks as tw_svc
 import app.services.taxa as svc_taxa
 import app.services.import_preview as import_preview_svc
 from app.services.import_preview import PREVIEW_FIELDS, TaxonChangeRecord
-from app.ui.person_field import _NAV_SCRIPT, mark_term
+from app.ui.person_field import _NAV_SCRIPT, keep_cursor, mark_term
 
 
 # ── label helpers ─────────────────────────────────────────────────────────────
@@ -469,7 +469,7 @@ def build_taxon_search(
 
         search_inp = (
             ui.input(placeholder=placeholder)
-            .props("outlined dense" + (" autofocus" if autofocus and not initial_taxon_id else ""))
+            .props("outlined dense autocomplete=off" + (" autofocus" if autofocus and not initial_taxon_id else ""))
             .classes("w-full")
         )
 
@@ -481,6 +481,7 @@ def build_taxon_search(
             clear_span    = ui.html('<span class="tw-clear-btn" title="Clear">✕</span>')
 
         dropdown = ui.element("div").classes("tw-dropdown")
+        keep_cursor(dropdown)
 
     # ── state transitions ─────────────────────────────────────────────────────
 
