@@ -544,6 +544,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
                 ui.space()
                 ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
 
+                @save_to.on_page
                 async def _export() -> None:
                     go.disable()
                     options = dict(specimens=rows.value, totals=totals.value, to_check=check.value,

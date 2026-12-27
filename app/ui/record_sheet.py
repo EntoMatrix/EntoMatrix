@@ -885,6 +885,7 @@ def _media_text(m) -> str:
         f'<div class="rsheet-muted">{meta}</div>'
 
 
+@save_to.on_page
 async def _save_copies(media: list[dict], button) -> None:
     """One where the user says, several into a new folder there, then shown in the file manager."""
     files = [(m["rel"], m["file_name"]) for m in media]

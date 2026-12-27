@@ -20,7 +20,7 @@ FOLDER_VARIABLE = "ENTOMATRIX_SAVE_TO"
 _one = threading.Lock()
 _open: subprocess.Popen | None = None
 _closing = False
-_BY_HAND = 0.3      # seconds: nobody cancels faster, so a dialog that ends before has failed
+_BY_HAND = 1.0      # seconds: nobody cancels faster, so a dialog that ends before has failed
 
 
 class NoDialog(Exception):

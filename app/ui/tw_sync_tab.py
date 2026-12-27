@@ -537,6 +537,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             tw_export_view.render_rows(ready, open_specimen)
         tw_export_view.render_details(result, advisory)
 
+    @save_to.on_page
     async def _export_click() -> None:
         # Read again at click time: the button may have been drawn before a newer Check started or failed.
         entry = (state["compare"].get(state["repo_id"]) or {}).get("export")

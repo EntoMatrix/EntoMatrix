@@ -428,6 +428,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         default_hint="Chosen when Export opens", mark=_mark, before_save=_changes_button, below=_ready_made)
 
     # ── the file ──────────────────────────────────────────────────────────────
+    @save_to.on_page
     async def _export() -> None:
         columns, head, suffix, choice = list(st["columns"]), header.value, kind.value, _choice(explore_specimens())
         name, said = _template_name(), st["counted"]

@@ -270,6 +270,7 @@ def _export_dialog(session_factory, v: svc.LoanView) -> None:
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
             ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
 
+            @save_to.on_page
             async def _export() -> None:
                 go.disable()
                 try:

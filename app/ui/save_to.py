@@ -5,6 +5,7 @@ caller writes, `written` says where and shows it.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
 from pathlib import Path
@@ -22,7 +23,8 @@ _log = logging.getLogger(__name__)
 def last_folder() -> Path:
     """The one used last; at first, or if it is gone, "Documents"."""
     kept = get_config().export_folder
-    return next((p for p in (Path(kept) if kept else None, Path.home() / "Documents") if p and p.is_dir()), Path.home())
+    return next((Path(p) for p in (kept, Path.home() / "Documents") if p and os.path.isdir(p)),     # no error for a dead drive
+                Path.home())
 
 
 def not_there(folder: Path) -> str:
@@ -33,6 +35,16 @@ def not_there(folder: Path) -> str:
     if paths.is_installed() and folder.is_relative_to(paths.program().resolve()):
         return "This is the folder of the program, which an update empties. Choose another one."
     return ""
+
+
+def on_page(handler):
+    """For the handler of a button that asks: what it says afterwards comes from the page, which stays. The
+    part with the button may have been drawn anew by then, and from there a message is an error."""
+    @functools.wraps(handler)
+    async def run(*args, **kwargs):
+        with ui.context.client:
+            return await handler(*args, **kwargs)
+    return run
 
 
 async def save_file(name: str) -> Path | None:
@@ -79,6 +91,7 @@ async def written(path: Path, text: str = "") -> None:
         await asyncio.to_thread(file_manager.reveal, path)
 
 
+@on_page
 async def save_bytes(name: str, data: bytes) -> Path | None:
     """All in one, for a small file that is ready."""
     path = await save_file(name)
@@ -107,30 +120,47 @@ def _keep(folder: Path) -> None:
 
 
 async def _ask(name: str, title: str = "") -> Path | None:
-    start = last_folder()
+    """The system's dialog; behind it a window of the page, for when it is hidden or hangs."""
+    start, here = last_folder(), []
+    if os.environ.get(save_dialog.FOLDER_VARIABLE):
+        waiting = None
+    else:
+        with ui.context.client, ui.dialog(value=True).props("persistent") as waiting, ui.card().classes("gap-3"):
+            ui.label("Choose in the window of your system where to save.")
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=save_dialog.close).props("flat no-caps")
+                ui.button("Choose here instead", on_click=lambda: (here.append(True), save_dialog.close())) \
+                    .props("flat no-caps")
     try:
-        return await asyncio.to_thread(*((save_dialog.ask_file, name, start) if name else
-                                         (save_dialog.ask_folder, title, start)))
-    except save_dialog.Busy:
-        # Asked again, so the user does not see it: hidden, or it hangs. The question comes into the page.
+        chosen = await asyncio.to_thread(*((save_dialog.ask_file, name, start) if name else
+                                           (save_dialog.ask_folder, title, start)))
+    except save_dialog.Busy:                # from another window of the app; that one is closed
         save_dialog.close()
-        return await _ask_here(name, title, start)
+        chosen, here = None, [True]
     except save_dialog.NoDialog as exc:
         _log.info("No dialog of the system: %s", exc)
+        chosen, here = None, [True]
+    finally:
+        if waiting is not None:
+            waiting.delete()
+    if here:
         return await _ask_here(name, title, start)
+    if chosen is None:
+        ui.notify("Nothing was saved.")     # also if a dialog failed in a way that looks like "cancelled"
+    return chosen
 
 
 async def _ask_here(name: str, title: str, start: Path) -> Path | None:
     """The same question in the page."""
     from app.ui.data_folder_dialog import build_folder_picker
-    with ui.dialog() as dlg, ui.card().classes("w-full max-w-2xl gap-3"):
+    with ui.context.client, ui.dialog() as dlg, ui.card().classes("w-full max-w-2xl gap-3"):
         ui.label(title or "Save as").classes("section-label")
         called = ui.input("File name", value=name).classes("w-full").props("outlined dense") if name else None
         folder = build_folder_picker(start)
 
         def use() -> None:
             chosen, file = folder(), (called.value or "").strip() if called else ""
-            if not chosen.is_dir():
+            if not chosen.is_absolute() or not os.path.isdir(chosen):
                 ui.notify("This folder is not there.", type="warning")
             elif called and (not file or any(c in file for c in '/\\:*?"<>|') or file in (".", "..")):
                 ui.notify("This is no name for a file.", type="warning")

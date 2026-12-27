@@ -198,6 +198,11 @@ import app.services.pdf_backend as _pdf_backend
 
 _pdf_backend.ensure_chromium()
 
+# An open "Save as" dialog would keep the closed app running.
+import app.services.save_dialog as _save_dialog
+
+ng_app.on_shutdown(_save_dialog.close)
+
 import app.ui.main  # registers the @ui.page('/') route  # noqa: F401
 
 # Fallback when the splash could not be written: open the app's address once the

@@ -124,9 +124,11 @@ permits, lists of loans, the TaxonWorks file, CSV. One file: "Save as" with a na
 in which the app makes a new one. It opens where something was saved last (`export_folder` in `config.json`).
 
 - **The dialog is the system's** (`app/services/save_dialog.py`), opened by the app, not by the browser. Linux: `kdialog`
-  on KDE, else `zenity`; neither is needed. Where there is none, where it fails (also: ends at once, as nobody
-  cancels that fast), and when the user asks again while one is open (it hangs or is hidden: it gets closed),
-  the question comes in the page.
+  on KDE, else `zenity`; neither is needed. Where there is none or it fails (also: ends within a second, as nobody
+  cancels that fast) the question comes in the page. While it is open the page says so, with "Choose here
+  instead" for one that hangs or lies behind the window. Closing the app closes it.
+- A handler that asks is wrapped in `save_to.on_page`: its button may have been drawn anew meanwhile, and a message
+  from there would be an error.
 - **Refused, and asked again:** the data folder and what is in it; the program's folder, which an update empties.
 - A file is written beside its place and then swapped in: whole or not at all. Cancel saves nothing.
 - Tests and scripts set `ENTOMATRIX_SAVE_TO=<folder>`: saved there without asking, and not shown.

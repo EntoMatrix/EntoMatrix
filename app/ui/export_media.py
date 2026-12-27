@@ -168,6 +168,7 @@ def build_export_media(session_factory) -> dict:
             _draw_kinds()
             _show()
 
+    @save_to.on_page
     async def _export() -> None:
         choice, told, p = st["choice"], st["found"], st["plan"]
         st.update(busy=True, done=0)
