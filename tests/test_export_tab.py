@@ -305,6 +305,7 @@ def test_working_while_it_counts(page, server):
         _wait_for_file(page, out, 1)
         expect(page.get_by_text("Something changed meanwhile.")).to_have_count(0)
 
+        expect(page.get_by_text("Counting …")).to_have_count(0)     # or that count is the one that fails
         _button(page, "Broken").click()
         page.get_by_text("Leave out confidential taxa").click()
         expect(page.get_by_text("could not be counted: database is locked")).to_be_visible()
