@@ -230,8 +230,17 @@ def test_the_host_of_a_specimen(world):
     expect(page.get_by_role("button", name="Detach & copy event")).to_have_count(0)
     page.get_by_role("button", name="Drop changes").first.click()
     expect(page.get_by_role("button", name="Edit all")).to_have_count(0)       # drawn anew: a click before is lost
+    # Under load the click was lost a few times (2026-12-27) and never alone: a failure tells where it went.
+    page.evaluate("""() => { window.seen = []; for (const kind of ['mousedown', 'mouseup', 'click'])
+        document.addEventListener(kind, e => seen.push([kind, e.clientY, e.target.id || e.target.className,
+            !!e.target.closest('.ex-spec-row')]), true);
+        new MutationObserver(all => all.forEach(m => m.addedNodes.length && seen.push(
+            ['added', String(m.target.className).slice(0, 40)]))).observe(document.body, {childList: true, subtree: true}); }""")
     _panel(page, "Host of").locator(".ex-spec-row").click()
-    expect(page.locator(".rsheet-hero")).to_contain_text("Aus bus")
+    try:
+        expect(page.locator(".rsheet-hero")).to_contain_text("Aus bus")
+    except AssertionError:
+        pytest.fail(f"the specimen did not open: {page.evaluate('seen')}")
 
 
 def test_delete_an_observation(world):
