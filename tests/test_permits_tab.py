@@ -101,9 +101,13 @@ def batch():
     import logging
     logging.getLogger('app.ui.refresh_all').disabled = True     # 'broken' fails on purpose
     told = ui.label().props('id=told')
+    found = [None]
     handle = build_batch_tab(factory, {'broken': lambda: 1 / 0,
                                        'twsync': lambda: told.set_text('export plan dropped')},
-                             open_explore=lambda: told.set_text('Explore'))
+                             open_explore=lambda: told.set_text('Explore'),
+                             explore_specimens=lambda: found[0])
+    ui.button('filter none', on_click=lambda: found.__setitem__(0, []))
+    ui.button('filter 1 2', on_click=lambda: found.__setitem__(0, [1, 2]))
     ui.button('shown', on_click=lambda: handle['on_shown']())
     ui.button('send 4 5', on_click=lambda: handle['set_specimens']([4, 5]))
     ui.button('send 1 2', on_click=lambda: handle['set_specimens']([1, 2]))
@@ -421,7 +425,7 @@ def test_batch_tools_works_on_one_collection_of_the_set(world):
         s.flush()
         s.get(CollectionObject, 3).repository_id = museum.id
     page.goto(page.url + "batch")
-    expect(page.get_by_text("No specimens in the set yet.")).to_be_visible()
+    expect(page.get_by_text("No specimens in the set.")).to_be_visible()
     page.get_by_role("button", name="Open Explore").click()
     expect(page.locator("#told")).to_have_text("Explore")
     page.get_by_role("button", name="send all").click()
@@ -597,3 +601,24 @@ def test_an_entry_from_before_is_asked_about(world):
     with Session(engine) as s:
         assert {p.title: p.kind for p in s.query(Permit)} == {
             "Alps, beetles": "permit", "Weevil project": "project"}
+
+
+def test_batch_tools_takes_what_is_filtered_in_explore_and_drops_it(world):
+    page, *_ = world
+    page.goto(page.url + "batch")
+    use = page.get_by_role("button", name="Use the filtered set from Explore")
+    page.get_by_text("Nothing is filtered in Explore yet.").wait_for()       # not the whole collection
+    assert use.is_disabled()
+    page.get_by_role("button", name="filter none").click()
+    page.get_by_role("button", name="shown").click()
+    page.get_by_text("No specimen matches the filter there.").wait_for()
+    assert use.is_disabled()
+    page.get_by_role("button", name="filter 1 2").click()
+    page.get_by_role("button", name="shown").click()
+    page.get_by_text("2 specimens found there").wait_for()
+    page.get_by_text("No specimens in the set.").wait_for()                  # taken on a click only
+    use.click()
+    page.get_by_text("The set: 2 specimens").wait_for()
+    page.get_by_role("button", name="Drop this set").click()
+    page.get_by_text("No specimens in the set.").wait_for()
+    assert page.get_by_text("Apply to these specimens").count() == 0

@@ -1655,7 +1655,7 @@ or event; also for the area of a permit, where
 
 - **One dot per specimen.** 12 px; dots closer than 14 px form a numbered 22 px circle
   (wider from 100 on; small, so that the place names stay readable); a click zooms in, and
-  specimens on exactly the same point fan out. Specimens without coordinates are counted below.
+  specimens on exactly the same point fan out. Specimens without coordinates are counted beside it.
 - **Blue with a white ring**, not TaxonPages' red: blue means clickable here, as in the picker.
 - **A clicked dot shows its uncertainty circle**; a sheet always shows it.
 - The popup is the shared specimen row (`record_summary`) plus "Open record", fetched on click.
@@ -1670,6 +1670,8 @@ or event; also for the area of a permit, where
 - **The pressed zoom button stays filled** (`aria-pressed`) until the map is zoomed another way.
 - Explore's **Large map** opens the same map, at the same place, in a dialog that only Esc, its
   X or "Open record" closes.
+- Explore's **Select an area** (`area_field.DRAWING` is the hint while drawing, as for permits) stands above the map
+  beside "Large map", and in the head of the large one, which closes when the area is drawn.
 - Never set `position` on a marker's class: Leaflet needs its own, or the markers move.
 
 `area=` draws a permit's area below the dots, and a fifth value per point colours the dot

@@ -1,6 +1,6 @@
 """Batch tools tab (#78, parent #72).
 
-Takes a set of specimens from Explore, the only place where one is built (#192), and
+Takes the specimens found in Explore, the only place where a set is built (#192, #195), and
 bulk-applies one operation: add an updated identification (#189), set disposition, mark as confidential (the specimens or their
 collecting events), add to a permit / project or a loan, or reassign the specimens to another
 collection (give them away). ``catalog_number`` is never changed.
@@ -24,13 +24,15 @@ import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
 from app.ui.confirm_dialog import confirm
+from app.ui.dwc_help import explain
+from app.ui.form_section import boxed_button
 from app.ui.loan_field import DIRECTIONS
 from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.permit_field import PermitSelect
 from app.ui.refresh_all import build_refresh_all
 from app.ui.vocab_field import build_vocab_field
 
-SEND = "Send to Batch tools"
+USE = "Use the filtered set from Explore"
 
 
 def _n(n: int) -> str:
@@ -38,8 +40,10 @@ def _n(n: int) -> str:
 
 
 def build_batch_tab(session_factory, refreshers: dict | None = None, *,
-                    open_explore: Callable[[], None]) -> dict:
-    """Returns ``set_specimens(co_ids)``, which replaces the set, and ``on_shown``."""
+                    open_explore: Callable[[], None],
+                    explore_specimens: Callable[[], list[int] | None]) -> dict:
+    """``explore_specimens()``: what is filtered in Explore now, None while nothing is.
+    Returns ``set_specimens(co_ids)``, which replaces the set, and ``on_shown``."""
     refreshers = refreshers or {}
     # "ids": the set as it was sent; "matched": those of it in the working collection.
     st: dict = {"ids": [], "repo_id": None, "repo_name": "", "matched": [], "others": []}
@@ -78,16 +82,30 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                  "mark them as confidential, move them to another collection, or add them to a permit, project or loan.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full items-center gap-3 mt-1"):
-            ui.label(f"The set of specimens is built in Explore: search there, also for a list of catalog "
-                     f"numbers, then press “{SEND}”.") \
-                .classes("text-sm")
-            ui.button("Open Explore", icon="travel_explore", on_click=lambda: open_explore()) \
-                .props("flat dense no-caps")
+            use_btn = boxed_button(USE, "filter_alt", lambda: _use_explore())
+            explain(use_btn, USE, "Takes the specimens that match your search in Explore now. There you can search "
+                    "for taxa, places, people, a list of catalog numbers or an area on the map.",
+                    "A set that is here already is replaced. Later changes in Explore do not change the set. "
+                    "Field observations are never part of it.")
+            boxed_button("Open Explore", "travel_explore", lambda: open_explore())
+            found_lbl = ui.label().classes("text-sm").style("color:var(--tp-base-soft)")
         ui.separator().classes("my-3")
 
         # ── Results + apply ──────────────────────────────────────────────────
         results = ui.column().classes("w-full")
         _after_apply = build_refresh_all(refreshers)
+
+        def _sync_explore() -> None:
+            ids = explore_specimens()
+            use_btn.set_enabled(bool(ids))
+            found_lbl.set_text("Nothing is filtered in Explore yet." if ids is None
+                               else f"{_n(len(ids))} found there" if ids else "No specimen matches the filter there.")
+
+        def _use_explore() -> None:
+            ids = explore_specimens()
+            _sync_explore()
+            if ids:
+                set_specimens(ids)
 
         def _copy_catalogs() -> None:
             text = "\n".join(m.catalog for m in st["matched"] if m.catalog)
@@ -108,9 +126,13 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             with results:
                 rows = st["matched"]
                 if not st["ids"]:
-                    ui.label("No specimens in the set yet.").classes("text-sm") \
-                        .style("color:var(--tp-base-faint)")
+                    ui.label("No specimens in the set.").classes("text-sm") \
+                        .style("color:var(--tp-base-soft)")
                     return
+                with ui.row().classes("items-center gap-3"):
+                    ui.label(f"The set: {_n(len(st['ids']))}").classes("text-sm font-medium")
+                    drop = boxed_button("Drop this set", "close", lambda: set_specimens([]))
+                    explain(drop, "Drop this set", "Empties this page. The specimens themselves are not changed.")
                 # What is left out first — loud, never silently dropped.
                 if st["gone"]:
                     ui.label(f"⚠ {_n(st['gone'])} of the set no longer exist{'s' * (st['gone'] == 1)}.") \
@@ -353,6 +375,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
         def on_shown() -> None:
             """Specimens, loans and permits may have been changed on other pages. Drawn anew
             only then, or a choice made here would be lost."""
+            _sync_explore()
             if not st["ids"]:
                 return
             before = {k: v for k, v in st.items() if k != "ids"}
@@ -360,5 +383,6 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if before != {k: v for k, v in st.items() if k != "ids"}:
                 _render_results()
 
+        _sync_explore()
         _render_results()
     return {"set_specimens": set_specimens, "on_shown": on_shown}

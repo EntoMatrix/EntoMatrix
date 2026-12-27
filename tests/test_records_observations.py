@@ -77,11 +77,11 @@ def explore_page(dark: bool = False):
     add_map_assets()
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
     told = ui.label().props('id=told')
-    explore.build_explore_panel(
+    handle = explore.build_explore_panel(
         sf, on_open_specimen=lambda i: told.set_text(f'specimen {i}'),
         on_open_event=lambda i: told.set_text(f'event {i}'),
-        on_open_observation=lambda i: told.set_text(f'observation {i}'),
-        on_send_to_batch=lambda ids: told.set_text(f'batch {sorted(ids)}'))
+        on_open_observation=lambda i: told.set_text(f'observation {i}'))
+    ui.button('for batch', on_click=lambda: told.set_text(f"batch {sorted(handle['specimen_ids']() or [])}"))
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
 

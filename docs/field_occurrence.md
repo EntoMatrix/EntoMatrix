@@ -178,7 +178,7 @@ window of a host (`field_occurrence_editor.py`) use it.
 - **Explore**: a switch, off at first and remembered. All observations are then among the
   results, hosts marked "host of …". What only a specimen has (collection, catalog number,
   disposition) never matches an observation, not even as "missing"; the NOT of it does.
-  "Send to Batch tools" always takes the specimens alone, and a link
+  Batch tools always takes the specimens alone, and a link
   from another page switches it off, for it counted specimens.
 
 **Rules**

@@ -36,7 +36,7 @@ CSS = """<style>
 </style>"""
 
 _SOFT = "color:var(--tp-base-soft)"
-_DRAWING = ("Click the corners. A double-click ends it, Backspace takes the last corner back, "
+DRAWING = ("Click the corners. A double-click ends it, Backspace takes the last corner back, "
             "Esc stops.")
 
 
@@ -254,7 +254,7 @@ def build_area_field(session_factory, *, value: AreaInfo | None = None,
                                (undo, not busy and len(steps) > 1),
                                (use, not busy and area is not None)):
                 button.set_enabled(on)
-            hint.set_text(_DRAWING if busy else "")
+            hint.set_text(DRAWING if busy else "")
             inside = sum(permit_area.count_inside(area.wkt, [p[:2] for p in places])) if area else 0
             total.set_text(f"{area.summary} · {_specimens(inside)} inside" if area else "")
 

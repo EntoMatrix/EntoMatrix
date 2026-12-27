@@ -16,13 +16,14 @@ import calendar as _calendar
 import html as _html
 
 from app.ui import dialog_keys
+from app.ui.area_field import DRAWING
 from nicegui import ui
 
 import app.ui.record_summary as rs
-from app.ui.batch_tab import SEND
 from app.ui.dwc_help import explain
+from app.ui.form_section import boxed_button, form_section
 from app.ui.remembered import remember, remembered
-from app.ui.specimen_map import build_specimen_map
+from app.ui.specimen_map import build_specimen_map, start_drawing
 from app.ui.theme_tokens import THEMES
 from app.ui.annotation_chips import add_chip_css, chip_html
 
@@ -88,6 +89,7 @@ def date_filter_bounds(dfrom: str | None, dto: str | None) -> tuple[str | None, 
 
 from app.services.identifiers import catalog_label
 import app.services.explore as ex_svc
+from app.services import permit_area, regions
 from app.services.batch_ops import known_catalog_numbers
 import app.services.saved_searches as fav_svc
 import app.services.vocabularies as vocabs
@@ -327,8 +329,9 @@ def count_text(view: str, c: dict) -> str:
 
 
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
-                        on_open_observation=lambda fo_id: None,
-                        on_send_to_batch=lambda co_ids: None) -> dict:
+                        on_open_observation=lambda fo_id: None) -> dict:
+    """Returns ``refresh``, ``open_groups(groups, view)`` and ``specimen_ids()``: the specimens of
+    the search, for Batch tools, or None while nothing is filtered (that would be all there are)."""
     ui.add_head_html(_CSS)
     ui.add_head_html(rs.CSS)
     add_chip_css()                       # annotation facets render as coloured term chips
@@ -389,11 +392,6 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             .tooltip("The matching specimens on a map")
                         dashboard_btn = ui.button("Dashboard", icon="insights") \
                             .props("dense no-caps flat").tooltip("Charts for the filtered set")
-                        batch_btn = ui.button(SEND, icon="checklist").props("flat dense no-caps")
-                        explain(batch_btn, SEND, "Opens Batch tools with the specimens of your search. There you can "
-                                "give them an updated identification, set their disposition, mark them as confidential, move them to another collection, "
-                                "or add them to a permit, project or loan.",
-                                "Nothing is changed by sending them. A set that is there already is replaced.")
                         csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
                             .tooltip("Export the filtered set as CSV")
 
@@ -530,66 +528,51 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         dlg.open()
 
     def _open_extra_dialog(g):
-        dispositions = _with(lambda s: [(d.id, d.name)
-                                        for d in vocabs.disposition_vocab.list(s)])
+        """Two separate things, one Apply (#196): a disposition as a further filter of this search,
+        and which identifications all searches look at."""
+        dispositions = _with(lambda s: {d.id: d.name for d in vocabs.disposition_vocab.list(s)})
         dlg = ui.dialog()
-        with dlg, ui.card().classes("gap-2").style("min-width:380px"):
+        chks = {}
+
+        def _apply():
+            scope = {key for key, c in chks.items() if c.value}
+            if not scope:
+                ui.notify("Tick at least one kind of identification.", type="warning")
+                return
+            if disposition.value is not None and not any(
+                    f["kind"] == "disposition" and f["key"] == disposition.value for f in g["facets"]):
+                g["facets"].append({"kind": "disposition", "key": disposition.value,
+                                    "label": dispositions[disposition.value], "tag": "Disposition"})
+                state["dash_dates"] = None
+            state["id_scope"] = scope
+            dlg.close()
+            _render_groups()
+            _refresh()
+
+        with dlg, ui.card().classes("gap-3").style("width:440px"):
             ui.label("Extra filters").classes("text-sm font-medium")
-            # ── disposition (adds a chip to this search). To EXCLUDE a disposition, set the
-            #    search's operator to NOT (#140) — the old include/exclude toggle is gone. ──
-            ui.html('<div class="ex-tag" style="background:none;padding:0">Disposition</div>')
-            if not dispositions:
-                ui.label("No dispositions defined yet.").classes("text-xs italic") \
-                    .style("color:var(--tp-base-faint)")
-            else:
-                with ui.row().classes("items-center gap-2 w-full no-wrap"):
-                    sel = ui.select({did: name for did, name in dispositions}, label="Disposition") \
-                        .props("dense outlined").classes("flex-1")
-
-                    def _add_disp():
-                        if sel.value is None:
-                            ui.notify("Pick a disposition.", type="warning")
-                            return
-                        name = dict(dispositions)[sel.value]
-                        g["facets"].append({
-                            "kind": "disposition", "key": sel.value,
-                            "label": name, "tag": "Disposition"})
-                        state["dash_dates"] = None
-                        _render_groups()
-                        _refresh()
-                        ui.notify("Filter added.", type="positive")
-                    ui.button(icon="add", on_click=_add_disp).props("dense round unelevated") \
-                        .tooltip("Add this disposition filter")
-            ui.separator()
-            # ── identification scope (global) — make the selections, then Apply. Applying
-            # live closed nothing but made "only past" impossible to set (the never-empty
-            # guard re-checked current before you could uncheck it). ──
-            ui.html('<div class="ex-tag" style="background:none;padding:0">'
-                    'Which identifications to search / retrieve</div>')
-            local_scope = set(state["id_scope"])
-            chks = {}
-            for label, key in (("Current identification (default)", "current"),
-                               ("Past identifications (any determination)", "past"),
-                               ("Verbatim (name as originally written)", "verbatim")):
-                c = ui.checkbox(label, value=(key in local_scope)).props("dense")
-                c.on_value_change(lambda e, k=key: (local_scope.add(k) if e.value
-                                                    else local_scope.discard(k)))
-                chks[key] = c
-
-            def _apply_scope():
-                if not local_scope:
-                    ui.notify("Select at least one identification scope.", type="warning")
-                    return
-                state["id_scope"] = set(local_scope)
-                _render_groups()   # show/update the global scope chip
-                _refresh()
-                ui.notify("Identification scope applied.", type="positive")
-            with ui.row().classes("items-center w-full"):
-                ui.button("Apply scope", icon="add", on_click=_apply_scope) \
-                    .props("dense no-caps unelevated") \
-                    .tooltip("Apply the identification scope")
-                ui.space()
-                ui.button("Close", on_click=dlg.close).props("flat dense no-caps")
+            with ui.element("div").classes("ce-form"):
+                # To exclude a disposition, set the search's operator to NOT (#140).
+                _, body = form_section("Only one disposition", "inventory_2")
+                with body:
+                    disposition = ui.select(dispositions, label="Disposition", clearable=True) \
+                        .props("dense outlined").classes("w-full")
+                    if not dispositions:
+                        disposition.disable()
+                        ui.label("No dispositions defined yet.").classes("text-xs") \
+                            .style("color:var(--tp-base-soft)")
+                _, body = form_section("Identifications to search", "manage_search")
+                with body:
+                    ui.label("For all searches: where a taxon is looked for.").classes("text-xs") \
+                        .style("color:var(--tp-base-soft)")
+                    for text, key in (("Current identification (default)", "current"),
+                                      ("Past identifications (any determination)", "past"),
+                                      ("Verbatim (name as originally written)", "verbatim")):
+                        chks[key] = ui.checkbox(text, value=key in state["id_scope"]).props("dense")
+            with ui.row().classes("justify-end w-full gap-2"):
+                ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
+                ui.button("Apply", on_click=_apply).props("dense no-caps unelevated") \
+                    .classes(dialog_keys.ENTER)
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
@@ -642,7 +625,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     .tooltip("Add a date filter (collecting or identified date)")
                 ui.button(icon="tune", on_click=lambda _, gg=g: _open_extra_dialog(gg)) \
                     .props("flat dense round size=sm") \
-                    .tooltip("Extra filters (disposition, …)")
+                    .tooltip("Extra filters: disposition, past identifications")
                 if len(state["groups"]) > 1:
                     ui.button(icon="close", on_click=lambda _, gg=g: _remove_group(gg)) \
                         .props("flat dense round size=sm").tooltip("Remove this search")
@@ -806,7 +789,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     row.on("click", lambda _, r=lot: _open_row(r))
 
     def _render_map(rows):
-        """One dot per matching record; those without coordinates are counted below."""
+        """One dot per matching record; those without coordinates are counted above it."""
         by_id = {r.key: r for r in rows if r.lat is not None and r.lon is not None}
         missing = len(rows) - len(by_id)
         kind = "record" if state["observations"] else "specimen"
@@ -821,9 +804,42 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         note = (f'Not shown: {missing} {kind}{"s" if missing != 1 else ""} without coordinates.'
                 if missing else "")
 
-        def _map(height, on_open):          # one key: the large map opens where this one is
-            build_specimen_map(points, lambda key: rs.explore_row_html(by_id[key]),
-                               height=height, on_open=on_open, key="explore")
+        area = ex_svc.area_facet(state["groups"])
+        outline = permit_area.outline(area["key"]) if area else None
+
+        def _map(height, on_open, on_drawn):          # one key: the large map opens where this one is
+            return build_specimen_map(points, lambda key: rs.explore_row_html(by_id[key]), height=height,
+                                      on_open=on_open, key="explore", area=outline, on_drawn=on_drawn)
+
+        def _area_button(get_map, beside):
+            """The button, ``beside()``, then the hint, which so moves nothing. Returns what the map
+            is to call when the drawing is over."""
+            button = boxed_button("Add to the area" if area else "Select an area", "highlight_alt", lambda: _start())
+            explain(button, "Select an area", "Draw a polygon around the specimens you want. It becomes a filter "
+                    "like the others, for all views, favorites and Batch tools; ✕ on it takes it away.",
+                    "Another polygon is added to the area.",
+                    "Specimens without coordinates are in no area. How exact a coordinate is does not count.")
+            beside()
+            hint = ui.label().classes("text-xs").style("color:var(--tp-base-soft)")
+
+            def _start():
+                button.disable()
+                hint.set_text(DRAWING)
+                start_drawing(get_map())
+
+            def _over(corners) -> bool:
+                button.enable()
+                hint.set_text("")
+                if corners is None:
+                    return False
+                try:
+                    ex_svc.add_area(state["groups"], regions.drawn_polygon([(x, y) for x, y in corners]))
+                except permit_area.AreaError as exc:
+                    ui.notify(str(exc), type="warning")
+                    return False
+                state["dash_dates"] = None
+                return True
+            return _over
 
         def _note():
             if note:
@@ -834,7 +850,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     ui.card().classes("p-3 gap-2").style("width:96vw; max-width:96vw; height:94vh; max-height:94vh"):
                 with ui.row().classes("w-full items-center gap-3 no-wrap"):
                     ui.label(count_lbl.text).classes("text-sm")
-                    _note()
+                    over = _area_button(lambda: large, _note)
                     ui.space()
                     ui.button(icon="close", on_click=dlg.close).classes(dialog_keys.ESC) \
                         .props('flat round dense aria-label="Close"').tooltip("Close (Esc)")
@@ -842,15 +858,27 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                 def _open_record(key):
                     dlg.close()
                     _open_row(by_id[key])
-                _map("calc(94vh - 72px)", _open_record)
+
+                def _drawn(corners):
+                    if over(corners):
+                        dlg.close()
+                        _render_groups()
+                        _refresh()
+                large = _map("calc(94vh - 72px)", _open_record, _drawn)
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
             dlg.open()
 
-        _map("max(420px, 70vh)", lambda key: _open_row(by_id[key]))
-        with ui.row().classes("w-full items-center gap-3"):
-            ui.button("Large map", icon="open_in_full", on_click=_open_large) \
-                .props("flat dense no-caps size=sm")
+        def _drawn_here(corners):
+            if over_here(corners):
+                _render_groups()
+                _refresh()
+
+        def _beside():
+            boxed_button("Large map", "open_in_full", _open_large)
             _note()
+        with ui.row().classes("w-full items-center gap-3 mb-2"):
+            over_here = _area_button(lambda: small, _beside)
+        small = _map("max(420px, 70vh)", lambda key: _open_row(by_id[key]), _drawn_here)
 
     def _effective_dates():
         """(show_collecting, show_identification) — the explicit Dates selection if the
@@ -1093,16 +1121,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         ui.download(ex_svc.to_csv(rows), filename="collection_export.csv", media_type="text/csv")
     csv_btn.on_click(_export)
 
-    def _send_to_batch():
-        if not _all_facets():
-            ui.notify("Search first: without a filter, this would be every specimen there is.", type="warning")
-            return
-        rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
-        if not rows:
-            ui.notify("There are no specimens in this list.", type="warning")
-            return
-        on_send_to_batch([r.co_id for r in rows])
-    batch_btn.on_click(_send_to_batch)
+    def _specimen_ids() -> list[int] | None:
+        if not _all_facets() and "current" in state["id_scope"]:      # "past" alone does limit
+            return None
+        return [r.co_id for r in _with(lambda s: ex_svc.query_specimens(
+            s, state["groups"], id_scope=state["id_scope"]))]
 
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):
@@ -1228,4 +1251,4 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     else:
         _refresh()
     _refresh_favorites()
-    return {"refresh": _refresh, "open_groups": _open_groups}
+    return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids}

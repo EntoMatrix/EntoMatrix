@@ -1,7 +1,7 @@
 """Batch tools — build a collection-scoped specimen set and apply a bulk operation
 to it: reassign collection, set disposition (#78, parent #72) or confidentiality (#150).
 
-The set is built in Explore (#192) and arrives here as specimen ids; ``by_collection`` says
+The set is what is filtered in Explore (#192, #195) and arrives here as specimen ids; ``by_collection`` says
 which collections they are in, and only one of them, the *working collection*, is worked on.
 
 Then one optional bulk op over the matched set: set ``disposition_id``, reassign

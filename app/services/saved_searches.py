@@ -165,7 +165,7 @@ def _resolve_groups(session: Session, groups: list[dict]) -> tuple[list[dict], i
             if f.get("null"):             # a "missing value" facet (#141): no entity → never stale
                 f["stale"] = False
                 continue
-            if f["kind"] == "date":       # a value filter, not a DB entity → never stale
+            if f["kind"] in ("date", "area"):  # a value filter, not a DB entity → never stale
                 f["stale"] = False
                 continue
             if f["kind"] == "disposition":   # compose the label incl. the exclude prefix

@@ -1194,8 +1194,6 @@ def index(raining: bool = False):
                     on_open_observation=_explore_open_observation,
                     on_open_specimen=_explore_open_spec,
                     on_open_event=_explore_open_event,
-                    on_send_to_batch=lambda ids: (_batch_handle["set_specimens"](ids),
-                                                  main_tabs.set_value("batch")),
                 )
                 _refreshers["explore"] = _explore_handle["refresh"]
 
@@ -1239,7 +1237,8 @@ def index(raining: bool = False):
         with ui.tab_panel("batch"):
             with ui.column().classes("w-full px-4 pt-2 pb-16"):
                 _batch_handle = build_batch_tab(
-                    _sf, _refreshers, open_explore=lambda: main_tabs.set_value("explore"))
+                    _sf, _refreshers, open_explore=lambda: main_tabs.set_value("explore"),
+                    explore_specimens=_explore_handle["specimen_ids"])
 
         # ================================================================
         # TAB: TAXONOMY

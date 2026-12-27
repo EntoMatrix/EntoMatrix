@@ -27,7 +27,7 @@ from app.models import (
     Country, StateProvince, County, Island, AdministrativeRegion, Repository,
     Annotation, AnnotationTerm, BiologicalAssociation, BiologicalRelationship, FieldOccurrence,
 )
-from app.services import dwc_export, repositories
+from app.services import dwc_export, permit_area, regions, repositories
 from app.services.taxa import (
     confidential_taxa,
     format_scientific_name, parse_scientific_name, rank_order, TAXON_RANKS,
@@ -388,6 +388,13 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         return or_(exists().where(and_(a1.collection_object_id == record.id, cond(a1))),
                    on_event, on_association)
 
+    def _events_inside(f):
+        """Collecting events whose point lies in the drawn area; the uncertainty does not count."""
+        places = session.query(CollectingEvent.id, CollectingEvent.decimal_latitude, CollectingEvent.decimal_longitude) \
+            .filter(CollectingEvent.decimal_latitude.isnot(None), CollectingEvent.decimal_longitude.isnot(None)).all()
+        inside = permit_area.count_inside(f["key"], [(lat, lon) for _, lat, lon in places])
+        return id_list(p[0] for p, hit in zip(places, inside) if hit)
+
     def _annotation_cond(f):
         """The per-annotation condition of an annotation facet, or None if not one."""
         if f["kind"] == "annotation_term":
@@ -468,6 +475,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             return CollectionObject.catalog_number.in_(value_list(key))
         if kind == "co_ids":                       # the same, by id; code only (Permits)
             return CollectionObject.id.in_(id_list(key))
+        if kind == "area":                         # drawn on the map (#194); key: WKT in WGS 84
+            return CollectingEvent.id.in_(_events_inside(f))
         if kind == "disposition":
             col = CollectionObject.disposition_id
             # exclude also keeps specimens with NO disposition (they aren't "loaned" either).
@@ -555,6 +564,8 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             return or_(col.is_(None), col.notin_(value_list(key)))
         if kind == "co_ids":
             return CollectionObject.id.notin_(id_list(key))
+        if kind == "area":                         # one without coordinates is in no area
+            return or_(CollectingEvent.id.is_(None), CollectingEvent.id.notin_(_events_inside(f)))
         if kind == "disposition":
             return CollectionObject.disposition_id.is_distinct_from(int(key))
         if kind == "date":
@@ -821,6 +832,30 @@ def catalog_number_chip(numbers: list[str]) -> dict:
     """The filter for these catalog numbers, in whatever collection they are."""
     return {"kind": "catalog_numbers", "key": list(numbers), "tag": "Catalog number",
             "label": numbers[0] if len(numbers) == 1 else f"{len(numbers)} numbers"}
+
+
+def add_area(groups: list[dict], polygon) -> dict:
+    """Limit the search to a polygon drawn on the map (#194) and return the filter. A second one
+    widens the area that is there, for a place cannot be in two at once. A new area joins a search
+    whose filters all have to match, or gets a search of its own: in an OR it would add, not limit."""
+    old = area_facet(groups)
+    before = permit_area.stored(old["key"], "Drawn on the map", "drawn on the map") if old else None
+    area = regions.change(before, polygon, cut=False)
+    new = {"kind": "area", "key": area.wkt, "tag": "Area", "label": area.summary}
+    if old:
+        old.update(new)
+        return old
+    group = next((g for g in groups if g["op"] == "and" or (g["op"] == "or" and not g["facets"])), None)
+    if group is None:
+        group = {"op": "and", "facets": []}
+        groups.append(group)
+    group["facets"].append(new)
+    return new
+
+
+def area_facet(groups: list[dict]) -> dict | None:
+    """The drawn area the search is limited to; not one that is excluded."""
+    return next((f for g in groups if g["op"] != "not" for f in g["facets"] if f["kind"] == "area"), None)
 
 
 def _ancestor_chain(t: Taxon, idx: dict[int, Taxon]) -> list[Taxon]:

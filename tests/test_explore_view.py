@@ -43,8 +43,8 @@ def page():
         with ui.tab_panel('explore'):
             sent = ui.label('-').props('id=sent')
             handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
-                                         on_send_to_batch=lambda ids: sent.set_text(str(ids)),
                                          on_open_event=lambda i: None)
+            ui.button('for batch', on_click=lambda: sent.set_text(str(handle['specimen_ids']())))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -180,12 +180,12 @@ def test_a_link_can_open_another_view(explore, world):
     assert json.loads(world[2].read_text())["explore_view"] == "map"
 
 
-def test_the_search_is_sent_to_batch_tools(explore):
+def test_batch_tools_get_the_specimens_of_the_search(explore):
     page = explore("specimens")
-    send = page.get_by_role("button", name="Send to Batch tools")
+    assert page.get_by_role("button", name="Batch tools").count() == 0
+    send = page.get_by_role("button", name="for batch")
     send.click()
-    page.get_by_text("Search first").wait_for()                      # not the whole collection
-    assert page.locator("#sent").text_content() == "-"
+    page.wait_for_function("document.querySelector('#sent').textContent === 'None'")   # not the whole collection
     page.get_by_placeholder("Search taxa").first.fill("Otiorhynchus")
     page.locator(".ex-drop .ex-item").first.click()
     page.wait_for_timeout(500)
@@ -214,7 +214,7 @@ def test_a_list_of_catalog_numbers_is_pasted(explore):
     dialog.get_by_role("button", name="Add the 2 found").click()
     page.get_by_text("2 specimens", exact=True).wait_for()
     page.locator(".ex-chip").get_by_text("2 numbers").wait_for()
-    page.get_by_role("button", name="Send to Batch tools").click()
+    page.get_by_role("button", name="for batch").click()
     page.wait_for_function("document.querySelector('#sent').textContent.split(',').length === 2")
 
     page.get_by_role("button", name="Clear all").click()
@@ -240,3 +240,79 @@ def test_count_and_view_buttons_share_a_row_and_the_buttons_stay_put(explore):
     assert switch["x"] + switch["width"] < places[0]["x"]
     assert places[0]["y"] < switch["y"] + switch["height"] / 2 < places[0]["y"] + places[0]["height"]
     assert places[0] == places[1] == places[2]
+
+
+def _draw(page, corners, close=True):
+    """Click ``corners`` (pixels from the middle of the map) and the first one again."""
+    page.locator(".sp-drawing").wait_for()
+    box = page.locator(".sp-map").last.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    for dx, dy in [*corners, *corners[:close]]:
+        page.mouse.click(x + dx, y + dy)
+        page.wait_for_timeout(350)                       # not a double-click
+
+
+AROUND = [(-80, -80), (80, -80), (80, 80), (-80, 80)]
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_an_area_drawn_on_the_map_is_a_filter(explore, large):
+    page = explore("map")
+    page.locator(".sp-dot").wait_for()
+    page.wait_for_timeout(400)
+    page.get_by_text("Not shown: 3 specimens without coordinates.").wait_for()
+    if large:
+        page.get_by_role("button", name="Large map").click()
+        page.locator(".q-dialog .sp-dot").wait_for()
+        page.wait_for_timeout(600)
+    select = page.get_by_role("button", name="Select an area").last
+    select.click()
+    page.get_by_text("Click the corners.").wait_for()
+    _draw(page, AROUND[:2], close=False)
+    page.keyboard.press("Escape")                        # given up: nothing is filtered
+    page.get_by_text("Click the corners.").wait_for(state="hidden")
+    assert page.locator(".ex-chip").count() == 0
+    select.click()
+    _draw(page, [AROUND[0], AROUND[2], AROUND[1], AROUND[3]])
+    page.get_by_text("The line crosses itself").wait_for()
+    assert page.locator(".ex-chip").count() == 0
+    select.click()
+    _draw(page, AROUND)
+    chip = page.locator(".ex-chip")
+    chip.get_by_text("1 polygon").wait_for()
+    page.locator(".q-dialog").wait_for(state="detached")
+    page.locator(".sp-area").wait_for(state="attached")
+    assert page.get_by_text("without coordinates").count() == 0
+    page.get_by_role("button", name="for batch").click()
+    page.wait_for_function("document.querySelector('#sent').textContent === '[1]'")
+    page.get_by_role("button", name="Specimens", exact=True).click()
+    page.get_by_text("1 specimen", exact=True).wait_for()            # in every view
+    page.get_by_role("button", name="NOT", exact=True).click()
+    page.get_by_text("3 specimens", exact=True).wait_for()
+    chip.locator(".ex-x").click()
+    page.get_by_text("4 specimens", exact=True).wait_for()
+
+
+def test_extra_filters_have_one_apply(explore):
+    page = explore("specimens")
+    page.get_by_text("4 specimens", exact=True).wait_for()
+    page.get_by_role("button").filter(has_text="tune").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Disposition").click()
+    page.get_by_role("option", name="on loan").click()
+    dialog.get_by_text("Past identifications").click()
+    dialog.get_by_role("button", name="Apply").click()
+    dialog.wait_for(state="detached")
+    chips = page.locator(".ex-chip")
+    chips.get_by_text("on loan").wait_for()                          # both parts, by one button
+    chips.get_by_text("current + past IDs").wait_for()
+    page.get_by_text("0 specimen", exact=True).wait_for()
+    page.get_by_role("button").filter(has_text="tune").click()       # opened again: nothing is added twice
+    dialog.get_by_text("Past identifications").click()
+    dialog.get_by_text("Current identification").click()
+    dialog.get_by_role("button", name="Apply").click()
+    page.get_by_text("Tick at least one kind of identification.").wait_for()
+    dialog.get_by_text("Current identification").click()
+    dialog.get_by_role("button", name="Apply").click()
+    dialog.wait_for(state="detached")
+    assert chips.count() == 1

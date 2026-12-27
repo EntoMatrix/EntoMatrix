@@ -720,3 +720,69 @@ def test_not_these_catalog_numbers_keeps_a_specimen_without_one(session):
     session.flush()
     found = ex.query_specimens(session, [{"op": "not", "facets": [ex.catalog_number_chip(["A1", "A2"])]}])
     assert {r.catalog for r in found} == {"A3", None}
+
+
+def _square(x, y, r=1.0):
+    from app.services.regions import drawn_polygon
+    return drawn_polygon([(x - r, y - r), (x + r, y - r), (x + r, y + r), (x - r, y + r)])
+
+
+def _placed(session):
+    f = _fixture(session)
+    f["de"].decimal_latitude, f["de"].decimal_longitude = 47.5, 12.9
+    f["at"].decimal_latitude, f["at"].decimal_longitude = 47.2, 11.4
+    nowhere = ev_svc.create_collecting_event(session, country="Italy", locality="Somewhere")
+    session.flush()
+    _specimen(session, f["sp2"], nowhere, "A4")
+    co = CollectionObject(catalog_number="A5", repository_id=ensure_repo(session, "Doe"), individual_count=1,
+                          created_at=_utcnow(), updated_at=_utcnow())
+    session.add(co)
+    session.flush()
+    return f
+
+
+def _found(session, groups):
+    return sorted(r.catalog for r in ex.query_specimens(session, groups))
+
+
+def test_an_area_limits_every_view_and_its_not_keeps_what_has_no_place(session):
+    _placed(session)
+    groups = [{"op": "and", "facets": []}]
+    ex.add_area(groups, _square(12.9, 47.5, 0.3))
+    assert _found(session, groups) == ["A1", "A2"]
+    assert len(ex.events(session, groups)) == 1
+    assert ex.counts(session, groups)["specimens"] == 2
+    groups[0]["op"] = "not"
+    assert _found(session, groups) == ["A3", "A4", "A5"]
+
+
+def test_a_second_area_widens_the_first(session):
+    _placed(session)
+    groups = [{"op": "and", "facets": []}]
+    ex.add_area(groups, _square(12.9, 47.5, 0.3))
+    ex.add_area(groups, _square(11.4, 47.2, 0.3))
+    assert [len(g["facets"]) for g in groups] == [1]
+    assert groups[0]["facets"][0]["label"].startswith("2 polygons")
+    assert _found(session, groups) == ["A1", "A2", "A3"]
+
+
+def test_an_area_limits_an_or_search_instead_of_adding_to_it(session):
+    f = _placed(session)
+    either = [{"kind": "taxon", "key": f[k].id, "label": k, "tag": "Taxon"} for k in ("sp1", "sp2")]
+    groups = [{"op": "or", "facets": list(either)}]
+    ex.add_area(groups, _square(11.4, 47.2, 0.3))
+    assert groups[0]["facets"] == either
+    assert _found(session, groups) == ["A3"]
+    excluded = [{"op": "not", "facets": []}]             # nor does it join what is excluded
+    ex.add_area(excluded, _square(11.4, 47.2, 0.3))
+    assert _found(session, excluded) == ["A3"]
+
+
+def test_an_area_is_kept_in_a_favorite(session):
+    import app.services.saved_searches as ss
+    _placed(session)
+    groups = [{"op": "and", "facets": []}]
+    ex.add_area(groups, _square(12.9, 47.5, 0.3))
+    fav = ss.resolve_by_id(session, ss.create(session, "Berchtesgaden", groups).id)
+    assert fav["stale"] == 0
+    assert _found(session, ss.apply_groups(fav["groups"])) == ["A1", "A2"]
