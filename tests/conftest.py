@@ -12,6 +12,15 @@ import app.config as config
 # No test opens a dialog of the system, also not in a server it starts (app/services/save_dialog.py).
 os.environ["ENTOMATRIX_SAVE_TO"] = os.path.join(tempfile.gettempdir(), "entomatrix-tests")
 
+# The Windows machines of GitHub stand still for many seconds now and then (setups of 33 s, 2026-12-27).
+# A click that is really lost fails after 20 s as it does after 5 s.
+if os.environ.get("CI"):
+    try:
+        from playwright.sync_api import expect
+        expect.set_options(timeout=20_000)
+    except ImportError:
+        pass
+
 
 @pytest.fixture(scope="session")
 def engine(tmp_path_factory):
