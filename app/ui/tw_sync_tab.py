@@ -111,6 +111,7 @@ _REASON_TEXT = {
                "id belongs to some other server",
     "rank_mismatch": "TaxonWorks has this spelling only at another rank",
     "error": "the lookup failed, so nothing could be confirmed",
+    "foreign": "on this server the id belongs to another name, or to none",
     "match": "TaxonWorks has this name, but no OTU for it",
     "not checked": "not covered by this run",
 }
@@ -608,7 +609,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             for row in state["unvouched"]:
                 with tw_export_view.warn(
                         taxa_svc.scientific_name_html(row.name, row.rank),
-                        f"OTU id {row.stored_otu_id} · {_REASON_TEXT.get(row.reason, row.reason)}"):
+                        f"OTU id {row.stored_otu_id} · {_REASON_TEXT.get(row.reason, row.reason)}"
+                        + (f" ({'; '.join(row.notes)})" if row.reason == "error" and row.notes else "")):
                     for cand in row.candidates:
                         # With the author: homonyms differ in nothing else.
                         caption = " ".join(x for x in (cand.cached, cand.authorship or "") if x)
@@ -671,11 +673,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             # Not a clean sweep: say which ids are still foreign, or the
             # count alone reads as "done" while the banner still says
             # untrusted (and it is right to).
-            failed = sum(r.reason == "error" for r in res.unvouched_rows)
+            failed = [r for r in res.unvouched_rows if r.reason == "error"]
             ui.notify(
                 f"Re-pointed {res.changed} OTU id(s), but {res.unvouched} "
                 f"could not be confirmed on {host_after}"
-                + (f", {failed} of them because TaxonWorks could not be asked. Look them up again later."
+                + (f", {len(failed)} of them because the lookup failed: {'; '.join(failed[0].notes)}"
                    if failed else ".")
                 + " The reasons are in the list below. The stored ids stay marked untrusted until then.",
                 type="warning", multi_line=True, timeout=8000)

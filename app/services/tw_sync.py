@@ -438,6 +438,15 @@ def set_stored_otu_id(session: Session, taxon_id: int, otu_id: int | None) -> No
     taxon.taxonworks_otu_id = otu_id
 
 
+def _why_unvouched(check: NameCheck | None) -> str:
+    """A key of the page's reasons. "error" offers no clearing: a failed lookup is no answer."""
+    if check is None:
+        return "not checked"
+    if check.otu_lookup_failed and check.status != "ambiguous":     # there, a name can be picked
+        return "error" if check.stored_otu_verdict == "unchecked" else "foreign"
+    return check.status
+
+
 def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> ReconcileResult:
     """Write the resolved OTU id for every `match` back onto `taxon.taxonworks_otu_id`,
     and record this instance as the ids' provenance **only if none is left unvouched**.
@@ -486,8 +495,7 @@ def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> Reconcil
             stored_otu_id=taxon.taxonworks_otu_id,
             # A taxon outside `checks` was never asked about — say that, rather than
             # implying TaxonWorks answered something about it.
-            # A failed lookup is no answer either: "error", which offers no clearing.
-            reason="not checked" if check is None else "error" if check.otu_lookup_failed else check.status,
+            reason=_why_unvouched(check),
             notes=check.notes if check is not None else (),
             candidates=check.candidates if check is not None else (),
         ))

@@ -66,3 +66,11 @@ def test_a_failed_otu_lookup_says_nothing_about_the_name(session, monkeypatch, f
     result = tw_sync.reconcile_otu_ids(session, [check])
     assert [r.reason for r in result.unvouched_rows] == ["error"] and not result.provenance_recorded
     assert (taxon.taxonworks_otu_id, result.changed) == (77, 0)
+    assert "503" in " ".join(result.unvouched_rows[0].notes)
+
+    async def nobody(_id):
+        return []
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_by_otu", nobody)     # this answer counts
+    checks = asyncio.run(tw_sync.check_names(session, [taxon]))
+    assert [r.reason for r in tw_sync.reconcile_otu_ids(session, checks).unvouched_rows] == \
+        ["foreign" if found else "missing"]
