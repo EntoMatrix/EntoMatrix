@@ -193,18 +193,26 @@ import sys
 from pathlib import Path
 from app import paths
 tmp = Path(sys.argv[2])
+early = None
+if len(sys.argv) > 4:
+    import time
+    from app.services import early_server
+    from app.ui import boot_screen
+    early = early_server.start(int(sys.argv[1]), boot_screen.START_PATH, boot_screen.start_document())
+    early_server.expect(early)
 paths.pointer_path = lambda: tmp / 'data_folder.txt'
 paths.suggested = lambda: tmp / 'My collection'
 from app.ui import data_folder_dialog as d, theme_tokens
 from nicegui import ui
 d.restart = lambda: (tmp / 'restarted').touch()
-if len(sys.argv) > 3:
+if len(sys.argv) > 3 and sys.argv[3]:
     @ui.page('/settings')
     def page(dirty: int = 0):
         ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
         async def unsaved(): return dirty
         ui.button('Change', on_click=lambda: d.open_data_folder_dialog(Path(sys.argv[3]), unsaved=unsaved))
-d.run_first('', auto_shutdown=False, port=int(sys.argv[1]), open_window=False)
+d.run_first('', auto_shutdown=False, port=int(sys.argv[1]), open_window=False,
+            before_serving=lambda: early and (time.sleep(2), early_server.stop(early)))
 """
 
 
@@ -246,6 +254,26 @@ def _wait_for(path: Path) -> None:
     while not path.exists():
         assert time.monotonic() < deadline, f"{path.name} did not come"
         time.sleep(0.1)
+
+
+def test_first_start_shows_something_before_the_app_can(tmp_path, open_page):
+    """The browser is there at once with the start screen (run.py), the question comes under it.
+    After an installation this took so long that nothing seemed to happen (user, 0.1.0)."""
+    from playwright.sync_api import expect
+    page = open_page("start", "", "early")
+    expect(page.locator("#tp-boot")).to_be_visible()
+    expect(page.get_by_role("button", name="Start a new collection here")).to_be_enabled(timeout=20000)
+    expect(page.locator("#tp-boot")).to_have_count(0, timeout=20000)
+    page.screenshot(path=str(tmp_path / "question.png"))
+    page.get_by_role("button", name="Start a new collection here").click()
+    _wait_for(tmp_path / "restarted")
+    expect(page.get_by_text("EntoMatrix is starting …")).to_be_visible()
+
+
+def test_a_browser_that_came_late_gets_the_question_too(open_page):
+    from playwright.sync_api import expect
+    page = open_page("start")                                   # the small server of run.py is gone
+    expect(page.get_by_role("button", name="Start a new collection here")).to_be_enabled(timeout=20000)
 
 
 def test_first_start(tmp_path, open_page):
@@ -344,7 +372,9 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
 
 
 def test_every_start_has_a_log_of_its_own(tmp_path):
+    (tmp_path / "log.txt").write_text("from 0.1.0")
     hung = paths.new_log(tmp_path)
+    assert not (tmp_path / "log.txt").exists()
     hung.write_text("the reason")
     for i in range(20):                                # clicked again and again
         (hung.parent / f"2026-01-01 1200{i:02} 7.txt").write_text("")
@@ -353,3 +383,17 @@ def test_every_start_has_a_log_of_its_own(tmp_path):
     os.utime(old, (time.time() - 31 * 86400,) * 2)
     paths.new_log(tmp_path)
     assert hung.read_text() == "the reason" and not old.exists() and len(list(hung.parent.iterdir())) == 21
+
+
+def test_the_log_holds_no_token(tmp_path):
+    import logging
+    log = paths.open_log(tmp_path / "x.txt")
+    handler = logging.StreamHandler(log)
+    try:
+        raise ValueError("503 for url 'https://x.org/api/v1/otus?id=1&project_token=SeCrEt&per=5' — é")
+    except ValueError:
+        handler.emit(logging.LogRecord("a", logging.ERROR, "", 0, "failed", (), sys.exc_info()))
+    print("""Token token=abc123 {'project_token': 'abc123'} "tw_token": "abc123" AppConfig(tw_token='abc123')""", file=log)
+    text = (tmp_path / "x.txt").read_text(encoding="utf-8")            # there at once, not only at the end
+    assert "SeCrEt" not in text and "abc123" not in text
+    assert "project_token=…&per=5' — é" in text

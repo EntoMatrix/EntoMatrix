@@ -46,7 +46,7 @@ import statistics
 from pathlib import Path
 from typing import Sequence
 
-from app.paths import APP_NAME
+from app.paths import APP_NAME, NoDataFolder, is_installed, user_dir
 from app.ui import theme_tokens
 
 # The address the splash switches to, and the image it loads to see if the app is up.
@@ -58,6 +58,7 @@ PROBE_URL = APP_URL + "static/beetle_white.png"
 # The small page the splash switches to (`start_document`), and where that gets the app from:
 # the app's page without the overlay, because the rain is there already.
 START_PATH = "/start"
+START_URL = APP_URL.rstrip("/") + START_PATH
 APP_PATH = "/?raining=1"
 
 # After this long without an answer the splash says so (and keeps checking). Matches
@@ -150,6 +151,14 @@ _STYLE = """
 
 # The first script runs before the badge exists: arriving from the splash, the ring must
 # stand where it stood there in the very first frame.
+
+def _logs() -> str:
+    try:
+        return str(user_dir() / "logs")
+    except NoDataFolder:            # Windows does not tell where; the app says so itself
+        return "its folder “logs”"
+
+
 _MARKUP = """
 <script>
 __RAIN__
@@ -169,12 +178,13 @@ window.tpBoot = (function () {
     <div class="tp-boot-title">Entering EntoMatrix</div>
     <div class="tp-boot-note">The app is still starting. The first start can take several
       minutes, because a component for printing labels is downloaded. Please leave this window
-      open. If nothing happens for ten minutes, restart the computer and start the app again.
-      The reason is in the terminal, or for an installed app in today's files in its
-      folder “logs”.</div>
+      open. If nothing happens for ten minutes, __HELP__</div>
   </div>
 </div>
-""".replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG)
+""".replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG).replace(
+    "__HELP__", "restart the computer and start the app again. The reason is in one of today's files in "
+                f"{html.escape(_logs())}." if is_installed() else
+    "close it and start the app from a terminal (python run.py) to see the error.")
 
 # The animation, shared by both forms. `O` is filled in per form (see _script).
 _ENGINE = """
@@ -503,7 +513,7 @@ def splash_document(theme: str, genera: Sequence[str] = (),
         "</style>\n"
         + _STYLE
         + "</head>\n<body>\n" + _MARKUP
-        + _script({"mode": "splash", "startUrl": APP_URL.rstrip("/") + START_PATH,
+        + _script({"mode": "splash", "startUrl": START_URL,
                    "probeUrl": PROBE_URL, "timeoutMs": SPLASH_TIMEOUT_MS,
                    "usualMs": usual_ms}, genera)
         + "</body>\n</html>\n"

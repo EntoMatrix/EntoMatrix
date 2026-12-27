@@ -248,6 +248,8 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                 label_key="label",
                 children_key="children",
             ).classes("w-full checklist-tree").props("no-connectors dense icon=expand_more")
+            tax_tree.props['no-nodes-label'] = ("No names yet. Begin with “New taxon”: its parent is a kingdom, e.g. "
+                                                "Animalia, or a name you have entered before.")
             tax_tree.add_slot("default-header", _NODE_SLOT)
             view = build_checklist_view(tax_tree)
             tax_tree.move(target_index=-1)       # below its bar

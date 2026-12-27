@@ -92,3 +92,18 @@ def test_unconfigured_calls_fail_with_a_reason(monkeypatch):
     monkeypatch.setattr(config_mod, "_instance", AppConfig(tw_base="https://x/api/v1", tw_token=""))
     with pytest.raises(tw.TaxonWorksUnreachable, match="token"):
         asyncio.run(tw.fetch_taxon_name(1))
+
+
+@pytest.mark.parametrize("fetch", ["fetch_taxon_name", "fetch_full_classification", "fetch_otu_id_for_taxon_name"])
+def test_an_error_does_not_tell_the_token(monkeypatch, fetch):
+    """httpx names the whole address, and what is caught is shown on the screen."""
+    import httpx
+
+    import app.services.taxonworks as tw
+    monkeypatch.setattr(config_mod, "_instance", AppConfig(tw_token="SeCrEt"))
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(
+        transport=httpx.MockTransport(lambda request: httpx.Response(503)), **kw))
+    with pytest.raises(tw.TaxonWorksUnreachable, match="503") as caught:
+        asyncio.run(getattr(tw, fetch)(1))
+    assert "SeCrEt" not in str(caught.value)

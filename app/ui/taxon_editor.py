@@ -110,7 +110,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
                 fields["parent"] = build_taxon_search(
                     session_factory, sources=("local",), label=_PARENT, placeholder=_PARENT,
                     initial_taxon_id=init.get("parent_name_usage_id"), initial_label=parent_label,
-                    ranks=lambda: _above(fields["rank"].value),
+                    ranks=lambda: _above(fields["rank"].value), offer_kingdoms=True,
                     on_select=lambda _i: check(), on_clear=lambda: check()) \
                     if not is_root else None
                 rank0 = init.get("taxon_rank") or ("species" if not taxon_id else None)

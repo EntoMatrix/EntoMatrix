@@ -184,6 +184,32 @@ def test_new_taxon_says_what_is_missing_and_takes_the_code_of_the_parent(world):
     expect(page.locator("#told")).to_have_text("1")
 
 
+def test_the_empty_parent_field_offers_the_kingdoms(world):
+    """In a new collection there is nothing else, and nobody knew what to type (user, 0.1.0)."""
+    page, engine, _ids = world
+    page.get_by_role("button", name="New taxon").click()
+    window = page.locator(".taxon-window")
+    window.get_by_label("name element").fill("Coleoptera")
+    window.get_by_label("rank").click()
+    page.locator(".q-menu .q-item").filter(has_text=re.compile("^order$")).click()
+    window.get_by_placeholder("parent taxon").click()
+    kingdom = window.locator(".tw-dropdown-item:visible").filter(has_text="Animalia")
+    expect(kingdom).to_be_visible()
+    page.keyboard.press("Tab")                                          # going on chooses nothing
+    expect(kingdom).to_have_count(0)
+    window.get_by_placeholder("parent taxon").click()
+    page.keyboard.type("Curcul")                                        # still a search
+    expect(kingdom).to_have_count(0)
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.press("Delete")
+    kingdom.click()
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    with Session(engine) as s:
+        order = s.query(Taxon).filter_by(scientific_name="Coleoptera").one()
+        assert s.get(Taxon, order.parent_name_usage_id).scientific_name == "Animalia"
+
+
 def test_the_opening_window_leaves_the_cursor_where_the_user_put_it(world):
     page, _, _ = world
     page.get_by_role("button", name="New taxon").click()

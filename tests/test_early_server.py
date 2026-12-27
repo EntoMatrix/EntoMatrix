@@ -75,6 +75,7 @@ def test_imports_nothing_heavy():
 
 def test_run_py_hands_the_port_over_last():
     src = (REPO / "run.py").read_text(encoding="utf-8")
+    src = src[src.index("import app.ui.boot_screen as _boot_screen\n\n"):]      # after the question for the folder
     assert (src.index("wait_for_turn(") < src.index("_early_server.start(")
             < src.index("from nicegui import") < src.index("_early_server.stop(")
             < src.index("\nui.run("))
@@ -89,3 +90,62 @@ def test_a_splash_on_its_way_still_gets_the_start_page(port):
     assert _get(port, "/start")[0] == 200
     stopping.join(1)
     assert not stopping.is_alive() and not early_server.app_is_serving(port)
+
+
+def test_a_browser_opened_at_the_start_page_gets_it(port):
+    """No splash that asks again: the port is not given away before the browser has asked."""
+    server = early_server.start(port, "/start", "x")
+    early_server.expect(server)
+    stopping = Thread(target=early_server.stop, args=(server,))
+    stopping.start()
+    time.sleep(2.5)                                             # a browser that starts slowly
+    assert _get(port, "/start")[0] == 200
+    stopping.join(1)
+    assert not stopping.is_alive()
+
+
+def test_a_browser_that_never_asks_does_not_stop_the_start(port):
+    server = early_server.start(port, "/start", "x")
+    early_server.expect(server, 0.3)
+    t0 = time.monotonic()
+    early_server.stop(server)
+    assert time.monotonic() - t0 < 2
+
+
+def test_without_a_browser_the_app_does_not_wait(port, monkeypatch):
+    from app.services import launcher
+    monkeypatch.setattr(launcher, "open_ui", lambda url, mode: False)
+    server = early_server.start(port, "/start", "x")
+    launcher.open_start_page(server, "http://127.0.0.1/start")
+    t0 = time.monotonic()
+    early_server.stop(server)
+    assert time.monotonic() - t0 < 2
+
+
+def test_the_app_goes_on_while_the_browser_is_opened(port, monkeypatch):
+    from app.services import launcher
+    monkeypatch.setattr(launcher, "open_ui", lambda url, mode: time.sleep(3) or True)
+    server = early_server.start(port, "/start", "x")
+    t0 = time.monotonic()
+    launcher.open_start_page(server, "http://127.0.0.1/start")
+    assert time.monotonic() - t0 < 1
+    _get(port, "/start")
+    early_server.stop(server)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_an_installed_app_names_its_log(tmp_path, known):
+    """Also where the system does not say where settings go: the app must get as far as saying so."""
+    code = """if 1:
+        import sys
+        from pathlib import Path
+        from app import paths
+        paths.is_installed = lambda: True
+        def nowhere(): raise paths.NoDataFolder('x')
+        paths.user_dir = (lambda: Path(sys.argv[1])) if sys.argv[2] == 'True' else nowhere
+        from app.ui import boot_screen
+        print(boot_screen.start_document())"""
+    page = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(known)], cwd=REPO, capture_output=True,
+                          text=True, encoding="utf-8", check=True, env={**__import__("os").environ, "PYTHONUTF8": "1"}).stdout
+    assert (str(tmp_path / "logs") if known else "its folder “logs”") in page
+    assert "Start-Collection.bat" not in page
