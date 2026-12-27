@@ -142,7 +142,7 @@ def _holds_doubt_or_rank(raw_name: str) -> bool:
     """"cf.", "sp", "subsp." … anywhere after the first word: left there, they would be stored as
     an epithet or as part of the author. "f." is forma before an epithet or right after the name,
     otherwise filius ("L. f.")."""
-    words = raw_name.split()
+    words = raw_name.replace(".", ". ").split()          # "var.pilosa"
     for i, word in enumerate(words[1:], 1):
         bare = word.strip("().,")
         if "?" in word or bare.lower() in _DOUBT_WORDS or bare in _RANK_WORDS:

@@ -208,7 +208,8 @@ def test_a_name_that_does_not_fit_its_rank_is_refused(rank, name, code, columns)
     ("", "Quercus robur L. subsp. pedunculiflora (K.Koch) Menitsky"), ("", "Quercus robur L. f. pilosa"),
     ("", "Carabus granulatus Linnaeus, 1758 cf."), ("", "Otiorhynchus sp"), ("genus", "Otiorhynchus Sp."),
     ("", "Otiorhynchus cf sulcatus"), ("", "Quercus robur var pilosa"),
-    ("genus", "Quercus sect. Cerris"), ("genus", "Otiorhynchus sulcatus?")])
+    ("", "Quercus robur var.pilosa"), ("", "Quercus robur f.pilosa"), ("", "Otiorhynchus sp.1"),
+    ("genus", "Otiorhynchus cf.sulcatus"), ("genus", "Quercus sect. Cerris"), ("genus", "Otiorhynchus sulcatus?")])
 def test_doubt_is_not_taken_for_the_author(rank, name):
     chain, error, _ = _chain(rank, name, "ICN" if name.startswith("Q") else "ICZN")
     assert chain is None and "qualifier" in error
@@ -220,7 +221,8 @@ def test_doubt_is_not_taken_for_the_author(rank, name):
     ("species", "Carabus granulatus F., 1775", "Carabus granulatus", "F., 1775"),
     ("species", "Carabus violaceus de Geer", "Carabus violaceus", "de Geer"),
     ("species", "Rosa agrestis Ser.", "Rosa agrestis", "Ser."),
-    ("species", "Salix aegyptiaca L. f. ex Willd.", "Salix aegyptiaca", "L. f. ex Willd.")])
+    ("species", "Salix aegyptiaca L. f. ex Willd.", "Salix aegyptiaca", "L. f. ex Willd."),
+    ("species", "Rosa gigantea (Hook.f.) K.Koch", "Rosa gigantea", "(Hook.f.) K.Koch")])
 def test_name_and_author_are_told_apart(rank, name, leaf, author):
     chain, error, _ = _chain(rank, name)
     assert error is None and (chain[-1]["name"], chain[-1]["authorship"]) == (leaf, author)
