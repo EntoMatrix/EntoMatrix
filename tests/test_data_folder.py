@@ -337,3 +337,16 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
         page.emulate_media(color_scheme="light")
         page.wait_for_function("""!document.body.classList.contains('body--dark')
             && !document.documentElement.classList.contains('dark')""")
+
+
+def test_the_log_of_the_last_start_is_kept(tmp_path, monkeypatch):
+    assert paths.new_log(tmp_path) == tmp_path / "log.txt"
+    (tmp_path / "log.txt").write_text("it hangs")
+    assert paths.new_log(tmp_path) == tmp_path / "log.txt"
+    assert (tmp_path / "log.old.txt").read_text() == "it hangs"
+    (tmp_path / "log.txt").write_text("in use")
+
+    def in_use(self, target):
+        raise PermissionError(32, "The file is used by another process")
+    monkeypatch.setattr(Path, "replace", in_use)
+    assert paths.new_log(tmp_path) != tmp_path / "log.txt" and (tmp_path / "log.txt").read_text() == "in use"

@@ -169,8 +169,8 @@ window.tpBoot = (function () {
     <div class="tp-boot-title">Entering EntoMatrix</div>
     <div class="tp-boot-note">The app is still starting. The first start can take several
       minutes, because a component for printing labels is downloaded. Please leave this window
-      open. If nothing happens for ten minutes, close it and start the app again. The reason
-      is in the file log.txt of an installed app, else in the terminal after “uv run run.py”.</div>
+      open. If nothing happens for ten minutes, restart the computer and start the app again.
+      The reason is in the file log.txt or log.old.txt of an installed app, else in the terminal.</div>
   </div>
 </div>
 """.replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG)

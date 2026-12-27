@@ -110,3 +110,16 @@ def data_dir() -> Path:
                            + (f"holds no {DB_NAME}." if folder.is_dir() else "is not there.")
                            + " If it is on another drive, connect it and try again.")
     return folder
+
+
+def new_log(folder: Path) -> Path:
+    """Where this start writes. The log of the last one is kept as log.old.txt: a start that hangs
+    is followed by another, which must not wipe out the reason."""
+    log = folder / "log.txt"
+    try:
+        log.replace(folder / "log.old.txt")
+    except FileNotFoundError:
+        pass
+    except OSError:                            # Windows: the app that writes it is still running
+        return folder / "log.second.txt"
+    return log

@@ -19,11 +19,11 @@ from app import paths as _paths
 
 _paths.use_bundled()
 
-# An installed app has no console: what would be printed goes to a file, of the last start only.
+# An installed app has no console: what would be printed goes to a file, of the last two starts.
 if sys.stdout is None or _paths.is_installed():
     try:
         _paths.user_dir().mkdir(parents=True, exist_ok=True)
-        sys.stdout = sys.stderr = open(_paths.user_dir() / "log.txt", "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = open(_paths.new_log(_paths.user_dir()), "w", encoding="utf-8", buffering=1)
     except (OSError, _paths.NoDataFolder):
         import os
         sys.stdout = sys.stderr = open(os.devnull, "w")
