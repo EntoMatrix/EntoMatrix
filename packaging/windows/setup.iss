@@ -1,5 +1,5 @@
 ; The Windows installer, made by Inno Setup from the folder of packaging/build_folder.py:
-;   ISCC /DVersion=0.1.0 /DSource=<folder> /DIcon=<file.ico> /O<output folder> packaging\windows\setup.iss
+;   ISCC /DVersion=0.1.0 /DSource=<folder> /DIcon=<file.ico> /DPictures=<folder> /O<output folder> packaging\windows\setup.iss
 ; For one user, without administrator rights. It never touches a data folder.
 ; AppName must be app/paths.py APP_NAME.
 #define AppName "EntoMatrix"
@@ -23,6 +23,10 @@ OutputBaseFilename=EntoMatrix-{#Version}-Windows-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Made by packaging/windows/pictures.py. The first page is shown, so that one sees what is installed.
+WizardImageFile={#Pictures}\tall-*.bmp
+WizardSmallImageFile={#Pictures}\small-*.bmp
+DisableWelcomePage=no
 
 ; An update leaves nothing of the old version behind. Only what is named here is ever deleted.
 [InstallDelete]
