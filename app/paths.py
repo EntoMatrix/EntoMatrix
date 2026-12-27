@@ -20,6 +20,9 @@ class NoDataFolder(RuntimeError):
     """No data folder is chosen yet, or the chosen one is not there."""
 
 
+PREVIOUS_LOG = "log_previous.txt"         # beside log.txt: that of the start before the last (run.py)
+
+
 def is_installed() -> bool:
     """Put there by an installer, which leaves this file beside run.py."""
     return (REPO / "installed.txt").is_file()

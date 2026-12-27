@@ -165,16 +165,18 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
 
     from fastapi.responses import HTMLResponse
 
-    from app.services import launcher
+    from app.services import auto_shutdown as quitter, launcher
     from app.ui import boot_screen, theme_tokens
 
     @ng_app.get(boot_screen.START_PATH, include_in_schema=False)
     def start_page() -> HTMLResponse:
         """For a browser that asks only when the small server of run.py is gone."""
+        quitter.page_requested()
         return HTMLResponse(boot_screen.start_document(), headers={"Cache-Control": "no-store"})
 
     @ui.page("/")
     def page() -> None:
+        quitter.page_requested()
         dark = ui.dark_mode(None)
 
         async def same_theme() -> None:     # Quasar's own colours, as main.py _init_theme
@@ -230,7 +232,6 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
             get_folder = build_folder_picker(paths.suggested(), on_change=changed)
 
     if auto_shutdown:
-        import app.services.auto_shutdown as quitter
         quitter.register(ng_app)
     if open_window:
         import threading

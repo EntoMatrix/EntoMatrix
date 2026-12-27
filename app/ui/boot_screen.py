@@ -46,7 +46,7 @@ import statistics
 from pathlib import Path
 from typing import Sequence
 
-from app.paths import APP_NAME, is_installed, user_dir
+from app.paths import APP_NAME, PREVIOUS_LOG, NoDataFolder, is_installed, user_dir
 from app.ui import theme_tokens
 
 # The address the splash switches to, and the image it loads to see if the app is up.
@@ -151,6 +151,14 @@ _STYLE = """
 
 # The first script runs before the badge exists: arriving from the splash, the ring must
 # stand where it stood there in the very first frame.
+
+def _previous_log() -> str:
+    try:
+        return str(user_dir() / PREVIOUS_LOG)
+    except NoDataFolder:            # Windows does not tell where; the app says so itself
+        return PREVIOUS_LOG
+
+
 _MARKUP = """
 <script>
 __RAIN__
@@ -174,8 +182,8 @@ window.tpBoot = (function () {
   </div>
 </div>
 """.replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG).replace(
-    "__HELP__", f"restart the computer and start the app again. The reason is in the file "
-                f"{html.escape(str(user_dir() / 'log.txt'))}." if is_installed() else
+    "__HELP__", f"restart the computer and start the app again. The reason is then in the file "
+                f"{html.escape(_previous_log())}." if is_installed() else
     "close it and start the app from a terminal (start.sh, or Start-Collection.bat on Windows) to see the error.")
 
 # The animation, shared by both forms. `O` is filled in per form (see _script).

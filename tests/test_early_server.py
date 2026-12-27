@@ -131,3 +131,21 @@ def test_the_app_goes_on_while_the_browser_is_opened(port, monkeypatch):
     assert time.monotonic() - t0 < 1
     _get(port, "/start")
     early_server.stop(server)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_an_installed_app_names_its_log(tmp_path, known):
+    """Also where the system does not say where settings go: the app must get as far as saying so."""
+    code = """if 1:
+        import sys
+        from pathlib import Path
+        from app import paths
+        paths.is_installed = lambda: True
+        def nowhere(): raise paths.NoDataFolder('x')
+        paths.user_dir = (lambda: Path(sys.argv[1])) if sys.argv[2] == 'True' else nowhere
+        from app.ui import boot_screen
+        print(boot_screen.start_document())"""
+    page = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(known)], cwd=REPO, capture_output=True,
+                          text=True, encoding="utf-8", check=True, env={**__import__("os").environ, "PYTHONUTF8": "1"}).stdout
+    assert (str(tmp_path / "log_previous.txt") if known else "file log_previous.txt") in page
+    assert "Start-Collection.bat" not in page
