@@ -456,14 +456,12 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
         with ui.element("div").classes("rsheet-col"):
             has_point = ev["lat"] is not None and ev["lon"] is not None
             if has_point or any(detail.values()):
-                head, body = _panel("Place")
-                with body:
+                with _panel("Place")[1]:
                     _sheet_map(ev, list(by_id) or [0],
                                lambda i: (_specimen_popup(by_id[i], place, ev) if i in by_id
                                           else rs.event_html(summary=place, n_specimens=0,
                                                              confidential=ev["confidential"])),
-                               head, on_open=on_open_specimen if by_id else None)
-                    _coordinates(ev)
+                               on_open=on_open_specimen if by_id else None)
                     _grid(detail)
             if any(original.values()):
                 with _panel("Original label & georeference")[1]:
@@ -609,13 +607,12 @@ def _event_panel(place: str, ev: dict, people: str, on_open_event, popup: str) -
         _grid({"Date": ev["date"],
                people: people_text(ev["recorded_by"]) if ev["recorded_by"] else None,
                "Habitat": ev["habitat"], "Sampling protocol": ev["protocol"]})
-        _coordinates(ev)
         if on_open_event:
             with head:
                 ui.button("open", icon="open_in_new",
                           on_click=lambda: on_open_event(ev["event_id"])) \
                     .props("flat dense no-caps size=sm")
-        _sheet_map(ev, [0], lambda _: popup, head)
+        _sheet_map(ev, [0], lambda _: popup)
 
 
 def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, on_changed,
@@ -818,12 +815,13 @@ def _specimen_popup(sp: dict, place: str, ev: dict) -> str:
         determination_reasons=sp["determination_reasons"])
 
 
-def _sheet_map(ev: dict, ids: list[int], popup_html, head, *, on_open=None) -> None:
-    """The event's place in its panel: one dot per id, with the uncertainty circle; the zoom
-    buttons go into the panel's heading row ``head``."""
+def _sheet_map(ev: dict, ids: list[int], popup_html, *, on_open=None) -> None:
+    """The event's place in its panel: one dot per id, with the uncertainty circle. In the line
+    above it the coordinates and the zoom buttons, which belong to the map, not to the event."""
     if ev["lat"] is None or ev["lon"] is None:
         return
-    with head:
+    with ui.row().classes("items-center justify-between gap-x-2 gap-y-0 w-full"):
+        _coordinates(ev)
         zooms = ui.row().classes("items-center gap-1 no-wrap").props('role=group aria-label="Zoom"')
     build_specimen_map([(i, ev["lat"], ev["lon"], ev["unc"]) for i in ids], popup_html,
                        height="340px", on_open=on_open, zooms=zooms, wheel_zoom=False)
@@ -832,8 +830,6 @@ def _sheet_map(ev: dict, ids: list[int], popup_html, head, *, on_open=None) -> N
 def _coordinates(ev: dict) -> None:
     """Coordinates with their copy button, on both sheets."""
     lat, lon, unc = ev["lat"], ev["lon"], ev["unc"]
-    if lat is None or lon is None:
-        return
     unc_html = mark("coordinateUncertaintyInMeters", f"±{int(unc)} m" if unc else "")
     # Copy exactly like Specimen Digitization: lat, lon, radius — tab-separated.
     copy_text = f'{lat}\t{lon}\t{"" if unc is None else int(unc)}'

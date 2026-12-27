@@ -54,7 +54,7 @@ def pango(out: Path, tmp: Path) -> None:
         (env / "lib", "*.dylib" if MACOS else "*.so*")
     (out / "pango").mkdir()
     for lib in folder.glob(pattern):
-        shutil.copy(lib, out / "pango")         # follows links: a zip or dmg may not keep them
+        shutil.copy(lib, out / "pango", follow_symlinks=False)     # three names for one file
     fonts = (env / "Library" if WINDOWS else env) / "etc" / "fonts"
     shutil.copytree(fonts, out / "pango" / "fonts")
     licences = out / "pango" / "licences"

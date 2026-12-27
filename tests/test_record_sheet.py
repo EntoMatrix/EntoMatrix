@@ -37,13 +37,16 @@ tmp = Path(sys.argv[3])
 config._CONFIG_PATH = tmp / 'config.json'
 from app.services import media as media_svc
 media_svc.media_dir = lambda: tmp / 'media'
-from app.ui import record_sheet, theme_tokens
+from app.ui import record_sheet, specimen_map, theme_tokens
 ng_app.add_static_files('/static', 'app/static')
+(tmp / 'media').mkdir(exist_ok=True)
+ng_app.add_media_files('/media', tmp / 'media')      # or a picture vanishes with a 404
 sf = sessionmaker(create_engine(sys.argv[2]))
 
 @ui.page('/{kind}/{record}')
 def page(kind: str, record: int):
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(specimen_map.HEAD_HTML)
     box = ui.column().classes('w-full')
     def load():
         box.clear()
@@ -366,3 +369,27 @@ def test_the_labels_look_as_they_print(world, open_page):
     size = paper.evaluate("e => [e.offsetWidth, e.offsetHeight, e.querySelector('.id-text').scrollWidth"
                           " - e.querySelector('.id-text').clientWidth]")
     assert abs(size[0] / size[1] - 18 / 7) < 0.06 and size[2] <= 0
+    before = paper.bounding_box()["width"]
+    paper.hover()
+    page = paper.page
+    page.wait_for_timeout(400)
+    box = paper.bounding_box()
+    assert box["width"] > 2 * before
+    # All of it can be seen: no panel cuts it off, and it lies on top.
+    for x, y in ((3, 3), (box["width"] - 3, 3), (box["width"] - 3, box["height"] - 3)):
+        assert paper.evaluate("(e, [x, y]) => e.contains(document.elementFromPoint(x, y))",
+                              [box["x"] + x, box["y"] + y])
+
+
+@pytest.mark.parametrize("path", ["/specimen/1", "/event/1"])
+def test_the_zoom_buttons_are_right_above_the_map(open_page, path):
+    page = open_page(path)
+    sheet_map = page.locator(".leaflet-container")
+    zooms = page.get_by_role("group", name="Zoom")
+    copy = page.locator("button", has_text="content_copy").first
+    expect(sheet_map).to_be_visible()
+    above, below, coordinates = zooms.bounding_box(), sheet_map.bounding_box(), copy.bounding_box()
+    assert 0 <= below["y"] - above["y"] - above["height"] < 20
+    assert coordinates["y"] < above["y"] + above["height"] and above["y"] < coordinates["y"] + coordinates["height"]
+    zooms.get_by_role("button", name="Region").click()
+    expect(zooms.get_by_role("button", name="Region")).to_have_attribute("aria-pressed", "true")

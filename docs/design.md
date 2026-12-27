@@ -1634,8 +1634,9 @@ or event; also for the area of a permit, where
 - **A clicked dot shows its uncertainty circle**; a sheet always shows it.
 - The popup is the shared specimen row (`record_summary`) plus "Open record", fetched on click.
 - Dark mode recolours the street map only, never the satellite image.
-- On a sheet the mouse wheel scrolls the page until the map is clicked. The header has the
-  picker's Country / Region / Site buttons (`map_picker.ZOOM_BUTTONS`), centred on the point.
+- On a sheet the mouse wheel scrolls the page until the map is clicked. The line above the
+  map has the coordinates and the picker's Country / Region / Site buttons
+  (`map_picker.ZOOM_BUTTONS`), centred on the point; they act on the map, so not in the heading.
 - **A map of one place opens at Country** (`DEFAULT_ZOOM`), sheet and picker alike; Explore opens
   on all its dots.
 - **No automatic zoom goes into the uncertainty circle** (`tpZoomTo`, both maps): Site stops
@@ -1729,7 +1730,8 @@ is the `sell` icon (`annotation_panel.py`, same bound / staged structure as the 
   specimen or event) and small ones beside each host. They are the shared windows in their bound
   mode and save at once.
 - **Labels** (`printed_labels_view.py`) stand in "In the collection", on an event in a panel of
-  their own: the label as it prints, larger (`labels.single_label_html`, the print's own markup and styles), "printed <date>" / "in the print queue" / "no print recorded",
+  their own: the label as it prints, larger (`labels.single_label_html`, the print's own markup and styles; the
+  mouse on it enlarges it), "printed <date>" / "in the print queue" / "no print recorded",
   and in orange what the record says today if the label no longer matches ("Now …", "Changed
   since: date"). *Print again* queues one label exactly as printed, edits by hand included;
   *Print updated* takes today's data; an event asks how many, starting with last time's number.
