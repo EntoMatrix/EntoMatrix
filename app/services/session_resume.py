@@ -53,6 +53,8 @@ _log = logging.getLogger(__name__)
 RECONNECT_SECONDS = 365 * 86400.0      # how long a silent page may come back to its form
 _CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
 
+_MAX_BYTES = 16_000_000      # uvicorn takes 16 MiB; engineio only 1 MB unless told, less than some borders
+
 _CLOSED_ROUTE = "/_window_closed"
 _HEAD = f"""<script>
 window.addEventListener('pagehide', function(){{
@@ -71,6 +73,11 @@ window.addEventListener('pagehide', function(){{
   }});
   s.emit = function(name, data, ack){{
     if (name === 'event') {{
+      var size = JSON.stringify(data).length;          // too large breaks the connection, again and again
+      if (size > {_MAX_BYTES // 4} && new Blob([JSON.stringify(data)]).size > {_MAX_BYTES - 100_000}) {{
+        alert('This text is too large ({_MAX_BYTES // 1_000_000} MB at most). It was not taken.');
+        return s;
+      }}
       var d = Object.assign({{}}, data, {{n: ++count}});
       open.push(d);
       if (!away) sendEvent(d);
@@ -132,6 +139,18 @@ async def _drop_closed(client_id: str) -> None:
         handler(client_id)
 
 
+_nicegui_disconnect = Client.handle_disconnect
+
+
+def _handle_disconnect(self, socket_id: str) -> None:
+    """The end of a lost connection can come after its page is back on a new one (45 keys typed while the
+    server hung, 2026-12-27). NiceGUI then takes the page for gone and hears nothing more from it."""
+    tab_id = self.tab_id
+    _nicegui_disconnect(self, socket_id)
+    if self._socket_to_document_id:
+        self.tab_id = tab_id
+
+
 def _receive(sid: str, msg: dict) -> bool:
     """NiceGUI's event handler, once per numbered event. The answer confirms it to the page; False:
     not taken, send it again after the handshake."""
@@ -151,6 +170,8 @@ def _receive(sid: str, msg: dict) -> bool:
 def install(app) -> None:
     """Wire this onto the NiceGUI *app*. Call before ``ui.run()``."""
     core.sio.on("event", _receive)
+    core.sio.eio.max_http_buffer_size = _MAX_BYTES
+    Client.handle_disconnect = _handle_disconnect
     Client.prune_instances = classmethod(_prune_instances)
     ui.add_head_html(_HEAD, shared=True)
 

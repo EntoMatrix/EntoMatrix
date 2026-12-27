@@ -163,16 +163,16 @@ def test_after_sleep_the_app_goes_on(serve, browser, seconds):
     page.get_by_label("locality").click()
     page.keyboard.press("End")
     proc.send_signal(signal.SIGSTOP)        # NiceGUI's page reloads after 26 s of this
-    page.keyboard.type(" (Firenze)")        # the page notices after 6 s only: must arrive all the same
+    page.keyboard.type(" (Firenze)" * 8)    # the page notices after 6 s only: must arrive all the same
     page.wait_for_timeout(seconds * 1000)
     proc.send_signal(signal.SIGCONT)
-    page.wait_for_timeout(9000)
+    page.wait_for_timeout(12000)                # the old connection ends after the new one began
     assert proc.poll() is None
     page.get_by_label("locality").click()
     page.keyboard.press("End")
     page.keyboard.type("!")
     page.get_by_role("button", name="echo").click()
-    expect(page.get_by_text("server has: Barberino di Mugello (Firenze)!")).to_be_visible(timeout=15000)
+    expect(page.get_by_text("server has: Barberino di Mugello" + " (Firenze)" * 8 + "!")).to_be_visible(timeout=15000)
     assert page.evaluate("window.same"), "the page was loaded anew"
 
 
@@ -191,6 +191,24 @@ def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(ser
     ctx.close()
     proc.wait(timeout=20)
     assert "Last window closed" in log.read_text()
+
+
+def test_a_large_text_arrives_and_a_too_large_one_is_told(serve, browser):
+    _, url, _ = serve(reconnect=600)
+    page, told = browser.new_page(), []
+    page.on("dialog", lambda d: (told.append(d.message), d.accept()))
+    _fill(page, url)
+    show = "server has: "
+    page.get_by_label("locality").fill("x" * 3_000_000)
+    page.get_by_role("button", name="echo").click()
+    page.wait_for_function("document.body.innerText.length > 3000000", timeout=20000)
+    assert not told
+    page.get_by_label("locality").fill("y" * 17_000_000)
+    page.wait_for_timeout(500)
+    page.get_by_label("locality").fill("small again")
+    page.get_by_role("button", name="echo").click()
+    expect(page.get_by_text(show + "small again")).to_be_visible(timeout=15000)
+    assert told and "too large" in told[0]
 
 
 def test_an_event_sent_twice_is_done_once(monkeypatch):
