@@ -54,12 +54,22 @@ RECONNECT_SECONDS = 365 * 86400.0      # how long a silent page may come back to
 _CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
 
 _MAX_BYTES = 16_000_000      # uvicorn takes 16 MiB; engineio only 1 MB unless told, less than some borders
+_MAX_CHARACTERS = 5_000_000  # in one field; up to 3 bytes each
 
 _CLOSED_ROUTE = "/_window_closed"
 _HEAD = f"""<script>
 window.addEventListener('pagehide', function(){{
   if (window.clientId) navigator.sendBeacon('{_CLOSED_ROUTE}/' + window.clientId);
 }});
+// A message over the server's limit breaks the connection, and again when it is sent again. Refused
+// before it is in the field, or the field would show one text and the server have another.
+document.addEventListener('paste', function(e){{
+  var text = e.clipboardData && e.clipboardData.getData('text'), field = e.target;
+  if (!text || text.length + ((field && field.value) || '').length <= {_MAX_CHARACTERS}) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  Quasar.Notify.create({{type: 'negative', position: 'bottom', timeout: 8000, message:
+    'Not pasted: the text is too long ({_MAX_CHARACTERS // 1_000_000} million characters at most).'}});
+}}, true);
 (function sendInputUntilConfirmed(){{
   var s = window.socket;
   if (!s) {{ setTimeout(sendInputUntilConfirmed, 20); return; }}
@@ -73,11 +83,6 @@ window.addEventListener('pagehide', function(){{
   }});
   s.emit = function(name, data, ack){{
     if (name === 'event') {{
-      var size = JSON.stringify(data).length;          // too large breaks the connection, again and again
-      if (size > {_MAX_BYTES // 4} && new Blob([JSON.stringify(data)]).size > {_MAX_BYTES - 100_000}) {{
-        alert('This text is too large ({_MAX_BYTES // 1_000_000} MB at most). It was not taken.');
-        return s;
-      }}
       var d = Object.assign({{}}, data, {{n: ++count}});
       open.push(d);
       if (!away) sendEvent(d);
@@ -124,9 +129,11 @@ def _prune_instances(cls, *, client_age_threshold: float = 60.0) -> None:
 
 async def _drop_closed(client_id: str) -> None:
     """Free a closed page's session now instead of after RECONNECT_SECONDS."""
+    client = Client.instances.get(client_id)
+    before = set(client._socket_to_document_id) if client else set()     # may take long to end, page or not
     await asyncio.sleep(_CLOSED_GRACE_SECONDS)
     client = Client.instances.get(client_id)
-    if client is None or client.has_socket_connection:   # gone, or the page came back
+    if client is None or set(client._socket_to_document_id) - before:   # gone, or the page came back
         return
     for document_id in list(client._delete_tasks):
         client._cancel_delete_task(document_id)

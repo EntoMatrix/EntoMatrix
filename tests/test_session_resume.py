@@ -195,20 +195,47 @@ def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(ser
 
 def test_a_large_text_arrives_and_a_too_large_one_is_told(serve, browser):
     _, url, _ = serve(reconnect=600)
-    page, told = browser.new_page(), []
-    page.on("dialog", lambda d: (told.append(d.message), d.accept()))
+    page = browser.new_page()
     _fill(page, url)
-    show = "server has: "
-    page.get_by_label("locality").fill("x" * 3_000_000)
+    paste = """n => { const d = new DataTransfer(); d.setData('text', 'x'.repeat(n));
+        return document.activeElement.dispatchEvent(new ClipboardEvent('paste',
+            {clipboardData: d, bubbles: true, cancelable: true})); }"""
+    field = page.get_by_label("locality")
+    field.fill("x" * 3_000_000)
     page.get_by_role("button", name="echo").click()
     page.wait_for_function("document.body.innerText.length > 3000000", timeout=20000)
-    assert not told
-    page.get_by_label("locality").fill("y" * 17_000_000)
-    page.wait_for_timeout(500)
-    page.get_by_label("locality").fill("small again")
+    field.focus()
+    assert page.evaluate(paste, 1_000_000) is True and page.evaluate(paste, 3_000_000) is False     # 3 + 3
+    expect(page.get_by_text("Not pasted: the text is too long")).to_be_visible()
+    field.fill("small again")
     page.get_by_role("button", name="echo").click()
-    expect(page.get_by_text(show + "small again")).to_be_visible(timeout=15000)
-    assert told and "too large" in told[0]
+    expect(page.get_by_text("server has: small again")).to_be_visible(timeout=15000)
+
+
+def test_a_closed_page_is_dropped_though_its_old_connection_hangs(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from nicegui import Client
+
+    from app.services import session_resume
+    monkeypatch.setattr(session_resume, "_CLOSED_GRACE_SECONDS", 0.01)
+    monkeypatch.setattr(session_resume, "_closed_handlers", [])
+
+    def _left(after: dict) -> bool:
+        gone = []
+        client = SimpleNamespace(_socket_to_document_id={"old": "d"}, _delete_tasks={}, delete=lambda: gone.append(1))
+        monkeypatch.setitem(Client.instances, "c", client)
+
+        async def run():
+            task = asyncio.ensure_future(session_resume._drop_closed("c"))
+            await asyncio.sleep(0)
+            client._socket_to_document_id = after
+            await task
+        asyncio.run(run())
+        return bool(gone)
+    assert _left({"old": "d"}) and _left({})
+    assert not _left({"old": "d", "new": "d"})              # it came back
 
 
 def test_an_event_sent_twice_is_done_once(monkeypatch):
