@@ -51,7 +51,8 @@ _last_request: float | None = None
 def page_requested() -> None:
     """A window asked for the start page or the app; it is not connected yet."""
     global _last_request
-    _last_request = time.monotonic()
+    # perf_counter: on Windows monotonic() stands still for 15 ms, and what came later looks the same.
+    _last_request = time.perf_counter()
 
 
 def register(app, *, grace: float = _GRACE_SECONDS,
@@ -64,14 +65,14 @@ def register(app, *, grace: float = _GRACE_SECONDS,
     @app.on_connect
     def _on_connect(client) -> None:
         nonlocal last_connect
-        last_connect = time.monotonic()
+        last_connect = time.perf_counter()
         clients.add(client.id)
 
     def _opening() -> float:
         """How long to wait still for a page that was asked for and has not connected."""
         if _last_request is None or (last_connect is not None and last_connect >= _last_request):
             return 0
-        return max(0, _last_request + startup_grace - time.monotonic())
+        return max(0, _last_request + startup_grace - time.perf_counter())
 
     async def _quit_if_none_left(reason: str) -> None:
         nonlocal quitting

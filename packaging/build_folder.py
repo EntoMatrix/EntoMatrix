@@ -83,7 +83,9 @@ def main() -> None:
     # Compiled now: nothing is to be written into the installed folder later (macOS signs it).
     run(exe, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", "-j", "0",
         out / "app", out / "alembic")
-    subprocess.run([exe, "-m", "compileall", "-qq", "--invalidation-mode", "unchecked-hash", "-j", "0",
+    # -f: what this build has imported is compiled already, dated by its file; copying the app changes that
+    # date, and Python would compile it again in the installed folder.
+    subprocess.run([exe, "-m", "compileall", "-qq", "-f", "--invalidation-mode", "unchecked-hash", "-j", "0",
                     out / "python"])            # some packages carry files that are no valid Python
     version = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     (out / "installed.txt").write_text(f"{version}\n", encoding="utf-8")
