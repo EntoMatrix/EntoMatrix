@@ -3,20 +3,20 @@ print queue, and the button to print it again. What is known of them: `services/
 from __future__ import annotations
 
 import html as _html
+from weakref import WeakSet
 
 from nicegui import ui
 
 import app.services.labels as lbl
 import app.services.printed_labels as svc
+import app.services.repositories as repo_svc
+from app.config import get_config
 from app.ui.event_locality_labels import open_event_locality_dialog
 
 CSS = """<style>
 .plab       { display: flex; gap: 12px; align-items: center; width: 100%; padding: 7px 0;
               border-top: 1px solid var(--tp-base-border); }
-.plab-paper { flex: none; width: 118px; min-height: 42px; padding: 3px 5px; overflow: hidden;
-              background: #fff; color: #000; border: 1px solid var(--tp-base-border);
-              font: 8px/1.25 Arial, Helvetica, sans-serif; overflow-wrap: anywhere; }
-.plab-paper b.num { font-size: 13px; }
+.plab-paper { flex: none; zoom: 1.75; }        /* the label as it prints, only larger */
 .plab-name  { font-size: .88rem; font-weight: 500; }
 .plab-state { display: flex; gap: 4px; align-items: center; font-size: .8rem; color: var(--tp-base-soft); }
 .plab-state .material-icons { font-size: 15px; }
@@ -28,11 +28,26 @@ _NAMES = {"data": "Locality label", "determination": "Identification label",
 _SHOWN = 6      # an event may have been printed for often; the rest is one click away
 
 
-def _paper(x: svc.LabelState) -> str:
-    if x.kind != "identifier":
-        return x.html           # escaped or sanitised where it was composed
-    prefix, number = lbl._split_identifier_code(x.html)
-    return f'<div>{_html.escape(prefix)}</div><b class="num">{_html.escape(number)}</b>'
+_has_css: WeakSet = WeakSet()       # the pages that have it: a sheet is drawn again and again
+
+
+def add_label_css() -> None:
+    """The styles of the print for this page (also used by the sheet on the Labels page)."""
+    client = ui.context.client
+    if client in _has_css:
+        return
+    _has_css.add(client)
+    cfg = get_config()
+    ui.add_head_html("<style>" + lbl.preview_css({
+        "data": cfg.label_border_data, "determination": cfg.label_border_determination,
+        "identifier": cfg.label_border_identifier}, paper=cfg.paper_format) + "</style>" + CSS)
+
+
+def _paper(x: svc.LabelState, names: dict[str, str]) -> str:
+    try:
+        return lbl.single_label_html(x.kind, x.html, names)
+    except lbl.LabelDoesNotFit as exc:
+        return f'<span class="text-negative" style="zoom:.57">{_html.escape(f"Cannot be printed: {exc}")}</span>'
 
 
 def _state(icon: str, text: str, kind: str = "") -> str:
@@ -40,10 +55,10 @@ def _state(icon: str, text: str, kind: str = "") -> str:
             f'<span class="material-icons" aria-hidden="true">{icon}</span>{_html.escape(text)}</div>')
 
 
-def _row(x: svc.LabelState, name: str):
+def _row(x: svc.LabelState, name: str, names: dict[str, str]):
     """One label; returns the place for its button."""
     with ui.element("div").classes("plab"):
-        ui.html(f'<div class="plab-paper">{_paper(x)}</div>')
+        ui.html(f'<div class="plab-paper">{_paper(x, names)}</div>')
         by_hand = ", text edited by hand" if x.edited else ""
         lines = f'<div class="plab-name">{_html.escape(name)}</div>'
         if x.state == svc.QUEUED:
@@ -67,7 +82,7 @@ def _button(x: svc.LabelState, on_click):
 
 def _live(session_factory, draw) -> None:
     """Draw now, and again whenever the print queue or the history changed."""
-    ui.add_head_html(CSS)
+    add_label_css()
     box = ui.column().classes("w-full gap-0")
     seen: dict = {}
 
@@ -89,7 +104,7 @@ def build_specimen_labels(session_factory, co_id: int, *, on_drawn=None) -> None
     """The specimen's labels. ``on_drawn`` is called with each change of the print queue."""
     def draw(refresh) -> None:
         with session_factory() as s:
-            labels = svc.specimen_labels(s, co_id)
+            labels, names = svc.specimen_labels(s, co_id), repo_svc.name_map(s)
         for x in labels:
             def act(fn, kind=x.kind) -> None:
                 try:
@@ -100,7 +115,7 @@ def build_specimen_labels(session_factory, co_id: int, *, on_drawn=None) -> None
                     return
                 refresh()
 
-            with _row(x, _NAMES[x.kind]):
+            with _row(x, _NAMES[x.kind], names):
                 if x.state == svc.QUEUED:
                     ui.button(icon="close", on_click=lambda act=act: act(svc.unqueue_label)) \
                         .props(f'flat dense round size=sm aria-label="Take the {_NAMES[x.kind].lower()} '
@@ -119,7 +134,7 @@ def build_event_labels(session_factory, event_id: int, body, *, card) -> None:
 
     def draw(refresh) -> None:
         with session_factory() as s:
-            labels = svc.event_labels(s, event_id)
+            labels, names = svc.event_labels(s, event_id), repo_svc.name_map(s)
         card.set_visibility(bool(labels))
 
         def print_for_specimens(x) -> None:
@@ -137,7 +152,7 @@ def build_event_labels(session_factory, event_id: int, body, *, card) -> None:
         for x in labels if every["on"] else labels[:_SHOWN]:
             name = f"{x.count} label{'s' * (x.count != 1)}, " + (
                 "with specimens" if x.with_specimens else "without a specimen")
-            with _row(x, name):
+            with _row(x, name, names):
                 if x.with_specimens and x.state != svc.QUEUED:
                     _button(x, lambda x=x: print_for_specimens(x)) \
                         .tooltip("Add one label for each of these specimens to the print queue")

@@ -1563,7 +1563,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 ### Updated identification
 
 `app/ui/new_identification.py` (#189): one identification for many specimens at once, at most 500. Opened
-from the Overview (the valid name is filled in) and from Explore (the specimens of the search).
+from the Overview (the valid name is filled in) and from Batch tools (the set).
+Not from Explore: that page finds, it does not change (user, 2026-12-27).
 
 - Sections Name, Identified by, Specimens (all ticked; untick to leave out), What happens. The last says every
   step for what is chosen right now and is hidden while there is no name or no specimen.
@@ -1728,7 +1729,7 @@ is the `sell` icon (`annotation_panel.py`, same bound / staged structure as the 
   specimen or event) and small ones beside each host. They are the shared windows in their bound
   mode and save at once.
 - **Labels** (`printed_labels_view.py`) stand in "In the collection", on an event in a panel of
-  their own: a picture of the text, "printed <date>" / "in the print queue" / "no print recorded",
+  their own: the label as it prints, larger (`labels.single_label_html`, the print's own markup and styles), "printed <date>" / "in the print queue" / "no print recorded",
   and in orange what the record says today if the label no longer matches ("Now …", "Changed
   since: date"). *Print again* queues one label exactly as printed, edits by hand included;
   *Print updated* takes today's data; an event asks how many, starting with last time's number.

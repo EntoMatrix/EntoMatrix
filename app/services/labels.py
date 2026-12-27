@@ -1130,8 +1130,19 @@ def preview_css(borders: dict[str, str] | None = None,
     # white-on-white. The print PDF defaults to black and needs no such rule.
     pw, ph = paper_dims(paper)
     css += (f"\n{_PREVIEW_SCOPE} {{ width: {pw}; min-height: {ph}; padding: 5mm;"
-            f" background: #fff; color: #000; box-shadow: 0 2px 12px rgba(0,0,0,.30); }}\n")
+            f" background: #fff; color: #000; box-shadow: 0 2px 12px rgba(0,0,0,.30); }}\n"
+            f"{_PREVIEW_SCOPE}.single-label {{ width: {_W}; min-height: 0; padding: 0;"
+            " box-shadow: 0 0 1mm rgba(0,0,0,.35); }\n")
     return css
+
+
+def single_label_html(kind: str, content: str, names: dict[str, str] | None = None) -> str:
+    """One label as it prints, for the app page (needs `preview_css`). ``content``: the inner
+    HTML of a data or determination label, the code of an identifier label."""
+    box = {"data": "lbl-data", "determination": "lbl-det", "identifier": "lbl-id"}[kind]
+    if kind == "identifier":
+        content = _id_label_inner(content, _collection_of(content, names))
+    return f'<div class="{_PREVIEW_SCOPE[1:]} single-label"><div class="{box}">{content}</div></div>'
 
 
 def preview_html(groups: list[LabelGroup], printed_at: str,

@@ -33,16 +33,16 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 | Tab | Purpose |
 |-----|---------|
 | **Overview** | The page the app opens on: the figures of the collection (`app/services/collection_figures.py`) and taxonomic health checks (#185), one tile each for identifications under invalid names, new synonymies and classifications in TaxonWorks, and broken links between names. `overview_tab.py`; the comparison is `app/services/tw_taxonomy_compare.py`, see `taxonomy.md` "Comparing the taxonomy with TaxonWorks". |
-| **Digitize** | Main specimen entry form: collecting event (search/create), taxon (local-first search + TW fallback), sex, count, preparations, notes. Saves to DB. Standard/Visiting modes queue **no** labels (see "Print-queue policy by create mode"); only Mounting queues a sheet. Two layouts (see "Digitize layout modes"). |
-| **Records** | View/edit a single specimen or collecting event (search → detail edit form). The shared `specimen_form` / `collecting_event_form` widgets. Reached directly or drilled into from Explore (`open_specimen` / `open_event` handle). |
-| **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / catalog numbers, typed or as a pasted list / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. Service: `app/services/explore.py`. A **map** view shows one dot per matching specimen (`app/ui/specimen_map.py`, also on the Records sheets). The count beside the view buttons is that of the open view only (`count_text`); on the map, what has coordinates. It opens in the view last picked (`explore_view` in `config.json`); a link from another tab says which view it opens (`open_groups(groups, view)`, the specimen list by default), and that does not count as picked. |
+| **Digitize** | Main specimen entry form: collecting event (search/create), taxon (local-first search + TW fallback), sex, count, preparations, notes. Saves to DB. A mode for field observations (`field_occurrence.md` §6). Standard/Visiting modes queue **no** labels (see "Print-queue policy by create mode"); only Mounting queues a sheet. Two layouts (see "Digitize layout modes"). |
+| **Records** | View/edit a single specimen, collecting event or field observation (search → detail edit form). The shared `specimen_form` / `collecting_event_form` widgets. Reached directly or drilled into from Explore (`open_specimen` / `open_event` / `open_observation` handle). |
+| **Explore** | Dataset browse/query (#40): one faceted search bar (taxa / geography / people / collections / catalog numbers, typed or as a pasted list / annotation tags + data attributes — an annotation chip matches on the specimen, its event or its associations) drives a **drawer-order taxa checklist** (family→genus headers, species rows w/ material count + ⚠ needs-attention, expand → lots) and an **events** view; click drills into Records; CSV export. A switch adds the field observations. Service: `app/services/explore.py`. A **map** view shows one dot per matching specimen (`app/ui/specimen_map.py`, also on the Records sheets). The count beside the view buttons is that of the open view only (`count_text`); on the map, what has coordinates. It opens in the view last picked (`explore_view` in `config.json`); a link from another tab says which view it opens (`open_groups(groups, view)`, the specimen list by default), and that does not count as picked. |
 | **Taxonomy** | Checklist tree (family → synonyms). Filter by rank and by code (the buttons in the header). "Reorder" adds boxes to the families and above, to arrange them in drawer order (`drawer_order.py`). Flat or indented, and down to which rank it is open, is remembered in `config.json` (`checklist_view.py`). Links to TaxonPages. Rebuilds on every tab switch and on every save (via `_refreshers["taxonomy_tree"]`). |
 | **Labels** | Generate identifier label batches (4-char codes). Preview + download PDF. Reprint a whole batch if unused. Staged-codes dashboard. Also queues **plain identification labels** (no specimen) — N copies of a chosen name + determiner/date/sex/type status/qualifier. |
 | **Print queue** | Preview and print all staged labels in one grouped PDF (per queue addition; data/identifier/determination column-aligned per specimen). Saves the PDF to `printed_pdf_dir` on print, then clears the queue. |
 | **Import** | Two sub-tabs under one tab. **Import & Assign** — the row-by-row retroactive-digitisation flow (upload a DwC CSV; live-filter rows; assign taxon + per-specimen fields; save). **Bulk import** — wholesale, staged import of specimen **records** (#39), modelled on TaxonWorks' Import Dataset: upload → stage every row (writes nothing) → status grid + per-reason blocker list → import the `ready` rows, resumable via a cursor. Service: `app/services/bulk_import.py`. See "Bulk import" below. |
 | **TaxonWorks** | Sync with the TaxonWorks mirror (#149). Only present while TaxonWorks is on (`taxonworks_enabled`, `taxonworks.md` §5c). Checks every taxon name against the configured instance **before** anything is emitted, reports withheld (privacy) / refused (TW would reject) / redacted specimens, emits the DwC **TSV** for TW's DwC-A Import, and reconciles per-instance OTU ids. See §5c for the contract. |
 | **Permits/Projects/Loans** | Permits and projects: named sets of specimens with conditions, limits and a report (#180), see `permits.md`. Loans in both directions (#186), see `loans.md`. |
-| **Batch tools** | Takes a set of specimens from Explore ("Send to Batch tools", the only way to build one, #192; an empty search is refused) and bulk-applies one op: set disposition, mark as confidential (the specimens or their collecting events, #150), or reassign to another collection (#78). An event is shared, so its mark also withholds specimens outside the set, even in other collections: the confirmation counts them first. The working collection is the home collection for every new set; specimens in other collections are named as left out, and a click works on those instead. Cross-collection specimens can **never** be listed or modified (see below). Service: `app/services/batch_ops.py`. |
+| **Batch tools** | Takes a set of specimens from Explore ("Send to Batch tools", the only way to build one, #192; an empty search is refused) and bulk-applies one op: add an updated identification (#189), set disposition, mark as confidential (the specimens or their collecting events, #150), or reassign to another collection (#78). An event is shared, so its mark also withholds specimens outside the set, even in other collections: the confirmation counts them first. The working collection is the home collection for every new set; specimens in other collections are named as left out, and a click works on those instead. Cross-collection specimens can **never** be listed or modified (see below). Service: `app/services/batch_ops.py`. |
 
 **Settings** (`settings_page.py`, #181) is a tab panel without a tab: the gear opens it and
 leads back. Categories as in Controlled Vocabularies, one Save for all of them; what is not
@@ -89,6 +89,8 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `taxonworks.py` | All TW API calls (async). Token hardcoded as `TW_TOKEN` at the top of the file. |
 | `events.py` | Collecting event CRUD + search |
 | `specimens.py` | `CollectionObject` + `TaxonDetermination` creation |
+| `field_occurrence.py` | Field observations: create, change, delete, the save of Digitize (`field_occurrence.md`) |
+| `inaturalist.py` | Reads iNaturalist observations by link: name, distance and time to the event |
 | `identifiers.py` | `reserve_sequential_codes(coll_code, n)` → `(batch_id, codes_list)` — always unpack the tuple |
 | `labels.py` | WeasyPrint HTML → PDF for data (locality/date/collector), determination, and identifier labels |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |
@@ -135,6 +137,21 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `tw_divergence_view.py` | What differs, for the box chosen in the graph (design.md "TaxonWorks tab — the compare report"). |
 | `tw_flow.py` | The graph of the TaxonWorks page, pure (design.md "TaxonWorks tab — the page"). |
 | `tw_export_view.py` | What blocks the export, in words with a button each, and the specimens that are ready (same section). |
+
+### Where the data folder is
+
+`app/paths.py` is the only place that works it out (config, database and Alembic ask it).
+
+- **From the source:** `data/` beside the code. **Installed** (`installed.txt` beside `run.py`, written only by
+  an installer): asked at the first start, `data_folder_dialog.run_first`.
+- **Settings → Data folder → Change** copies everything to an empty folder and starts the app anew with the
+  copy, or uses a collection that lies there. The choice is one line in `data_folder.txt`: beside `run.py`,
+  or in the user's settings folder of an installed app. Per copy of the source on purpose: a second
+  checkout, or a test, must never open the real data by itself.
+- **Nothing is moved or deleted** (`services/data_folder.py`). Every file is compared; the database is
+  copied last, whole, and checked; a copy that fails is removed.
+- **No fallback.** A chosen folder without `collection.db` stops the start with a page that says so. A drive
+  that is not plugged in often leaves an empty folder; a new collection in it would look like lost data.
 
 ### Data safety (crash recovery + unsaved-changes guard) — decided
 

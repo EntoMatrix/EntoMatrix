@@ -19,8 +19,6 @@ from nicegui import ui
 import app.ui.record_summary as rs
 from app.ui.batch_tab import SEND
 from app.ui.dwc_help import explain
-from app.ui.new_identification import ADD, add_button_help, open_new_identification
-from app.ui.refresh_all import build_refresh_all
 from app.ui.remembered import remember, remembered
 from app.ui.specimen_map import build_specimen_map
 from app.ui.annotation_chips import add_chip_css, chip_html
@@ -316,7 +314,8 @@ def _carry(accum: list[tuple[int, int]], years: list[int]) -> list[int]:
 
 
 def count_text(view: str, c: dict) -> str:
-    """The number(s) that belong to the open view, not all there are."""
+    """The number(s) that belong to the open view, not all there are. Field observations are
+    named where they are among them."""
     def n(key: str, one: str) -> str:        # singular for 0 or 1
         return f"{c[key]} {one}{'s' * (c[key] > 1)}"
 
@@ -325,13 +324,13 @@ def count_text(view: str, c: dict) -> str:
     if view == "events":
         return n("events", "event")
     if view == "map":
-        return f"{n('georeferenced', 'specimen')} and {n('georeferenced_events', 'event')} georeferenced"
-    return n("specimens", "specimen")
+        return f"{n('georeferenced', 'record' if c['observations'] else 'specimen')} and {n('georeferenced_events', 'event')} georeferenced"
+    return n("specimens", "specimen") + (f" and {n('observations', 'observation')}" if c["observations"] else "")
 
 
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
-                        on_send_to_batch=lambda co_ids: None,
-                        refreshers: dict | None = None) -> dict:
+                        on_open_observation=lambda fo_id: None,
+                        on_send_to_batch=lambda co_ids: None) -> dict:
     ui.add_head_html(_CSS)
     ui.add_head_html(rs.CSS)
     add_chip_css()                       # annotation facets render as coloured term chips
@@ -358,7 +357,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     # id_scope: which determinations the taxon filter searches (#137) — current only by
     # default; the user can add past determinations and/or the frozen verbatim text.
     state = {"groups": [{"op": "and", "facets": []}], "view": "taxa",
-             "dash_compare": False, "dash_dates": None, "id_scope": {"current"}}
+             "dash_compare": False, "dash_dates": None, "id_scope": {"current"},
+             "observations": remembered("explore_observations", ("off", "on")) == "on"}
     _PLACEHOLDER = "Search taxa, localities, collectors, collections, tags, catalog numbers — or type NULL for missing values…"
 
     def _all_facets():
@@ -372,10 +372,13 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             # ── search groups + toolbar ───────────────────────────────────
             with ui.card().classes("w-full shadow-sm"):
                 groups_box = ui.column().classes("w-full gap-0")
-                with ui.row().classes("items-center gap-x-1 gap-y-2 mt-2 w-full"):
+                with ui.row().classes("items-center gap-x-4 gap-y-1 mt-2 w-full"):
                     count_lbl = ui.label("").classes("text-sm") \
                         .style("color:var(--tp-base-soft)")
-                    ui.space()
+                    observations_sw = ui.switch("Field observations", value=state["observations"]) \
+                        .props("dense").classes("text-sm") \
+                        .tooltip("Also show what was seen, but not collected")
+                with ui.row().classes("items-center gap-x-1 gap-y-2 w-full"):
                     taxa_btn = ui.button("Taxa", icon="account_tree").props("dense no-caps")
                     specimens_btn = ui.button("Specimens", icon="list") \
                         .props("dense no-caps flat").tooltip("Flat list of matching specimens")
@@ -384,12 +387,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         .tooltip("The matching specimens on a map")
                     dashboard_btn = ui.button("Dashboard", icon="insights") \
                         .props("dense no-caps flat").tooltip("Charts for the filtered set")
-                    identify_btn = ui.button(ADD, icon="playlist_add_check") \
-                        .props("flat dense no-caps")
-                    add_button_help(identify_btn, "It takes the specimens of your search.")
                     batch_btn = ui.button(SEND, icon="checklist").props("flat dense no-caps")
                     explain(batch_btn, SEND, "Opens Batch tools with the specimens of your search. There you can "
-                            "set their disposition, mark them as confidential, move them to another collection, "
+                            "give them an updated identification, set their disposition, mark them as confidential, move them to another collection, "
                             "or add them to a permit, project or loan.",
                             "Nothing is changed by sending them. A set that is there already is replaced.")
                     csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
@@ -705,12 +705,25 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             bits.append(f"×{lot.count}")
         meta = ("  ·  ".join(bits) + "  ·  ") if bits else ""
         loc = _html.escape(lot.locality or "—")
-        return (f'<span class="ex-cat">{_html.escape(catalog_label(lot.catalog))}</span>  {meta}{loc}')
+        what = rs.observation_html(lot.host_of) if lot.fo_id is not None \
+            else f'<span class="ex-cat">{_html.escape(catalog_label(lot.catalog))}</span>'
+        return f"{what}  {meta}{loc}"
+
+    def _ask(question, groups=None):
+        """One of explore_svc's functions about the open search, or about ``groups``."""
+        return _with(lambda s: question(s, state["groups"] if groups is None else groups,
+                                        id_scope=state["id_scope"], observations=state["observations"]))
+
+    def _open_row(r) -> None:
+        on_open_specimen(r.co_id) if r.co_id is not None else on_open_observation(r.fo_id)
+
+    def _nothing() -> None:
+        ui.label("Nothing matches." if state["observations"] else "No specimens match.") \
+            .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
 
     def _render_taxa(groups):
         if not groups:
-            ui.label("No specimens match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-faint)")
+            _nothing()
             return
         prev: list[str] = []   # header names already printed (catalogue: print on change)
         for g in groups:
@@ -731,13 +744,16 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             if sp.needs_attention:
                                 ui.html('<span class="ex-warn" title="needs attention">⚠</span>')
                             ui.html(f'<span class="ex-sp">{_name_auth(sp.short_label, sp.short_auth)}</span>'
-                                    f'<span class="ex-pill" title="specimens / lots">{sp.count}</span>')
+                                    + (f'<span class="ex-pill" title="specimens / lots">{sp.count}</span>'
+                                       if sp.count else "")
+                                    + (f'<span class="ex-pill" title="field observations">{sp.n_observations} obs.</span>'
+                                       if sp.n_observations else ""))
                     with exp:
                         for lg in sp.lot_groups:
                             if lg.count == 1:
                                 lot = lg.specimens[0]
                                 row = ui.html('<div class="ex-lot">' + _lot_line(lot) + "</div>")
-                                row.on("click", lambda _, c=lot.co_id: on_open_specimen(c))
+                                row.on("click", lambda _, r=lot: _open_row(r))
                             else:
                                 # identical event + associations → collapsed, expand for each
                                 lexp = ui.expansion().classes("w-full").props("dense")
@@ -754,18 +770,17 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                                         m = ("  ·  " + "  ·  ".join(meta)) if meta else ""
                                         row = ui.html('<div class="ex-lot" style="padding-left:18px">'
                                                       f'<span class="ex-cat">{_html.escape(catalog_label(lot.catalog))}</span>{m}</div>')
-                                        row.on("click", lambda _, c=lot.co_id: on_open_specimen(c))
+                                        row.on("click", lambda _, r=lot: _open_row(r))
 
     def _render_specimens(rows):
         """Flat list of matching specimens, each as the same two-line record-summary row
         the Records picker uses; click to open in Records."""
         if not rows:
-            ui.label("No specimens match.").classes("text-sm italic mt-3") \
-                .style("color:var(--tp-base-faint)")
+            _nothing()
             return
         for r in rows:
             row = ui.html(rs.explore_row_html(r)).classes("ex-spec-row w-full")
-            row.on("click", lambda _, c=r.co_id: on_open_specimen(c))
+            row.on("click", lambda _, r=r: _open_row(r))
 
     def _render_events(evs):
         if not evs:
@@ -779,43 +794,33 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     ui.button(icon="edit", on_click=lambda _, e=g.event_id: on_open_event(e)) \
                         .props("flat dense round size=xs").tooltip("Open event")
                     ui.html(rs.event_html(summary=g.summary, n_specimens=g.n_specimens,
+                                          n_observations=g.n_observations,
                                           confidential=g.confidential))
             with exp:
                 for lot in g.lots:
-                    # Routed through the shared renderer: the names under an event used to be
-                    # escaped plain text, so no species was italicised here at all.
-                    row = ui.html(rs.specimen_html(
-                        catalog=lot.catalog,
-                        name=lot.taxon_name or lot.taxon_label,
-                        rank=lot.taxon_rank,
-                        authorship=lot.authorship,
-                        qualifier=lot.identification_qualifier,
-                        hosts=lot.hosts,
-                        sex=lot.sex,
-                        count=lot.count,
-                        locality="",                    # the event IS the locality here
-                        confidential=lot.confidential,
-                        event_confidential=lot.event_confidential,
-                confidential_taxon=lot.confidential_taxon,
-                        recorded_by_state=lot.recorded_by_state,
-                        determination_reasons=lot.determination_reasons,
-                    ))
-                    row.on("click", lambda _, c=lot.co_id: on_open_specimen(c))
+                    # The event IS the locality here.
+                    row = ui.html(rs.explore_row_html(
+                        lot, locality="", event_date=None, recorded_by=None, identified_by=None))
+                    row.on("click", lambda _, r=lot: _open_row(r))
 
     def _render_map(rows):
-        """One dot per matching specimen; those without coordinates are counted below."""
-        by_id = {r.co_id: r for r in rows if r.lat is not None and r.lon is not None}
+        """One dot per matching record; those without coordinates are counted below."""
+        by_id = {r.key: r for r in rows if r.lat is not None and r.lon is not None}
         missing = len(rows) - len(by_id)
+        kind = "record" if state["observations"] else "specimen"
         if not by_id:
-            ui.label("No matching specimen has coordinates." if rows else "No specimens match.") \
-                .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
+            if rows:
+                ui.label(f"No matching {kind} has coordinates.") \
+                    .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
+            else:
+                _nothing()
             return
-        points = [(r.co_id, r.lat, r.lon, r.uncertainty_m) for r in by_id.values()]
-        note = (f'Not shown: {missing} specimen{"s" if missing != 1 else ""} without coordinates.'
+        points = [(r.key, r.lat, r.lon, r.uncertainty_m) for r in by_id.values()]
+        note = (f'Not shown: {missing} {kind}{"s" if missing != 1 else ""} without coordinates.'
                 if missing else "")
 
         def _map(height, on_open):          # one key: the large map opens where this one is
-            build_specimen_map(points, lambda co_id: rs.explore_row_html(by_id[co_id]),
+            build_specimen_map(points, lambda key: rs.explore_row_html(by_id[key]),
                                height=height, on_open=on_open, key="explore")
 
         def _note():
@@ -832,14 +837,14 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     ui.button(icon="close", on_click=dlg.close).classes(dialog_keys.ESC) \
                         .props('flat round dense aria-label="Close"').tooltip("Close (Esc)")
 
-                def _open_record(co_id):
+                def _open_record(key):
                     dlg.close()
-                    on_open_specimen(co_id)
+                    _open_row(by_id[key])
                 _map("calc(94vh - 72px)", _open_record)
             dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
             dlg.open()
 
-        _map("max(420px, 70vh)", on_open_specimen)
+        _map("max(420px, 70vh)", lambda key: _open_row(by_id[key]))
         with ui.row().classes("w-full items-center gap-3"):
             ui.button("Large map", icon="open_in_full", on_click=_open_large) \
                 .props("flat dense no-caps size=sm")
@@ -890,15 +895,16 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         can_compare = len(groups_with_facets) >= 2
         compare = state["dash_compare"] and can_compare
         show_c, show_i = _effective_dates()
+        records = "Specimens and observations" if state["observations"] else "Specimens"
 
         # cohorts: in compare mode, one per search group (each evaluated on its own);
         # otherwise the single combined set.
         if compare:
             cohorts = [(_group_label(g),
-                        _with(lambda s, gg=g: ex_svc.dashboard(s, [gg], id_scope=state["id_scope"])))
+                        _ask(ex_svc.dashboard, [g]))
                        for g in groups_with_facets]
         else:
-            cohorts = [(None, _with(lambda s: ex_svc.dashboard(s, state["groups"], id_scope=state["id_scope"])))]
+            cohorts = [(None, _ask(ex_svc.dashboard))]
 
         # ── controls ──
         with ui.row().classes("items-center gap-4 mt-2 w-full"):
@@ -917,8 +923,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
 
         if all(d.total == 0 for _l, d in cohorts):
             with ui.column().classes("gap-1 mt-3"):
-                ui.label("No specimens match.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-faint)")
+                _nothing()
                 if can_compare and not compare:
                     ui.label("The searches are combined with AND. To chart each search "
                              "separately, switch to “Compare searches”.") \
@@ -948,7 +953,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             _color(ci, "identified"), compare and show_c))
         t_years = sorted({y for _n, data, *_ in raw for y, _c in data})
         with ui.card().classes("w-full shadow-sm mt-2"):
-            ui.label("Specimens over time").classes("text-sm font-medium")
+            ui.label(f"{records} over time").classes("text-sm font-medium")
             ui.echart(_line_chart(
                 [str(y) for y in t_years],
                 [{"name": n, "values": [dict(data).get(y, 0) for y in t_years],
@@ -986,10 +991,10 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             with ui.card().classes("w-full shadow-sm mt-2"):
                 ui.label("Phenology").classes("text-sm font-medium")
                 ui.html('<span class="text-xs" style="color:var(--tp-base-soft)">'
-                        'specimens by month of collection</span>')
+                        f'{records.lower()} by month of collection</span>')
                 ui.echart(_line_chart(
                     list(ex_svc._MONTHS),
-                    [{"name": (label or "Specimens"), "values": list(d.phenology),
+                    [{"name": (label or records), "values": list(d.phenology),
                       "type": "bar", "color": _color(ci, "collected")}
                      for ci, (label, d) in enumerate(cohorts)],
                     show_legend=compare,
@@ -1025,30 +1030,28 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         ui.run_javascript("window._tpThemeECharts && window._tpThemeECharts()")
 
     def _refresh():
-        flt = state["groups"]
         groups_with_facets = [g for g in state["groups"] if g["facets"]]
         comparing = (state["view"] == "dashboard" and state["dash_compare"]
                      and len(groups_with_facets) >= 2)
         if comparing:
             # each search is its own cohort; the AND-combined total would read 0 for
             # disjoint searches, so show per-search specimen counts instead.
-            parts = [f"{_group_label(g)}: "
-                     f"{_with(lambda s, gg=g: ex_svc.counts(s, [gg], id_scope=state["id_scope"]))['specimens']}"
+            parts = [f"{_group_label(g)}: {count_text('specimens', _ask(ex_svc.counts, [g]))}"
                      for g in groups_with_facets]
             count_lbl.set_text("Comparing — " + "  ·  ".join(parts))
         else:
-            c = _with(lambda s: ex_svc.counts(s, flt, id_scope=state["id_scope"]))
+            c = _ask(ex_svc.counts)
             count_lbl.set_text(count_text(state["view"], c))
         results.clear()
         with results:
             if state["view"] == "taxa":
-                _render_taxa(_with(lambda s: ex_svc.checklist(s, flt, id_scope=state["id_scope"])))
+                _render_taxa(_ask(ex_svc.checklist))
             elif state["view"] == "specimens":
-                _render_specimens(_with(lambda s: ex_svc.query_specimens(s, flt, id_scope=state["id_scope"])))
+                _render_specimens(_ask(ex_svc.query_records))
             elif state["view"] == "events":
-                _render_events(_with(lambda s: ex_svc.events(s, flt, id_scope=state["id_scope"])))
+                _render_events(_ask(ex_svc.events))
             elif state["view"] == "map":
-                _render_map(_with(lambda s: ex_svc.query_specimens(s, flt, id_scope=state["id_scope"])))
+                _render_map(_ask(ex_svc.query_records))
             else:
                 _render_dashboard()   # fetches its own cohorts (combined or per-search)
 
@@ -1065,6 +1068,17 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _open_view(v)
         _refresh()
 
+    def _show_observations(on: bool) -> None:
+        state["observations"] = on
+        observations_sw.value = on
+
+    def _switch_observations(e) -> None:
+        if e.value != state["observations"]:        # by the user, not by _show_observations
+            state["observations"] = e.value
+            remember("explore_observations", "on" if e.value else "off")
+            _refresh()
+    observations_sw.on_value_change(_switch_observations)
+
     taxa_btn.on_click(lambda: _set_view("taxa"))
     specimens_btn.on_click(lambda: _set_view("specimens"))
     events_btn.on_click(lambda: _set_view("events"))
@@ -1073,18 +1087,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     _open_view(remembered("explore_view", _view_btns))
 
     def _export():
-        rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
+        rows = _ask(ex_svc.query_records)
         ui.download(ex_svc.to_csv(rows), filename="collection_export.csv", media_type="text/csv")
     csv_btn.on_click(_export)
-
-    refresh_all = build_refresh_all(refreshers if refreshers is not None else {"explore": lambda: _refresh()})
-
-    def _identify():
-        rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
-
-        # Explore is one of the refreshers itself.
-        open_new_identification(session_factory, [r.co_id for r in rows], on_saved=refresh_all)
-    identify_btn.on_click(_identify)
 
     def _send_to_batch():
         if not _all_facets():
@@ -1116,6 +1121,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         """
         _open_view(view)
         state["id_scope"] = {"current"}      # what the sender counted by
+        _show_observations(False)            # specimens, too
         _load_search(groups)
 
     def _apply_favorite(fav_id):

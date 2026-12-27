@@ -21,6 +21,8 @@ import app.services.repositories as repo_svc
 import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
+import app.services.explore as explore
+import app.services.field_occurrence as fo_svc
 from app.services.label_text import format_event_preview_html
 from app.ui.added_rows import added_list, added_row, added_text, taxon_html
 from app.ui.card_heading import card_heading
@@ -29,6 +31,7 @@ from app.ui.association_entry import build_association_entry
 from app.ui.identification_list import build_identification_list
 from app.ui.mounting_session import build_mounting_session_section
 from app.ui.recent_events import build_recent_events_card
+from app.ui.observation_form import build_observation_form
 from app.ui.specimen_form import build_specimen_form
 from app.ui.collecting_event_form import build_collecting_event_form
 from app.ui.event_reuse import build_event_share_banner
@@ -139,6 +142,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
     _RECENT_LIMIT = 8
 
     def _recent_html() -> str:
+        if _mode_state["value"] == "observation":
+            seen = _with_session(lambda s: explore.query_observations(s, limit=_RECENT_LIMIT))
+            return f'<div class="rc-list">{"".join(map(_record_summary.explore_row_html, seen))}</div>' \
+                if seen else '<div class="rc-empty">No field observations yet.</div>'
         rows = _with_session(lambda s: svc.recent_specimens(s, limit=_RECENT_LIMIT))
         if not rows:
             return '<div class="rc-empty">No specimens yet.</div>'
@@ -252,6 +259,25 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_visiting["card"].set_visibility(False)
             spec_visiting["card"].classes(remove="w-full",
                                           add="flex-1 min-w-[360px]")
+            # A field observation: seen, not collected. It takes the place of the specimen and
+            # shares the identifications and the event.
+            obs_media, obs_extid, _om_items, _oe_items = {}, {}, [], []
+
+            def _obs_footer():
+                target = dict(target_kind="field_occurrence", staged=True)
+                obs_extid.update(build_external_id_button(
+                    _sf, staged_store=_oe_items, **target,
+                    tooltip="Links of the observation, e.g. iNaturalist (attached on Save)"))
+                obs_media.update(build_media_button(
+                    _sf, staged_store=_om_items, **target,
+                    tooltip="Media of the observation (attached on Save)"))
+
+            obs = build_observation_form(footer_slot=_obs_footer) | {
+                # What only a specimen has: nothing locked, nothing counted.
+                "policy": "observation", "sync_lock": lambda: None, "shake_lock": lambda: None,
+                "unlock": lambda: None, "locked": lambda: [], "counting": lambda: None}
+            obs["card"].set_visibility(False)
+            obs["card"].classes(remove="w-full", add="flex-1 min-w-[360px]")
             # The save/validate/clear paths read from whichever form is active.
             _active_spec = [spec]
 
@@ -268,21 +294,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 ui.separator()
                 det_state = build_identification_list(_sf)
 
-        def _active_media() -> dict:
-            """The staged media controller for the active specimen card."""
-            return spec_media_v if _active_spec[0] is spec_visiting else spec_media
+        def _staged() -> list[dict]:
+            """What waits behind the icons of the active card: links, media and so on."""
+            return ([obs_extid, obs_media] if _active_spec[0] is obs
+                    else [spec_media_v, spec_extid_v, spec_ls_v, spec_ann_v] if _active_spec[0] is spec_visiting
+                    else [spec_media, spec_extid, spec_ls, spec_ann])
 
-        def _active_extid() -> dict:
-            """The staged external-id controller for the active specimen card."""
-            return spec_extid_v if _active_spec[0] is spec_visiting else spec_extid
-
-        def _active_ls() -> dict:
-            """The staged life-stage controller for the active specimen card."""
-            return spec_ls_v if _active_spec[0] is spec_visiting else spec_ls
-
-        def _active_ann() -> dict:
-            """The staged annotation controller for the active specimen card."""
-            return spec_ann_v if _active_spec[0] is spec_visiting else spec_ann
+        def _clear_staged() -> None:
+            for x in (spec_media, spec_media_v, spec_extid, spec_extid_v, spec_ls, spec_ls_v,
+                      spec_ann, spec_ann_v, obs_extid, obs_media, event_media, event_ann):
+                x["clear"]()
 
         # ── COLLECTING EVENT ─────────────────────────────────────
         with ui.card().classes("w-full shadow-sm") as event_card:
@@ -476,42 +497,13 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _refreshers["person_opts"] = _refresh_person_opts
 
             def _read_event(s, eid: int):
-                """(form snapshot, summary line, number of specimens), or None if it is gone."""
+                """(form snapshot, summary line, (specimens, sightings)), or None if it is gone."""
                 ev = svc.get_event(s, eid)
                 if ev is None:
                     return None
-                # Snapshot everything inside the session; `ev` is detached
-                # after _with_session closes (lazy recorded_by_person would
-                # raise DetachedInstanceError). The widget's load() blanks
-                # None and stringifies numerics.
-                snapshot = {
-                    "country":                          ev.country_obj.name if ev.country_obj else None,
-                    "country_iso":                      ev.country_obj.iso_code if ev.country_obj else None,
-                                    "state_province":                   ev.state_province_obj.name if ev.state_province_obj else None,
-                    "state_province_iso":               ev.state_province_obj.iso_code if ev.state_province_obj else None,
-                    "administrative_region":            ev.administrative_region_obj.name if ev.administrative_region_obj else None,
-                    "county":                           ev.county_obj.name if ev.county_obj else None,
-                    "municipality":                     ev.municipality,
-                    "island":                           ev.island_obj.name if ev.island_obj else None,
-                    "locality":                         ev.locality,
-                    "verbatim_locality":                ev.verbatim_locality,
-                    "event_date":                       ev.event_date,
-                    "verbatim_event_date":              ev.verbatim_event_date,
-                    "decimal_latitude":                 ev.decimal_latitude,
-                    "decimal_longitude":                ev.decimal_longitude,
-                    "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters,
-                    "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters,
-                    "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters,
-                    "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
-                    "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
-                    "field_number":                     ev.field_number,
-                    "verbatim_label":                   ev.verbatim_label,
-                    "recorded_by": ev.recorded_by,
-                    "collectors": [p.full_name for p in ev.collectors],
-                    "confidential": ev.confidential,
-                }
+                snapshot = ev_svc.event_form_snapshot(s, eid)
                 preview = format_event_preview_html(ev)
-                n_shared = ev_svc.count_co_at_event(s, eid)
+                n_shared = (ev_svc.count_co_at_event(s, eid), ev_svc.count_sightings_at_event(s, eid))
                 return snapshot, preview, n_shared
 
             def _select_event(eid):
@@ -748,7 +740,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # ── RECENT SPECIMENS ──────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-2 mb-1"):
-                ui.label("Recent Specimens").classes("section-label")
+                recent_title = ui.label("Recent Specimens").classes("section-label")
                 ui.space()
                 ui.button("", icon="refresh", on_click=lambda: _refresh_table()) \
                     .props("flat dense round").tooltip("Refresh")
@@ -783,9 +775,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _hide_reuse_banner()
                 _set_origin("copy", source)
 
-        def _show_reuse_banner(eid: int, n: int):
+        def _show_reuse_banner(eid: int, shared_by: tuple[int, int]):
             event_banner.clear()
-            shared = f" — shared by {n} specimens" if n > 1 else ""
+            shared = f" — shared by {ev_svc.users_text(*shared_by)}" if sum(shared_by) > 1 else ""
             msg = (f"Reusing event #{eid}{shared}. Fields are read-only; detach a "
                    f"copy to edit here, or edit the original in the Records tab.")
             with event_banner:
@@ -829,12 +821,14 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             out: list[dict] = []
 
             def add(step, key, what, text, error, field=None, clear=None):
-                out.append({"step": step, "group": _STEP_LABELS[step], "key": key, "what": what,
+                out.append({"step": step, "group": _step_label(step), "key": key, "what": what,
                             "text": text, "error": error, "field": field, "clear": clear})
 
             active = _active_spec[0]
-            ident = active["get_identifier_fields"]()
-            if active["policy"] == "visiting":
+            if active is obs:
+                for b in obs["blockers"]():
+                    add(0, "obs-" + b["field"], b["what"], b["text"], b["text"] + ".", b["field"])
+            elif active["policy"] == "visiting":
                 # Only the collection is required. A foreign collection's
                 # specimen may have no catalog number at all (migration 0072).
                 if not (active["repo_field"]["get_value"]() or "").strip():
@@ -848,7 +842,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         "catalogNumber")
             # standard: membership derives from the default collection's code
             # (#83); institutionCode is optional metadata on the repo.
-            elif not ident["collection_code"]:
+            elif not (ident := active["get_identifier_fields"]())["collection_code"]:
                 add(0, "spec-default-collection", "Default collection",
                     "No default collection is set (Settings)",
                     "No default collection set. Open Settings to choose one.")
@@ -874,7 +868,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             bad_event = validate_event_fields(ce["collect_fields"]())
             if bad_event:
                 add(2, "ev-invalid", "Correct event data", bad_event, bad_event)
-            assoc = _assoc_blocker()
+            assoc = None if active is obs else _assoc_blocker()
             return out + ([assoc] if assoc else [])
 
         def _recommended() -> list[str]:
@@ -943,10 +937,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 or bool(rel_field["get_value"]())
                 or bool(bio_qual["get_value"]())
                 or bool(bio_obj_state["taxon_id"])
-                or _active_media()["has_content"]()
-                or _active_extid()["has_content"]()
-                or _active_ls()["has_content"]()
-                or _active_ann()["has_content"]()
+                or any(x["has_content"]() for x in _staged())
                 or event_media["has_content"]()
                 or event_ann["has_content"]()
                 or any(a.get("media_items") or a.get("extid_items")
@@ -1017,9 +1008,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 active = _active_spec[0]
                 is_visiting = active["policy"] == "visiting"
                 dets = det_state["get_dets"]()
-                cur_det  = next((d for d in dets if d["is_current"]), dets[0])
-                rest_det = [d for d in dets if d is not cur_det]
-                code = active["get_identifier_fields"]()["catalog_number"]
+                cur_det = next((d for d in dets if d["is_current"]), dets[0])
                 with _sf() as session:
                     with session.begin():
                         # Determiner names are resolved HERE, in the save
@@ -1035,68 +1024,64 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                             return persons_svc.get_or_create_person(
                                 session, full_name=name).id
 
+                        def _det_fields(d: dict) -> dict:
+                            return {"identified_by_id": _det_person_id(d)} | {k: d.get(k) for k in (
+                                "sex", "date_identified", "identification_qualifier",
+                                "identification_remarks", "verbatim_identification")}
+
                         event_ids = ce["commit"](session)
-                        co = svc.save_specimen_entry(
-                            session,
-                            taxon_id=cur_det["taxon_id"],
-                            event_id=state["event_id"],
-                            event_fields={
-                                **ce["collect_fields"](),
-                                **event_ids,
-                            },
-                            specimen_fields=_collect_specimen_fields(session),
-                            determination_fields={
-                                "sex":                      cur_det.get("sex"),
-                                "type_status":              cur_det.get("type_status"),
-                                "identified_by_id":         _det_person_id(cur_det),
-                                "date_identified":          cur_det["date_identified"],
-                                "identification_qualifier": cur_det["identification_qualifier"],
-                                "identification_remarks":   cur_det["identification_remarks"],
-                                "verbatim_identification":  cur_det.get("verbatim_identification"),
-                            },
-                        )
-                        for d in rest_det:
-                            svc.create_determination(
+                        event = {"event_id": state["event_id"],
+                                 "event_fields": {**ce["collect_fields"](), **event_ids}}
+                        created_assocs = []
+                        if active is obs:
+                            record = fo_svc.save_observation_entry(
+                                session, **event, observation_fields=obs["get_fields"](),
+                                determinations=[{"taxon_id": d["taxon_id"], "is_current": int(d is cur_det),
+                                                 **_det_fields(d)} for d in dets])
+                            saved = "Saved — field observation"
+                        else:
+                            code = active["get_identifier_fields"]()["catalog_number"]
+                            record = svc.save_specimen_entry(
                                 session,
-                                collection_object_id=co.id,
-                                taxon_id=d["taxon_id"],
-                                sex=d.get("sex"),
-                                type_status=d.get("type_status"),
-                                identified_by_id=_det_person_id(d),
-                                date_identified=d["date_identified"],
-                                identification_qualifier=d["identification_qualifier"],
-                                identification_remarks=d["identification_remarks"],
-                                verbatim_identification=d.get("verbatim_identification"),
-                                is_current=0,
+                                taxon_id=cur_det["taxon_id"],
+                                **event,
+                                specimen_fields=_collect_specimen_fields(session),
+                                determination_fields=_det_fields(cur_det) | {
+                                    "type_status": cur_det.get("type_status")},
                             )
-                        saved_id = co.id
-                        # Shared finalization seam (see finalize_specimen):
-                        # Standard binds the reserved code but queues no
-                        # labels — the identifier is pre-printed and pinned
-                        # by hand, and the specimen carries its own data
-                        # labels. Visiting passes code=None (foreign
-                        # catalogNumber, no reserved code). Both still
-                        # persist any bio associations atomically.
-                        created_assocs = svc.finalize_specimen(
-                            session,
-                            collection_object_id=co.id,
-                            code=None if is_visiting else code,
-                            queue_labels=False,
-                            associations=bio_state["associations"],
-                            permit_ids=active["permit_field"]["get_ids"](),
-                            loan_id=spec_visiting["loan_field"]["get_id"]() if is_visiting else None,
-                        )
-                        # Attach any media staged during digitize, in the same
-                        # transaction → atomic with the save: specimen media to
-                        # the new specimen, event media to its event, and each
-                        # association's media to its freshly-created row.
-                        _active_media()["commit"](session, co.id)
-                        _active_extid()["commit"](session, co.id)
-                        _active_ls()["commit"](session, co.id)
-                        _active_ann()["commit"](session, co.id)
-                        if co.collecting_event_id:
-                            event_media["commit"](session, co.collecting_event_id)
-                            event_ann["commit"](session, co.collecting_event_id)
+                            for d in dets:
+                                if d is not cur_det:
+                                    svc.create_determination(
+                                        session, collection_object_id=record.id,
+                                        taxon_id=d["taxon_id"], type_status=d.get("type_status"),
+                                        is_current=0, **_det_fields(d))
+                            saved = f"Saved — specimen #{record.id}  [{id_svc.catalog_label(code)}]"
+                            # Shared finalization seam (see finalize_specimen):
+                            # Standard binds the reserved code but queues no
+                            # labels — the identifier is pre-printed and pinned
+                            # by hand, and the specimen carries its own data
+                            # labels. Visiting passes code=None (foreign
+                            # catalogNumber, no reserved code). Both still
+                            # persist any bio associations atomically.
+                            created_assocs = svc.finalize_specimen(
+                                session,
+                                collection_object_id=record.id,
+                                code=None if is_visiting else code,
+                                queue_labels=False,
+                                associations=bio_state["associations"],
+                                permit_ids=active["permit_field"]["get_ids"](),
+                                loan_id=spec_visiting["loan_field"]["get_id"]() if is_visiting else None,
+                            )
+                        saved_id = record.id
+                        # Attach what was staged during digitize, in the same
+                        # transaction → atomic with the save: the specimen's own to
+                        # the new specimen, the event's to its event, and each
+                        # association's to its freshly-created row.
+                        for x in _staged():
+                            x["commit"](session, record.id)
+                        if record.collecting_event_id:
+                            event_media["commit"](session, record.collecting_event_id)
+                            event_ann["commit"](session, record.collecting_event_id)
                         for _assoc, _ba in zip(bio_state["associations"], created_assocs):
                             if _assoc.get("annotation_items"):
                                 ann_svc.add_annotations(
@@ -1126,17 +1111,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                 )
                 _refresh_search()
                 spec["refresh_codes"]()
-                ui.notify(f"Saved — specimen #{saved_id}  [{id_svc.catalog_label(code)}]",
-                          type="positive")
+                ui.notify(saved, type="positive")
                 status_lbl.set_text(f"Last saved: #{saved_id}")
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")
                 return
-            spec_media["clear"](); spec_media_v["clear"]()   # staged media committed
-            spec_extid["clear"](); spec_extid_v["clear"]()
-            spec_ls["clear"](); spec_ls_v["clear"]()
-            spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
-            event_media["clear"]()
+            _clear_staged()                     # it is saved
             _refresh_table()
             active["sync_lock"]()               # a collection that was new now has its row
             _clear_after_save()
@@ -1239,6 +1219,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             det = next((d for d in det_state["get_dets"]() if d["is_current"]), None) \
                 or det_state["entry"]()
             active = _active_spec[0]
+            if active is obs:                   # permits are about what is taken
+                return [], []
             return [{**event, "count": active["count_in"].value or 1,
                      "taxon_id": det["taxon_id"],
                      "qualifier": det["identification_qualifier"]}], \
@@ -1287,11 +1269,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         def _on_mode_toggle(mode):
             is_visiting = mode == "visiting"
             # Standard and Visiting share the identification card, event
-            # card, bio card and save bar; only the specimen card swaps.
+            # card, bio card and save bar; only the specimen card swaps. An
+            # observation swaps it too and has no associations.
             # Mounting replaces the specimen + identification section with
             # its own row table. Card visibility (and the single-card
             # stepper) is computed in one place — _refresh_card_visibility.
-            _active_spec[0] = spec_visiting if is_visiting else spec
+            _active_spec[0] = {"visiting": spec_visiting, "observation": obs}.get(mode, spec)
             _step_idx[0] = 0
             _visited.clear()
             _apply_digitize_layout()
@@ -1300,16 +1283,15 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             spec_visiting["unlock"]()
             spec["reset"]()
             spec_visiting["reset"]()
+            obs["reset"]()
             det_state["clear"]()
+            det_state["show_type"](mode != "observation")
             bio_state["associations"].clear()
             bio_obj_state["clear"]()
             rel_field["set_value"](None)
             bio_qual["set_value"](None)
             _refresh_assoc_list()
-            spec_media["clear"](); spec_media_v["clear"](); event_media["clear"]()
-            spec_extid["clear"](); spec_extid_v["clear"]()
-            spec_ls["clear"](); spec_ls_v["clear"]()
-            spec_ann["clear"](); spec_ann_v["clear"](); event_ann["clear"]()
+            _clear_staged()
             _close_search()
             state["event_id"] = None
             _set_origin(None)
@@ -1317,7 +1299,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _hide_reuse_banner()
             ce["reset"]()
             ms_state["wipe"]()
+            _show_kind()
             _mark_form_clean("Specimen Digitization")
+
+        def _show_kind() -> None:
+            """The words and the recent list for what is being entered."""
+            observing = _active_spec[0] is obs
+            save_btn.set_text("Save observation" if observing else "Save specimen")
+            recent_title.set_text("Recent Field Observations" if observing else "Recent Specimens")
+            _step_names[0].set_text(_step_label(0))
+            _refresh_table()
 
         # ── Layout: normal multi-card vs single-card stepper ──────
         # One specimen = one Save; the stepper never commits per card,
@@ -1328,6 +1319,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _STEP_LABELS = ["Specimen", "Identifications",
                         "Collecting Event", "Biological Associations"]
 
+        def _step_label(step: int) -> str:
+            return "Observation" if step == 0 and _active_spec[0] is obs else _STEP_LABELS[step]
+
         _visited: set[int] = set()        # steps left once since the last save
 
         def _is_stepper() -> bool:
@@ -1335,21 +1329,21 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     and _mode_state["value"] != "mounting")
 
         def _step_cards():
-            first = (spec_visiting["card"]
-                     if _mode_state["value"] == "visiting" else specimen_card)
-            return [first, identification_card, event_card, bio_card]
+            cards = [_active_spec[0]["card"], identification_card, event_card, bio_card]
+            return cards[:3] if _active_spec[0] is obs else cards
 
         # Build the step chips once; _refresh_step_chips toggles `active`.
         _step_chip_els: list = []
+        _step_names: list = []
         with step_header_row:
             for _i, _lbl in enumerate(_STEP_LABELS):
                 if _i:
-                    ui.label("›").classes("tp-step-sep")
+                    _sep = ui.label("›").classes("tp-step-sep")
                 _chip = ui.element("div").classes("tp-step-chip") \
                     .on("click", lambda _e, idx=_i: _go_to_step(idx))
                 with _chip:
                     _num = ui.label(str(_i + 1)).classes("tp-step-num")
-                    ui.label(_lbl)
+                    _step_names.append(ui.label(_lbl))
                 _step_chip_els.append((_chip, _num))
 
         def _refresh_card_visibility():
@@ -1366,15 +1360,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             base = {
                 specimen_card:          is_standard,
                 spec_visiting["card"]:  is_visiting,
+                obs["card"]:            mode == "observation",
                 identification_card:    not is_ms,
                 event_card:             True,
-                bio_card:               True,
+                bio_card:               mode != "observation",
             }
             for card, vis in base.items():
                 card.set_visibility(vis and (not single or card is cur_card))
             # An empty row would still take the column's gap.
             spec_row.set_visibility(
-                any(c.visible for c in (specimen_card, spec_visiting["card"], identification_card)))
+                any(c.visible for c in (specimen_card, spec_visiting["card"], obs["card"], identification_card)))
             ms_section.set_visibility(is_ms)
             last = _step_idx[0] == len(cards) - 1
             step_header_row.set_visibility(single)
@@ -1388,6 +1383,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             for i, (chip, _num) in enumerate(_step_chip_els):
                 (chip.classes(add="active") if i == _step_idx[0]
                  else chip.classes(remove="active"))
+            for el in (_sep, _step_chip_els[-1][0]):            # the associations
+                el.set_visibility(len(cards) == len(_step_chip_els))
             back_btn.set_enabled(_step_idx[0] > 0)
 
         show_outlines = field_outlines(".tp-dig-root")

@@ -27,6 +27,8 @@ import threading
 import time
 from pathlib import Path
 
+from app.paths import REPO, is_installed
+
 _log = logging.getLogger(__name__)
 
 # How many times to (re)try the one-time Chromium download before giving up for
@@ -84,6 +86,9 @@ def ensure_chromium() -> None:
                 return  # already installed — nothing to do
     except Exception:
         pass  # not installed (or path lookup failed) → fall through and install
+    if is_installed():          # it came with the app: without it, the installation is damaged
+        _log.error("The browser that prints the labels is missing in %s. Install the app again.", REPO)
+        return
 
     # --no-shell skips the separate chrome-headless-shell binary: we launch the
     # full Chromium build via channel="chromium" (see _chromium_pdf_sync), so the

@@ -65,6 +65,7 @@ def build_identification_fields(
     with_verbatim: bool = True,
     today_pin_always: bool = False,
     filled_in: bool = False,
+    with_type: bool = True,
     **taxon_search,
 ) -> dict:
     """The fields of ONE identification: Name, Identified by, Sex and type, remarks.
@@ -80,7 +81,8 @@ def build_identification_fields(
         _, name_body = form_section(title, "account_tree")
         with field_grid("ce-g32"):
             _, by_body = form_section("Identified by", "person")
-            _, sex_body = form_section("Sex and type", "star_outline")
+            sex_header, sex_body = form_section("Sex and type", "star_outline")
+            sex_title = next(x for x in sex_header.parent_slot.children if isinstance(x, ui.label))
         last_row = ui.row().classes("w-full items-center no-wrap gap-2")
     fields: dict = {"last_row": last_row, "verbatim": None}
     with name_body:
@@ -116,11 +118,18 @@ def build_identification_fields(
                                         placeholder="YYYY-MM-DD").classes("w-full")
             append_today_pin(fields["date"], visible_when_empty=not today_pin_always)
             attach_date_validation(fields["date"], no_future=True)
+    def show_type(on: bool) -> None:
+        """A type is a specimen: an observation has no type status."""
+        type_box.set_visibility(on)
+        sex_title.set_text("Sex and type" if on else "Sex")
+    fields["show_type"] = show_type
     with sex_body:
         fields["sex"] = ui.select(_SEX_OPTIONS, label="sex", value=init.get("sex") or None) \
             .props("outlined dense")
-        fields["type_status"] = build_type_status_field(
-            initial_value=init.get("type_status") or None)
+        with ui.element("div") as type_box:
+            fields["type_status"] = build_type_status_field(
+                initial_value=init.get("type_status") or None)
+    show_type(with_type)
     with last_row:
         fields["remarks"] = text_field("remarks", value=init.get("remarks") or "") \
             .classes("flex-1")
@@ -131,6 +140,7 @@ def build_identification_list(
     session_factory,
     *,
     co_id: int | None = None,
+    fo_id: int | None = None,
     initial_dets: list[dict] | None = None,
     on_changed: callable | None = None,
     deferred: bool = False,
@@ -141,11 +151,18 @@ def build_identification_list(
     co_id=int, deferred=True   → staged mode (Records): edits live in memory until
                                  state["commit"](session) runs inside the card's Save.
     co_id=int, deferred=False  → live mode: each action persists immediately.
+    fo_id=int instead of co_id → the same for a field observation, which has no type status.
     """
     # Only live mode writes on click. Deferred and in-memory modes both mutate `_dets`;
     # the difference is that deferred rows carry a DB id and are reconciled against it
     # in commit().
-    _persist = co_id is not None and not deferred
+    _saved = co_id is not None or fo_id is not None
+    _persist = _saved and not deferred
+    _with_type: list[bool] = [fo_id is None]
+    # What was only seen is often a plant, so its names are offered for an observation. The
+    # search reads the list anew each time, see _show_type.
+    _SOURCES = ("local", "taxonworks", "datasets")
+    _sources = [*_SOURCES] if fo_id is None else [*_SOURCES, "plants"]
 
     def _default_idby() -> str | None:
         with session_factory() as s:
@@ -162,7 +179,7 @@ def build_identification_list(
     def _reload_from_db() -> list[dict]:
         result: list[dict] = []
         with session_factory() as s:
-            for d in sp_svc.get_determination_history(s, co_id):
+            for d in sp_svc.get_determination_history(s, co_id, fo_id=fo_id):
                 t = d.taxon
                 # The determination name is FROZEN at save time (verbatim, now WITH
                 # authorship); fall back to the live composed full name only for legacy
@@ -211,7 +228,7 @@ def build_identification_list(
 
     # Deferred mode loads the rows once; every later change stays in memory until commit().
     # (Live mode reloads on every _refresh; in-memory mode starts from `initial_dets`.)
-    if co_id is not None and deferred:
+    if _saved and deferred:
         _dets = _reload_from_db()
         for _d in _dets:
             _d["_orig_taxon_id"] = _d["taxon_id"]
@@ -273,7 +290,7 @@ def build_identification_list(
         ]
         if dated:
             return max(dated, key=lambda x: x[1])[0]
-        if co_id is None or (_dets and _dets[-1]["id"] is None):
+        if not _saved or (_dets and _dets[-1]["id"] is None):
             return len(_dets) - 1        # staged ones are added at the end
         return 0
 
@@ -295,7 +312,7 @@ def build_identification_list(
             if _persist:
                 with session_factory() as s:
                     with s.begin():
-                        sp_svc.set_determination_as_current(s, co_id, target["id"])
+                        sp_svc.set_determination_as_current(s, co_id, target["id"], fo_id=fo_id)
                 _dets[:] = _reload_from_db()
             else:
                 for d in _dets:
@@ -423,7 +440,7 @@ def build_identification_list(
                                 with session_factory() as s:
                                     with s.begin():
                                         sp_svc.set_determination_as_current(
-                                            s, co_id, det["id"]
+                                            s, co_id, det["id"], fo_id=fo_id
                                         )
                                 if on_changed:
                                     on_changed()
@@ -473,7 +490,7 @@ def build_identification_list(
                 # re-freezes it.
                 _e = build_identification_fields(
                     session_factory, default_idby=_default_idby, today_pin_always=True,
-                    title="Edit identification",
+                    title="Edit identification", with_type=_with_type[0], sources=_sources,
                     placeholder="Correct the taxon…",
                     initial={
                         "taxon_id": d["taxon_id"], "taxon_label": d["taxon_label"],
@@ -586,7 +603,15 @@ def build_identification_list(
 
     # ── Add new identification ────────────────────────────────────────────────
     _add = build_identification_fields(session_factory, default_idby=_default_idby,
-                                       title="New identification")
+                                       title="New identification", with_type=_with_type[0], sources=_sources)
+
+    def _show_type(on: bool) -> None:
+        """Digitize: the list is shared by specimens and observations. Call it when empty."""
+        _with_type[0] = on
+        _sources[:] = _SOURCES if on else [*_SOURCES, "plants"]
+        if not on:
+            _add["type_status"]["set_value"](None)
+        _add["show_type"](on)
     add_taxon_state, add_idby_state, add_dtid = _add["taxon"], _add["identified_by"], _add["date"]
     add_sex, add_type, add_qual = _add["sex"], _add["type_status"], _add["qualifier"]
     add_rem, add_verbatim = _add["remarks"], _add["verbatim"]
@@ -629,7 +654,7 @@ def build_identification_list(
                         verbatim = _cv or (compose_full_name(s, new_t) if new_t else None)
                         sp_svc.create_determination(
                             s,
-                            collection_object_id=co_id,
+                            collection_object_id=co_id, field_occurrence_id=fo_id,
                             taxon_id=new_tid,
                             sex=add_sex.value or None,
                             type_status=add_type["get_value"]() or None,
@@ -788,8 +813,8 @@ def build_identification_list(
         exactly one `is_current`. Person names are resolved here — not when they were typed
         (#60) — so abandoning the card leaves no stray person.
         """
-        if co_id is None:
-            raise RuntimeError("commit() requires co_id (staged Records mode)")
+        if not _saved:
+            raise RuntimeError("commit() requires co_id or fo_id (staged Records mode)")
         import app.services.persons as persons_svc
 
         def _person_id(name: str | None) -> int | None:
@@ -809,7 +834,7 @@ def build_identification_list(
                 t = session.get(Taxon, d["taxon_id"])
                 created = sp_svc.create_determination(
                     session,
-                    collection_object_id=co_id,
+                    collection_object_id=co_id, field_occurrence_id=fo_id,
                     taxon_id=d["taxon_id"],
                     sex=d.get("sex"),
                     type_status=d.get("type_status"),
@@ -844,13 +869,14 @@ def build_identification_list(
 
         current = next((d for d in rows if d["is_current"]), None)
         if current is not None:
-            sp_svc.set_determination_as_current(session, co_id, current["id"])
+            sp_svc.set_determination_as_current(session, co_id, current["id"], fo_id=fo_id)
 
     return {
         "get_dets": _state_get_dets,
         "entry": lambda: {"taxon_id": add_taxon_state["taxon_id"],
                           "identification_qualifier": add_qual["get_value"]()},
         "clear": _state_clear,
+        "show_type": _show_type,
         "has_content": _state_has_content,
         "has_pending": _state_has_pending,
         "half_entered": _state_half_entered,

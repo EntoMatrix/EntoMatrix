@@ -52,7 +52,7 @@ TEXTS: dict[str, tuple[str, ...]] = {
         "The label shows only what you fill in here. The fields stay filled after adding, for the next name "
         "by the same person.",
         "If the specimens are in the database, give them the identification in Records, or many at once with "
-        "“Add updated identification” in Explore. That can print the labels too."),
+        "“Add updated identification” in Batch tools. That can print the labels too."),
     "Locality labels": (
         "The text comes from the collecting event: correct it there, not here. Host plants are missing on these labels, "
         "because they belong to a specimen and not to the event.",),

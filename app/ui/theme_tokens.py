@@ -32,6 +32,7 @@ CSS = """
         --mode-standard:        rgb(3,105,161);   /* sky-700  */
         --mode-mounting:        rgb(180,83,9);    /* amber-800 */
         --mode-visiting:        rgb(15,118,110);  /* teal-700  */
+        --mode-observation:     rgb(109,40,217);  /* violet-700 */
       }
       .dark {
         --tp-primary:           rgb(23,23,23);

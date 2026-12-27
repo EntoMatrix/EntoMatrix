@@ -404,6 +404,15 @@ def test_batch_tools_add_to_a_permit(world):
     _expect_decisions(engine, [(1, "added"), (2, "added")])
 
 
+def test_batch_tools_add_an_updated_identification(world):
+    page, engine, _ = world
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send 1 2").click()
+    page.get_by_role("button", name="Identification", exact=True).click()
+    page.get_by_role("button", name="Add updated identification").click()
+    expect(page.locator(".ni-window")).to_contain_text("2 of 2 chosen")
+
+
 def test_batch_tools_works_on_one_collection_of_the_set(world):
     page, engine, _ = world
     with Session(engine) as s, s.begin():

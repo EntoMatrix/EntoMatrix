@@ -119,7 +119,7 @@ def page(layout: str):
     def switch(value):
         mode['value'] = value
         mode['handler'](value)
-    for value in ('standard', 'visiting', 'mounting'):
+    for value in ('standard', 'visiting', 'mounting', 'observation'):
         ui.button('To ' + value, on_click=lambda v=value: switch(v))
     ui.button('Start loan', on_click=lambda: (switch('visiting'), handle['start_loan'](1)))
 

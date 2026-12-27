@@ -1,4 +1,4 @@
-"""Records tab — view and edit existing specimens and collecting events."""
+"""Records tab — view and edit existing specimens, collecting events and field observations."""
 from __future__ import annotations
 
 from nicegui import ui
@@ -6,7 +6,9 @@ from nicegui import ui
 from app.config import get_config
 import app.services.permits as permits_svc
 import app.services.person_defaults as pd_svc
-from app.models import CollectionObject, CollectingEvent, TaxonDetermination, Taxon
+from app.models import CollectionObject, CollectingEvent, FieldOccurrence, TaxonDetermination, Taxon
+import app.services.explore as explore_svc
+import app.services.field_occurrence as fo_svc
 import app.services.specimens as sp_svc
 import app.services.events as ev_svc
 import app.services.identifiers as id_svc
@@ -28,6 +30,8 @@ from app.ui.field_occurrence_editor import open_field_occurrence_editor
 from app.ui.taxon_search import _local_item_html
 from app.ui.identification_list import build_identification_list
 from app.ui.collecting_event_form import build_collecting_event_form
+from app.ui.confirm_dialog import confirm
+from app.ui.observation_form import build_observation_editor, refuse
 from app.ui.specimen_form import build_specimen_form
 from app.ui.event_reuse import build_event_share_banner
 from app.ui.media_panel import build_media_button
@@ -104,6 +108,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         with session_factory() as s:
             return pd_svc.get_defaults(s)[1]
 
+    _mode = {"kind": "specimen"}
+
     # ── Search card ─────────────────────────────────────────────────────────
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-center gap-3 mb-3"):
@@ -113,6 +119,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 .props("no-caps color=secondary dense")
             mode_ev_btn = ui.button("Events", icon="place") \
                 .props("no-caps flat dense")
+            mode_obs_btn = ui.button("Observations", icon="visibility") \
+                .props("no-caps flat dense").tooltip("Seen, not collected")
 
         # The picker row carries what actually identifies a specimen in the hand — the name, but
         # also where and when it was collected and by whom, because several specimens share a
@@ -157,11 +165,15 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 })
             return out
 
-        _recent_box: list = [None]     # the start list, while it is on the page
-        _rows_cache: list[dict] = []   # the rows behind the options; see the wrapper below
+        def _observation_rows() -> list[dict]:
+            return [{"value": r.fo_id, "label": rs.explore_row_plain(r), "html": rs.explore_row_html(r)}
+                    for r in _with_session(lambda s: explore_svc.query_observations(s, limit=1000))]
 
-        def _apply_specimen_rows() -> None:
-            """Rebuild the option list. The rich HTML is re-attached by the wrapper below.
+        _recent_box: list = [None]     # the start list, while it is on the page
+
+        def _rich_select(label: str, load_rows, *, active) -> tuple:
+            """A search box whose list shows the rich rows of ``load_rows``. Returns it and its
+            rows. Kept up to date while ``active()``.
 
             Two NiceGUI facts make this awkward, and both bite silently:
               * Select maps option values to their INDEX in the props
@@ -180,49 +192,49 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             list on the next tick. The list rarely changes, so the timer is now almost always a
             no-op and the active filter survives.
             """
-            new_rows = _specimen_rows()
-            same = [(r["value"], r["label"]) for r in new_rows] == \
-                [(r["value"], r["label"]) for r in _rows_cache]
-            _rows_cache[:] = new_rows       # marks such as "confidential" are only in the html
-            if same:
-                return                      # unchanged → don't clobber the user's filter typing
-            spec_select.set_options({r["value"]: r["label"] for r in _rows_cache})
+            rows: list[dict] = []
+            select = ui.select(options={}, with_input=True, clearable=True, label=label).classes("w-full")
+            # The dropdown row is HTML (italics by rank); the input keeps the plain label.
+            select.add_slot("option", r"""
+                <q-item v-bind="props.itemProps">
+                  <q-item-section>
+                    <div v-html="props.opt.html"></div>
+                  </q-item-section>
+                </q-item>
+            """)
+            rebuild = select._update_options            # NiceGUI internal (2.24)
 
-        def _attach_option_html() -> None:
-            for opt, row in zip(spec_select._props.get("options", []), _rows_cache):
-                opt["html"] = row["html"]
+            def _keeping_html() -> None:
+                rebuild()                       # NiceGUI rebuilds options from the labels …
+                for opt, row in zip(select._props.get("options", []), rows):
+                    opt["html"] = row["html"]   # … and we put the rich row back on each of them.
+
+            select._update_options = _keeping_html
+
+            def apply() -> None:
+                new_rows = load_rows()
+                same = [(r["value"], r["label"]) for r in new_rows] == \
+                    [(r["value"], r["label"]) for r in rows]
+                rows[:] = new_rows              # marks such as "confidential" are only in the html
+                if not same:                    # unchanged → don't clobber the user's filter typing
+                    select.set_options({r["value"]: r["label"] for r in rows})
+
+            apply()
+            ui.timer(2.0, lambda: active() and apply())
+            return select, rows, apply
+
+        spec_select, _rows_cache, _ = _rich_select(
+            "Search specimens…  (catalog, taxon, locality, date, collector)", _specimen_rows,
+            active=lambda: True)
+        obs_select, _obs_rows, _apply_obs_rows = _rich_select(
+            "Search field observations…  (taxon, locality, date, observer)", _observation_rows,
+            active=lambda: _mode["kind"] == "observation")
+        obs_select.style("display:none")
 
         def _event_opts() -> dict:
             rows = _with_session(lambda s: ev_svc.search_collecting_events(s, "", limit=500))
             return {r.id: r.summary for r in rows}
 
-        spec_select = (
-            ui.select(
-                options={},
-                with_input=True,
-                clearable=True,
-                label="Search specimens…  (catalog, taxon, locality, date, collector)",
-            )
-            .classes("w-full")
-        )
-        # The dropdown row is HTML (italics by rank); the input keeps the plain label.
-        spec_select.add_slot("option", r"""
-            <q-item v-bind="props.itemProps">
-              <q-item-section>
-                <div v-html="props.opt.html"></div>
-              </q-item-section>
-            </q-item>
-        """)
-        _orig_update_options = spec_select._update_options
-
-        def _update_options_keeping_html() -> None:
-            _orig_update_options()          # NiceGUI rebuilds options from the labels …
-            _attach_option_html()           # … and we put the rich row back on each of them.
-
-        spec_select._update_options = _update_options_keeping_html   # NiceGUI internal (2.24)
-
-        _apply_specimen_rows()
-        ui.timer(2.0, _apply_specimen_rows)
         ev_select = (
             ui.select(
                 options=_event_opts(),
@@ -258,7 +270,6 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     # picker / reverse-geocode in the collecting-event form) and clears the moment
     # the form matches what was loaded again. `fn` is None when nothing is loaded.
     _dirty = {"fn": None}
-    _mode = {"kind": "specimen"}
     _RECENT_LIMIT = 10
 
     _recent_shown: list = [None]             # (mode, rows) as drawn
@@ -269,8 +280,9 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         Specimens reuse `_rows_cache` (the search dropdown's own cache, no extra query).
         Events are read fresh: `_ev_opts_cache` holds only the summary, without the
         confidentiality flag and the specimen count."""
-        if _mode["kind"] == "specimen":
-            return "specimen", [(r["value"], r["html"]) for r in _rows_cache[:_RECENT_LIMIT]]
+        if _mode["kind"] != "event":
+            rows = _rows_cache if _mode["kind"] == "specimen" else _obs_rows
+            return _mode["kind"], [(r["value"], r["html"]) for r in rows[:_RECENT_LIMIT]]
         events = _with_session(lambda s: ev_svc.recent_events(s, limit=_RECENT_LIMIT))
         return "event", [(e.id, rs.event_html(summary=e.summary, n_specimens=e.n_specimens,
                                               confidential=e.confidential)) for e in events]
@@ -291,9 +303,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         most-recently-updated records in the active mode, so the user can jump back to
         something they just touched without searching."""
         kind, rows = _recent_shown[0] = _recent_rows()
-        open_record = _open_specimen if kind == "specimen" else _open_event
+        open_record = {"specimen": _open_specimen, "event": _open_event,
+                       "observation": _open_observation}[kind]
         with ui.card().classes("w-full shadow-sm"):
-            ui.label(f"Recently updated {kind}s").classes("section-label")
+            ui.label("Recently updated " + ("field observations" if kind == "observation" else f"{kind}s")).classes("section-label")
             if not rows:
                 ui.label("Nothing yet.").classes("text-caption text-grey")
                 return
@@ -316,29 +329,28 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 _render_recent_list()
 
     # ── Mode toggle ──────────────────────────────────────────────────────────
-    def _set_mode_specimen():
-        # The active mode is filled (color=secondary); the other is flat. `.props()` only
-        # ADDS — flat must be explicitly removed or both buttons end up filled+flat and the
-        # highlight stops toggling.
-        mode_spec_btn.props(add="color=secondary", remove="flat")
-        mode_ev_btn.props(add="flat", remove="color=secondary")
-        spec_select.style(remove="display:none")
-        ev_select.style(add="display:none")
-        _mode["kind"] = "specimen"
-        _clear_detail()
-        spec_select.value = None
+    _kinds = {"specimen": (mode_spec_btn, spec_select), "event": (mode_ev_btn, ev_select),
+              "observation": (mode_obs_btn, obs_select)}
 
-    def _set_mode_event():
-        mode_spec_btn.props(add="flat", remove="color=secondary")
-        mode_ev_btn.props(add="color=secondary", remove="flat")
-        spec_select.style(add="display:none")
-        ev_select.style(remove="display:none")
-        _mode["kind"] = "event"
+    def _set_mode(kind: str) -> None:
+        _mode["kind"] = kind
+        if kind == "observation":
+            _apply_obs_rows()                   # not refreshed while it was hidden
+        for key, (button, select) in _kinds.items():
+            # The active mode is filled (color=secondary); the others are flat. `.props()` only
+            # ADDS — flat must be explicitly removed or both end up filled+flat and the
+            # highlight stops toggling.
+            if key == kind:
+                button.props(add="color=secondary", remove="flat")
+                select.style(remove="display:none")
+            else:
+                button.props(add="flat", remove="color=secondary")
+                select.style(add="display:none")
         _clear_detail()
-        ev_select.value = None
+        _kinds[kind][1].value = None
 
-    mode_spec_btn.on_click(_set_mode_specimen)
-    mode_ev_btn.on_click(_set_mode_event)
+    for _kind, (_button, _) in _kinds.items():
+        _button.on_click(lambda _, kind=_kind: _set_mode(kind))
 
     def _added(load, record_id: int) -> None:
         """Something was added on a sheet, which saves at once: show it, here and elsewhere."""
@@ -369,9 +381,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     ui.label("Specimen not found.").classes("text-sm text-negative")
                 return
 
-            ev = co.collecting_event
             ev_id = co.collecting_event_id
-            ev_n  = ev_svc.count_co_at_event(s, ev_id) if ev_id else 0
+            ev_users = _users(s, ev_id) if ev_id else (0, 0)
 
             assocs      = bio_svc.get_associations_for_specimen(s, co_id)
 
@@ -432,39 +443,12 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     "is_current":               bool(d.is_current),
                 })
 
-            ev_snap = {
-                "country":                          (ev.country_obj.name if ev and ev.country_obj else None),
-                # ISO codes identify *which* vocab row (Limburg BE-VLI vs NL-LI); without
-                # them a re-save of an ambiguous name would re-point the event (0056).
-                "country_iso":                      (ev.country_obj.iso_code if ev and ev.country_obj else None),
-                "state_province":                   (ev.state_province_obj.name if ev and ev.state_province_obj else None),
-                "state_province_iso":               (ev.state_province_obj.iso_code if ev and ev.state_province_obj else None),
-                "administrative_region":            (ev.administrative_region_obj.name if ev and ev.administrative_region_obj else None),
-                "county":                           (ev.county_obj.name if ev and ev.county_obj else None),
-                "municipality":                     ev.municipality         if ev else None,
-                "island":                           (ev.island_obj.name if ev and ev.island_obj else None),
-                "locality":                         ev.locality             if ev else None,
-                "verbatim_locality":                ev.verbatim_locality    if ev else None,
-                "event_date":                       ev.event_date           if ev else None,
-                "verbatim_event_date":              ev.verbatim_event_date  if ev else None,
-                "recorded_by":                      ev.recorded_by if ev else None,
-                "collectors":                       [p.full_name for p in ev.collectors] if ev else [],
-                "confidential":                     ev.confidential if ev else 0,
-                "habitat":                          (ev.habitat_obj.name if ev and ev.habitat_obj else None),
-                "decimal_latitude":                 ev.decimal_latitude     if ev else None,
-                "decimal_longitude":                ev.decimal_longitude    if ev else None,
-                "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters if ev else None,
-                "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters      if ev else None,
-                "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters      if ev else None,
-                "sampling_protocol":                (ev.sampling_protocol_obj.name if ev and ev.sampling_protocol_obj else None),
-                "field_number":                     ev.field_number         if ev else None,
-                "verbatim_label":                   ev.verbatim_label       if ev else None,
-            }
+            ev_snap = ev_svc.event_form_snapshot(s, ev_id) if ev_id else {}
 
         # Build form inside the detail column
         with detail:
             _build_specimen_form(
-                co_id, ev_id, ev_n,
+                co_id, ev_id, ev_users,
                 co_snap, det_snaps, ev_snap, assocs,
             )
 
@@ -482,6 +466,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     on_edit=lambda eid=ev_id: _load_event(eid, edit=True),
                     on_changed=lambda eid=ev_id: _added(_load_event, eid),
                     on_open_specimen=_open_specimen,
+                    on_open_observation=_open_observation,
                     on_open_event=_open_event)
             return
 
@@ -491,40 +476,11 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 with detail:
                     ui.label("Event not found.").classes("text-sm text-negative")
                 return
-            n   = ev_svc.count_co_at_event(s, ev_id)
-            cos = [
-                (c.id, c.repository.collection_code, c.catalog_number)
-                for c in ev.collection_objects[:30]
-            ]
-            ev_snap = {
-                "country":                          ev.country_obj.name if ev.country_obj else None,
-                "country_iso":                      ev.country_obj.iso_code if ev.country_obj else None,
-                "state_province":                   ev.state_province_obj.name if ev.state_province_obj else None,
-                "state_province_iso":               ev.state_province_obj.iso_code if ev.state_province_obj else None,
-                "administrative_region":            ev.administrative_region_obj.name if ev.administrative_region_obj else None,
-                "county":                           ev.county_obj.name if ev.county_obj else None,
-                "municipality":                     ev.municipality,
-                "island":                           ev.island_obj.name if ev.island_obj else None,
-                "locality":                         ev.locality,
-                "verbatim_locality":                ev.verbatim_locality,
-                "event_date":                       ev.event_date,
-                "verbatim_event_date":              ev.verbatim_event_date,
-                "recorded_by":                      ev.recorded_by,
-                "collectors":                       [p.full_name for p in ev.collectors],
-                "confidential":                     ev.confidential,
-                "habitat":                          ev.habitat_obj.name if ev.habitat_obj else None,
-                "decimal_latitude":                 ev.decimal_latitude,
-                "decimal_longitude":                ev.decimal_longitude,
-                "coordinate_uncertainty_in_meters": ev.coordinate_uncertainty_in_meters,
-                "minimum_elevation_in_meters":      ev.minimum_elevation_in_meters,
-                "maximum_elevation_in_meters":      ev.maximum_elevation_in_meters,
-                "sampling_protocol":                ev.sampling_protocol_obj.name if ev.sampling_protocol_obj else None,
-                "field_number":                     ev.field_number,
-                "verbatim_label":                   ev.verbatim_label,
-            }
+            users = _users(s, ev_id)
+            ev_snap = ev_svc.event_form_snapshot(s, ev_id)
 
         with detail:
-            _build_event_form(ev_id, n, cos, ev_snap)
+            _build_event_form(ev_id, users, ev_snap)
 
     spec_select.on_value_change(
         lambda e: _load_specimen(e.value) if e.value else _clear_detail()
@@ -532,22 +488,208 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     ev_select.on_value_change(
         lambda e: _load_event(e.value) if e.value else _clear_detail()
     )
+    obs_select.on_value_change(
+        lambda e: _load_observation(e.value) if e.value else _clear_detail()
+    )
 
     # Programmatic open (used by the Print queue "open in Records" link, #37):
     # switch to specimen mode and select the specimen, which loads its detail
     # (event + determinations) for substantial edits — the record is master.
     def _open_specimen(co_id: int) -> None:
-        _set_mode_specimen()
+        _set_mode("specimen")
         spec_select.value = co_id
 
     def _open_event(ev_id: int) -> None:
         """Programmatic open (Explore drill-in): switch to event mode + load it."""
-        _set_mode_event()
+        _set_mode("event")
         ev_select.value = ev_id
+
+    def _open_observation(fo_id: int) -> None:
+        _set_mode("observation")
+        obs_select.value = fo_id
+
+    def _users(s, ev_id: int) -> tuple[int, int]:
+        """(specimens, sightings) at the event."""
+        return ev_svc.count_co_at_event(s, ev_id), ev_svc.count_sightings_at_event(s, ev_id)
+
+    # ── The event on the form of a specimen or an observation ─────────────────
+    def _build_event_card(ev_id, users, ev_snap, *, others: int, what: str, detach=None,
+                          on_unlock=lambda: None) -> dict:
+        """``users``: (specimens, sightings) at the event; ``others``: how many of them are not
+        the ``what`` being edited. A shared event opens read-only ("view") and is only
+        written on Save once the user deliberately unlocks it ("Edit all").
+        Keys: ``commit(session)``, ``has_changes()``."""
+        n, used_by, shared = sum(users), ev_svc.users_text(*users), others > 0
+        with ui.card().classes("w-full shadow-sm"):
+            with ui.row().classes("items-center gap-3 mb-1 flex-wrap"):
+                card_heading("Collecting Event")
+                if ev_id:
+                    ui.label(f"Event #{ev_id}" + (f" — shared by {used_by}" if n > 1 else "")) \
+                        .classes("text-sm").style(
+                            "color:var(--tp-warning, #f59e0b)" if shared
+                            else "color:var(--tp-base-soft)")
+            ui.separator()
+            if ev_id is None:
+                ui.label("No collecting event linked.").classes("text-sm italic") \
+                    .style("color:var(--tp-base-faint)")
+                return {"commit": lambda s: None, "has_changes": lambda: False}
+
+            editable = [not shared]
+            if shared:
+                def _unlock_shared(e):
+                    ev_ce["set_readonly"](False)
+                    editable[0] = True
+                    e.sender.disable()
+                    on_unlock()
+
+                build_event_share_banner(
+                    message=f"This event is shared by {used_by} — editing changes all of them.",
+                    actions=[
+                        {"label": f"Edit all {n}", "icon": "edit_note", "on_click": _unlock_shared},
+                    ] + ([{"label": "Detach & copy event", "icon": "fork_right",
+                           "on_click": detach, "primary": True}] if detach else []),
+                )
+
+            ann: list = []
+
+            # Shared widget (same form as Digitize); seeded from the snapshot.
+            # Event media shares the form's Confidential footer line.
+            def _ev_footer():
+                _media_btn(session_factory, target_kind="collecting_event",
+                           target_id=ev_id, tooltip="Event media")
+                ann.append(build_annotation_button(
+                    session_factory, target="event",
+                    target_id_getter=lambda: ev_id, deferred=True,
+                    tooltip="Event annotations"))
+            ev_ce = build_collecting_event_form(
+                session_factory, default_recby_fn=_default_recby,
+                footer_slot=_ev_footer)
+            ev_ce["load"](ev_snap)
+            if shared:
+                # say WHY on every locked control, not only in the banner above.
+                ev_ce["set_readonly"](
+                    True,
+                    f"Shared event — {used_by} use it. Press “Edit all {n}” above "
+                    f"to change it (that changes all of them)"
+                    + (f", or “Detach & copy” to give this {what} its own event." if detach else "."))
+
+        def _values() -> dict:
+            return _norm(ev_ce["collect_fields"]() | {
+                "recorded_by": ev_ce["recby_get"](), "habitat": ev_ce["habitat_get"](),
+                "sampling_protocol": ev_ce["protocol_get"]()})
+        baseline = _values()
+
+        def commit(s) -> None:
+            """Only an unlocked event is written; in view mode the save is of the record alone."""
+            if not editable[0]:
+                return
+            event_ids = ev_ce["commit"](s)
+            ev_svc.update_collecting_event(s, ev_id, **event_ids, **_unless_unchanged(
+                ev_ce["collect_fields"](), baseline["confidential"]))
+            ann[0]["commit"](s, ev_id)
+
+        return {"commit": commit,
+                "has_changes": lambda: _values() != baseline or ann[0]["has_changes"]()}
+
+    def _changes_first() -> bool:
+        """A detach shows the form anew, so what is changed in it must be saved before."""
+        if _dirty["fn"] and _dirty["fn"]():
+            ui.notify("Save or drop your other changes first, then detach the event.", type="warning")
+            return True
+        return False
+
+    # ── Field observation ─────────────────────────────────────────────────────
+    def _load_observation(fo_id: int, edit: bool = False) -> None:
+        detail.clear()
+        _dirty["fn"] = None
+        with detail:
+            if edit:
+                _build_observation_form(fo_id)
+            else:
+                record_sheet.build_observation_sheet(
+                    session_factory, fo_id,
+                    on_edit=lambda: _load_observation(fo_id, edit=True),
+                    on_delete=lambda: _delete_observation(fo_id),
+                    on_changed=lambda: _added(_load_observation, fo_id),
+                    on_open_event=_open_event, on_open_specimen=_open_specimen)
+
+    async def _delete_observation(fo_id: int) -> None:
+        if not await confirm(
+                title="Delete this field observation?", action_label="Delete",
+                body="Its identifications, links and media go with it. The collecting event stays."):
+            return
+        try:
+            with session_factory() as s, s.begin():
+                orphans = fo_svc.delete_field_occurrence(s, fo_id)
+        except Exception as exc:
+            ui.notify(f"Not deleted: {exc}", type="negative")
+            return
+        media_svc.delete_unused_files(session_factory, orphans)
+        ui.notify("Observation deleted.", type="positive")
+        with detail:                    # the sheet the clicked button was on goes now
+            if on_saved:
+                on_saved()
+            _set_mode("observation")
+
+    def _build_observation_form(fo_id: int) -> None:
+        def _back_button() -> None:
+            ui.button("Drop changes, back to overview", icon="arrow_back",
+                      on_click=lambda: _load_observation(fo_id)).props("flat no-caps")
+
+        with ui.row().classes("w-full px-1"):
+            _back_button()
+        editor = build_observation_editor(session_factory, fo_id)
+        if editor is None:
+            ui.label("Observation not found.").classes("text-sm text-negative")
+            return
+        with session_factory() as s:
+            fo = s.get(FieldOccurrence, fo_id)
+            ev_id, host = fo.collecting_event_id, bool(fo.object_associations)
+            users, ev_snap = _users(s, ev_id), ev_svc.event_form_snapshot(s, ev_id)
+
+        def _detach():
+            if _changes_first():
+                return
+            try:
+                with session_factory() as s, s.begin():
+                    new_id = ev_svc.copy_event_for_observation(s, fo_id)
+            except Exception as exc:
+                ui.notify(f"Failed: {exc}", type="negative")
+                return
+            ui.notify(f"Detached — new Event #{new_id} created for this observation.", type="positive")
+            _load_observation(fo_id, edit=True)
+
+        # The host of a specimen is not counted itself and stays at the specimen's event.
+        event = _build_event_card(ev_id, users, ev_snap, others=sum(users) - (not host),
+                                  what="observation", detach=None if host else _detach)
+
+        def _save():
+            if refuse(editor["blockers"]()) or not editor["add_entered"]():
+                return
+            try:
+                with session_factory() as s, s.begin():
+                    orphans = editor["commit"](s)
+                    event["commit"](s)
+            except Exception as exc:
+                ui.notify(f"Save failed: {exc}", type="negative")
+                return
+            try:                        # as for a specimen: always back to the sheet
+                media_svc.delete_unused_files(session_factory, orphans)
+                ui.notify("Changes saved.", type="positive")
+                if on_saved:
+                    on_saved()
+            finally:
+                _load_observation(fo_id)
+
+        with ui.row().classes("w-full items-center gap-4 px-1"):
+            _back_button()
+            ui.space()
+            ui.button("Save changes", icon="save", on_click=_save).classes("btn-save")
+        _dirty["fn"] = lambda: editor["has_changes"]() or event["has_changes"]()
 
     # ── Specimen form ─────────────────────────────────────────────────────────
     def _build_specimen_form(
-        co_id, ev_id, ev_n, co_snap, det_snaps, ev_snap, assocs
+        co_id, ev_id, ev_users, co_snap, det_snaps, ev_snap, assocs
     ):
         # Discard edits and return to the read-only sheet (top + beside Save, #137).
         with ui.row().classes("w-full px-1"):
@@ -620,87 +762,24 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 deferred=True,
             )
 
-        # ── Collecting Event card ─────────────────────────────────────────
-        with ui.card().classes("w-full shadow-sm"):
-            with ui.row().classes("items-center gap-3 mb-1 flex-wrap"):
-                card_heading("Collecting Event")
-                if ev_id:
-                    ev_label_str = f"Event #{ev_id}"
-                    if ev_n > 1:
-                        ev_label_str += f" — shared by {ev_n} specimens"
-                    ui.label(ev_label_str).classes("text-sm").style(
-                        "color:var(--tp-warning, #f59e0b)" if ev_n > 1
-                        else "color:var(--tp-base-soft)"
-                    )
-            ui.separator()
+        def _detach():
+            if _changes_first():
+                return
+            try:
+                with session_factory() as s:
+                    with s.begin():
+                        new_id = ev_svc.copy_and_relink_event(s, co_id)
+            except Exception as exc:
+                ui.notify(f"Failed: {exc}", type="negative")
+                return
+            # Post-commit cleanup OUTSIDE the try (#59): the new event is
+            # already created+relinked; a hiccup in the reload must not be
+            # reported as a failure (a retry would detach a SECOND copy).
+            ui.notify(f"Detached — new Event #{new_id} created for this specimen.", type="positive")
+            _load_specimen(co_id, edit=True)   # stay in the editor mid-edit
 
-            # A shared event (n>1) opens read-only ("view"); the event is only
-            # written on Save once the user deliberately unlocks it ("Edit all").
-            # A single-specimen event is editable directly — no one else is affected.
-            _ev_editable = [ev_n <= 1]
-
-            if ev_n > 1 and ev_id:
-                def _detach():
-                    try:
-                        with session_factory() as s:
-                            with s.begin():
-                                new_id = ev_svc.copy_and_relink_event(s, co_id)
-                    except Exception as exc:
-                        ui.notify(f"Failed: {exc}", type="negative")
-                        return
-                    # Post-commit cleanup OUTSIDE the try (#59): the new event is
-                    # already created+relinked; a hiccup in the reload must not be
-                    # reported as a failure (a retry would detach a SECOND copy).
-                    ui.notify(
-                        f"Detached — new Event #{new_id} created for this specimen.",
-                        type="positive",
-                    )
-                    _load_specimen(co_id, edit=True)   # stay in the editor mid-edit
-
-                def _unlock_shared(e):
-                    if ev_ce:
-                        ev_ce["set_readonly"](False)
-                    _ev_editable[0] = True
-                    e.sender.disable()
-
-                build_event_share_banner(
-                    message=f"This event is shared by {ev_n} specimens — editing changes all of them.",
-                    actions=[
-                        {"label": f"Edit all {ev_n}", "icon": "edit_note", "on_click": _unlock_shared},
-                        {"label": "Detach & copy event", "icon": "fork_right",
-                         "on_click": _detach, "primary": True},
-                    ],
-                )
-
-            _ev_ann: dict = {"h": None}   # the event's annotation handle (None: no event)
-            if ev_id is None:
-                ui.label("No collecting event linked.").classes("text-sm italic") \
-                    .style("color:var(--tp-base-faint)")
-                ev_ce = None
-            else:
-                # Shared widget (same form as Digitize); seeded from the snapshot.
-                # Event media shares the form's Confidential footer line.
-                def _ev_footer():
-                    if ev_id:
-                        _media_btn(session_factory, target_kind="collecting_event",
-                                   target_id=ev_id, tooltip="Event media")
-                        _ev_ann["h"] = build_annotation_button(
-                            session_factory, target="event",
-                            target_id_getter=lambda: ev_id, deferred=True,
-                            tooltip="Event annotations")
-                ev_ce = build_collecting_event_form(
-                    session_factory, default_recby_fn=_default_recby,
-                    footer_slot=_ev_footer)
-                ev_ce["load"](ev_snap)
-                if ev_n > 1:
-                    # view-only until "Edit all" unlocks — and say WHY on every locked control,
-                    # not only in the banner above.
-                    ev_ce["set_readonly"](
-                        True,
-                        f"Shared event — {ev_n} specimens use it. Press “Edit all {ev_n}” above "
-                        f"to change it (that changes all of them), or “Detach & copy” to give "
-                        f"this specimen its own event.",
-                    )
+        event = _build_event_card(ev_id, ev_users, ev_snap, others=sum(ev_users) - 1,
+                                  what="specimen", detach=_detach)
 
         # ── Biological Associations card ───────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
@@ -787,11 +866,12 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     _assoc_deleted.append(row["id"])
                 _refresh_assoc_list()
 
-            def _assoc_commit(s) -> None:
+            def _assoc_commit(s) -> list[str]:
                 """Apply staged associations inside the card's Save transaction. The list
-                stays as it is: the save may still fail and be repeated."""
-                for ba_id in _assoc_deleted:
-                    bio_svc.remove_biological_association(s, ba_id)
+                stays as it is: the save may still fail and be repeated. Returns the files to
+                delete after the commit."""
+                orphans = [path for ba_id in _assoc_deleted
+                           for path in bio_svc.remove_biological_association(s, ba_id)]
                 for row in _assoc_rows:
                     if row["id"] is None:
                         # The object taxon is recorded as its own HumanObservation
@@ -804,6 +884,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                             taxon_id=row["taxon_id"],
                             identification_qualifier=row.get("qualifier"),
                         )
+                return orphans
 
             _refresh_assoc_list()
 
@@ -884,9 +965,6 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "confidential":      1 if conf_chk.value else 0,
             }
 
-        def _collect_ev_fields() -> dict:
-            return ev_ce["collect_fields"]() if ev_ce else {}
-
         def _save():
             if not (repo_field["get_value"]() or "").strip():
                 ui.notify("A specimen must belong to a collection.", type="warning")
@@ -898,32 +976,19 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 with session_factory() as s:
                     with s.begin():
                         sp_svc.update_collection_object(s, co_id, **_unless_unchanged(
-                            _collect_co_fields(s), _baseline["co"]["confidential"]))
+                            _collect_co_fields(s), _baseline["confidential"]))
                         # Staged identifications (add / edit / delete / set-current, and any
                         # new determiner name) are applied in the SAME transaction, so the
                         # card saves atomically or not at all.
                         id_state["commit"](s)
                         permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"](),
                                               loaded=spec["permit_field"]["loaded"])
-                        _assoc_commit(s)
+                        _assoc_orphans = _assoc_commit(s)
                         _sub["ls"]["commit"](s, co_id)
                         _sub["ext"]["commit"](s, co_id)
                         _sub["ann"]["commit"](s, co_id)
-                        _media_orphans = _sub["media"]["commit"](s, co_id) or []
-                        ev_fields = _collect_ev_fields()
-                        # Only write the shared event if the user unlocked it; in
-                        # view mode this is a specimen-only save (the event — and
-                        # every other specimen on it — is left untouched).
-                        if ev_fields and ev_id and _ev_editable[0]:
-                            event_ids = ev_ce["commit"](s)
-                            ev_svc.update_collecting_event(
-                                s, ev_id,
-                                **event_ids,
-                                **_unless_unchanged(
-                                    ev_fields, _baseline["ev"].get("confidential")),
-                            )
-                            if _ev_ann["h"] is not None:
-                                _ev_ann["h"]["commit"](s, ev_id)
+                        _media_orphans = _assoc_orphans + (_sub["media"]["commit"](s, co_id) or [])
+                        event["commit"](s)
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")
                 return
@@ -948,8 +1013,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             ui.space()
             ui.button("Save changes", icon="save", on_click=_save).classes("btn-save")
 
-        # Baseline for unsaved-changes detection (#47): the editable specimen +
-        # collecting-event field VALUES as just loaded. The determination /
+        # Baseline for unsaved-changes detection (#47): the editable specimen
+        # field VALUES as just loaded (the event card keeps its own). The determination /
         # association sub-cards save immediately on their own, so they are not part
         # of this "Save changes" dirty check.
         #
@@ -971,12 +1036,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "confidential":       1 if conf_chk.value else 0,
                 "permits":            sorted(spec["permit_field"]["get_ids"]()),
             }
-            ev = dict(_collect_ev_fields())
-            if ev_ce:
-                ev["recorded_by"]       = ev_ce["recby_get"]()
-                ev["habitat"]           = ev_ce["habitat_get"]()
-                ev["sampling_protocol"] = ev_ce["protocol_get"]()
-            return _norm({"co": co, "ev": ev})
+            return _norm(co)
         _baseline = _current_values()
         # Staged identifications count as unsaved changes too — the whole point of #54.
         _dirty["fn"] = lambda: (_current_values() != _baseline
@@ -988,92 +1048,36 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                                 or _sub["ls"]["has_changes"]()
                                 or _sub["ext"]["has_changes"]()
                                 or _sub["ann"]["has_changes"]()
-                                or (_ev_ann["h"] is not None
-                                    and _ev_ann["h"]["has_changes"]())
+                                or event["has_changes"]()
                                 or _sub["media"]["has_changes"]())
 
     # ── Event form ─────────────────────────────────────────────────────────────
-    def _build_event_form(ev_id, n, cos, ev_snap):
-        # A shared event (n>1) opens read-only ("view"); the user must click
-        # "Edit all" to unlock editing + the Save button, since saving here
-        # rewrites the event for every linked specimen.
-        shared = n > 1
-
+    def _build_event_form(ev_id, users, ev_snap):
         # Discard edits and return to the read-only event sheet (top + beside Save, #137).
         with ui.row().classes("w-full px-1"):
             ui.button("Drop changes, back to overview", icon="arrow_back",
                       on_click=lambda: _load_event(ev_id)).props("flat no-caps")
 
-        with ui.card().classes("w-full shadow-sm"):
-            with ui.row().classes("items-center gap-2 mb-1"):
-                card_heading("Collecting Event")
-                ui.label(f"#{ev_id} — {n} specimen{'s' if n != 1 else ''}") \
-                    .classes("text-sm").style(
-                        "color:var(--tp-warning, #f59e0b)" if shared
-                        else "color:var(--tp-base-soft)"
-                    )
-            ui.separator()
-
-            # The specimens-collected list lives on the read-only event PAGE, not the form.
-
-            if shared:
-                def _unlock(e):
-                    ev_ce["set_readonly"](False)
-                    save_btn.set_enabled(True)
-                    e.sender.disable()
-
-                build_event_share_banner(
-                    message=f"This event is shared by {n} specimens — saving changes all of them.",
-                    actions=[{"label": f"Edit all {n}", "icon": "edit_note",
-                              "on_click": _unlock, "primary": True}],
-                )
-
-            # Shared widget (same form as Digitize); seeded from the snapshot.
-            # Event media shares the form's Confidential footer line.
-            _ev_ann: dict = {"h": None}
-
-            def _ev_footer():
-                _media_btn(session_factory, target_kind="collecting_event",
-                           target_id=ev_id, tooltip="Event media")
-                _ev_ann["h"] = build_annotation_button(
-                    session_factory, target="event",
-                    target_id_getter=lambda: ev_id, deferred=True,
-                    tooltip="Event annotations")
-            ev_ce = build_collecting_event_form(
-                session_factory, default_recby_fn=_default_recby,
-                footer_slot=_ev_footer)
-            ev_ce["load"](ev_snap)
-            if shared:
-                ev_ce["set_readonly"](
-                    True,
-                    f"Shared event — {n} specimens use it. Press “Edit all {n}” above to change "
-                    f"it; saving changes all of them.",
-                )
+        # The specimens-collected list lives on the read-only event PAGE, not the form.
+        shared = sum(users) > 1
+        event = _build_event_card(ev_id, users, ev_snap, others=sum(users) - 1, what="event",
+                                  on_unlock=lambda: save_btn.set_enabled(True))
 
         def _save_event():
             try:
                 with session_factory() as s:
                     with s.begin():
-                        event_ids = ev_ce["commit"](s)
-                        ev_svc.update_collecting_event(
-                            s, ev_id,
-                            **event_ids,
-                            **_unless_unchanged(ev_ce["collect_fields"](),
-                                                _ev_baseline["v"]["confidential"]),
-                        )
-                        _ev_ann["h"]["commit"](s, ev_id)
+                        event["commit"](s)
             except Exception as exc:
                 ui.notify(f"Save failed: {exc}", type="negative")
                 return
-            # Post-commit cleanup OUTSIDE the try (#59): committed already, so
-            # reset the dirty baseline + refresh tabs without risking a spurious
-            # "Save failed". Clearing the baseline also drops the unsaved-changes
-            # banner that otherwise stayed lit after a successful event save.
-            ui.notify(f"Event #{ev_id} saved.", type="positive")
-            _ev_baseline["v"] = _ev_values()   # saved → no longer dirty
-            if on_saved:
-                on_saved()
-            _load_event(ev_id)                 # back to the read-only event sheet
+            # Post-commit cleanup OUTSIDE the try (#59): committed already.
+            try:
+                ui.notify(f"Event #{ev_id} saved.", type="positive")
+                if on_saved:
+                    on_saved()
+            finally:
+                _load_event(ev_id)             # back to the read-only event sheet
 
         with ui.row().classes("w-full items-center gap-4 px-1 mt-2"):
             ui.button("Drop changes, back to overview", icon="arrow_back",
@@ -1082,20 +1086,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             save_btn = ui.button("Save event", icon="save", on_click=_save_event).classes("btn-save")
             if shared:
                 save_btn.set_enabled(False)   # enabled by the "Edit all" unlock
-
-        # Baseline for unsaved-changes detection (#47), as for the specimen form.
-        # Reads field VALUES only (vocab fields by name) — never opens a session.
-        # A holder so _save_event can reset it without reloading the form.
-        def _ev_values() -> dict:
-            return _norm({
-                **ev_ce["collect_fields"](),
-                "recorded_by":       ev_ce["recby_get"](),
-                "habitat":           ev_ce["habitat_get"](),
-                "sampling_protocol": ev_ce["protocol_get"](),
-            })
-        _ev_baseline = {"v": _ev_values()}
-        _dirty["fn"] = lambda: (_ev_values() != _ev_baseline["v"]
-                                or _ev_ann["h"]["has_changes"]())
+        _dirty["fn"] = event["has_changes"]
 
     def _has_content() -> bool:
         return bool(_dirty["fn"]) and _dirty["fn"]()
@@ -1105,4 +1096,5 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
     _clear_detail()
 
     return {"open_specimen": _open_specimen, "open_event": _open_event,
+            "open_observation": _open_observation,
             "has_content": _has_content}

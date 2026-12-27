@@ -1,7 +1,7 @@
 """Batch tools tab (#78, parent #72).
 
 Takes a set of specimens from Explore, the only place where one is built (#192), and
-bulk-applies one operation: set disposition, mark as confidential (the specimens or their
+bulk-applies one operation: add an updated identification (#189), set disposition, mark as confidential (the specimens or their
 collecting events), add to a permit / project or a loan, or reassign the specimens to another
 collection (give them away). ``catalog_number`` is never changed.
 
@@ -25,6 +25,7 @@ import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
 from app.ui.confirm_dialog import confirm
 from app.ui.loan_field import DIRECTIONS
+from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.permit_field import PermitSelect
 from app.ui.refresh_all import build_refresh_all
 from app.ui.vocab_field import build_vocab_field
@@ -73,8 +74,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
     with ui.card().classes("w-full max-w-5xl mx-auto shadow-sm"):
         ui.label("Batch tools").classes("text-lg font-semibold")
-        ui.label("Change many specimens in one go: set a disposition, mark them as confidential, "
-                 "move them to another collection, or add them to a permit, project or loan.") \
+        ui.label("Change many specimens in one go: give them an updated identification, set a disposition, "
+                 "mark them as confidential, move them to another collection, or add them to a permit, project or loan.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full items-center gap-3 mt-1"):
             ui.label(f"The set of specimens is built in Explore: search there, also for a list of catalog "
@@ -156,11 +157,17 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 ui.separator().classes("my-3")
                 ui.label("Apply to these specimens").classes("text-sm font-semibold")
                 any_permit, open_loans = bool(st["permits"]), st["loans"]
-                op = ui.toggle({"disp": "Set disposition", "move": "Reassign collection",
+                op = ui.toggle({"ident": "Identification", "disp": "Set disposition", "move": "Reassign collection",
                                 "conf": "Confidential",
                                 **({"permit": "Add to permit / project"} if any_permit else {}),
                                 **({"loan": "Add to loan"} if open_loans else {})},
                                value="disp").props("no-caps").classes("mt-1")
+
+                with ui.row().classes("w-full items-center gap-2 mt-1") as ident_row:
+                    identify = ui.button(ADD, icon="playlist_add_check", on_click=lambda: open_new_identification(
+                        session_factory, [m.co_id for m in st["matched"]],
+                        on_saved=lambda: (_after_apply(), _refetch()))).props("no-caps color=secondary")
+                    add_button_help(identify)
 
                 with ui.row().classes("w-full items-end gap-2 mt-1") as disp_row:
                     disp_field = build_vocab_field(
@@ -203,6 +210,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 def _sync_op() -> None:
                     loan_row.set_visibility(op.value == "loan")
                     permit_row.set_visibility(op.value == "permit")
+                    ident_row.set_visibility(op.value == "ident")
                     disp_row.set_visibility(op.value == "disp")
                     move_row.set_visibility(op.value == "move")
                     conf_row.set_visibility(op.value == "conf")

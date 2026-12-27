@@ -10,7 +10,9 @@ class _App:
     def __init__(self):
         self.startup, self.stopped = [], False
 
-    def on_connect(self, fn): return fn
+    def on_connect(self, fn):
+        self.connect = fn
+        return fn
     def on_disconnect(self, fn): return fn
     def on_startup(self, fn): self.startup.append(fn)
     def shutdown(self): self.stopped = True
@@ -19,10 +21,12 @@ class _App:
 @pytest.fixture
 def app(monkeypatch):
     monkeypatch.setattr(auto_shutdown._notify, "notify", lambda *a: None)
-    monkeypatch.setattr(auto_shutdown._session_resume, "on_window_closed", lambda fn: None)
+    closed = []
+    monkeypatch.setattr(auto_shutdown._session_resume, "on_window_closed", lambda fn: closed.append(fn))
     monkeypatch.setattr(auto_shutdown, "_last_request", None)
     app = _App()
-    auto_shutdown.register(app, startup_grace=0.4)
+    app.closed = closed
+    auto_shutdown.register(app, grace=0.1, startup_grace=0.4)
     return app
 
 
@@ -40,4 +44,39 @@ def test_a_window_still_loading_gets_its_time(app):
         assert not app.stopped              # the first deadline has passed
         await asyncio.wait_for(guard, 2)
         assert app.stopped                  # it never connected
+    asyncio.run(go())
+
+
+class _Window:
+    def __init__(self, id): self.id = id
+
+
+@pytest.mark.parametrize("connects", [True, False])
+def test_a_window_opened_as_the_last_one_closes(app, monkeypatch, connects):
+    """It is still loading when the time after the close is over (seen 2026-12-27)."""
+    async def go():
+        monkeypatch.setattr(auto_shutdown.background_tasks, "create",
+                            lambda coroutine, name: asyncio.create_task(coroutine))
+        auto_shutdown.page_requested()
+        app.connect(_Window("old"))
+        app.closed[0]("old")
+        auto_shutdown.page_requested()
+        await asyncio.sleep(0.25)
+        assert not app.stopped
+        if connects:
+            app.connect(_Window("new"))
+        await asyncio.sleep(1.2)
+        assert app.stopped != connects
+    asyncio.run(go())
+
+
+def test_quits_soon_after_the_last_window(app, monkeypatch):
+    async def go():
+        monkeypatch.setattr(auto_shutdown.background_tasks, "create",
+                            lambda coroutine, name: asyncio.create_task(coroutine))
+        auto_shutdown.page_requested()
+        app.connect(_Window("only"))
+        app.closed[0]("only")
+        await asyncio.sleep(0.2)
+        assert app.stopped
     asyncio.run(go())

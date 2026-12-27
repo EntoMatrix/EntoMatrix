@@ -17,7 +17,9 @@ after ``session_resume.RECONNECT_SECONDS`` (this also covers a crashed browser).
 
 Two guards, both needed:
 - **A grace window** after the last window is gone, so a page *reload* or navigation
-  (closed, immediately followed by a new page) does not quit.
+  (closed, immediately followed by a new page) does not quit. A page that was asked for but
+  is not connected yet is a window that is opening: it gets the time the start gets, however
+  slow the computer is (seen 2026-12-27: closed, opened again, and shut down under the new one).
 - **A startup guard**: if no window ever connects (the browser failed to open),
   quit rather than linger forever as the very invisible server this feature exists
   to prevent. A page that was asked for (``page_requested``) is a window that did open and
@@ -56,20 +58,28 @@ def register(app, *, grace: float = _GRACE_SECONDS,
              startup_grace: float = _STARTUP_SECONDS) -> None:
     """Wire close-to-quit onto the NiceGUI *app*. Call before ui.run()."""
     clients: set[str] = set()
-    ever_connected = False
+    last_connect: float | None = None
     quitting = False
 
     @app.on_connect
     def _on_connect(client) -> None:
-        nonlocal ever_connected
-        ever_connected = True
+        nonlocal last_connect
+        last_connect = time.monotonic()
         clients.add(client.id)
+
+    def _opening() -> float:
+        """How long to wait still for a page that was asked for and has not connected."""
+        if _last_request is None or (last_connect is not None and last_connect >= _last_request):
+            return 0
+        return max(0, _last_request + startup_grace - time.monotonic())
 
     async def _quit_if_none_left(reason: str) -> None:
         nonlocal quitting
         if clients:
             return
         await asyncio.sleep(grace)
+        while not clients and (left := _opening()):
+            await asyncio.sleep(min(left, 1))
         if clients or quitting:         # a window came back within the grace window
             return
         quitting = True
@@ -92,10 +102,9 @@ def register(app, *, grace: float = _GRACE_SECONDS,
 
     async def _startup_guard() -> None:
         await asyncio.sleep(startup_grace)
-        while (not ever_connected and _last_request is not None
-               and (left := _last_request + startup_grace - time.monotonic()) > 0):
+        while last_connect is None and (left := _opening()):
             await asyncio.sleep(left)
-        if not ever_connected and not clients:
+        if last_connect is None and not clients:
             _log.warning("No window connected within %ss — shutting down.", startup_grace)
             _notify.notify("Collection Database",
                            "Could not open a window — the app has been shut down.")

@@ -198,7 +198,8 @@ def _reject_interval(date_identified: str | None) -> None:
 def create_determination(
     session: Session,
     *,
-    collection_object_id: int,
+    collection_object_id: int | None = None,
+    field_occurrence_id: int | None = None,
     taxon_id: int,
     sex: str | None = None,
     type_status: str | None = None,
@@ -212,6 +213,7 @@ def create_determination(
     _reject_interval(date_identified)
     td = TaxonDetermination(
         collection_object_id=collection_object_id,
+        field_occurrence_id=field_occurrence_id,
         taxon_id=taxon_id,
         sex=sex or None,
         type_status=type_status or None,
@@ -481,14 +483,17 @@ def update_determination_taxon(
 
 def set_determination_as_current(
     session: Session,
-    co_id: int,
+    co_id: int | None,
     det_id: int,
+    *,
+    fo_id: int | None = None,
 ) -> None:
-    """Make det_id the sole current determination, retiring all others for this specimen."""
+    """Make det_id the sole current determination, retiring all others of this specimen, or of
+    the field observation ``fo_id``."""
     now = _utcnow()
     (
         session.query(TaxonDetermination)
-        .filter(TaxonDetermination.collection_object_id == co_id)
+        .filter(_of_subject(co_id, fo_id))
         .update({"is_current": 0, "updated_at": now})
     )
     (
@@ -520,11 +525,19 @@ def retire_and_add_determination(
     )
 
 
-def get_determination_history(session: Session, co_id: int) -> list[TaxonDetermination]:
-    """Return all determinations for a specimen, newest first."""
+def _of_subject(co_id: int | None, fo_id: int | None):
+    if (co_id is None) == (fo_id is None):
+        raise ValueError("A specimen or a field observation, exactly one of them.")
+    return (TaxonDetermination.collection_object_id == co_id if fo_id is None
+            else TaxonDetermination.field_occurrence_id == fo_id)
+
+
+def get_determination_history(session: Session, co_id: int | None = None, *,
+                              fo_id: int | None = None) -> list[TaxonDetermination]:
+    """Return all determinations for a specimen, or a field observation, newest first."""
     return (
         session.query(TaxonDetermination)
-        .filter(TaxonDetermination.collection_object_id == co_id)
+        .filter(_of_subject(co_id, fo_id))
         .order_by(TaxonDetermination.created_at.desc())
         .all()
     )

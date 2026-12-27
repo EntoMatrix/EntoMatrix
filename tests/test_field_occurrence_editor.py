@@ -38,6 +38,7 @@ def window(request, monkeypatch):
     monkeypatch.setattr(host, "_fill", fill)
     monkeypatch.setattr(host, "_SERVER", host._SERVER.replace("\nui.run(", PAGE, 1))
     page, engine, _ = request.getfixturevalue("world")      # after the two changes above
+    page.set_default_timeout(8000)
     page.goto(re.sub(r"/$", "/observation", page.url))
     page.wait_for_function("window.did_handshake")
     page.get_by_role("button", name="open").click()
@@ -46,11 +47,16 @@ def window(request, monkeypatch):
 
 def test_all_fields_are_saved(window):
     page, engine = window
-    page.get_by_label("dateIdentified").fill("15.6.2024")
+    page.get_by_role("button", name="Edit identification").click()
+    edit = page.locator(".added-edit")
+    edit.get_by_label("dateIdentified").fill("15.6.2024")
+    edit.get_by_label("dateIdentified").blur()
+    expect(edit.get_by_label("dateIdentified")).to_have_value("2024-06-15")
+    edit.get_by_role("button", name="Save").click()
     page.get_by_label("lifeStage").fill("larva")
     page.get_by_label("individualCount").fill("4")
     page.get_by_label("occurrenceRemarks").fill("on the bark")
-    page.get_by_role("button", name="Save").click()
+    page.locator(".btn-save").click()
     expect(page.locator("#told")).to_have_text("saved")
     expect(page.locator(".q-dialog")).to_have_count(0)
     with Session(engine) as s:
@@ -62,15 +68,15 @@ def test_all_fields_are_saved(window):
 
 def test_an_emptied_field_is_said_and_not_guessed(window):
     page, engine = window
-    save = page.get_by_role("button", name="Save")
+    save = page.locator(".btn-save")
     page.get_by_label("individualCount").fill("")
     expect(page.get_by_text("individualCount is missing")).to_be_visible()
     save.click()
     page.wait_for_timeout(300)
     expect(page.locator(".q-dialog")).to_have_count(1)
     page.get_by_label("individualCount").fill("2")
-    page.locator(".fo-window .tw-clear-btn").first.click()
-    expect(page.get_by_text("Taxon is missing")).to_be_visible()
+    page.get_by_role("button", name="Remove identification").click()
+    expect(page.get_by_text("Taxon is missing").first).to_be_visible()
     save.click()
     page.wait_for_timeout(300)
     expect(page.locator(".q-dialog")).to_have_count(1)

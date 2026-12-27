@@ -1157,6 +1157,12 @@ def build_taxon_search(
 
     state["set_query"] = _set_query
 
+    def _suggest(text: str) -> None:
+        """Search for `text` as soon as the user comes into the still empty field."""
+        state["_suggested"] = text
+
+    state["suggest"] = _suggest
+
     async def _on_blur(_):
         state["_dismissed"] = True
         await asyncio.sleep(0.2)
@@ -1169,6 +1175,10 @@ def build_taxon_search(
         # Back in the field: show the list again, also one that was answered meanwhile.
         state["_dismissed"] = False
         term = (search_inp.value or "").strip()
+        suggested = state.pop("_suggested", "")
+        if suggested and not term and state["taxon_id"] is None:
+            _set_query(suggested)
+            return
         if (state["taxon_id"] is None and len(term) >= 2 and dropdown.default_slot.children
                 and dropdown.props.get("data-term") == term):
             _show_dropdown()
