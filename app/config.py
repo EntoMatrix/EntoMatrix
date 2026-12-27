@@ -410,12 +410,16 @@ def _write_file(data: dict) -> None:
     # encoding is explicit so config.json round-trips identically on every platform
     # (the Windows default is cp1252, which would choke on any non-ASCII value).
     # Beside it first, then swapped: a full disk must not leave half a file.
-    new = _CONFIG_PATH.with_name(_CONFIG_PATH.name + ".new")
+    path = _CONFIG_PATH.resolve()       # a link stays one
+    new = path.with_name(path.name + ".new")
+    new.unlink(missing_ok=True)
     try:
-        new.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        if _CONFIG_PATH.exists():
-            shutil.copymode(_CONFIG_PATH, new)
-        os.replace(new, _CONFIG_PATH)
+        # For nobody else from the start: it holds the token.
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2))
+        if path.exists():
+            shutil.copymode(path, new)
+        os.replace(new, path)
     finally:
         new.unlink(missing_ok=True)
 

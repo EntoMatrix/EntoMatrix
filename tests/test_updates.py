@@ -71,13 +71,19 @@ def test_an_update_asks_anew(github, monkeypatch):
     assert updates.last() is None and updates.is_due()
 
 
-@pytest.mark.parametrize("error", [ImportError("Using SOCKS proxy, but …"), ValueError("Unknown scheme for proxy"),
-                                   httpx.InvalidURL("Invalid port: '80a'")])
+@pytest.mark.parametrize("error", [ImportError("Using SOCKS proxy, but …"), ValueError("Unknown scheme for proxy")])
 def test_a_proxy_that_cannot_be_used_is_named(github, monkeypatch, error):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: _raise(error))
     with pytest.raises(updates.CheckFailed, match="proxy set on this computer.*" + str(error)[:10]):
         asyncio.run(updates.check())
     assert not updates.is_due()
+
+
+def test_the_password_of_a_proxy_is_not_told(github, monkeypatch):
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: _raise(httpx.InvalidURL("Invalid port: 'secret'")))
+    with pytest.raises(updates.CheckFailed, match="address is not valid") as caught:
+        asyncio.run(updates.check())
+    assert "secret" not in str(caught.value) and caught.value.__suppress_context__
 
 
 def test_nothing_published_is_no_failure(github):
