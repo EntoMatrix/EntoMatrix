@@ -75,6 +75,9 @@ class AppConfig:
     # "on": Explore shows field observations among the specimens.
     explore_observations: str = "off"
 
+    # The page Import / Export was left on: "assign" | "bulk" | "export".
+    import_page: str = "assign"
+
     # Nomenclatural codes shown in the biological-association object search by default.
     # DwC values: "ICN" (plants/fungi), "ICZN" (animals).
     bio_assoc_default_codes: list[str] = field(default_factory=lambda: ["ICN"])

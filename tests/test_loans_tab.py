@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Loan, Repository
-from app.services import loans, persons, repositories
+from app.services import field_occurrence, loans, persons, repositories
 from app.services.loans import IN, OUT, LoanInput
 from tests.test_digitize_next import _button, _locked, _pick_taxon, open_page, server  # noqa: F401
 from tests.test_permits_tab import world  # noqa: F401
@@ -56,6 +56,13 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_label("collection", exact=True)).to_have_value("")
     page.get_by_role("button", name="Save", exact=True).click()
 
+    with Session(engine) as s, s.begin():
+        field_occurrence.create_field_occurrence(s, collecting_event_id=1, taxon_id=5)
+    page.get_by_role("button", name="filter Explore").click()
+    page.get_by_role("button", name="Add from Explore").click()
+    expect(page.get_by_role("dialog")).to_contain_text("1 field occurrence found there cannot be lent.")
+    page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("is already in this loan").first).to_be_visible()
     item = page.locator(".pm-item--on")
     expect(item).to_contain_text(re.compile("Bea Borrower.*overdue.*5 collection objects still out", re.S))
     seg = page.locator(".pm-seg")

@@ -380,13 +380,11 @@ def test_a_long_name_in_another_script_is_still_a_file_name(tmp_path):
 
 
 def test_a_permit_says_what_is_not_among_the_files(session, beside, monkeypatch):
-    """Objects still to check and field occurrences, but only by the kind of file they have."""
-    monkeypatch.setattr(mx.table_export, "source_ids",
-                        lambda s, _: ([], [i for i, in s.query(FieldOccurrence.id)], [i for i, in s.query(CollectionObject.id)]))
-    found = mx.gather(session, source="permit:1")
-    everything = mx.gather(session, None, observation_ids=None)
-    assert found.items == () and found.to_check and found.not_taken
-    for kind in mx.SOURCES:
-        there = {i.record for i in everything.items if i.of == kind}
-        marked = mx.count(found.to_check | found.not_taken, {kind})
-        assert bool(marked) == bool(there), kind
+    """Objects still to check and field occurrences, but only those with files."""
+    monkeypatch.setattr(mx.table_export, "source_ids", lambda s, _: (
+        [], [i for i, in s.query(FieldOccurrence.id)], [i for i, in s.query(CollectionObject.id)]))
+    found, everything = mx.gather(session, source="permit:1"), mx.gather(session, None)
+    with_files = {i.co_id for i in everything.items if i.co_id}
+    assert found.items == () and 0 < len(with_files) <= found.to_check < session.query(CollectionObject).count()
+    assert mx.not_included(found.to_check, found.not_taken, " with files")[1] == \
+        "1 field occurrence with files not included."

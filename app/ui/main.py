@@ -43,6 +43,7 @@ from app.ui.digitize_tab import build_digitize_tab
 from app.ui.taxonomy_tab import build_taxonomy_tab
 from app.ui.header_title import build_header_title
 from app.ui.mode_row import build_mode_row
+from app.ui.remembered import remember, remembered
 from app.ui import main_tabs as main_tabs_list, outside_links
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
@@ -977,11 +978,12 @@ def index(raining: bool = False):
 
         _mode_row, _mark_mode = build_mode_row(_mode_defs, "standard", _request_mode)
         _mode_row.bind_visibility_from(main_tabs, "value", lambda v: v == "digitize")
+        _import_page = remembered("import_page", ("assign", "bulk", "export"))
         _import_row, _mark_import = build_mode_row([
             ("assign", "Import & Assign", "upload_file", "var(--tp-mode-standard)"),
             ("bulk",   "Bulk import",     "library_add", "var(--tp-mode-visiting)"),
             ("export", "Export",          "save_alt",    "var(--tp-mode-standard)"),
-        ], "assign", lambda v: _import_sub.set_value(v))
+        ], _import_page, lambda v: _import_sub.set_value(v))
         _import_row.bind_visibility_from(main_tabs, "value", lambda v: v == "import")
 
         def _pick_code(code: str):
@@ -1200,8 +1202,8 @@ def index(raining: bool = False):
             # Two ways to import share one tab: Import & Assign stamps one specimen at
             # a time (retroactive digitisation); Bulk import stages a whole name
             # checklist (#39). The buttons in the header pick between them.
-            with ui.tab_panels(value="assign").classes("w-full") as _import_sub:
-                _import_sub.on_value_change(lambda e: _mark_import(e.value))
+            with ui.tab_panels(value=_import_page).classes("w-full") as _import_sub:
+                _import_sub.on_value_change(lambda e: (_mark_import(e.value), remember("import_page", e.value)))
                 with ui.tab_panel("assign").classes("tp-sub-panel"):
                     _import_handle = build_import_assign_tab(
                         _sf, _refreshers,
@@ -1325,7 +1327,7 @@ def index(raining: bool = False):
                 _permits_handle = build_permits_tab(
                     _sf, _refreshers, on_open_specimen=_explore_open_spec,
                     on_open_observation=_explore_open_observation, on_digitize_loan=_digitize_loan,
-                    on_export=_export_records)
+                    on_export=_export_records, explore_records=_explore_handle["records"])
                 _permits_dirty = [False]
 
                 def _sync_permits_dirty():

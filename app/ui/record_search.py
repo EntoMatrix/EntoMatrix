@@ -1,4 +1,4 @@
-"""The search field that adds records: to a permit or project, to a loan. One field, defined once.
+"""What adds records to a permit or project, or to a loan: a search field, and "Add from Explore". Defined once.
 
 It finds what `record_find` finds, shown as in Explore and Records; a click adds. An existing catalog
 number typed or scanned stands first and lit, so Enter adds it; several pasted ones are one row.
@@ -12,6 +12,9 @@ from nicegui import ui
 from app.services import permits as permits_svc
 from app.services import record_find
 from app.ui import record_summary as rs
+from app.ui.confirm_dialog import confirm
+from app.ui.dwc_help import explain
+from app.ui.form_section import boxed_button
 from app.ui.person_field import _NAV_SCRIPT, keep_cursor, mark_term
 from app.ui.taxon_search import _TW_CSS
 
@@ -22,6 +25,34 @@ def add_assets() -> None:
     """While the page is built: a script added to an open page does not run."""
     ui.add_head_html(_TW_CSS)
     ui.add_head_html(_NAV_SCRIPT)
+
+
+def add_from_explore(explore_records, on_add, *, to: str, observations: bool = False) -> None:
+    """The button that adds everything filtered in Explore, after asking with the numbers.
+    ``explore_records()``: (co_ids, observation_ids), None while nothing is filtered there.
+    ``on_add`` as in `build_record_search`. Without ``observations`` field occurrences stay out, and it says so."""
+    def many(n: int, what: str) -> str:
+        return f"{n:,} {what}{'' if n == 1 else 's'}"
+
+    async def _ask() -> None:
+        found = explore_records()
+        if found is None:
+            ui.notify("Nothing is filtered in Explore yet.", type="info")
+            return
+        co_ids, seen = found
+        kept_out, seen = ([], seen) if observations else (seen, [])
+        if not co_ids and not seen:
+            ui.notify("No collection object matches the filters in Explore." if kept_out or not observations else
+                      "No record matches the filters in Explore.", type="info")
+            return
+        what = " and ".join(many(len(ids), name) for ids, name in (
+            (co_ids, "collection object"), (seen, "field occurrence")) if ids)
+        out = f" {many(len(kept_out), 'field occurrence')} found there cannot be lent." if kept_out else ""
+        if await confirm(title="Add from Explore?", action_label="Add", action_color="secondary", enter=True,
+                         body=f"{what} filtered in Explore will be added to “{to}”.{out}"):
+            on_add(co_ids, seen)
+    explain(boxed_button("Add from Explore", "travel_explore", _ask), "Add from Explore",
+            "Add all records that are currently selected by the filters in Explore.")
 
 
 def build_record_search(session_factory, on_pick, *, repository_id: int | None = None,

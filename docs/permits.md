@@ -85,7 +85,8 @@ The check panel says while typing what the specimens belong to, what is to check
 their limits are with them (`permits.Checker`). What is only not entered yet is not reported there: the
 form already says it is missing. The specimen's page in Records lists its permits.
 
-The page itself has one search field (`app/ui/record_search.py`, finding: `app/services/record_find.py`),
+"Add from Explore" on the page adds all records filtered in Explore, as shown there (field occurrences only if switched on), after
+asking with the numbers; loans have it too, for collection objects only. The page itself has one search field (`app/ui/record_search.py`, finding: `app/services/record_find.py`),
 the same as in loans: every word must be found in the record (number, name or host, place, date,
 person), in the whole database, not only in the 1000 changed last as in Records. A click adds. Enter
 adds only what is certain: an exact catalog number (typed or scanned), or several pasted ones.

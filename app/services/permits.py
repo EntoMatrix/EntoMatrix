@@ -457,7 +457,8 @@ def add_field_occurrences(session: Session, permit_id: int, ids) -> int:
     count what was taken."""
     if session.get(Permit, permit_id) is None:
         raise ValueError("This permit no longer exists.")
-    now, new = _utcnow(), [i for i in dict.fromkeys(ids) if i not in field_occurrence_ids(session, permit_id)]
+    there = set(field_occurrence_ids(session, permit_id))
+    now, new = _utcnow(), [i for i in dict.fromkeys(ids) if i not in there]
     session.add_all(PermitFieldOccurrence(permit_id=permit_id, field_occurrence_id=i, created_at=now, updated_at=now)
                     for i in new)
     session.flush()

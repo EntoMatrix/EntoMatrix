@@ -12,17 +12,17 @@ from nicegui import ui
 
 
 async def confirm(*, title: str, body: str, action_label: str,
-                   action_color: str = "negative") -> bool:
+                   action_color: str = "negative", enter: bool = False) -> bool:
     """Show a Cancel / *action_label* dialog and return True iff the user chose to
     proceed. Deletes the dialog after resolving (per-action dialog — avoids a timer
-    leak, see CLAUDE.md's NiceGUI dialog conventions)."""
+    leak, see CLAUDE.md's NiceGUI dialog conventions). ``enter``: Enter chooses it, only for what can be undone."""
     with ui.dialog() as dlg, ui.card():
         ui.label(title).classes("text-lg font-medium")
         ui.label(body).classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
             ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat")
             ui.button(action_label, on_click=lambda: dlg.submit(True)) \
-                .props(f"color={action_color}")
+                .props(f"color={action_color}").classes(dialog_keys.ENTER if enter else "")
     proceed = await dlg
     dlg.delete()
     return bool(proceed)

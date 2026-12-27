@@ -366,7 +366,7 @@ def test_a_name_that_is_not_here_is_picked_by_hand(world):
 def test_explore_with_and_without_observations(world):
     page = world[0]("explore")
     told, switch = page.locator("#told"), page.get_by_role("switch", name="Field occurrences")
-    page.get_by_role("button", name="Collection objects", exact=True).click()
+    page.get_by_role("button", name="Records", exact=True).click()
     rows = page.locator(".ex-spec-row")
     expect(rows).to_have_count(1)
     switch.click()

@@ -22,7 +22,7 @@ from app.ui.loan_field import CSS as LOAN_CSS
 from app.ui.loan_form import build_loan_form
 from app.ui.permit_field import kind_html, status_html
 from app.ui.permit_form import build_permit_form, confirm_project, kind_choice
-from app.ui.record_search import add_assets, build_record_search
+from app.ui.record_search import add_assets, add_from_explore, build_record_search
 from app.ui.specimen_map import build_specimen_map
 
 SCOPE = "Permits/Projects/Loans"           # its name in the unsaved-changes banner
@@ -177,8 +177,9 @@ def _bar(lim: svc.LimitState) -> str:
 
 
 def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on_open_observation,
-                      on_digitize_loan, on_export) -> dict:
+                      on_digitize_loan, on_export, explore_records) -> dict:
     """``on_export(source)``: open the Export page with its records (`export_tab.take`).
+    ``explore_records()``: what is filtered in Explore (`record_search.add_from_explore`).
     Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
     ui.add_head_html(area_field.CSS)
@@ -320,7 +321,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                     on_changed=lambda: (refresh(), _others_changed()),
                     on_edit=lambda: _open_form(None, loan=True, loan_id=loan.id),
                     on_open_specimen=on_open_specimen, on_digitize=on_digitize_loan,
-                    on_export=on_export)
+                    on_export=on_export, explore_records=explore_records)
                 return
             if v is None:
                 _draw_empty()
@@ -366,7 +367,9 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 if auto:
                     _draw_map(v)
                 else:
-                    _, body = form_section("Add records", "playlist_add")
+                    header, body = form_section("Add records", "playlist_add")
+                    with header:
+                        add_from_explore(explore_records, _add, to=c.title, observations=True)
                     with body:
                         ui.label("Only what you add counts: while digitizing, with the Batch tools, "
                                  "in Records, or here.").classes("text-sm")
@@ -471,8 +474,10 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         with session_factory() as s:
             rows = _rows(s, [e.facts.co_id for e in page])
         if group == svc.ADDED and v.conditions.mode == svc.AUTO:
-            with ui.element("div").classes("w-full mb-2"):
-                _search_field()
+            with ui.row().classes("w-full items-center gap-2 mb-2 no-wrap"):
+                with ui.element("div").classes("grow min-w-0"):
+                    _search_field()
+                add_from_explore(explore_records, _add, to=v.conditions.title, observations=True)
         if not entries:
             empty = {svc.COVERED: "No collection object meets the conditions."
                      if v.conditions.any_condition else
@@ -516,25 +521,27 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         refresh()
         _others_changed()
 
+    def _add(co_ids: list[int], fo_ids: list[int]) -> None:
+        there = {e.facts.co_id for e in _view().group(svc.ADDED)}
+        new = [i for i in co_ids if i not in there]
+        try:
+            with session_factory() as s, s.begin():
+                svc.decide(s, st["id"], new, svc.ADDED)
+                n = len(new) + svc.add_field_occurrences(s, st["id"], fo_ids)
+        except ValueError as exc:
+            ui.notify(str(exc), type="negative")
+            return
+        # Before the page is drawn anew, and this field with it.
+        if n:
+            what = "record" if co_ids and fo_ids else "collection object" if co_ids else "field occurrence"
+            ui.notify(f"{_many(n, what)} added.", type="positive")
+        else:
+            ui.notify("Already added.", type="info")
+        st["group"] = svc.ADDED if co_ids else _SEEN
+        refresh()
+        _others_changed()
+
     def _search_field() -> None:
-        def _add(co_ids: list[int], fo_ids: list[int]) -> None:
-            v = _view()
-            new = [i for i in co_ids if i not in {e.facts.co_id for e in v.group(svc.ADDED)}]
-            try:
-                with session_factory() as s, s.begin():
-                    svc.decide(s, st["id"], new, svc.ADDED)
-                    n = len(new) + svc.add_field_occurrences(s, st["id"], fo_ids)
-            except ValueError as exc:
-                ui.notify(str(exc), type="negative")
-                return
-            # Before the page is drawn anew, and this field with it.
-            if n:
-                ui.notify(f"{_many(n, 'collection object' if co_ids else 'field occurrence')} added.", type="positive")
-            else:
-                ui.notify("Already added.", type="info")
-            st["group"] = svc.ADDED if co_ids else _SEEN
-            refresh()
-            _others_changed()
         build_record_search(session_factory, _add, observations=True)
 
     def _draw_field_occurrences(v: svc.PermitView) -> None:

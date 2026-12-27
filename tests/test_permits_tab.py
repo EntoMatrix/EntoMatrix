@@ -67,6 +67,11 @@ async def _nothing(term):
     return []
 taxon_search.tw_svc.search_taxon_names = _nothing        # no network
 factory = sessionmaker(create_engine(sys.argv[2]))
+explored = [None]
+def seen():
+    from app.models import FieldOccurrence
+    with factory() as s:
+        return [i for i, in s.query(FieldOccurrence.id)]
 ng_app.add_static_files('/static', 'app/static')
 
 @ui.page('/')
@@ -84,8 +89,10 @@ def page(dark: bool = False):
     tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'),
                                         on_open_observation=lambda i: opened.set_text(f'field occurrence {i}'),
                                         on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'),
-                                        on_export=lambda source: opened.set_text(f'export {source}'))
+                                        on_export=lambda source: opened.set_text(f'export {source}'),
+                                        explore_records=lambda: explored[0])
     tab['on_shown']()
+    ui.button('filter Explore', on_click=lambda: explored.__setitem__(0, ([1, 2], seen())))
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
 
 @ui.page('/records')
@@ -692,3 +699,28 @@ def test_batch_tools_takes_what_is_filtered_in_explore_and_drops_it(world):
     page.get_by_role("button", name="Drop this set").click()
     page.get_by_text("No collection objects in the set.").wait_for()
     assert page.get_by_text("Apply to these collection objects").count() == 0
+
+
+def test_add_what_is_filtered_in_explore(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        field_occurrence.create_field_occurrence(s, collecting_event_id=1, taxon_id=5)
+    _open(page, "Weevil project")
+    add, dialog = page.get_by_role("button", name="Add from Explore"), page.get_by_role("dialog")
+    add.click()
+    expect(page.get_by_text("Nothing is filtered in Explore yet.")).to_be_visible()
+    page.get_by_role("button", name="filter Explore").click()
+    add.click()
+    expect(dialog).to_contain_text("2 collection objects and 1 field occurrence filtered in Explore will be added "
+                                   "to “Weevil project”.")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.locator(".pm-seg").first).to_have_text("Added by you 0")
+    add.click()
+    expect(dialog).to_be_visible()
+    page.wait_for_timeout(400)              # Enter counts only then (dialog_keys)
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("3 records added.")).to_be_visible()
+    expect(page.locator(".pm-seg")).to_have_text(["Added by you 5", "Field occurrences 1"])
+    add.click()
+    dialog.get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("Already added.")).to_be_visible()

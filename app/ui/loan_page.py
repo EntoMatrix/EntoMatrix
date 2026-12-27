@@ -17,7 +17,7 @@ from app.ui.date_input import attach_date_validation
 from app.ui.document_box import document_links, row_button
 from app.ui.form_section import boxed_button, form_section, text_field
 from app.ui.loan_field import DIRECTIONS, bar_html, io_html, status_html
-from app.ui.record_search import build_record_search
+from app.ui.record_search import add_from_explore, build_record_search
 
 _PAGE = 50
 AWAY, BACK, ALL = "away", "back", "all"
@@ -80,7 +80,7 @@ async def ask_day(title: str, body: str, action: str, value: str | None = None) 
 
 
 def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed, on_redraw,
-              on_open_specimen, on_digitize, on_export) -> None:
+              on_open_specimen, on_digitize, on_export, explore_records) -> None:
     """Render into the current context. ``st``: {"group", "shown"} of this page."""
     incoming = v.direction == svc.IN
     done = v.status == svc.RETURNED
@@ -145,8 +145,8 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
     # ── contents and details ─────────────────────────────────────────────────
     with ui.element("div").classes("pm-top w-full"):
         with ui.element("div").classes("min-w-0"):
-            _, body = form_section("Contents" if incoming else "Add collection objects",
-                                   "inventory_2" if incoming else "playlist_add")
+            header, body = form_section("Contents" if incoming else "Add collection objects",
+                                        "inventory_2" if incoming else "playlist_add")
             with body:
                 if incoming:
                     left = (v.expected or 0) - v.entered
@@ -176,13 +176,17 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                         except ValueError as exc:
                             ui.notify(str(exc), type="negative", timeout=8000)
                             return
-                        for text in problems:
+                        for text in problems[:3]:
                             ui.notify(text + ".", type="warning", timeout=8000)
+                        if problems[3:]:
+                            ui.notify(f"{len(problems) - 3:,} more not added.", type="warning", timeout=8000)
                         if added:
                             ui.notify(f"{added} added.", type="positive")
                             on_changed()
                     build_record_search(session_factory, _add,
                                         repository_id=repository_id if incoming else None)
+                    with header:
+                        add_from_explore(explore_records, _add, to=v.title)
         with ui.element("div").classes("min-w-0"):
             _, body = form_section("Details", "list_alt")
             with body, ui.element("div").classes("pm-kv"):

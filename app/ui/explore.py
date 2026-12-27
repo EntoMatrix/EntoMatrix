@@ -378,11 +378,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             .tooltip("Also show what was seen, but not collected")
                     with ui.row().classes("items-center gap-x-1 gap-y-2"):
                         taxa_btn = ui.button("Taxa", icon="account_tree").props("dense no-caps")
-                        specimens_btn = ui.button("Collection objects", icon="list") \
-                            .props("dense no-caps flat").tooltip("Flat list of matching collection objects")
+                        specimens_btn = ui.button("Records", icon="list") \
+                            .props("dense no-caps flat").tooltip("Flat list of the matching records")
                         events_btn = ui.button("Events", icon="place").props("dense no-caps flat")
                         map_btn = ui.button("Map", icon="map").props("dense no-caps flat") \
-                            .tooltip("The matching collection objects on a map")
+                            .tooltip("The matching records on a map")
                         dashboard_btn = ui.button("Dashboard", icon="insights") \
                             .props("dense no-caps flat").tooltip("Charts for the filtered set")
 
@@ -1124,6 +1124,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         return [r.fo_id for r in _with(lambda s: ex_svc.query_observations(
             s, state["groups"], id_scope=state["id_scope"]))]
 
+    def _filtered_records() -> tuple[list[int], list[int]] | None:
+        """(specimens, field observations) as Explore shows them now; None if nothing is filtered."""
+        ids = _specimen_ids()
+        return None if ids is None else (ids, _observation_ids() if state["observations"] else [])
+
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):
         """Replace the current search with `groups` (used by apply-favorite)."""
@@ -1179,4 +1184,4 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _refresh()
     _refresh_favorites()
     return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids,
-            "observation_ids": _observation_ids}
+            "observation_ids": _observation_ids, "records": _filtered_records}

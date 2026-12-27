@@ -130,7 +130,7 @@ def explore(world):
 
 def _open_view(page):
     """The view whose button is filled in."""
-    names = ["Taxa", "Collection objects", "Events", "Map", "Dashboard"]
+    names = ["Taxa", "Records", "Events", "Map", "Dashboard"]
     on = [n for n in names if "q-btn--flat" not in
           page.get_by_role("button", name=n, exact=True).get_attribute("class")]
     assert len(on) == 1, on
@@ -141,11 +141,11 @@ def test_the_view_picked_last_is_open_the_next_time(explore, world):
     config = world[2]
     page = explore("taxa")
     assert _open_view(page) == "Taxa"
-    page.get_by_role("button", name="Collection objects", exact=True).click()
+    page.get_by_role("button", name="Records", exact=True).click()
     page.get_by_text("Karwendel").first.wait_for()
     assert json.loads(config.read_text())["explore_view"] == "specimens"
     again = explore()
-    assert _open_view(again) == "Collection objects"
+    assert _open_view(again) == "Records"
     again.get_by_text("Karwendel").first.wait_for()
 
 
@@ -169,7 +169,7 @@ def test_each_view_is_drawn_when_explore_starts_with_it(explore, kept, name, dra
 
 def test_a_link_to_the_specimen_list_is_not_remembered(explore, world):
     page = explore("map", by="link")
-    assert _open_view(page) == "Collection objects"
+    assert _open_view(page) == "Records"
     assert json.loads(world[2].read_text())["explore_view"] == "map"
 
 
@@ -233,7 +233,7 @@ def test_count_and_view_buttons_share_a_row_and_the_buttons_stay_put(explore):
     page = explore("taxa")
     page.set_viewport_size({"width": 1500, "height": 900})
     places = []
-    for view in ("Taxa", "Map", "Collection objects"):
+    for view in ("Taxa", "Map", "Records"):
         page.get_by_role("button", name=view, exact=True).click()
         page.wait_for_timeout(600)
         places.append(page.get_by_role("button", name="Taxa", exact=True).bounding_box())
@@ -302,7 +302,7 @@ def test_an_area_drawn_on_the_map_is_a_filter(explore, large):
     assert page.get_by_text("without coordinates").count() == 0
     page.get_by_role("button", name="for batch").click()
     page.wait_for_function("document.querySelector('#sent').textContent === '[1]'")
-    page.get_by_role("button", name="Collection objects", exact=True).click()
+    page.get_by_role("button", name="Records", exact=True).click()
     page.get_by_text("1 collection object", exact=True).wait_for()            # in every view
     page.get_by_role("button", name="NOT", exact=True).click()
     page.get_by_text("3 collection objects", exact=True).wait_for()
