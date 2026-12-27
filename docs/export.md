@@ -1,6 +1,6 @@
 # Export (planned, not built)
 
-Design of 2026-12-27, for the version after 0.1.0. Pictures: `data/mockups/export_*.png` (not in git).
+Design of 2026-12-27, for the version after 0.1.0. To click through: `data/mockups/export.html`, pictures `export_*.png` beside it (not in git).
 
 **Import** becomes **Import / Export**, with **Export** as its third page: a table of specimens, one row each, with
 the fields the user chooses. Nothing in the database is changed. It is not the TaxonWorks export (`taxonworks.md`
@@ -13,7 +13,8 @@ move a whole collection copies the data folder.
    (`specimen_ids()` is None), and None is never read as "all". The count is renewed whenever the page is shown and
    once more on Export; if it changed then, the page says so and waits for a second click.
 2. **Table:** the header of the file is the editor (user, 2026-12-27). One cell per column, in the order of the file,
-   wrapped over as many lines as needed: the field name, below it the alias, below that an example value. Dragged into
+   wrapped over as many lines as needed: the field name, below it the alias (a visible input box, user), below that an
+   example value. Dragged into
    order, or moved with Alt+← / Alt+→; ✕ takes one out.
 3. **Add a field:** those not in the table yet, grouped like the cards of the forms, with a search. A click puts one
    last. "?" shows the Darwin Core definition of every field, here and in the table (`dwc_help`); the texts still
