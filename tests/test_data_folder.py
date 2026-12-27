@@ -339,14 +339,11 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
             && !document.documentElement.classList.contains('dark')""")
 
 
-def test_the_log_of_the_last_start_is_kept(tmp_path, monkeypatch):
-    assert paths.new_log(tmp_path) == tmp_path / "log.txt"
-    (tmp_path / "log.txt").write_text("it hangs")
-    assert paths.new_log(tmp_path) == tmp_path / "log.txt"
-    assert (tmp_path / "log.old.txt").read_text() == "it hangs"
-    (tmp_path / "log.txt").write_text("in use")
-
-    def in_use(self, target):
-        raise PermissionError(32, "The file is used by another process")
-    monkeypatch.setattr(Path, "replace", in_use)
-    assert paths.new_log(tmp_path) != tmp_path / "log.txt" and (tmp_path / "log.txt").read_text() == "in use"
+def test_every_start_has_a_log_of_its_own(tmp_path):
+    (tmp_path / "logs").mkdir()
+    for day in range(1, 13):
+        (tmp_path / "logs" / f"2026-01-{day:02} 120000 7.txt").write_text(str(day))
+    log = paths.new_log(tmp_path)
+    log.write_text("now")
+    kept = sorted(p.name for p in log.parent.iterdir())
+    assert len(kept) == 10 and kept[0].startswith("2026-01-04") and kept[-1] == log.name

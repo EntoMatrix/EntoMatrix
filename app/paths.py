@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -113,13 +114,13 @@ def data_dir() -> Path:
 
 
 def new_log(folder: Path) -> Path:
-    """Where this start writes. The log of the last one is kept as log.old.txt: a start that hangs
-    is followed by another, which must not wipe out the reason."""
-    log = folder / "log.txt"
-    try:
-        log.replace(folder / "log.old.txt")
-    except FileNotFoundError:
-        pass
-    except OSError:                            # Windows: the app that writes it is still running
-        return folder / "log.second.txt"
-    return log
+    """Where this start writes: a file of its own, as a start that hangs is followed by others that
+    must not wipe out the reason. The ten newest stay."""
+    logs = folder / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    for old in sorted(logs.glob("*.txt"))[:-9]:
+        try:
+            old.unlink()
+        except OSError:                        # Windows: still being written
+            pass
+    return logs / f"{datetime.now():%Y-%m-%d %H%M%S} {os.getpid()}.txt"

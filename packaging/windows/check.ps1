@@ -19,7 +19,7 @@ $p = Start-Process "$app\python\pythonw.exe" "`"$app\run.py`" --no-browser" -Wor
 $end = (Get-Date).AddSeconds(90)
 while ($true) {
     try { Invoke-WebRequest http://127.0.0.1:8080/ -UseBasicParsing | Out-Null; break }
-    catch { if ($p.HasExited -or (Get-Date) -gt $end) { Get-Content "$env:LOCALAPPDATA\EntoMatrix\log.txt"; throw 'It does not start without a console' }; Start-Sleep 1 }
+    catch { if ($p.HasExited -or (Get-Date) -gt $end) { Get-Content "$env:LOCALAPPDATA\EntoMatrix\logs\*.txt"; throw 'It does not start without a console' }; Start-Sleep 1 }
 }
 # While it is open, an update must not go ahead.
 $u = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru

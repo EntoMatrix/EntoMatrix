@@ -170,7 +170,7 @@ window.tpBoot = (function () {
     <div class="tp-boot-note">The app is still starting. The first start can take several
       minutes, because a component for printing labels is downloaded. Please leave this window
       open. If nothing happens for ten minutes, restart the computer and start the app again.
-      The reason is in the file log.txt or log.old.txt of an installed app, else in the terminal.</div>
+      The reason is in the terminal, or for an installed app in the newest file of its folder “logs”.</div>
   </div>
 </div>
 """.replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG)
