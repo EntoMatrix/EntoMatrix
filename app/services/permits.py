@@ -10,7 +10,6 @@ with the reason: it is never silently counted and never silently left out.
 """
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -18,7 +17,7 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app.models import (CollectingEvent, CollectingEventCollector, CollectionObject,
-                        Permit, PermitDocument, PermitPerson, PermitSpecimen,
+                        Permit, PermitDocument, PermitFieldOccurrence, PermitPerson, PermitSpecimen,
                         PermitTaxon, Person, Taxon, TaxonDetermination)
 from app.models.base import _utcnow
 from app.services import batch_ops
@@ -346,6 +345,7 @@ class PermitView:
     conditions: Conditions
     entries: list[Entry] = field(default_factory=list)
     limits: list[LimitState] = field(default_factory=list)
+    field_occurrences: list[int] = field(default_factory=list)     # added by hand, the newest first
 
     def group(self, name: str) -> list[Entry]:
         return [e for e in self.entries if e.group == name]
@@ -412,7 +412,31 @@ def views(session: Session) -> list[PermitView]:
     if not permits:
         return []
     facts, tree = load_facts(session), TaxonTree(session)
-    return [view(conditions(p), _decisions(session, p.id), facts, tree) for p in permits]
+    out = [view(conditions(p), _decisions(session, p.id), facts, tree) for p in permits]
+    for v in out:
+        v.field_occurrences = field_occurrence_ids(session, v.conditions.id)
+    return out
+
+
+def field_occurrence_ids(session: Session, permit_id: int) -> list[int]:
+    r = PermitFieldOccurrence
+    return [i for (i,) in session.query(r.field_occurrence_id).filter_by(permit_id=permit_id).order_by(r.id.desc())]
+
+
+def add_field_occurrences(session: Session, permit_id: int, ids) -> int:
+    """Returns how many are new. Only by hand: conditions look for collection objects, and limits
+    count what was taken."""
+    if session.get(Permit, permit_id) is None:
+        raise ValueError("This permit no longer exists.")
+    now, new = _utcnow(), [i for i in dict.fromkeys(ids) if i not in field_occurrence_ids(session, permit_id)]
+    session.add_all(PermitFieldOccurrence(permit_id=permit_id, field_occurrence_id=i, created_at=now, updated_at=now)
+                    for i in new)
+    session.flush()
+    return len(new)
+
+
+def remove_field_occurrence(session: Session, permit_id: int, fo_id: int) -> None:
+    session.query(PermitFieldOccurrence).filter_by(permit_id=permit_id, field_occurrence_id=fo_id).delete()
 
 
 @dataclass(frozen=True)

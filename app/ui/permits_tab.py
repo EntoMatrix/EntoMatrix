@@ -11,7 +11,7 @@ from datetime import datetime
 
 from nicegui import ui
 
-from app.models import Permit
+from app.models import FieldOccurrence, Permit
 from app.services import explore, loans, permit_area, permit_report
 from app.services import permits as svc
 from app.services.taxa import format_scientific_name
@@ -21,9 +21,10 @@ from app.ui.confirm_dialog import confirm
 from app.ui.document_box import document_links
 from app.ui.form_section import boxed_button, form_section
 from app.ui.loan_field import CSS as LOAN_CSS
-from app.ui.loan_form import add_by_number, build_loan_form
+from app.ui.loan_form import build_loan_form
 from app.ui.permit_field import kind_html, status_html
 from app.ui.permit_form import build_permit_form, confirm_project, kind_choice
+from app.ui.record_search import add_assets, build_record_search
 from app.ui.specimen_map import build_specimen_map
 
 SCOPE = "Permits/Projects/Loans"           # its name in the unsaved-changes banner
@@ -114,6 +115,7 @@ _COLOURS = {svc.COVERED: "var(--tp-secondary)", svc.CHECK: "var(--tp-warning)",
             svc.ADDED: "var(--tp-map-added)", svc.EXCLUDED: "var(--tp-map-excluded)"}
 _GROUPS = {svc.COVERED: "Covered", svc.CHECK: "To check", svc.ADDED: "Added by you",
            svc.EXCLUDED: "Excluded by you"}
+_SEEN = "field occurrences"                 # the group of these, only on the page
 
 
 def _many(n: int, one: str = "collection object") -> str:
@@ -150,6 +152,8 @@ def _item_html(v: svc.PermitView) -> str:
     parts = [f'<span class="{_SOFT}">{_many(v.individuals(svc.COVERED, svc.ADDED))}</span>']
     if n := v.individuals(svc.CHECK):
         parts.append(f'<span class="{_WARN}">{n} to check</span>')
+    if n := len(v.field_occurrences):
+        parts.append(f'<span class="{_SOFT}">{_many(n, "field occurrence")}</span>')
     if any(lim.over for lim in v.limits):
         parts.append(f'<span class="{_BAD}">over the limit</span>')
     # The fullest limit; how full an expired permit was is on its page.
@@ -174,12 +178,13 @@ def _bar(lim: svc.LimitState) -> str:
             f'</i><i class="m" style="width:{maybe:.1f}%"></i></span>')
 
 
-def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
+def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on_open_observation,
                       on_digitize_loan) -> dict:
     """Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
     ui.add_head_html(area_field.CSS)
     ui.add_head_html(LOAN_CSS)
+    add_assets()
     # What is open: a permit ("id") or a loan ("loan"), never both.
     st: dict = {"id": None, "loan": None, "group": None, "shown": _PAGE, "form": None,
                 "views": [], "loans": []}
@@ -322,7 +327,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
                 return
             c = v.conditions
             auto = c.mode == svc.AUTO
-            groups = list(_GROUPS) if auto else [svc.ADDED]
+            groups = (list(_GROUPS) if auto else [svc.ADDED]) + ([_SEEN] if v.field_occurrences else [])
             if st["group"] not in groups:
                 st["group"] = groups[0]
             with session_factory() as s:
@@ -360,11 +365,11 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
                 if auto:
                     _draw_map(v)
                 else:
-                    _, body = form_section("Collection objects", "playlist_add")
+                    _, body = form_section("Add records", "playlist_add")
                     with body:
                         ui.label("Only what you add counts: while digitizing, with the Batch tools, "
-                                 "in Records, or here by number.").classes("text-sm")
-                        _add_by_number()
+                                 "in Records, or here.").classes("text-sm")
+                        _search_field()
                 with ui.element("div").classes("min-w-0"):
                     _, body = form_section("Conditions", "rule")
                     unset = "all" if auto else "not set"
@@ -388,9 +393,9 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
 
             with ui.row().classes("w-full items-center gap-2"):
                 for g in groups:
-                    n = v.individuals(g)
+                    n = len(v.field_occurrences) if g == _SEEN else v.individuals(g)
                     on = g == st["group"]
-                    ui.html(f"{_GROUPS[g]} {n}", tag="button").props(
+                    ui.html(f"{_GROUPS.get(g, 'Field occurrences')} {n}", tag="button").props(
                         f'type=button aria-pressed={"true" if on else "false"}').classes(
                         "pm-seg" + (" pm-seg--on" if on else "")
                         + (" pm-seg--warn" if g == svc.CHECK and n and not on else "")) \
@@ -457,13 +462,16 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
 
     def _draw_rows(v: svc.PermitView) -> None:
         group = st["group"]
+        if group == _SEEN:
+            _draw_field_occurrences(v)
+            return
         entries = v.group(group)
         page = entries[:st["shown"]]
         with session_factory() as s:
             rows = _rows(s, [e.facts.co_id for e in page])
         if group == svc.ADDED and v.conditions.mode == svc.AUTO:
-            with ui.element("div").classes("w-full max-w-md mb-2"):
-                _add_by_number()
+            with ui.element("div").classes("w-full mb-2"):
+                _search_field()
         if not entries:
             empty = {svc.COVERED: "No collection object meets the conditions."
                      if v.conditions.any_condition else
@@ -507,12 +515,47 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
         refresh()
         _others_changed()
 
-    def _add_by_number() -> None:
-        def _add(found: list[int]) -> None:
-            # Before _decide: it draws the page, and this field with it, anew.
-            ui.notify(f"{_many(len(found))} added.", type="positive")
-            _decide(found, svc.ADDED)
-        add_by_number(session_factory, _add)
+    def _search_field() -> None:
+        def _add(co_ids: list[int], fo_ids: list[int]) -> None:
+            v = _view()
+            new = [i for i in co_ids if i not in {e.facts.co_id for e in v.group(svc.ADDED)}]
+            try:
+                with session_factory() as s, s.begin():
+                    svc.decide(s, st["id"], new, svc.ADDED)
+                    n = len(new) + svc.add_field_occurrences(s, st["id"], fo_ids)
+            except ValueError as exc:
+                ui.notify(str(exc), type="negative")
+                return
+            # Before the page is drawn anew, and this field with it.
+            if n:
+                ui.notify(f"{_many(n, 'collection object' if co_ids else 'field occurrence')} added.", type="positive")
+            else:
+                ui.notify("Already added.", type="info")
+            st["group"] = svc.ADDED if co_ids else _SEEN
+            refresh()
+            _others_changed()
+        build_record_search(session_factory, _add, observations=True)
+
+    def _draw_field_occurrences(v: svc.PermitView) -> None:
+        ui.label("Added by you. Limits and totals do not count them.").classes("text-sm pm-soft")
+        ids = v.field_occurrences[:st["shown"]]
+        with session_factory() as s:
+            rows = {r.fo_id: r for r in explore.query_observations(s, where=[FieldOccurrence.id.in_(ids)])}
+
+        def _remove(fo_id: int) -> None:
+            with session_factory() as s, s.begin():
+                svc.remove_field_occurrence(s, st["id"], fo_id)
+            refresh()
+        for i in ids:
+            if (row := rows.get(i)) is None:
+                continue
+            with ui.element("div").classes("pm-row"):
+                ui.html(rs.explore_row_html(row)).classes("ex-spec-row") \
+                    .on("click", lambda _, i=i: on_open_observation(i))
+                boxed_button("Remove", "close", lambda i=i: _remove(i)).classes("shrink-0")
+        if more := len(v.field_occurrences) - len(ids):
+            ui.button(f"Show more ({more} left)", on_click=lambda: (
+                st.update(shown=st["shown"] + 4 * _PAGE), _draw_page())).props("flat no-caps dense")
 
     # ── report ───────────────────────────────────────────────────────────────
 

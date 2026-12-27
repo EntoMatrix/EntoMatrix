@@ -18,7 +18,7 @@ from app.ui.date_input import attach_date_validation
 from app.ui.document_box import document_links, row_button
 from app.ui.form_section import boxed_button, form_section, text_field
 from app.ui.loan_field import DIRECTIONS, bar_html, io_html, status_html
-from app.ui.loan_form import add_by_number
+from app.ui.record_search import build_record_search
 
 _PAGE = 50
 AWAY, BACK, ALL = "away", "back", "all"
@@ -168,10 +168,10 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                         .classes("text-sm pm-soft")
                 else:
                     ui.label("Collection objects that are already in the database:" if incoming else
-                             "By number here, or many at once with the Batch tools.") \
+                             "Here, or many at once with the Batch tools.") \
                         .classes("text-sm pm-soft")
 
-                    def _add(found: list[int]) -> None:
+                    def _add(found: list[int], _=()) -> None:
                         try:
                             with session_factory() as s, s.begin():
                                 added, problems = svc.add_specimens(s, v.id, found)
@@ -183,8 +183,8 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                         if added:
                             ui.notify(f"{added} added.", type="positive")
                             on_changed()
-                    add_by_number(session_factory, _add,
-                                  repository_id=repository_id if incoming else None)
+                    build_record_search(session_factory, _add,
+                                        repository_id=repository_id if incoming else None)
         with ui.element("div").classes("min-w-0"):
             _, body = form_section("Details", "list_alt")
             with body, ui.element("div").classes("pm-kv"):

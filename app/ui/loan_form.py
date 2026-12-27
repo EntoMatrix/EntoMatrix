@@ -9,42 +9,20 @@ from nicegui import ui
 import app.services.media as media_svc
 from app.models import CollectionObject, Loan
 from app.services import loans as svc
-from app.services import permits as permits_svc
 from app.services.persons import USED_AS_CONTACT
 from app.ui import document_box, ready_button
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import append_today_pin, attach_date_validation, not_a_full_date
-from app.ui.form_section import boxed_button, field_grid, form_section, text_field
+from app.ui.form_section import field_grid, form_section, text_field
 from app.ui.loan_field import DIRECTIONS, io_html
 from app.ui.permit_form import LOAN, big_choice, choice_heading, kind_choice
 from app.ui.person_field import build_person_field
+from app.ui.record_search import build_record_search
 from app.ui.repository_field import build_repository_field
 
 # Whose use counts for the names offered first.
 _USED = (("loan", "person_id"), *USED_AS_CONTACT)
 _PLAIN = ("reference_number", "purpose", "date_start", "date_due", "description", "remarks")
-
-
-def add_by_number(session_factory, on_found, *, repository_id=None):
-    """Field and button "Add by catalog number"; ``on_found(ids)`` returns False if it
-    refused any. Returns the field and ``add()``: True when every number was taken."""
-    with ui.row().classes("w-full items-center gap-2 no-wrap"):
-        field = text_field("Add by catalog number", placeholder="one or several").classes("grow")
-
-        def _add() -> bool:
-            with session_factory() as s:
-                found, problems = permits_svc.find_catalog_numbers(
-                    s, field.value or "", repository_id=repository_id)
-            for text in problems:
-                ui.notify(text, type="warning", timeout=8000)
-            taken = True
-            if found:
-                field.set_value("")
-                taken = on_found(found) is not False
-            return taken and not problems
-        field.on("keydown.enter", _add)
-        boxed_button("Add", "add", _add)
-    return field, _add
 
 
 def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel, on_deleted,
@@ -175,7 +153,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             elif loan_id is None:
                 _, body = form_section("Collection objects", "playlist_add")
                 with body:
-                    f["number"], f["add"] = add_by_number(session_factory, _stage)
+                    f["number"], f["add"] = build_record_search(session_factory, _stage)
                     f["staged"] = ui.element("div").classes("w-full")
                     _show_staged()
             _, body = form_section("Documents", "picture_as_pdf")
@@ -188,7 +166,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         the direction is changed back."""
         return staged if direction[0] == svc.OUT else []
 
-    def _stage(co_ids: list[int]) -> bool:
+    def _stage(co_ids: list[int], _=()) -> bool:
         refused = False
         with session_factory() as s:
             for co_id in co_ids:

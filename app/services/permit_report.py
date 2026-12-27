@@ -14,7 +14,7 @@ from io import BytesIO
 
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, Permit, Taxon
+from app.models import CollectionObject, FieldOccurrence, Permit, Taxon
 from app.services import biological, permits, taxa
 from app.services.type_status import told_taxon_ids, type_status_text
 
@@ -60,6 +60,8 @@ COLUMNS = (
 )
 # Ours, not Darwin Core: written without the prefix.
 _LOCAL = {"collection", "administrative region"}
+_ONLY_OBJECTS = {"catalogNumber", "otherCatalogNumbers", "institutionCode", "collectionCode", "collection",
+                 "typeStatus", "preparations", "disposition", "associatedTaxa"}
 
 
 UNNAMED = "(a confidential taxon, not named)"
@@ -70,8 +72,8 @@ def _heading(column: str) -> str:
     return column if column in _LOCAL else f"dwc:{column}"
 
 
-def is_confidential(co: CollectionObject, hidden_taxa: dict[int, str]) -> bool:
-    """The specimen, its event, one of its collectors or its taxon is confidential.
+def is_confidential(co: CollectionObject | FieldOccurrence, hidden_taxa: dict[int, str]) -> bool:
+    """The record, its event, one of its collectors or its taxon is confidential.
     ``hidden_taxa``: `taxa.confidential_taxa`."""
     ev = co.collecting_event
     return bool(co.confidential or told_taxon_ids(co.determinations) & hidden_taxa.keys() or (ev is not None and (
@@ -166,12 +168,24 @@ def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], 
     }
 
 
+def field_occurrence_row(fo: FieldOccurrence, index: dict[int, Taxon]) -> dict:
+    """The same of a field occurrence, also for the table export."""
+    return {"basisOfRecord": fo.basis_of_record, "individualCount": fo.individual_count,
+            "lifeStage": fo.life_stage, "materialEntityRemarks": fo.occurrence_remarks,
+            **identification_values(fo.determinations, index), **event_values(fo.collecting_event)}
+
+
+def _field_occurrences(session: Session, permit_id: int) -> list[FieldOccurrence]:
+    return [session.get(FieldOccurrence, i) for i in reversed(permits.field_occurrence_ids(session, permit_id))]
+
+
 def confidential_count(session: Session, permit_id: int) -> int:
-    """How many specimens of the permit (rows) are confidential."""
+    """How many records of the permit (rows) are confidential, its field occurrences among them."""
     view, cos = _load(session, permit_id)
     hidden = taxa.confidential_taxa(session)
     return sum(is_confidential(cos[e.facts.co_id], hidden) for e in view.entries
-               if e.group != permits.EXCLUDED)
+               if e.group != permits.EXCLUDED) + sum(
+        is_confidential(fo, hidden) for fo in _field_occurrences(session, permit_id))
 
 
 def confidential_people(session: Session, permit_id: int) -> int:
@@ -254,16 +268,27 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
     counted = [e for e in entries if e.group in (permits.COVERED, permits.ADDED)]
     unclear = [e for e in entries if e.group == permits.CHECK]
 
+    seen = _field_occurrences(session, permit_id)
+    seen_hidden = [fo for fo in seen if is_confidential(fo, taxa_hidden)]
+    if not include_confidential:
+        seen = [fo for fo in seen if fo not in seen_hidden]
+
     wb = Workbook()
     sheet = wb.active
     sheet.title = "Overview"
     _overview(sheet, session, permit, view.conditions, index, counted, unclear, hidden,
-              include_confidential, shows_unclear=to_check, unnamed=unnamed)
+              include_confidential, shows_unclear=to_check, unnamed=unnamed,
+              seen=len(seen), seen_hidden=len(seen_hidden))
     if specimens:
         _table(wb.create_sheet("Collection objects"), [*map(_heading, COLUMNS), "belongs because"],
                [[*_values(session, cos, e, index, unnamed),
                  "added by hand" if e.group == permits.ADDED else "meets the conditions"]
                 for e in counted])
+        if seen:
+            columns = [c for c in COLUMNS if c not in _ONLY_OBJECTS]
+            rows = [field_occurrence_row(fo, index) for fo in seen]
+            _table(wb.create_sheet("Field occurrences"), [*map(_heading, columns)],
+                   [[row.get(c) for c in columns] for row in rows])
     if totals:
         _table(wb.create_sheet("Totals"), ["dwc:family", "dwc:scientificName",
                                            "dwc:scientificNameAuthorship", "dwc:taxonRank",
@@ -306,7 +331,7 @@ def _totals(counted, index) -> list[list]:
 
 
 def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_hidden, *,
-              shows_unclear, unnamed) -> None:
+              shows_unclear, unnamed, seen: int, seen_hidden: int) -> None:
     def names(ids):
         return ", ".join(UNNAMED if i in unnamed else index[i].scientific_name for i in ids) or None
 
@@ -320,6 +345,8 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
         private = f"INCLUDED in this file: {n(hidden)}"
     else:
         private = f"left out of every sheet and total: {n(hidden)}"
+    if seen_hidden:
+        private += f"; field occurrences {'included' if with_hidden else 'left out'}: {seen_hidden}"
     rows = [
         ("title", permit.title), ("permit or project", permit.kind), ("kind of permit", permit.type),
         ("reference no.", permit.reference_number),
@@ -333,6 +360,7 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
         ("collection objects", n(counted)),
         ("to check, not counted", n(unclear) + ("" if shows_unclear else ", not listed in this file")
          if unclear else None),
+        ("field occurrences", f"{seen}, not in the limits and totals" if seen else None),
         ("confidential", private), ("report made", f"{datetime.now():%Y-%m-%d %H:%M}"),
     ]
     from openpyxl.styles import Font

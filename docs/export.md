@@ -75,7 +75,7 @@ Decided by the user, 2026-12-27.
   said beside Export. The name and the text of the setting are then no longer about TaxonWorks alone.
 - While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
   confidential taxon, not named)", as in the reports on permits and loans (`permit_report._associated`); a host whose own
-  field observation is confidential likewise, while the first switch is on.
+  field occurrence is confidential likewise, while the first switch is on.
 - With a switch off, the file gets a last column `confidential` with the reason, also where only an
   earlier identification or a host is confidential, as nobody may pass it on unawares.
 - Export writes only what was said on the page: the numbers (rows, left out, confidential, without names) are taken
@@ -161,9 +161,9 @@ in which the app makes a new one. It opens where something was saved last (`expo
 Kept exports, links to permits, projects and loans, "only what was not exported yet", fixed extra columns, merged fields,
 converted values (user, 2026-12-27: feature creep).
 
-## Field observations
+## Field occurrences
 
-"Also the field observations" adds them as rows, off at first; `basisOfRecord` tells them apart.
+"Also the field occurrences" adds them as rows, off at first; `basisOfRecord` tells them apart.
 
 ## Open, for the user
 

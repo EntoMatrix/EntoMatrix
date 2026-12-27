@@ -44,6 +44,8 @@ class Permit(Base, TimestampMixin):
         cascade="all, delete-orphan", passive_deletes=True, order_by="PermitTaxon.id")
     decisions: Mapped[List["PermitSpecimen"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True)
+    field_occurrences: Mapped[List["PermitFieldOccurrence"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True)
     documents: Mapped[List["PermitDocument"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="PermitDocument.id")
 
@@ -107,6 +109,17 @@ class PermitSpecimen(Base, TimestampMixin):
         UniqueConstraint("permit_id", "collection_object_id", name="uq_permit_specimen"),
         Index("ix_permit_specimen_co", "collection_object_id"),
     )
+
+
+class PermitFieldOccurrence(Base, TimestampMixin):
+    """A field occurrence the user put to it. Conditions do not look for these, limits do not count them."""
+    __tablename__ = "permit_field_occurrence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    permit_id: Mapped[int] = _permit_fk()
+    field_occurrence_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("field_occurrence.id", ondelete="CASCADE"), nullable=False)
+    __table_args__ = (UniqueConstraint("permit_id", "field_occurrence_id", name="uq_permit_field_occurrence"),
+                      Index("ix_permit_field_occurrence_fo", "field_occurrence_id"))
 
 
 class PermitDocument(Base, TimestampMixin):

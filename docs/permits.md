@@ -12,7 +12,7 @@ nothing goes to TaxonWorks.
 | Excel report | `app/services/permit_report.py` |
 | Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
-| Tables (`permit*`, migrations 0078, 0079) | `app/models/`, the migrations |
+| Tables (`permit*`, migrations 0078, 0079, 0088) | `app/models/`, the migrations |
 
 ## Permit or project
 
@@ -84,6 +84,18 @@ like the collection field; a change of mode opens the lock. All of them write a 
 The check panel says while typing what the specimens belong to, what is to check, and how full
 their limits are with them (`permits.Checker`). What is only not entered yet is not reported there: the
 form already says it is missing. The specimen's page in Records lists its permits.
+
+The page itself has one search field (`app/ui/record_search.py`, finding: `app/services/record_find.py`),
+the same as in loans: every word must be found in the record (number, name or host, place, date,
+person), in the whole database, not only in the 1000 changed last as in Records. A click adds. Enter
+adds only what is certain: an exact catalog number (typed or scanned), or several pasted ones.
+
+## Field occurrences
+
+A permit or project also holds field occurrences (`permit_field_occurrence`, 0088), but only those
+the user adds. Its conditions do not look for them, and limits and totals do not count them: they are about
+what was taken. The page lists them in a group of their own, the report on a sheet of their own. A loan
+cannot hold any: nothing is there to be lent.
 
 ## Limits
 

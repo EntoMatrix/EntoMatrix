@@ -43,6 +43,7 @@ STRICT_TABLES = sorted({
     "loan", "loan_specimen", "loan_document",  # 0080
     "taxonomy_compare", "taxonomy_finding",  # 0081
     "identification_kept",  # 0083
+    "permit_field_occurrence",  # 0088
 })
 
 # Tables whose constraints were dropped + restored — checked in extra detail below.

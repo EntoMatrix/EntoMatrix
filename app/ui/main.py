@@ -1315,7 +1315,7 @@ def index(raining: bool = False):
             with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16"):
                 _permits_handle = build_permits_tab(
                     _sf, _refreshers, on_open_specimen=_explore_open_spec,
-                    on_digitize_loan=_digitize_loan)
+                    on_open_observation=_explore_open_observation, on_digitize_loan=_digitize_loan)
                 _permits_dirty = [False]
 
                 def _sync_permits_dirty():

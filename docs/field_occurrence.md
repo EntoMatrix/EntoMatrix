@@ -1,8 +1,7 @@
-# Field observations (`field_occurrence`, HumanObservation)
+# Field occurrences (`field_occurrence`, HumanObservation)
 
-**Status:** built. The model in 2026-07 (migrations 0059–0063, the host of a specimen), field
-observations of their own in 2026-12 (#193, migration 0086, §6). On the pages the word is
-**field observation**; the table keeps the TaxonWorks name.
+**Status:** built. The model in 2026-07 (migrations 0059–0063, the host of a specimen), those
+without a specimen in 2026-12 (#193, migration 0086, §6). Until 0.1.1 the pages said "field observation".
 
 Related: [[project_media_extid_rearing_done]] (life-stage records, which this does **not**
 yet fold in), CLAUDE.md §5/§5b (TaxonWorks FieldOccurrence constraints).
@@ -161,7 +160,7 @@ window of a host (`field_occurrence_editor.py`) use it.
 
 - **Association panels** (Digitize, Records, Mounting, Import & Assign) still ask only for host
   taxon and qualifier; the pencil opens the rest.
-- **Digitize → Field observation**: the observation takes the place of the specimen card, the
+- **Digitize → Field occurrence**: the observation takes the place of the specimen card, the
   identifications and the event are the same cards. No catalog number, labels, permits or
   associations. Saved by `field_occurrence.save_observation_entry` in one transaction.
   **Or import from iNaturalist** (`inaturalist_import.py`), below the fields: one link fills in the name,
@@ -173,7 +172,7 @@ window of a host (`field_occurrence_editor.py`) use it.
   whole form: single fields are not taken back, for more hangs on them than was filled in (the
   country found from the coordinates, a name already added).
 - **Records → Observations**: search, sheet, edit, delete. The sheet of an event lists its
-  observations and has **Add field observations** (`add_observations.py`): what they share is
+  observations and has **Add field occurrences** (`add_observations.py`): what they share is
   entered once, then links to iNaturalist or names are collected and saved together.
 - **Explore**: a switch, off at first and remembered. All observations are then among the
   results, hosts marked "host of …". What only a specimen has (collection, catalog number,

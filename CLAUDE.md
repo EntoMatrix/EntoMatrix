@@ -17,7 +17,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/taxonworks.md` | §5 integration constraints, §5b importer gaps, §5c export contract (#149: eligibility, name pre-flight, OTU ids, verified API facts, emitted file), institutionCode/collectionCode namespace |
 | `docs/app_structure.md` | Tab table, Digitize layout modes, service-layer module table, data safety (#41) |
 | `docs/design.md` | *How the UI is built*: UI conventions, widget and layout specs, templates (field-filling tiers, custom dropdown, grouped print sheet) |
-| `docs/field_occurrence.md` | Field observations (`field_occurrence`): hosts and sightings (#193), iNaturalist |
+| `docs/field_occurrence.md` | Field occurrences (`field_occurrence`): hosts and sightings (#193), iNaturalist |
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
 | `docs/export.md` | Export page: fields, headings, templates, privacy |
 | `docs/releasing.md` | Installers for Windows and macOS, releases |
@@ -97,7 +97,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0087). Rules that apply everywhere:
+Schema is in production use (migrations through 0088). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -146,7 +146,9 @@ Schema is in production use (migrations through 0087). Rules that apply everywhe
   judge, and what it cannot decide is "to check" with a reason, never dropped or counted.
 - **Loans:** status is computed, never stored; a specimen is out on one loan at a time, and an
   incoming loan needs a collection and holds only its specimens (triggers).
-- **Field observations:** a host belongs to its specimen (goes with the association, shares its
+- **Adding records by hand** (permits, projects, loans) uses the one search field `record_search.py`; Enter adds
+  only what is certain, an exact catalog number.
+- **Field occurrences:** a host belongs to its specimen (goes with the association, shares its
   event); one form everywhere (`observation_form.py`); iNaturalist only proposes (`inaturalist_import.py`), into empty fields.
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
@@ -228,6 +230,8 @@ cited ones.
   and refuse a half-filled one. `digitize_tab._blockers` is the single list behind the buttons'
   colour (red = required, orange = recommended), the check panel and Save's refusal.
   Sticky positioning in a tab needs the `.tp-main-panels` overflow rules.
+- **Closing the window stops the app, silence never does** (`auto_shutdown.py`): no timeout may quit, a sleeping
+  computer looks the same.
 - **Data folder:** only `app/paths.py` says where it is; the user can choose it (Settings). A chosen folder
   that is gone stops the start, never a new empty collection. Nothing moves or deletes a data folder.
 - **Data safety (#41):** committed data is durable, in-progress edits are not. Startup runs
@@ -302,6 +306,9 @@ and the GeoPandas habitat enrichment are **not**.
   static option lists.
 - **Dialogs created per action** need
   `dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)` or their timers leak.
+- **Words on the pages, as in TaxonWorks:** "collection object" (not "specimen"), "field occurrence" (not
+  "observation", except iNaturalist's own), "records" for both, never for collecting events. Darwin Core terms and
+  values stay as they are; code and docs may say specimen.
 - Always "label", never "sticker". ICN = 🌿, ICZN = Material Icon `pest_control`.
 
 ### Field-filling policy (three tiers; template → `docs/design.md` "Auto-fill tiers")

@@ -41,9 +41,9 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_text("“due back” needs a full date").first).to_be_visible()
     expect(page.get_by_label("due back")).to_be_focused()
     page.get_by_label("due back").fill("2020-01-01")
-    number = page.get_by_label("Add by catalog number")
+    number = page.get_by_label("Search collection objects to add")
     number.fill("TST-1")
-    page.get_by_role("button", name="Add", exact=True).click()
+    page.locator(".tw-dropdown-item:visible").first.click()
     expect(form.locator(".q-chip")).to_have_count(1)
     number.fill("TST-99")                                   # not added yet, and wrong
     page.get_by_role("button", name="Save", exact=True).click()
@@ -83,8 +83,8 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
         assert loans.add_specimens(s, other, [2])[0] == 0
     _reload(page)
     page.locator(".pm-item").filter(has_text="Cid Curator").click()
-    page.get_by_label("Add by catalog number").fill("TST-2")
-    page.get_by_role("button", name="Add", exact=True).click()
+    page.get_by_label("Search collection objects to add").fill("TST-2")
+    page.keyboard.press("Enter")
     expect(page.get_by_text("TST-2 is still out to Bea Borrower")).to_be_visible()
 
 
@@ -93,8 +93,8 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     page.get_by_role("button", name="New", exact=True).click()
     page.get_by_role("button", name="Loan", exact=True).click()
     page.get_by_role("button", name="Outgoing", exact=True).click()
-    page.get_by_label("Add by catalog number").fill("TST-1")
-    page.get_by_role("button", name="Add", exact=True).click()
+    page.get_by_label("Search collection objects to add").fill("TST-1")
+    page.keyboard.press("Enter")
     expect(page.locator(".loan-form .q-chip")).to_have_count(1)     # not for an incoming one
     page.get_by_role("button", name="Change", exact=True).click()
     page.get_by_role("button", name="Incoming", exact=True).click()

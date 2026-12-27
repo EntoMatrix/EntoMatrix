@@ -17,12 +17,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Permit, PermitSpecimen, Repository, Taxon, TaxonDetermination
-from app.services import events, permits, persons
+from app.services import events, field_occurrence, permits, persons
 from app.services.permits import PermitInput, TaxonRow
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = "2026-01-01T00:00:00"
+SEARCH = "Search collection objects and field occurrences to add"
 AREA = "POLYGON ((11.0 47.0, 11.2 47.0, 11.2 47.1, 11.0 47.1, 11.0 47.0))"
 
 _SERVER = """
@@ -80,6 +81,7 @@ def page(dark: bool = False):
     add_map_assets()
     opened = ui.label().props('id=opened')
     tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'),
+                                        on_open_observation=lambda i: opened.set_text(f'field occurrence {i}'),
                                         on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'))
     tab['on_shown']()
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
@@ -255,13 +257,46 @@ def test_page_groups_and_decisions(world):
 def test_manual_by_number(world):
     page, engine, _ = world
     page.get_by_role("button", name="Weevil project").click()
-    page.get_by_label("Add by catalog number").fill("TST-2, TST-9 TST-5")
-    page.get_by_label("Add by catalog number").press("Enter")
+    search = page.get_by_label(SEARCH)
+    search.fill("TST-2, TST-9 TST-5")
+    expect(page.get_by_text("Add these 2 collection objects")).to_be_visible()
     expect(page.get_by_text("TST-9 not found")).to_be_visible()
+    search.press("Enter")
     expect(page.locator(".pm-row")).to_have_count(2)
     page.locator(".pm-row").first.get_by_role("button", name="Remove").click()
     expect(page.locator(".pm-row")).to_have_count(1)
     _expect_decisions(engine, [(5, "added")])
+
+
+def test_records_are_found_by_name_place_and_number(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        fo = field_occurrence.create_field_occurrence(
+            s, collecting_event_id=s.get(CollectionObject, 1).collecting_event_id,
+            taxon_id=s.query(Taxon).filter_by(scientific_name="Otiora armadillo").one().id).id
+    page.get_by_role("button", name="Weevil project").click()
+    search, rows = page.get_by_label(SEARCH), page.locator(".tw-dropdown-item:visible")
+    search.fill("armadillo")
+    expect(page.locator(".tw-section-label:visible")).to_have_text(["Collection objects", "Field occurrences"])
+    page.keyboard.press("Enter")                        # several, none of them meant for certain
+    page.wait_for_timeout(300)
+    expect(page.locator(".pm-row")).to_have_count(0)
+    rows.last.click()
+    expect(page.get_by_text("1 field occurrence added.")).to_be_visible()
+    expect(page.get_by_role("button", name="Field occurrences 1")).to_be_visible()
+    expect(page.locator(".pm-item--on")).to_contain_text("1 field occurrence")
+    page.locator(".pm-row .ex-spec-row").click()
+    expect(page.locator("#opened")).to_have_text(f"field occurrence {fo}")
+    search.fill("TST-2")
+    expect(rows.first).to_contain_text("TST-2")
+    search.press("Enter")                               # as a scanner does
+    expect(page.get_by_text("1 collection object added.")).to_be_visible()
+    _expect_decisions(engine, [(2, "added")])
+    search.fill("no such thing")
+    expect(page.get_by_text("Nothing found.")).to_be_visible()
+    page.get_by_role("button", name="Field occurrences 1").click()
+    page.get_by_role("button", name="Remove").click()
+    expect(page.get_by_role("button", name="Field occurrences")).to_have_count(0)
 
 
 def test_new_permit_with_everything(world):
@@ -314,6 +349,9 @@ def test_new_permit_with_everything(world):
     save.click()
     expect(page.locator(".pm-item--on")).to_contain_text("Everything")
     expect(page.get_by_role("link", name="scan.pdf")).to_be_visible()
+    page.get_by_role("button", name="Save a copy of scan.pdf").click()
+    expect(page.get_by_text("Saved as scan.pdf")).to_be_visible()
+    assert (tmp / "reports" / "scan.pdf").read_bytes() in {f.read_bytes() for f in (tmp / "media").rglob("*.pdf")}
     expect(page.locator(".pm-lim")).to_contain_text("3 of 10 +2?")
     with Session(engine) as s:
         p = s.query(Permit).filter_by(title="Everything").one()
