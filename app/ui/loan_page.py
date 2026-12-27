@@ -176,17 +176,25 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                         except ValueError as exc:
                             ui.notify(str(exc), type="negative", timeout=8000)
                             return
-                        for text in problems[:3]:
+                        for text in problems[:5]:
                             ui.notify(text + ".", type="warning", timeout=8000)
-                        if problems[3:]:
-                            ui.notify(f"{len(problems) - 3:,} more not added.", type="warning", timeout=8000)
+                        if problems[5:]:
+                            ui.notify(f"{len(problems) - 5:,} more could not be added either.", type="warning", timeout=8000)
                         if added:
                             ui.notify(f"{added} added.", type="positive")
                             on_changed()
+
+                    def _add_all(found: list[int], _) -> None:
+                        """From Explore: only what is refused is told singly, not what is there already."""
+                        there = {row[0] for row in rows}
+                        if new := [i for i in found if i not in there]:
+                            _add(new)
+                        else:
+                            ui.notify("Already added.", type="info")
                     build_record_search(session_factory, _add,
                                         repository_id=repository_id if incoming else None)
                     with header:
-                        add_from_explore(explore_records, _add, to=v.title)
+                        add_from_explore(explore_records, _add_all, to=v.title)
         with ui.element("div").classes("min-w-0"):
             _, body = form_section("Details", "list_alt")
             with body, ui.element("div").classes("pm-kv"):

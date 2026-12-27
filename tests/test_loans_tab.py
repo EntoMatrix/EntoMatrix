@@ -62,7 +62,7 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     page.get_by_role("button", name="Add from Explore").click()
     expect(page.get_by_role("dialog")).to_contain_text("1 field occurrence found there cannot be lent.")
     page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("is already in this loan").first).to_be_visible()
+    expect(page.get_by_text("Already added.")).to_be_visible()
     item = page.locator(".pm-item--on")
     expect(item).to_contain_text(re.compile("Bea Borrower.*overdue.*5 collection objects still out", re.S))
     seg = page.locator(".pm-seg")

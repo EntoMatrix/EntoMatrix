@@ -724,3 +724,17 @@ def test_add_what_is_filtered_in_explore(world):
     add.click()
     dialog.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("Already added.")).to_be_visible()
+
+
+def test_adding_from_explore_keeps_what_was_decided(world):
+    """The permit finds 1 and 2 by its conditions; 1 is excluded by hand."""
+    page, engine, _ = world
+    _open(page, "Alps, beetles")
+    page.locator(".pm-row", has_text="TST-1").get_by_role("button", name="Exclude").click()
+    page.locator(".pm-seg", has_text="Added by you").click()
+    page.get_by_role("button", name="filter Explore").click()
+    page.get_by_role("button", name="Add from Explore").click()
+    page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("1 collection object excluded by you: not added.")).to_be_visible()
+    with Session(engine) as s:
+        assert [(x.collection_object_id, x.decision) for x in s.query(PermitSpecimen)] == [(1, permits.EXCLUDED)]

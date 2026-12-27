@@ -369,7 +369,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 else:
                     header, body = form_section("Add records", "playlist_add")
                     with header:
-                        add_from_explore(explore_records, _add, to=c.title, observations=True)
+                        add_from_explore(explore_records, _add_all, to=c.title, observations=True)
                     with body:
                         ui.label("Only what you add counts: while digitizing, with the Batch tools, "
                                  "in Records, or here.").classes("text-sm")
@@ -477,7 +477,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
             with ui.row().classes("w-full items-center gap-2 mb-2 no-wrap"):
                 with ui.element("div").classes("grow min-w-0"):
                     _search_field()
-                add_from_explore(explore_records, _add, to=v.conditions.title, observations=True)
+                add_from_explore(explore_records, _add_all, to=v.conditions.title, observations=True)
         if not entries:
             empty = {svc.COVERED: "No collection object meets the conditions."
                      if v.conditions.any_condition else
@@ -540,6 +540,16 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         st["group"] = svc.ADDED if co_ids else _SEEN
         refresh()
         _others_changed()
+
+    def _add_all(co_ids: list[int], fo_ids: list[int]) -> None:
+        """From Explore: what belongs to it already stays as it is, and so does what the user excluded."""
+        groups = {e.facts.co_id: e.group for e in _view().entries}
+        excluded = sum(groups.get(i) == svc.EXCLUDED for i in co_ids)
+        if excluded:
+            ui.notify(f"{_many(excluded, 'collection object')} excluded by you: not added.", type="warning", timeout=8000)
+        new = [i for i in co_ids if groups.get(i) not in (svc.COVERED, svc.ADDED, svc.EXCLUDED)]
+        if new or fo_ids or not excluded:
+            _add(new, fo_ids)
 
     def _search_field() -> None:
         build_record_search(session_factory, _add, observations=True)
