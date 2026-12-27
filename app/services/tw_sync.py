@@ -102,7 +102,7 @@ class NameCheck:
     is_original_combination: bool = False
     # TaxonWorks could not be asked about an OTU id. That says nothing about the name (it does not
     # block the export, which carries no OTU ids) nor against the stored id.
-    otu_lookup_failed: bool = False
+    otu_lookup_error: str = ""
 
     @property
     def blocks_export(self) -> bool:
@@ -252,7 +252,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
                 candidates = tuple(survivors)
 
         otu_id: int | None = None
-        otu_failed = False
+        otu_error = ""
         if status == "match" and matched is not None:
             # Informational-only comparisons (§3, never set blocks_export).
             local_auth_c = _strip_parens(_collapse_ws(local_authorship))
@@ -281,7 +281,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
             try:
                 otu_id = await tw.fetch_otu_id_for_taxon_name(matched.taxon_name_id)
             except tw.TaxonWorksUnreachable as exc:
-                otu_failed = True
+                otu_error = str(exc)
                 notes.append(f"could not resolve an OTU id on this instance: {exc}")
 
         # Reverse OTU verification (§4) — one extra request, only when there is a stored
@@ -291,14 +291,16 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
             try:
                 reverse_hits = await tw.fetch_taxon_names_by_otu(stored_otu_id)
             except tw.TaxonWorksUnreachable as exc:
-                otu_failed = True
+                otu_error = str(exc)
                 notes.append(f"could not verify stored OTU id {stored_otu_id}: {exc}")
             else:
                 if not reverse_hits:
                     stored_otu_verdict = "absent"
                 else:
                     reverse_names = {_collapse_ws(h.get("cached")) for h in reverse_hits}
-                    if _collapse_ws(local_name) in reverse_names:
+                    # Also as TaxonWorks spells the name found above, e.g. without its subgenus.
+                    ours = {_collapse_ws(local_name)} | ({_collapse_ws(matched.cached)} if matched else set())
+                    if ours & reverse_names:
                         stored_otu_verdict = "confirmed"
                     else:
                         stored_otu_verdict = "mismatch"
@@ -321,7 +323,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
         otu_id=otu_id,
         stored_otu_verdict=stored_otu_verdict,
         is_original_combination=original,
-        otu_lookup_failed=otu_failed,
+        otu_lookup_error=otu_error,
     )
 
 
@@ -405,6 +407,7 @@ class UnvouchedTaxon:
     reason: str                  # the NameCheck status, or "not checked"
     notes: tuple[str, ...] = ()
     candidates: tuple[TwCandidate, ...] = ()
+    lookup_error: str = ""       # then nothing speaks against the id, and clearing is not offered
 
 
 @dataclass(frozen=True)
@@ -439,12 +442,19 @@ def set_stored_otu_id(session: Session, taxon_id: int, otu_id: int | None) -> No
 
 
 def _why_unvouched(check: NameCheck | None) -> str:
-    """A key of the page's reasons. "error" offers no clearing: a failed lookup is no answer."""
+    """A key of the page's reasons."""
     if check is None:
         return "not checked"
-    if check.otu_lookup_failed and check.status != "ambiguous":     # there, a name can be picked
+    if check.otu_lookup_error and check.status != "ambiguous":      # there, a name can be picked
         return "error" if check.stored_otu_verdict == "unchecked" else "foreign"
     return check.status
+
+
+def _lookup_error(check: NameCheck | None) -> str:
+    """Why the stored id could not be judged; "" if it could: a failed lookup is no answer."""
+    if check is None or check.stored_otu_verdict != "unchecked":
+        return ""
+    return "; ".join(check.notes) if check.status == "error" else check.otu_lookup_error
 
 
 def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> ReconcileResult:
@@ -496,6 +506,7 @@ def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> Reconcil
             # A taxon outside `checks` was never asked about — say that, rather than
             # implying TaxonWorks answered something about it.
             reason=_why_unvouched(check),
+            lookup_error=_lookup_error(check),
             notes=check.notes if check is not None else (),
             candidates=check.candidates if check is not None else (),
         ))

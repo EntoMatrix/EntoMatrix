@@ -66,7 +66,7 @@ def test_a_failed_otu_lookup_says_nothing_about_the_name(session, monkeypatch, f
     result = tw_sync.reconcile_otu_ids(session, [check])
     assert [r.reason for r in result.unvouched_rows] == ["error"] and not result.provenance_recorded
     assert (taxon.taxonworks_otu_id, result.changed) == (77, 0)
-    assert "503" in " ".join(result.unvouched_rows[0].notes)
+    assert result.unvouched_rows[0].lookup_error == "it answered 503."
 
     async def nobody(_id):
         return []
@@ -74,3 +74,53 @@ def test_a_failed_otu_lookup_says_nothing_about_the_name(session, monkeypatch, f
     checks = asyncio.run(tw_sync.check_names(session, [taxon]))
     assert [r.reason for r in tw_sync.reconcile_otu_ids(session, checks).unvouched_rows] == \
         ["foreign" if found else "missing"]
+
+
+def test_an_id_is_ours_also_without_the_subgenus(session, monkeypatch):
+    """TaxonWorks has the name without its subgenus: the id is right, whatever else fails."""
+    import asyncio
+
+    from app.services import tw_sync
+    species = _species(session)
+    subgenus = Taxon(name_element="Nehrodistus", scientific_name="Nehrodistus", taxon_rank="subgenus",
+                     nomenclatural_code="ICZN", parent_name_usage_id=species.parent_name_usage_id,
+                     created_at=_utcnow(), updated_at=_utcnow())
+    session.add(subgenus); session.flush()
+    species.parent_name_usage_id, species.taxonworks_otu_id = subgenus.id, 77
+    session.flush()
+    there = {"id": 5, "cached": "Otiorhynchus crypticus", "type": "Protonym", "rank": "species"}
+
+    async def names(name):
+        return [there] if name == there["cached"] else []
+
+    async def by_otu(_id):
+        return [there]
+
+    async def fails(_id):
+        raise tw_sync.tw.TaxonWorksUnreachable("it answered 503.")
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_exact", names)
+    monkeypatch.setattr(tw_sync.tw, "fetch_otu_id_for_taxon_name", fails)
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_by_otu", by_otu)
+    (check,) = asyncio.run(tw_sync.check_names(session, [species]))
+    assert (check.local_name, check.status, check.stored_otu_verdict) == \
+        ("Otiorhynchus (Nehrodistus) crypticus", "match", "confirmed")
+    assert tw_sync.reconcile_otu_ids(session, [check]).unvouched_rows == ()
+
+
+def test_a_homonym_whose_id_could_not_be_looked_up_is_not_offered_to_be_cleared(session, monkeypatch):
+    import asyncio
+
+    from app.services import tw_sync
+    species = _species(session)
+    species.taxonworks_otu_id = 77
+
+    async def names(name):
+        return [{"id": i, "cached": name, "type": "Protonym", "rank": "species"} for i in (5, 6)]
+
+    async def fails(_id):
+        raise tw_sync.tw.TaxonWorksUnreachable("it answered 503.")
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_exact", names)
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_by_otu", fails)
+    checks = asyncio.run(tw_sync.check_names(session, [species]))
+    (row,) = tw_sync.reconcile_otu_ids(session, checks).unvouched_rows
+    assert (row.reason, len(row.candidates), row.lookup_error) == ("ambiguous", 2, "it answered 503.")
