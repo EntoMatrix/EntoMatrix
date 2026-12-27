@@ -148,6 +148,17 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     expect(link).to_have_value("https://www.inaturalist.org/observations/1")
     expect(badge).to_have_count(1)
     expect(said).to_contain_text("Date there: 2026-05-17")
+    # And not twice, if it was added by hand meanwhile.
+    link.fill("")
+    expect(badge).to_have_count(0)
+    page.locator(".q-card", has_text="seen, not collected").locator("button:has(i:text-is('link'))").click()
+    page.get_by_label("Resource identifier (URI)").fill("https://www.inaturalist.org/observations/1")
+    _button(page, "Save & close").click()
+    expect(badge).to_have_count(1)
+    _look_up(page, 2)
+    page.locator(".q-dialog").get_by_role("button", name="Cancel").click()
+    expect(link).to_have_value("https://www.inaturalist.org/observations/1")
+    expect(badge).to_have_count(1)                          # it counts the links
     _look_up(page, 2)
     page.locator(".q-dialog").get_by_role("button", name="Start over").click()
     expect(said).to_contain_text("Coordinates left empty: the place is hidden on iNaturalist")

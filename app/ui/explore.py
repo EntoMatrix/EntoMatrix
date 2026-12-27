@@ -817,7 +817,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             button = boxed_button("Add to the area" if area else "Select an area", "highlight_alt", lambda: _start())
             explain(button, "Select an area", "Draw a polygon around the specimens you want. It becomes a filter "
                     "like the others, for all views, favorites and Batch tools; ✕ on it takes it away.",
-                    "Another polygon is added to the area.",
+                    "Another polygon is added to the area. When the Dashboard compares searches, the area counts "
+                    "for the search it stands in, like every filter.",
                     "Specimens without coordinates are in no area. How exact a coordinate is does not count.")
             beside()
             hint = ui.label().classes("text-xs").style("color:var(--tp-base-soft)")
@@ -1122,7 +1123,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     csv_btn.on_click(_export)
 
     def _specimen_ids() -> list[int] | None:
-        if not _all_facets() and "current" in state["id_scope"]:      # "past" alone does limit
+        if not _all_facets():        # nor by the identifications alone: every specimen has a verbatim one
             return None
         return [r.co_id for r in _with(lambda s: ex_svc.query_specimens(
             s, state["groups"], id_scope=state["id_scope"]))]

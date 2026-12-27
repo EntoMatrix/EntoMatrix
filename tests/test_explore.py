@@ -773,9 +773,17 @@ def test_an_area_limits_an_or_search_instead_of_adding_to_it(session):
     ex.add_area(groups, _square(11.4, 47.2, 0.3))
     assert groups[0]["facets"] == either
     assert _found(session, groups) == ["A3"]
-    excluded = [{"op": "not", "facets": []}]             # nor does it join what is excluded
-    ex.add_area(excluded, _square(11.4, 47.2, 0.3))
-    assert _found(session, excluded) == ["A3"]
+    for op in ("or", "not"):                             # a search that was emptied keeps its operator
+        emptied = [{"op": op, "facets": []}]
+        ex.add_area(emptied, _square(11.4, 47.2, 0.3))
+        assert [g["op"] for g in emptied] == ["and"]
+        assert _found(session, emptied) == ["A3"]
+    area = groups[-1]["facets"][0]
+    mixed = [{"op": "or", "facets": [either[0], dict(area)]}]     # there it is one possibility of several
+    assert ex.area_facet(mixed) is None
+    ex.add_area(mixed, _square(12.9, 47.5, 0.3))
+    assert mixed[0]["facets"][1] == area
+    assert _found(session, mixed) == ["A1", "A2"]
 
 
 def test_an_area_is_kept_in_a_favorite(session):

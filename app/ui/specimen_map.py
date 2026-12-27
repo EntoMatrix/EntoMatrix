@@ -249,6 +249,9 @@ window.spMap = (function () {
     function double() { if (corners.length > 2) end(true); }
     function key(e) {
       if (!box.isConnected) return end(false);
+      if (e.target.closest && e.target.closest('input, textarea, [contenteditable=true]')) return;
+      var windows = document.querySelectorAll('.q-dialog'), top = windows[windows.length - 1];
+      if (top && !top.contains(box)) return;            // typed elsewhere: not meant for the map
       if (e.key === 'Escape') end(false);
       else if (e.key === 'Enter') { if (corners.length > 2) end(true); }
       else if (e.key === 'Backspace') { corners.pop(); redraw(); }

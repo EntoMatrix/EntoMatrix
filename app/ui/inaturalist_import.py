@@ -25,6 +25,11 @@ CSS = """<style>
 </style>"""
 
 
+def _is_attached(links: dict, url: str) -> bool:
+    """Whatever the spelling of the link."""
+    return any(inat.read_links(x["value"])[0] == inat.read_links(url)[0] for x in links["staged_items"])
+
+
 def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> dict:
     """The section, in the current context. ``parts()``: the cards it fills, as they are now:
     ``dets`` (`identification_list`), ``event`` (`collecting_event_form`), ``event_id`` (a linked
@@ -120,7 +125,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             done["event"] = done["event"] or bool(put)
         # ── the link ──
         items = p["links"]["staged_items"]
-        if not any(inat.read_links(x["value"])[0] == [o.id] for x in items):
+        if not _is_attached(p["links"], o.url):
             items.append({"value": o.url})
             done["url"] = o.url
             p["links"]["refresh"]()
@@ -202,7 +207,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         was, done["emptied"] = done["emptied"], None
         if was:
             links = parts()["links"]
-            if was["url"]:
+            if was["url"] and not _is_attached(links, was["url"]):       # added again by hand
                 links["staged_items"].append({"value": was["url"]})
                 links["refresh"]()
             done.update(link=was["link"], url=was["url"])

@@ -48,7 +48,9 @@ dict of callables** (`_records_handle["open_specimen"]`, `_taxonomy_handle["on_s
 views, with AND / OR / NOT, in favorites and for Batch tools. Only the point counts, not its
 uncertainty; a record without coordinates is in no area, and the NOT of an area keeps it. A second polygon
 widens the area (a place cannot be in two at once). It joins a search only if all its filters have to match,
-else it gets its own: in an OR it would add records instead of limiting them.
+else it gets its own: in an OR it would add records instead of limiting them. "Compare searches" on the
+Dashboard looks at each search by itself, so there it limits only the search it stands in.
+While drawing, keys typed into a field or another window are left alone (`specimen_map`).
 
 **Extra filters** (#196): the disposition is a filter of that search, the identifications looked at hold for all
 searches; two sections, one Apply.

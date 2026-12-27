@@ -837,7 +837,7 @@ def catalog_number_chip(numbers: list[str]) -> dict:
 def add_area(groups: list[dict], polygon) -> dict:
     """Limit the search to a polygon drawn on the map (#194) and return the filter. A second one
     widens the area that is there, for a place cannot be in two at once. A new area joins a search
-    whose filters all have to match, or gets a search of its own: in an OR it would add, not limit."""
+    whose filters all have to match, or an empty one, or gets its own: in an OR it would add, not limit."""
     old = area_facet(groups)
     before = permit_area.stored(old["key"], "Drawn on the map", "drawn on the map") if old else None
     area = regions.change(before, polygon, cut=False)
@@ -845,17 +845,20 @@ def add_area(groups: list[dict], polygon) -> dict:
     if old:
         old.update(new)
         return old
-    group = next((g for g in groups if g["op"] == "and" or (g["op"] == "or" and not g["facets"])), None)
+    group = next((g for g in groups if g["op"] == "and" or not g["facets"]), None)
     if group is None:
         group = {"op": "and", "facets": []}
         groups.append(group)
+    group["op"] = "and"                            # an emptied search keeps its OR or NOT
     group["facets"].append(new)
     return new
 
 
 def area_facet(groups: list[dict]) -> dict | None:
-    """The drawn area the search is limited to; not one that is excluded."""
-    return next((f for g in groups if g["op"] != "not" for f in g["facets"] if f["kind"] == "area"), None)
+    """The drawn area the search is limited to; not one that is excluded or only one of several
+    possibilities (OR)."""
+    return next((f for g in groups if g["op"] == "and" or (g["op"] == "or" and len(g["facets"]) == 1)
+                 for f in g["facets"] if f["kind"] == "area"), None)
 
 
 def _ancestor_chain(t: Taxon, idx: dict[int, Taxon]) -> list[Taxon]:

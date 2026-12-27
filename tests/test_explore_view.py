@@ -269,6 +269,18 @@ def test_an_area_drawn_on_the_map_is_a_filter(explore, large):
     select.click()
     page.get_by_text("Click the corners.").wait_for()
     _draw(page, AROUND[:2], close=False)
+    if not large:                                        # keys typed elsewhere are not the map's
+        search = page.get_by_placeholder("Search taxa")
+        search.fill("Otx")
+        search.press("Backspace")
+        assert search.input_value() == "Ot"
+        page.get_by_role("button", name="Catalog numbers").click()
+        page.get_by_role("dialog").get_by_role("button", name="Add filter").focus()
+        page.keyboard.press("Escape")
+        page.get_by_role("dialog").wait_for(state="detached")
+        assert page.locator(".sp-corner").count() == 2
+        search.fill("")
+        search.blur()
     page.keyboard.press("Escape")                        # given up: nothing is filtered
     page.get_by_text("Click the corners.").wait_for(state="hidden")
     assert page.locator(".ex-chip").count() == 0
@@ -316,3 +328,12 @@ def test_extra_filters_have_one_apply(explore):
     dialog.get_by_role("button", name="Apply").click()
     dialog.wait_for(state="detached")
     assert chips.count() == 1
+    page.get_by_role("button").filter(has_text="tune").click()       # the identifications alone are no filter
+    dialog.get_by_text("Verbatim").click()
+    dialog.get_by_text("Current identification").click()
+    dialog.get_by_role("button", name="Apply").click()
+    dialog.wait_for(state="detached")
+    chips.filter(has_text="on loan").locator(".ex-x").click()
+    chips.filter(has_text="on loan").wait_for(state="detached")
+    page.get_by_role("button", name="for batch").click()
+    page.wait_for_function("document.querySelector('#sent').textContent === 'None'")
