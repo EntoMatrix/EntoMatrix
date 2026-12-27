@@ -44,20 +44,25 @@ def test_eligible_specimen_maps_to_taxon_and_confidential_is_absent(session):
     assert [t.id for t in taxa_to_export(session, [ok, secret])] == [sp.id]
 
 
-def test_a_failed_otu_lookup_is_no_match_without_otu(session, monkeypatch):
-    """Else "Look them up again" says that the name is not on this server, and offers to clear its id."""
+@pytest.mark.parametrize("found", [True, False])
+def test_a_failed_otu_lookup_says_nothing_about_the_name(session, monkeypatch, found):
+    """The export goes on, and "Look them up again" neither writes nor offers to clear an id."""
     import asyncio
 
     from app.services import tw_sync
 
     async def names(name):
-        return [{"id": 5, "cached": name, "type": "Protonym", "rank": "species", "cached_is_valid": True}]
+        return [{"id": 5, "cached": name, "type": "Protonym", "rank": "species", "cached_is_valid": True}] * found
 
     async def fails(_id):
         raise tw_sync.tw.TaxonWorksUnreachable("it answered 503.")
     monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_exact", names)
     monkeypatch.setattr(tw_sync.tw, "fetch_otu_id_for_taxon_name", fails)
-    (check,) = asyncio.run(tw_sync.check_names(session, [_species(session)]))
-    assert check.status == "error" and check.blocks_export and "503" in " ".join(check.notes)
-    with pytest.raises(tw_sync.tw.TaxonWorksUnreachable, match="1 of 1 names, so nothing was changed.*503"):
-        tw_sync.reconcile_otu_ids(session, [check])
+    monkeypatch.setattr(tw_sync.tw, "fetch_taxon_names_by_otu", fails)
+    taxon = _species(session)
+    taxon.taxonworks_otu_id = 77
+    (check,) = asyncio.run(tw_sync.check_names(session, [taxon]))
+    assert (check.status, check.blocks_export) == (("match", False) if found else ("missing", True))
+    result = tw_sync.reconcile_otu_ids(session, [check])
+    assert [r.reason for r in result.unvouched_rows] == ["error"] and not result.provenance_recorded
+    assert (taxon.taxonworks_otu_id, result.changed) == (77, 0)

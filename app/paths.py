@@ -139,7 +139,7 @@ class _Log(io.TextIOWrapper):
     and a log is sent to whoever is asked for help."""
 
     def write(self, text: str) -> int:
-        super().write(re.sub(r"""(token['"\\]*\s*(?:[=:,]|%3D)\s*['"\\]*)[^&\s'",)}\\%]+""", r"\1…", text, flags=re.I))
+        super().write(re.sub(r"""(token['"\\]*\s*(?:[=:,]|%3D)\s*['"\\]*)(?:%(?!26)|[^&\s'",)}\\%])+""", r"\1…", text, flags=re.I))
         return len(text)
 
 

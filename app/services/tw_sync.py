@@ -100,6 +100,9 @@ class NameCheck:
     # One protonym has it as its original combination. That is all the importer needs for the name
     # in "Holotype of <name>" (`parse_typestatus`, occurrence.rb:1260 @ 897f385).
     is_original_combination: bool = False
+    # TaxonWorks could not be asked about an OTU id. That says nothing about the name (it does not
+    # block the export, which carries no OTU ids) nor against the stored id.
+    otu_lookup_failed: bool = False
 
     @property
     def blocks_export(self) -> bool:
@@ -249,6 +252,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
                 candidates = tuple(survivors)
 
         otu_id: int | None = None
+        otu_failed = False
         if status == "match" and matched is not None:
             # Informational-only comparisons (§3, never set blocks_export).
             local_auth_c = _strip_parens(_collapse_ws(local_authorship))
@@ -277,10 +281,8 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
             try:
                 otu_id = await tw.fetch_otu_id_for_taxon_name(matched.taxon_name_id)
             except tw.TaxonWorksUnreachable as exc:
-                # A passing error of the server must not read as "this name has no OTU there".
-                return _error_check(
-                    taxon, local_name=local_name, local_authorship=local_authorship, local_rank=local_rank,
-                    stored_otu_id=stored_otu_id, reason=f"its OTU id could not be looked up: {exc}")
+                otu_failed = True
+                notes.append(f"could not resolve an OTU id on this instance: {exc}")
 
         # Reverse OTU verification (§4) — one extra request, only when there is a stored
         # id to check, under the same semaphore slot (we are still inside `async with sem`).
@@ -289,6 +291,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
             try:
                 reverse_hits = await tw.fetch_taxon_names_by_otu(stored_otu_id)
             except tw.TaxonWorksUnreachable as exc:
+                otu_failed = True
                 notes.append(f"could not verify stored OTU id {stored_otu_id}: {exc}")
             else:
                 if not reverse_hits:
@@ -318,6 +321,7 @@ async def _check_one(session: Session, sem: asyncio.Semaphore, taxon: Taxon) -> 
         otu_id=otu_id,
         stored_otu_verdict=stored_otu_verdict,
         is_original_combination=original,
+        otu_lookup_failed=otu_failed,
     )
 
 
@@ -442,11 +446,6 @@ def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> Reconcil
     action. Runs in the caller's transaction: no commit here, the caller owns the session.
     """
     checks = list(checks)
-    failed = [c for c in checks if c.status == "error"]
-    if failed:      # else they would be listed as not on this server, with "Clear id" beside them
-        raise tw.TaxonWorksUnreachable(
-            f"TaxonWorks could not be asked about {len(failed)} of {len(checks)} names, so nothing was changed. "
-            f"Try again later. {failed[0].local_name}: {'; '.join(failed[0].notes)}")
     changed = 0
     # Taxa whose stored id is known to be right for the instance we are talking to:
     # either re-pointed from a name match here, or verified in reverse (§4).
@@ -487,7 +486,8 @@ def reconcile_otu_ids(session: Session, checks: Iterable[NameCheck]) -> Reconcil
             stored_otu_id=taxon.taxonworks_otu_id,
             # A taxon outside `checks` was never asked about — say that, rather than
             # implying TaxonWorks answered something about it.
-            reason=check.status if check is not None else "not checked",
+            # A failed lookup is no answer either: "error", which offers no clearing.
+            reason="not checked" if check is None else "error" if check.otu_lookup_failed else check.status,
             notes=check.notes if check is not None else (),
             candidates=check.candidates if check is not None else (),
         ))

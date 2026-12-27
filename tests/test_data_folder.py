@@ -392,6 +392,7 @@ def test_the_log_holds_no_token(tmp_path):
         handler.emit(logging.LogRecord("a", logging.ERROR, "", 0, "failed", (), sys.exc_info()))
     print("""Token token=abc123 {'project_token': 'abc123'} "tw_token": "abc123" AppConfig(tw_token='abc123')
         ('project_token', 'abc123') {\\"tw_token\\": \\"abc123\\"} project_token%3Dabc123%26per""", file=log)
+    print("x?project_token=abc%2Bdef%2Fghi%3D&per=5", file=log)
     text = (tmp_path / "x.txt").read_text(encoding="utf-8")            # there at once, not only at the end
-    assert "SeCrEt" not in text and "abc123" not in text
+    assert "SeCrEt" not in text and "abc123" not in text and "ghi" not in text
     assert "project_token=…&per=5' — é" in text
