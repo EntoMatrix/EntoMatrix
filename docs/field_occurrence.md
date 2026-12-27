@@ -1,9 +1,8 @@
-# Field occurrences (HumanObservation) — design proposal
+# Field observations (`field_occurrence`, HumanObservation)
 
-**Status:** **accepted 2026-07-11** — implementation in progress (migrations 0059+). This is
-the design record for the `field_occurrence` model; it is the *what/why*. The model
-(`app/models/`) and CLAUDE.md own the settled contract as the build lands; this file is the
-rationale.
+**Status:** built. The model in 2026-07 (migrations 0059–0063, the host of a specimen), field
+observations of their own in 2026-12 (#193, migration 0086, §6). On the pages the word is
+**field observation**; the table keeps the TaxonWorks name.
 
 Related: [[project_media_extid_rearing_done]] (life-stage records, which this does **not**
 yet fold in), CLAUDE.md §5/§5b (TaxonWorks FieldOccurrence constraints).
@@ -33,11 +32,8 @@ TaxonWorks solves this with a **separate class**: `CollectionObject` (held) vs
 
 - `field_occurrence` is the **general home for any HumanObservation**, not a host-plant
   feature. Same table serves host plants and standalone beetle sightings.
-- **Wired now:** only the host-plant path (via a biological association to a collected
-  specimen), because that is what #6 needs.
-- **Not surfaced now:** standalone observations. The model is built general so they can get
-  their **own Digitize mode/tab later** (beside Standard / Mounting / Digitize-other-
-  collection) plus browse surfacing in Explore/Records — but none of that is built yet.
+- Two ways in: as the host of a specimen (via its biological association, #6) and as an
+  observation of its own (#193, §6).
 - **Life-stage records are NOT folded in now.** A wild larva *is* conceptually a
   field_occurrence (HumanObservation, same taxon, shared locality, own eventDate, linked to
   the specimen), so `life_stage_record` is a natural future convergence — but folding it in
@@ -56,10 +52,12 @@ Parallel to `collection_object`, stripped of the "physically held" columns.
 | `collecting_event_id` FK → `collecting_event` (NOT NULL, ON DELETE RESTRICT) | An observation shares the where/when model with specimens; `recordedBy` lives on the event, exactly as for specimens. |
 | `dwc:basisOfRecord` (TEXT, NOT NULL, CHECK ∈ {HumanObservation, MachineObservation}, default HumanObservation) | Observation basis. Deliberately **not** the specimen CHECK set. |
 | `dwc:individualCount` (INTEGER, NOT NULL, default 1, CHECK ≥ 0) | mirrors `collection_object` |
-| `dwc:sex` (TEXT, nullable) | |
 | `dwc:lifeStage` (TEXT, nullable) | |
 | `dwc:occurrenceRemarks` (TEXT, nullable) | |
 | `confidential` (INTEGER, NOT NULL, default 0, CHECK ∈ (0,1)) | same privacy semantics as `collection_object` (drop from export) |
+
+The sex is on the **identification** (`taxon_determination."dwc:sex"`), as for a specimen since
+0025. It was a column here until 0086, which moves it and stops if one would be lost.
 
 **Dropped vs `collection_object`** (all "physically held" concepts): `catalog_number`,
 `repository_id`, `preparation_id`, `disposition_id`, `otherCatalogNumbers`. None apply to
@@ -153,17 +151,46 @@ have bitten a rebuild before — see CLAUDE.md §8).
 `tests/test_schema_integrity.py` must be updated to assert the new arcs and that nothing was
 dropped.
 
-## 6. UI
+## 6. On the pages (#193)
 
-- **Now (host plant):** the biological-association panels (Digitize / Records / Mounting) and
-  the Import & Assign host block create — under the hood — a `field_occurrence`
-  (HumanObservation, shared event, determination = host taxon + qualifier, identifiedBy =
-  recordedBy) **plus** a `biological_association` linking beetle → field_occurrence. The user
-  sees only: pick host taxon, pick qualifier. Everything else is automatic.
-- **Later:** a "Field observation" Digitize mode for standalone sightings, and a held-vs-
-  observed filter in Explore/Records so observations are browsable as their own occurrences.
+**One form, one list.** Everywhere an observation is edited, its own fields come from
+`observation_form.build_observation_form` and its identifications from the list a specimen has
+(`build_identification_list(fo_id=…)`, without type status: a type is a specimen).
+`build_observation_editor` joins both with links and media for a saved one; Records and the
+window of a host (`field_occurrence_editor.py`) use it.
+
+- **Association panels** (Digitize, Records, Mounting, Import & Assign) still ask only for host
+  taxon and qualifier; the pencil opens the rest.
+- **Digitize → Field observation**: the observation takes the place of the specimen card, the
+  identifications and the event are the same cards. No catalog number, labels, permits or
+  associations. Saved by `field_occurrence.save_observation_entry` in one transaction.
+- **Records → Observations**: search, sheet, edit, delete. The sheet of an event lists its
+  observations and has **Add field observations** (`add_observations.py`): what they share is
+  entered once, then links to iNaturalist or names are collected and saved together.
+- **Explore**: a switch, off at first and remembered. All observations are then among the
+  results, hosts marked "host of …". What only a specimen has (collection, catalog number,
+  disposition) never matches an observation, not even as "missing"; the NOT of it does.
+  "Add updated identification" and "Batch tools" always take the specimens alone, and a link
+  from another page switches it off, for it counted specimens.
+
+**Rules**
+
+- **A host belongs to its specimen.** It goes when its association goes
+  (`biological.remove_biological_association`), it cannot be deleted by itself, and it follows
+  when the specimen gets its own copy of the event. It does not count as one of those who share
+  an event (`events.count_sightings_at_event`); every other observation does.
+- **lifeStage starts empty**, unlike a specimen's "adult": nobody has looked.
+- **iNaturalist** (`services/inaturalist.py`): `GET /v1/observations/<ids>` on a click, up to 200
+  in one request, no login. Only the link is stored. Distance and time to the event are shown,
+  orange when the distance is more than both uncertainties allow, or the day is not one of the
+  event's; they never stop a save. A name is taken over only when exactly one accepted name of
+  the database fits it, code included; otherwise the user picks one. An observation that is
+  linked already is refused. Photos are not fetched: their licences are their owners'.
 
 ## 7. Open questions
+
+- Associations of an observation itself (a beetle that was only seen, on its host plant): the
+  subject of `biological_association` is a specimen or a taxon today.
 
 - The exact DwC term set TW's FieldOccurrence internal API wants (deferred until that
   integration is scoped).

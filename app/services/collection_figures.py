@@ -1,11 +1,12 @@
-"""The figures at the top of the Overview page, over all collections."""
+"""The figures at the top of the Overview page, over all collections: specimens and what belongs
+to them. A field observation is not in a collection, nor is an event with nothing else (#193)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
+from app.models import CollectingEvent, CollectionObject, FieldOccurrence, Taxon, TaxonDetermination
 from app.services.taxa import TAXON_RANKS
 
 _SPECIES_AND_BELOW = frozenset(TAXON_RANKS[TAXON_RANKS.index("species"):])
@@ -52,12 +53,15 @@ def collection_figures(session: Session) -> Figures:
         if taxon in taxa and taxa[taxon][0] in _SPECIES_AND_BELOW}
     specimens = session.query(CollectionObject.id, CollectionObject.collecting_event_id) \
         .order_by(CollectionObject.id).all()
+    only_seen = {i for (i,) in session.query(FieldOccurrence.collecting_event_id)} \
+        - {ev for _, ev in specimens}
+    events = {i for (i,) in session.query(CollectingEvent.id)} - only_seen
     return Figures(
         specimens=len(specimens),
         species=len({species_of(t) for t in named.values()}),
         not_to_species=[co for co, _ in specimens if co not in named],
         no_coordinates=[co for co, ev in specimens if ev is not None and ev not in located],
         no_event=[co for co, ev in specimens if ev is None],
-        events=session.query(CollectingEvent.id).count(),
-        events_with_coordinates=len(located),
+        events=len(events),
+        events_with_coordinates=len(located & events),
         events_to_place=len({ev for _, ev in specimens if ev is not None and ev not in located}))

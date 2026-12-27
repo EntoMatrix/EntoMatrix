@@ -115,7 +115,7 @@ def _catalog_html(catalog: str | None) -> str:
         f'not be recognised there again.">{_html.escape(label)}</span>')
 
 
-def _observation_html(host_of) -> str:
+def observation_html(host_of) -> str:
     """The catalog slot of a field observation, which has no number: the eye and what it is, a
     sighting of its own or the host of a specimen."""
     if not host_of:
@@ -272,7 +272,7 @@ def specimen_html(
     return (
         '<div class="rs-row">'
         '<div class="rs-top">'
-        f'{_observation_html(host_of) if observation else _catalog_html(catalog)}'
+        f'{observation_html(host_of) if observation else _catalog_html(catalog)}'
         f'{ident}{_bits(sex, count)}{_det_html(identified_by, date_identified)}'
         f'<span class="rs-spacer"></span>'
         f'{lock_html(own=confidential, from_event=event_confidential, taxon=confidential_taxon)}'

@@ -1202,8 +1202,15 @@ def index(raining: bool = False):
                     _records_handle["open_event"](ev_id)
                     main_tabs.set_value("records")
 
+                def _explore_open_observation(fo_id):
+                    if _records_busy():
+                        return
+                    _records_handle["open_observation"](fo_id)
+                    main_tabs.set_value("records")
+
                 _explore_handle = build_explore_panel(
                     _sf,
+                    on_open_observation=_explore_open_observation,
                     on_open_specimen=_explore_open_spec,
                     on_open_event=_explore_open_event,
                     on_send_to_batch=lambda ids: (_batch_handle["set_specimens"](ids),

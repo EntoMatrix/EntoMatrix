@@ -1,6 +1,7 @@
 """The figures at the top of the Overview page."""
 from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
 from app.services.collection_figures import collection_figures, percent
+from app.services.field_occurrence import create_field_occurrence
 from tests.helpers import ensure_repo
 
 NOW = "2026-01-01T00:00:00"
@@ -48,3 +49,12 @@ def test_what_is_counted(session):
     assert f.not_to_species == ids[4:]
     assert (f.no_coordinates, f.no_event, f.events_to_place) == ([ids[3]], [ids[6]], 1)
     assert (f.events - before.events, f.events_with_coordinates - before.events_with_coordinates) == (3, 1)
+
+    # Something only seen changes nothing, whether at the place of a specimen or elsewhere (#193).
+    meadow = CollectingEvent(decimal_latitude=48.2, decimal_longitude=11.6, created_at=NOW, updated_at=NOW)
+    session.add(meadow)
+    seen = taxon("Aus eus", "species", genus)
+    session.flush()
+    for ev in (here, meadow):
+        create_field_occurrence(session, collecting_event_id=ev.id, taxon_id=seen.id)
+    assert collection_figures(session) == f

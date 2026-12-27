@@ -17,7 +17,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/taxonworks.md` | §5 integration constraints, §5b importer gaps, §5c export contract (#149: eligibility, name pre-flight, OTU ids, verified API facts, emitted file), institutionCode/collectionCode namespace |
 | `docs/app_structure.md` | Tab table, Digitize layout modes, service-layer module table, data safety (#41) |
 | `docs/design.md` | *How the UI is built*: UI conventions, widget and layout specs, templates (field-filling tiers, custom dropdown, grouped print sheet) |
-| `docs/field_occurrence.md` | Field occurrence (HumanObservation) design, PR #115 |
+| `docs/field_occurrence.md` | Field observations (`field_occurrence`): hosts and sightings (#193), iNaturalist |
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
 | `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
 | `docs/loans.md` | Loans (#186): outgoing and incoming, returns, digitizing the contents of a loan |
@@ -95,7 +95,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0085). Rules that apply everywhere:
+Schema is in production use (migrations through 0086). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -144,6 +144,8 @@ Schema is in production use (migrations through 0085). Rules that apply everywhe
   judge, and what it cannot decide is "to check" with a reason, never dropped or counted.
 - **Loans:** status is computed, never stored; a specimen is out on one loan at a time, and an
   incoming loan needs a collection and holds only its specimens (triggers).
+- **Field observations:** a host belongs to its specimen (goes with the association, shares its
+  event); one form everywhere (`observation_form.py`); iNaturalist only proposes, only its link is stored.
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its

@@ -70,6 +70,8 @@ class AppConfig:
 
     # The view Explore was left in: "taxa" | "specimens" | "events" | "map" | "dashboard".
     explore_view: str = "taxa"
+    # "on": Explore shows field observations among the specimens.
+    explore_observations: str = "off"
 
     # Nomenclatural codes shown in the biological-association object search by default.
     # DwC values: "ICN" (plants/fungi), "ICZN" (animals).

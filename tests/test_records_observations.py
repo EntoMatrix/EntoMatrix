@@ -313,3 +313,32 @@ def test_a_name_that_is_not_here_is_picked_by_hand(world):
     with Session(engine) as s:
         fo = s.get(FieldOccurrence, 3)
         assert fo.determinations[0].taxon.scientific_name == "Aus cus"
+
+
+def test_explore_with_and_without_observations(world):
+    page = world[0]("explore")
+    told, switch = page.locator("#told"), page.get_by_role("switch", name="Field observations")
+    page.get_by_role("button", name="Specimens", exact=True).click()
+    rows = page.locator(".ex-spec-row")
+    expect(rows).to_have_count(1)
+    switch.click()
+    expect(rows).to_have_count(3)
+    expect(page.get_by_text("1 specimen and 2 observations")).to_be_visible()
+    expect(rows.filter(has_text="host of EXC-1")).to_contain_text("Petasites hybridus")
+    rows.filter(has_text="Aus cus").click()
+    expect(told).to_have_text("observation 2")
+    rows.filter(has_text="Aus bus").click()
+    expect(told).to_have_text("specimen 1")
+    page.get_by_role("button", name="Taxa", exact=True).click()
+    expect(page.locator(".ex-pill")).to_have_text(["1 obs.", "1", "1 obs."])
+    page.get_by_role("button", name="Events", exact=True).click()
+    expect(page.locator(".rs-badge").filter(has_text="obs.")).to_have_text("2\u00a0obs.")
+    page.get_by_role("button", name="Map", exact=True).click()
+    expect(page.get_by_text("3 records and 1 event georeferenced")).to_be_visible()
+    page.get_by_role("button", name="Dashboard", exact=True).click()
+    expect(page.get_by_text("Specimens and observations over time")).to_be_visible()
+    page.reload()                                                       # remembered
+    page.wait_for_function("window.did_handshake")
+    expect(switch).to_be_checked()
+    switch.click()
+    expect(page.get_by_text("Specimens over time")).to_be_visible()

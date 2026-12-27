@@ -655,7 +655,7 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
                         f'{mark("sex" if row.sex else "individualCount", rs._bits(row.sex, row.count))}</div>')
                 lock = rs.lock_html(own=row.confidential, from_event=row.event_confidential,
                                     taxon=row.confidential_taxon)
-                ui.html(f'{rs._observation_html(row.host_of)}  ·  '
+                ui.html(f'{rs.observation_html(row.host_of)}  ·  '
                         f'<span class="rsheet-muted">seen, not collected</span>  '
                         f'{mark("identifiedBy", rs._det_html(row.identified_by, row.date_identified))}  {lock}')
             with ui.row().classes("items-center gap-2 shrink-0"):
