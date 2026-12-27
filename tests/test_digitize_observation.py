@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, ExternalIdentifier, FieldOccurrence
+from app.services import persons
 from tests.test_digitize_next import _button, _pick_taxon, open_page, server  # noqa: F401
 
 
@@ -70,3 +71,99 @@ def test_what_is_missing_is_said(open_page):  # noqa: F811
     expect(page.get_by_text("individualCount is missing").filter(visible=True).first).to_be_visible()
     _button(page, "Save observation").click()
     expect(page.locator(".q-dialog")).to_have_count(0)
+
+
+def _field(page, label):
+    return page.get_by_label(label, exact=True).filter(visible=True).first
+
+
+def _look_up(page, number):
+    _field(page, "iNaturalist link").fill(f"https://www.inaturalist.org/observations/{number}")
+    _button(page, "Look up").click()
+
+
+@pytest.fixture
+def importing(open_page, server):  # noqa: F811
+    with Session(server[1]) as s, s.begin():
+        persons.get_or_create_person(s, full_name="Ann Example")
+    page = open_page("normal")
+    page.get_by_role("button", name="To observation").click()
+    return page, server[1], page.locator(".inat-said")
+
+
+def test_import_from_inaturalist(importing):
+    page, engine, said = importing
+    titles = page.locator(".ce-title:visible").all_text_contents()
+    assert titles.index("Or import from iNaturalist") == titles.index("Observation") + 1
+    _look_up(page, 1)
+    expect(said).to_have_text("iNaturalist 1 · filled in: name, date, coordinates, observer")
+    for label, value in (("eventDate", "2026-05-17"), ("latitude", "47.46213"), ("longitude", "11.25087"),
+                         ("uncertainty m", "12")):
+        expect(_field(page, label)).to_have_value(value)
+    expect(page.get_by_role("button", name="Detect location").filter(visible=True)).to_be_enabled()
+    _button(page, "Save observation").click()
+    page.locator(".q-dialog .q-btn").last.click()          # country and so on are recommended
+    expect(page.get_by_text("Saved — field observation")).to_be_visible()
+    expect(_field(page, "iNaturalist link")).to_have_value("")
+    expect(said).to_have_text("")
+    s, fo = _last(engine)
+    with s:
+        ev = fo.collecting_event
+        assert [d.taxon.scientific_name for d in fo.determinations] == ["Otiorhynchus"]
+        assert (ev.event_date, ev.decimal_latitude, ev.decimal_longitude, ev.coordinate_uncertainty_in_meters) \
+            == ("2026-05-17", 47.46213, 11.25087, 12)
+        assert [p.full_name for p in ev.collectors] == ["Ann Example"]
+        assert [x.value for x in s.query(ExternalIdentifier).filter_by(field_occurrence_id=fo.id)] \
+            == ["https://www.inaturalist.org/observations/1"]
+    _look_up(page, 1)
+    expect(page.get_by_text("iNaturalist 1 is already recorded on a field observation.")).to_be_visible()
+    expect(_field(page, "eventDate")).to_have_value("")
+    with Session(engine) as s, s.begin():                   # as the other tests expect it
+        s.query(ExternalIdentifier).delete()
+
+
+def test_what_is_entered_stays_and_a_second_link_replaces_the_first(importing):
+    page, _, said = importing
+    _field(page, "eventDate").fill("2026-05-01")
+    _look_up(page, 1)
+    expect(said).to_contain_text("filled in: name, coordinates, observer")
+    expect(said).to_contain_text("Date there: 2026-05-17")
+    _field(page, "iNaturalist link").fill("https://www.inaturalist.org/observations/2")
+    _field(page, "iNaturalist link").press("Enter")
+    expect(said).to_contain_text("Coordinates left empty: the place is hidden on iNaturalist")
+    expect(said).to_contain_text("Choose the name for Novus novus")
+    expect(said).to_contain_text("Observed by Max Beispiel, who is not in your People yet")
+    expect(_field(page, "latitude")).to_have_value("")
+    expect(_field(page, "eventDate")).to_have_value("2026-05-01")
+    expect(page.get_by_placeholder("Enter genus").filter(visible=True)).to_have_value("Novus novus")
+    _look_up(page, 1)
+    expect(said).to_contain_text("filled in: name, coordinates, observer")
+    page.locator(".q-card", has_text="seen, not collected").get_by_role("button", name="Clear").click()
+    expect(_field(page, "latitude")).to_have_value("")
+    expect(_field(page, "eventDate")).to_have_value("2026-05-01")
+    expect(page.get_by_placeholder("Enter genus").filter(visible=True)).to_have_value("")
+
+
+def test_a_link_that_cannot_be_used_is_said(importing):
+    page, _, said = importing
+    link = _field(page, "iNaturalist link")
+    link.fill("https://www.inaturalist.org/taxa/5")
+    expect(page.get_by_text("The iNaturalist link is not looked up yet").filter(visible=True).first).to_be_visible()
+    _button(page, "Look up").click()
+    expect(page.get_by_text("Not a link to an iNaturalist observation")).to_be_visible()
+    for number, text in ((99, "iNaturalist has no public observation 99."), (500, "did not answer in time")):
+        _look_up(page, number)
+        expect(page.get_by_text(text)).to_be_visible()
+    expect(link).to_be_editable()
+    expect(said).to_have_text("")
+
+
+def test_a_linked_event_is_not_changed(importing):
+    page, _, said = importing
+    _button(page, "Reuse existing event").click()
+    page.locator(".q-menu .q-item").filter(has_text="Reused place").first.click()
+    expect(page.locator(".ev-chip")).to_be_visible()
+    _look_up(page, 1)
+    expect(said).to_contain_text("filled in: name")
+    expect(said).to_contain_text("The linked event stays as it is. The observation: the event has no coordinates")
+    expect(_field(page, "eventDate")).to_have_value("")

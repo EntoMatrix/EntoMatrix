@@ -31,6 +31,16 @@ from app.models import Taxon
 from app.ui import digitize_tab, form_section, ready_button, step_keys, taxon_search, theme_tokens
 from app.ui.map_picker import add_map_assets
 
+from app.services import inaturalist as inat
+async def _observations(ids):
+    known = {
+        1: inat.Observation(1, 'Otiorhynchus', 'ICZN', '2026-05-17', '', 47.46213, 11.25087, 12, False, 'Ann Example'),
+        2: inat.Observation(2, 'Novus novus', 'ICZN', '2026-05-18', '', 47.5, 11.3, 25000, True, 'Max Beispiel')}
+    if 500 in ids:
+        raise inat.LookupFailed('iNaturalist did not answer in time. Try again.')
+    return [known[i] for i in ids if i in known], [i for i in ids if i not in known]
+inat.fetch = _observations
+
 # TaxonWorks without a network: it knows "Quercus robur" (already here as Quercus once
 # imported) and "Quercus nova" (new here), and takes a while to send either.
 async def _names(term):

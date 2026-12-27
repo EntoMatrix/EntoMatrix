@@ -1122,6 +1122,18 @@ def build_taxon_search(
 
     state["set_query"] = _set_query
 
+    def _choose(taxon_id: int) -> None:
+        """Choose a name of the database, as if the user had picked it from the list."""
+        with session_factory() as s:
+            known = s.get(svc_taxa.Taxon, taxon_id)
+            name, label = svc_taxa.render_full_name_of(known), svc_taxa.compose_full_name(s, known)
+        _enter_selected(name, label=label)
+        state["taxon_id"] = taxon_id
+        if on_select:
+            on_select(taxon_id)
+
+    state["choose"] = _choose
+
     def _suggest(text: str) -> None:
         """Search for `text` as soon as the user comes into the still empty field."""
         state["_suggested"] = text

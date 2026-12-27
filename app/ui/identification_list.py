@@ -755,6 +755,11 @@ def build_identification_list(
         _clear_entry()
         _refresh()
 
+    def _withdraw_name(proposed) -> None:
+        """Take a proposed taxon id or search text back, if it is still what the field holds."""
+        if proposed and proposed in (add_taxon_state["taxon_id"], add_taxon_state["unpicked"]()):
+            add_taxon_state["clear"]()
+
     def _state_refresh_person_opts() -> None:
         add_idby_state["refresh"]()
 
@@ -875,6 +880,12 @@ def build_identification_list(
         "get_dets": _state_get_dets,
         "entry": lambda: {"taxon_id": add_taxon_state["taxon_id"],
                           "identification_qualifier": add_qual["get_value"]()},
+        # A name proposed from outside (iNaturalist), for the add row.
+        "has_name": lambda: bool(_dets or add_taxon_state["taxon_id"] or add_taxon_state["unpicked"]()),
+        "taxon_ids": lambda: {d["taxon_id"] for d in _dets} | {add_taxon_state["taxon_id"]},
+        "propose_taxon": lambda tid: add_taxon_state["choose"](tid),
+        "search_taxon": lambda name: add_taxon_state["set_query"](name),
+        "withdraw_name": _withdraw_name,
         "clear": _state_clear,
         "show_type": _show_type,
         "has_content": _state_has_content,

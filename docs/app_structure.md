@@ -90,7 +90,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `events.py` | Collecting event CRUD + search |
 | `specimens.py` | `CollectionObject` + `TaxonDetermination` creation |
 | `field_occurrence.py` | Field observations: create, change, delete, the save of Digitize (`field_occurrence.md`) |
-| `inaturalist.py` | Reads iNaturalist observations by link: name, distance and time to the event |
+| `inaturalist.py` | Reads iNaturalist observations by link: name, date, place, observer; distance and time to an existing event |
 | `identifiers.py` | `reserve_sequential_codes(coll_code, n)` → `(batch_id, codes_list)` — always unpack the tuple |
 | `labels.py` | WeasyPrint HTML → PDF for data (locality/date/collector), determination, and identifier labels |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |

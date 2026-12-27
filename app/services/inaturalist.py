@@ -1,11 +1,11 @@
-"""Reading observations from iNaturalist, to attach them to a collecting event (#193).
+"""Reading observations from iNaturalist, to attach them to a collecting event or to enter one (#193).
 
 Only on the user's click and only by observation number: `GET /v1/observations/<ids>`
 (api.inaturalist.org/v1/docs, no login). The policy asks for at most 60 requests a minute; one
 request takes up to 200 observations, so a pasted list is one.
 
-Nothing of the answer is stored but the link: it proposes a name and shows how far the observation
-is from the event in metres and days.
+The answer is only proposed. At an event: a name, and how far the observation is from it in metres
+and days. In Digitize: also the date, the place and the observer of the new event.
 """
 from __future__ import annotations
 

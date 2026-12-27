@@ -146,7 +146,7 @@ Schema is in production use (migrations through 0086). Rules that apply everywhe
 - **Loans:** status is computed, never stored; a specimen is out on one loan at a time, and an
   incoming loan needs a collection and holds only its specimens (triggers).
 - **Field observations:** a host belongs to its specimen (goes with the association, shares its
-  event); one form everywhere (`observation_form.py`); iNaturalist only proposes, only its link is stored.
+  event); one form everywhere (`observation_form.py`); iNaturalist only proposes (`inaturalist_import.py`), into empty fields.
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its

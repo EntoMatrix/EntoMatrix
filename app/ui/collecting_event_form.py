@@ -702,6 +702,26 @@ def build_collecting_event_form(
             conf_chk.value = True
         _st["populating"] = False
 
+    def _fill(values: dict) -> dict:
+        """Put values into fields the caller found empty, as if they were typed. ``recorded_by``:
+        one person of the list. Returns what ``take_back`` needs."""
+        out = {name: str(v) for name, v in values.items()}
+        for name, v in out.items():
+            if name == "recorded_by":
+                recby_state["set_value"](v, [v])
+            else:
+                _event_widgets[name].value = v
+        return out
+
+    def _take_back(filled: dict) -> None:
+        """Empty what ``fill`` put in and nobody has changed since."""
+        for name, v in filled.items():
+            if name == "recorded_by":
+                if recby_state["get_value"]() == v:
+                    recby_state["set_value"](None)
+            elif str(_event_widgets[name].value or "") == v:
+                _event_widgets[name].value = ""
+
     _footer_tips: dict[int, str] = {}   # footer button → its own tooltip, restored on unlock
 
     def _first_tooltip(el) -> str:
@@ -763,6 +783,8 @@ def build_collecting_event_form(
         "load":           _load,
         "load_place":     _load_place,
         "reset":          _reset,
+        "fill":           _fill,
+        "take_back":      _take_back,
         "set_readonly":   _set_readonly,
         "recby_refresh":  recby_state["refresh"],
         "recby_get":      recby_state["get_value"],

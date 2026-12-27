@@ -24,10 +24,12 @@ _NEW = {"individual_count": 1, "life_stage": "", "occurrence_remarks": "", "conf
 
 
 def build_observation_form(*, initial: dict | None = None, heading: str = "Field observation",
-                           framed: bool = True, footer_slot: Callable | None = None) -> dict:
+                           framed: bool = True, footer_slot: Callable | None = None,
+                           import_slot: Callable[[], dict] | None = None) -> dict:
     """The card with what is the observation's own. ``initial``: a saved one, else empty with a
     Clear button. ``framed``: a card with its heading, not only the fields. ``footer_slot``: the
-    buttons for links and media, beside "Confidential".
+    buttons for links and media, beside "Confidential". ``import_slot``: draws another section below
+    the fields and returns its ``blockers``, ``has_content`` and ``reset``.
 
     Keys: ``card``, ``count_in``, ``get_fields()`` (the arguments of `field_occurrence`),
     ``values()``, ``blockers()``, ``has_content()``, ``reset()``."""
@@ -44,20 +46,22 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
                     ui.button("Clear", icon="clear", on_click=lambda: reset()) \
                         .props("flat dense no-caps size=sm").tooltip("Clear this card's unsaved fields")
             ui.separator()
-        with ui.element("div").classes("ce-form"), form_section("Observation", "visibility")[1]:
-            with field_grid("ce-g3"):
-                count_in = ui.number("individualCount", value=start["individual_count"], min=0,
-                                     precision=0).props("outlined dense") \
-                    .tooltip("How many were seen")
-                stage_in = ui.input("lifeStage", value=start["life_stage"],
-                                    autocomplete=[x for x in LIFE_STAGE_OPTIONS if x]) \
-                    .props("outlined dense")
-                explain(ui.input("basisOfRecord", value=start.get("basis_of_record") or fo_svc.BASIS_OF_RECORD)
-                        .props("outlined dense readonly tabindex=-1"),
-                        "dwc:basisOfRecord", TERMS["basisOfRecord"]["definition"],
-                        "Always HumanObservation for a field observation: somebody saw it, and nothing was "
-                        "collected. The app fills it in. What was collected is entered as a specimen.")
-            remarks_in = text_field("occurrenceRemarks", value=start["occurrence_remarks"])
+        with ui.element("div").classes("ce-form"):
+            with form_section("Observation", "visibility")[1]:
+                with field_grid("ce-g3"):
+                    count_in = ui.number("individualCount", value=start["individual_count"], min=0,
+                                         precision=0).props("outlined dense") \
+                        .tooltip("How many were seen")
+                    stage_in = ui.input("lifeStage", value=start["life_stage"],
+                                        autocomplete=[x for x in LIFE_STAGE_OPTIONS if x]) \
+                        .props("outlined dense")
+                    explain(ui.input("basisOfRecord", value=start.get("basis_of_record") or fo_svc.BASIS_OF_RECORD)
+                            .props("outlined dense readonly tabindex=-1"),
+                            "dwc:basisOfRecord", TERMS["basisOfRecord"]["definition"],
+                            "Always HumanObservation for a field observation: somebody saw it, and nothing was "
+                            "collected. The app fills it in. What was collected is entered as a specimen.")
+                remarks_in = text_field("occurrenceRemarks", value=start["occurrence_remarks"])
+            extra = import_slot() if import_slot else None
         with ui.row().classes("w-full items-center justify-between"):
             conf_chk = ui.checkbox("Confidential", value=bool(start["confidential"])).props("dense") \
                 .tooltip("Withhold from public export. Local-only flag.")
@@ -78,16 +82,19 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
                     "occurrence_remarks": v["occurrence_remarks"] or None}
 
     def blockers() -> list[dict]:
-        return [] if count_in.value is not None else [
-            {"what": "individualCount", "field": "individualCount", "text": "individualCount is missing"}]
+        return ([] if count_in.value is not None else [
+            {"what": "individualCount", "field": "individualCount", "text": "individualCount is missing"}]) \
+            + (extra["blockers"]() if extra else [])
 
     def reset() -> None:
         count_in.value, stage_in.value = _NEW["individual_count"], _NEW["life_stage"]
         remarks_in.value = ""
         conf_chk.value = False
+        if extra:
+            extra["reset"]()
 
     return {"card": card, "count_in": count_in, "get_fields": get_fields, "values": values,
-            "blockers": blockers, "reset": reset, "has_content": lambda: values() != _NEW}
+            "blockers": blockers, "reset": reset, "has_content": lambda: values() != _NEW or bool(extra and extra["has_content"]())}
 
 
 def build_observation_editor(session_factory, fo_id: int, *, framed: bool = True,

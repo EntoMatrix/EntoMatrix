@@ -31,6 +31,7 @@ from app.ui.association_entry import build_association_entry
 from app.ui.identification_list import build_identification_list
 from app.ui.mounting_session import build_mounting_session_section
 from app.ui.recent_events import build_recent_events_card
+from app.ui.inaturalist_import import build_inaturalist_import
 from app.ui.observation_form import build_observation_form
 from app.ui.specimen_form import build_specimen_form
 from app.ui.collecting_event_form import build_collecting_event_form
@@ -272,7 +273,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     _sf, staged_store=_om_items, **target,
                     tooltip="Media of the observation (attached on Save)"))
 
-            obs = build_observation_form(footer_slot=_obs_footer) | {
+            def _obs_import() -> dict:
+                return build_inaturalist_import(_sf, parts=lambda: {
+                    "dets": det_state, "event": ce, "event_id": state["event_id"], "links": obs_extid})
+
+            obs = build_observation_form(footer_slot=_obs_footer, import_slot=_obs_import) | {
                 # What only a specimen has: nothing locked, nothing counted.
                 "policy": "observation", "sync_lock": lambda: None, "shake_lock": lambda: None,
                 "unlock": lambda: None, "locked": lambda: [], "counting": lambda: None}

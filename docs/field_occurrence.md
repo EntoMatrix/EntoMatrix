@@ -164,6 +164,12 @@ window of a host (`field_occurrence_editor.py`) use it.
 - **Digitize → Field observation**: the observation takes the place of the specimen card, the
   identifications and the event are the same cards. No catalog number, labels, permits or
   associations. Saved by `field_occurrence.save_observation_entry` in one transaction.
+  **Or import from iNaturalist** (`inaturalist_import.py`), below the fields: one link fills in the name,
+  eventDate, coordinates with their uncertainty and recordedBy, and is attached. Only empty fields; a
+  different value there is said below the link. An observer who is not in People is named, not
+  created. Hidden places: no coordinates. A linked event is not touched. Another link, or the card's
+  Clear, takes back what the last one filled in and nobody has changed since. Place names are
+  left to "Detect location".
 - **Records → Observations**: search, sheet, edit, delete. The sheet of an event lists its
   observations and has **Add field observations** (`add_observations.py`): what they share is
   entered once, then links to iNaturalist or names are collected and saved together.
@@ -181,8 +187,8 @@ window of a host (`field_occurrence_editor.py`) use it.
   an event (`events.count_sightings_at_event`); every other observation does.
 - **lifeStage starts empty**, unlike a specimen's "adult": nobody has looked.
 - **iNaturalist** (`services/inaturalist.py`): `GET /v1/observations/<ids>` on a click, up to 200
-  in one request, no login. Only the link is stored. Distance and time to the event are shown,
-  orange when the distance is more than both uncertainties allow, or the day is not one of the
+  in one request, no login. It only proposes; nothing is stored before the user saves. At an
+  existing event, distance and time are shown, orange when the distance is more than both uncertainties allow, or the day is not one of the
   event's; they never stop a save. A name is taken over only when exactly one accepted name of
   the database fits it, code included; otherwise the user picks one. An observation that is
   linked already is refused. Photos are not fetched: their licences are their owners'.
