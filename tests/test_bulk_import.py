@@ -204,7 +204,11 @@ def test_a_name_that_does_not_fit_its_rank_is_refused(rank, name, code, columns)
 @pytest.mark.parametrize("rank, name", [
     ("", "Otiorhynchus (Dorymerus) cf. sulcatus"), ("subgenus", "Otiorhynchus (Dorymerus) sp."),
     ("genus", "Otiorhynchus cf. sulcatus"), ("tribe", "Otiorhynchini indet."),
-    ("variety", "Quercus robur var. pilosa"), ("species", "Quercus robur f. pilosa")])
+    ("variety", "Quercus robur var. pilosa"), ("species", "Quercus robur f. pilosa"),
+    ("", "Quercus robur L. subsp. pedunculiflora (K.Koch) Menitsky"), ("", "Quercus robur L. f. pilosa"),
+    ("", "Carabus granulatus Linnaeus, 1758 cf."), ("", "Otiorhynchus sp"), ("genus", "Otiorhynchus Sp."),
+    ("", "Otiorhynchus cf sulcatus"), ("", "Quercus robur var pilosa"),
+    ("genus", "Quercus sect. Cerris"), ("genus", "Otiorhynchus sulcatus?")])
 def test_doubt_is_not_taken_for_the_author(rank, name):
     chain, error, _ = _chain(rank, name, "ICN" if name.startswith("Q") else "ICZN")
     assert chain is None and "qualifier" in error
@@ -214,10 +218,17 @@ def test_doubt_is_not_taken_for_the_author(rank, name):
     ("family", "CURCULIONIDAE", "Curculionidae", None),     # never a second one in capitals
     ("genus", "Forbicina de Geer, 1774", "Forbicina", "de Geer, 1774"),
     ("species", "Carabus granulatus F., 1775", "Carabus granulatus", "F., 1775"),
-    ("species", "Carabus violaceus de Geer", "Carabus violaceus", "de Geer")])
+    ("species", "Carabus violaceus de Geer", "Carabus violaceus", "de Geer"),
+    ("species", "Rosa agrestis Ser.", "Rosa agrestis", "Ser."),
+    ("species", "Salix aegyptiaca L. f. ex Willd.", "Salix aegyptiaca", "L. f. ex Willd.")])
 def test_name_and_author_are_told_apart(rank, name, leaf, author):
     chain, error, _ = _chain(rank, name)
     assert error is None and (chain[-1]["name"], chain[-1]["authorship"]) == (leaf, author)
+
+
+def test_a_family_column_in_capitals_makes_no_second_family():
+    chain, error, _ = _chain("species", "Otiorhynchus sulcatus", family="CURCULIONIDAE")
+    assert error is None and chain[0]["name"] == "Curculionidae"
 
 
 def test_an_inferred_rank_must_exist_in_the_code():

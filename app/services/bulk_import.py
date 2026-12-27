@@ -130,8 +130,29 @@ def _resolve_code(norm_row: dict[str, str], default_code: str | None
     return code, None
 
 
-# What stands where the author is expected, but means doubt or a rank ("f." is forma; Fabricius is "F.").
-_NOT_AN_AUTHOR = re.compile(r"(\?|(cf|aff|nr|sp|spp|ssp|subsp|indet|agg|gr|var|subvar|f|subf|forma|ab|nov)(\.|\s|$))")
+# Words in a scientificName that mean doubt or a rank, with or without a dot. Capitalised, only those
+# that are no author's abbreviation ("Ser." is Seringe).
+_DOUBT_WORDS = {"cf", "cfr", "aff", "sp", "spp", "ssp", "subsp", "indet", "var"}
+_RANK_WORDS = {"nr", "agg", "gr", "nov", "ab", "subvar", "convar", "subf", "forma",
+               "subg", "subgen", "sect", "subsect", "ser"}
+_AFTER_FILIUS = {"ex", "in", "et", "and", "apud", "nec", "non", "emend"} | taxa_svc._AUTHOR_PARTICLES
+
+
+def _holds_doubt_or_rank(raw_name: str) -> bool:
+    """"cf.", "sp", "subsp." … anywhere after the first word: left there, they would be stored as
+    an epithet or as part of the author. "f." is forma before an epithet or right after the name,
+    otherwise filius ("L. f.")."""
+    words = raw_name.split()
+    for i, word in enumerate(words[1:], 1):
+        bare = word.strip("().,")
+        if "?" in word or bare.lower() in _DOUBT_WORDS or bare in _RANK_WORDS:
+            return True
+        if bare == "f":
+            after = words[i + 1] if i + 1 < len(words) else ""
+            if re.fullmatch(r"[a-z-]+", words[i - 1]) or (
+                    re.fullmatch(r"[a-z-]{2,}", after) and after not in _AFTER_FILIUS):
+                return True
+    return False
 
 
 def _chain_for_name(norm_row: dict[str, str], code: str
@@ -150,7 +171,7 @@ def _chain_for_name(norm_row: dict[str, str], code: str
         return None, "no scientificName in this row", ""
 
     bare_name, inline_author = taxa_svc.split_scientific_name_authorship(raw_name)
-    if _NOT_AN_AUTHOR.match(inline_author):
+    if _holds_doubt_or_rank(raw_name):
         return None, ("scientificName holds a qualifier or an abbreviated rank (cf., sp., var. …): "
                       "put it into identificationQualifier or taxonRank"), bare_name
     author = _row_get(norm_row, _AUTHORSHIP) or inline_author or None
@@ -180,6 +201,8 @@ def _chain_for_name(norm_row: dict[str, str], code: str
             continue                                   # taken from the parsed name below
         val = _row_get(norm_row, (col,))
         if val:
+            first, *rest = val.split()               # CURCULIONIDAE is no second family
+            val = " ".join([first.capitalize() if first.isupper() else first, *rest])
             chain.append({"name": val, "rank": rank, "code": code, "authorship": None})
 
     rank_order = taxa_svc.TAXON_RANKS
