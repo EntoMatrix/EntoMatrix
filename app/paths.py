@@ -36,7 +36,9 @@ def use_bundled() -> None:
         return
     pango = REPO / "pango"
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(REPO / "browsers")
-    os.environ["FONTCONFIG_PATH"] = str(pango / "fonts")
+    # The file, not only its folder (FONTCONFIG_PATH): with that alone fontconfig 2.18 says that it
+    # cannot find a configuration.
+    os.environ["FONTCONFIG_FILE"] = str(pango / "fonts" / "fonts.conf")
     if sys.platform == "win32":
         # Both: the libraries are looked up on PATH, what they need themselves is not.
         os.environ["WEASYPRINT_DLL_DIRECTORIES"] = str(pango)
