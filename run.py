@@ -229,7 +229,7 @@ if _early is not None:
     _early_server.stop(_early)      # the port is the app's from here on
 ui.run(
     host="127.0.0.1",   # localhost only — not exposed on the network
-    title="Collection",
+    title=_paths.APP_NAME,
     port=8080,
     reload=False,
     show=False,

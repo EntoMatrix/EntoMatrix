@@ -126,6 +126,7 @@ def test_the_collections_own_genera_rain():
     assert few[:2] == ["Carabus", "Curculio"] and few.count("Curculio") == 1
     assert boot_screen.rain_names([]) == list(boot_screen.BUILT_IN_GENERA)   # first start
     assert '"Genusa"' in boot_screen.splash_document("dark", own)
+    assert "<title>EntoMatrix</title>" in boot_screen.splash_document("dark", own)
     assert "Entering Entomospace" in boot_screen.overlay_html(own)
 
 

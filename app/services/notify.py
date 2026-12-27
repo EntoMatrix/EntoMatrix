@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.paths import APP_NAME
+
 _log = logging.getLogger(__name__)
 
 _ICON = Path(__file__).resolve().parents[2] / "app" / "static" / "collection_icon_green_rim.png"
@@ -25,7 +27,7 @@ def notify(title: str, message: str) -> None:
     try:
         if sys.platform.startswith("linux"):
             subprocess.Popen(
-                ["notify-send", "-a", "Collection", "-i", str(_ICON), title, message],
+                ["notify-send", "-a", APP_NAME, "-i", str(_ICON), title, message],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif sys.platform == "darwin":
             script = f"display notification {_osa(message)} with title {_osa(title)}"

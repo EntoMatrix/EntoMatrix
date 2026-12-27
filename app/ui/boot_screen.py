@@ -46,6 +46,7 @@ import statistics
 from pathlib import Path
 from typing import Sequence
 
+from app.paths import APP_NAME
 from app.ui import theme_tokens
 
 # The address the splash switches to, and the image it loads to see if the app is up.
@@ -453,7 +454,7 @@ def start_document(genera: Sequence[str] = ()) -> str:
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>Collection</title>\n{icon}\n"
+        f"<title>{APP_NAME}</title>\n{icon}\n"
         # The same choice as main.py's flash prevention.
         "<script>(function () { const s = localStorage.getItem('tp-theme');"
         " if (s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)"
@@ -493,7 +494,7 @@ def splash_document(theme: str, genera: Sequence[str] = (),
         "<!doctype html>\n"
         f"<html lang=\"en\"{html_class}>\n<head>\n<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-        "<title>Collection</title>\n"
+        f"<title>{APP_NAME}</title>\n"
         f"<link rel=\"icon\" type=\"image/png\" href=\"{icon}\">\n"
         f"{follow_system}\n"
         f"<style>{theme_tokens.CSS}\n"
