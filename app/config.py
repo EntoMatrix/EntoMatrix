@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -382,7 +381,7 @@ def _keep_unreadable() -> None:
         n = 1
         while (kept := _CONFIG_PATH.with_name(f"config.unreadable-{n}.json")).exists():
             n += 1
-        kept.write_bytes(_CONFIG_PATH.read_bytes())
+        _write_private(kept, _CONFIG_PATH.read_bytes())
         logging.getLogger(__name__).warning("Unreadable config.json kept as %s", kept)
 
 
@@ -406,6 +405,12 @@ def save_value(name: str, value) -> bool:
     return True
 
 
+def _write_private(path: Path, data: bytes) -> None:
+    """A new file that nobody else on the computer can read: it can hold the token."""
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f:
+        f.write(data)
+
+
 def _write_file(data: dict) -> None:
     # encoding is explicit so config.json round-trips identically on every platform
     # (the Windows default is cp1252, which would choke on any non-ASCII value).
@@ -414,11 +419,7 @@ def _write_file(data: dict) -> None:
     new = path.with_name(path.name + ".new")
     new.unlink(missing_ok=True)
     try:
-        # For nobody else from the start: it holds the token.
-        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            f.write(json.dumps(data, indent=2))
-        if path.exists():
-            shutil.copymode(path, new)
+        _write_private(new, json.dumps(data, indent=2).encode("utf-8"))
         os.replace(new, path)
     finally:
         new.unlink(missing_ok=True)

@@ -102,10 +102,10 @@ async def _ask() -> dict | None:
         new_client = httpx.AsyncClient(timeout=_TIMEOUT_S, headers=USER_AGENT)
     except OSError as exc:
         raise CheckFailed(f"The certificates set on this computer cannot be read: {exc}") from exc
-    except httpx.InvalidURL:            # its text can hold a piece of the password
-        raise CheckFailed("The proxy set on this computer cannot be used: its address is not valid.") from None
-    except (ImportError, ValueError) as exc:        # SOCKS is not built in
-        raise CheckFailed(f"The proxy set on this computer cannot be used: {exc}") from exc
+    except (ImportError, ValueError, httpx.InvalidURL):     # SOCKS is not built in
+        # Without httpx's own text, which can hold the password.
+        raise CheckFailed("The proxy set on this computer cannot be used. It has to be an http proxy "
+                          "with a valid address.") from None
     try:
         async with new_client as client:
             r = await client.get(_API, headers={"Accept": "application/vnd.github+json"})

@@ -96,13 +96,14 @@ def test_a_full_disk_leaves_the_file_whole(tmp_path, monkeypatch):
 def test_a_link_stays_a_link_and_the_token_private(tmp_path, monkeypatch):
     real, link = tmp_path / "synced.json", tmp_path / "config.json"
     real.write_text('{"tw_token": "t"}', encoding="utf-8")
-    real.chmod(0o600)
+    real.chmod(0o644)
     link.symlink_to(real)
     monkeypatch.setattr(config, "_CONFIG_PATH", link)
     monkeypatch.setattr(config, "_instance", config.AppConfig())
-    modes, copy = [], config.shutil.copymode
-    monkeypatch.setattr(config.shutil, "copymode",
-                        lambda a, b: (modes.append(b.stat().st_mode & 0o777), copy(a, b)))
     config.save_value("update_check", False)
     assert link.is_symlink() and '"update_check": false' in real.read_text("utf-8")
-    assert modes == [0o600] and real.stat().st_mode & 0o777 == 0o600
+    assert real.stat().st_mode & 0o777 == 0o600
+    real.write_text('{"tw_token": "t",}', encoding="utf-8")
+    config.save_config(config.AppConfig())
+    kept = tmp_path / "config.unreadable-1.json"
+    assert kept.stat().st_mode & 0o777 == 0o600 and "tw_token" in kept.read_text("utf-8")
