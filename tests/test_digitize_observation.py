@@ -233,10 +233,15 @@ def test_photos_come_with_the_observation(importing):
     photos = page.locator(".if-file:visible")
     expect(photos).to_have_count(4)
     expect(page.get_by_text("3 of 4 photos are attached when you save · fetching")).to_be_visible()
-    # one that cannot be fetched is ticked off, and why is said; it stops nothing
+    # one that cannot be fetched is never left out silently
     told = page.locator(".if-said").first
+    expect(told).to_contain_text("iNaturalist did not send the file. Untick it, or tick it anew to try again.")
+    _button(page, "Save observation").click()
+    expect(page.get_by_text("A photo from iNaturalist could not be fetched").filter(visible=True).first).to_be_visible()
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    photos.nth(3).click()
     expect(told).to_contain_text("2 of 4 photos are attached when you save")
-    expect(told).to_contain_text("iNaturalist did not send the file. Tick it to try again.")
+    expect(told).not_to_contain_text("did not send")
     assert [p.get_attribute("aria-checked") for p in photos.all()] == ["true", "true", "false", "false"]
     expect(page.get_by_text("All rights reserved: tick it only if")).to_be_visible()
     photos.nth(1).click()                                       # not this one

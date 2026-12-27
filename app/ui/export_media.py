@@ -135,6 +135,10 @@ def build_export_media(session_factory) -> dict:
         if inside := len({i.co_id for _, i in p.files if i.confidential}):
             parts.append(f"{inside:,} confidential in the folder, marked in {svc.LIST_NAME}.")
             calm = False
+        if found.unnamed:
+            parts.append(f"{found.unnamed:,} without the photographer’s name in {svc.LIST_NAME} "
+                         "(a collector without consent, see Settings).")
+            calm = False
         if found.no_consent:
             parts.append(f"{found.no_consent:,} left out: a collector has not consented (see Settings).")
             calm = False
@@ -186,7 +190,7 @@ def build_export_media(session_factory) -> dict:
             if st["found"] is not None:
                 _show()
         if done is None:
-            await count(choice)
+            await count(st["choice"])           # the switches as they are now
             ui.notify("Something changed meanwhile. Look at the numbers and press Export again.", type="warning")
             return
         folder, missing = done

@@ -165,6 +165,7 @@ class Found:
     items: tuple[Item, ...] = ()
     left_out: int = 0           # specimens with files, but confidential
     no_consent: int = 0         # … whose collector has not consented (Settings)
+    unnamed: int = 0            # files without their photographer's name: that collector again
 
 
 def gather(session: Session, co_ids=None, *, leave_out_records: bool = True, leave_out_taxa: bool = True) -> Found:
@@ -183,27 +184,34 @@ def gather(session: Session, co_ids=None, *, leave_out_records: bool = True, lea
                                                      target_ids=ids[i:i + 500])
     collections = {r.id: r.collection_full_name for r in session.query(Repository)}
     people = {p.id: p for p in session.query(Person)}
-    out, left_out = [], selection.left_out
-    for co, reasons, _ in records:
+    hidden = {p.full_name for p in people.values() if p.confidential}
+    out, left_out, unnamed = [], selection.left_out, 0
+    for co, reasons, blank_name in records:
+        # The names the table leaves out are not told here either.
+        unasked = {p.full_name for p in co.collecting_event.collectors} if blank_name else set()
         current = next((d for d in co.determinations if d.is_current), None)
         withheld = False
         for a in files.get(co.id, ()):
             m, holder = a.media, people.get(a.media.rights_holder_id)
             why = reasons
-            if holder is not None and holder.confidential:
+            names = {m.creator, holder.full_name if holder else None} - {None, ""}
+            if names & hidden:
                 if leave_out_records:
                     withheld = True
                     continue
                 why = (*reasons, "photographer")
+            photographer = m.creator or (holder.full_name if holder else "")
+            if photographer in unasked:
+                photographer, unnamed = "", unnamed + 1
             out.append(Item(
                 co.id, co.catalog_number, collections.get(co.repository_id) or "", taxon_words(current),
                 taxa.compose_name_with_qualifier(
                     current.verbatim_identification or taxa.format_scientific_name(current.taxon),
                     current.identification_qualifier) if current else "",
                 m.relative_path, m.category, m.byte_size or 0, a.caption or "",
-                m.creator or (holder.full_name if holder else ""), m.license or "", m.source or "", ", ".join(why)))
+                photographer, m.license or "", m.source or "", ", ".join(why)))
         left_out += withheld
-    return Found(tuple(out), left_out, selection.no_consent)
+    return Found(tuple(out), left_out, selection.no_consent, unnamed)
 
 
 # ── which file gets which name ───────────────────────────────────────────────
@@ -234,7 +242,7 @@ def plan(found: Found, how: Naming, kinds) -> Plan:
 
 # ── the files ────────────────────────────────────────────────────────────────
 
-def _folder(parent: Path, title: str) -> Path:
+def new_folder(parent: Path, title: str) -> Path:
     """A new folder; one that exists is never written into."""
     parent.mkdir(parents=True, exist_ok=True)
     n = 1
@@ -281,7 +289,7 @@ def write(p: Plan, parent: Path, *, now: datetime, progress: Callable[[int], Non
     parent.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(parent).free < p.size + 50_000_000:
         raise OSError(f"Not enough space: {size_text(p.size)} are needed in {parent}")
-    folder, missing = _folder(parent, f"Pictures and files {now:%Y-%m-%d}"), set()
+    folder, missing = new_folder(parent, f"Pictures and files {now:%Y-%m-%d}"), set()
     try:
         for n, (name, item) in enumerate(p.files, 1):
             source = media_svc.abs_path(item.path)
@@ -297,12 +305,22 @@ def write(p: Plan, parent: Path, *, now: datetime, progress: Callable[[int], Non
     return folder, len(missing)
 
 
-def save_copies(files: list[tuple[str, str]], folder: Path) -> list[Path]:
-    """Copy (path in the store, file name) into ``folder``. A copy that is there already is not made
-    again; another file of that name is kept, and this one is called "… (2)"."""
+def save_together(files: list[tuple[str, str]], parent: Path, title: str) -> list[Path]:
+    """Copy (path in the store, file name) into a new folder: two specimens may have the same name."""
+    _all_there(files)
+    return save_copies(files, new_folder(parent, title))
+
+
+def _all_there(files: list[tuple[str, str]]) -> None:
     gone = [name for path, name in files if not media_svc.abs_path(path).is_file()]
     if gone:
         raise FileNotFoundError(f"Missing in the media folder: {', '.join(gone)}")
+
+
+def save_copies(files: list[tuple[str, str]], folder: Path) -> list[Path]:
+    """Copy (path in the store, file name) into ``folder``. A copy that is there already is not made
+    again; another file of that name is kept, and this one is called "… (2)"."""
+    _all_there(files)
     folder.mkdir(parents=True, exist_ok=True)
     out = []
     for path, name in files:

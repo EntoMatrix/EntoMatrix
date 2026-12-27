@@ -887,17 +887,18 @@ def _media_text(m) -> str:
 
 async def _save_copies(media: list[dict], button) -> None:
     """Into the folder of the exports, several into one of their own, then shown in the file manager."""
-    folder = exports_dir() / media[0]["folder"] if len(media) > 1 else exports_dir()
+    files = [(m["rel"], m["file_name"]) for m in media]
     button.disable()
     try:
-        paths = await asyncio.to_thread(media_export.save_copies, [(m["rel"], m["file_name"]) for m in media], folder)
+        paths = await (asyncio.to_thread(media_export.save_copies, files, exports_dir()) if len(files) == 1 else
+                       asyncio.to_thread(media_export.save_together, files, exports_dir(), media[0]["folder"]))
     except OSError as e:
         ui.notify(f"Not saved: {e}", type="negative", timeout=8000)
         return
     finally:
         if not button.is_deleted:
             button.enable()
-    ui.notify(f"Saved as {paths[0].name}" if len(paths) == 1 else f"{len(paths)} files saved in {folder.name}",
+    ui.notify(f"Saved as {paths[0].name}" if len(paths) == 1 else f"{len(paths)} files saved in {paths[0].parent.name}",
               type="positive")
     await asyncio.to_thread(file_manager.reveal, paths[0])
 

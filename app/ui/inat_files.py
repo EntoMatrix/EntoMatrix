@@ -31,6 +31,7 @@ CSS = """<style>
 .if-file[aria-checked=true] .if-pic { border-color: var(--tp-secondary); }
 .if-file[aria-checked=true] .if-pic img { opacity: 1; }
 .if-file[aria-checked=true] .if-box { color: var(--tp-secondary); }
+.if-file.if-failed .if-pic { border-color: var(--tp-danger); }
 .if-file:focus-visible .if-pic { outline: 2px solid var(--tp-secondary); outline-offset: 2px; }
 .if-small .if-file, .if-small .if-pic { width: 72px; }
 .if-small .if-pic { height: 54px; }
@@ -75,7 +76,7 @@ def build_inat_files(session_factory, observation: inat.Observation, *, small: b
                 await asyncio.to_thread(path.write_bytes, data)
                 f["path"] = path
         except (inat.LookupFailed, OSError) as exc:
-            f.update(on=False, problem=str(exc))
+            f["problem"] = str(exc)             # stays ticked: Save asks what to do about it
         finally:
             f["task"] = None
             if not closed[0] and not said.is_deleted:
@@ -99,9 +100,12 @@ def build_inat_files(session_factory, observation: inat.Observation, *, small: b
         waiting = sum(f["task"] is not None and f["on"] for f in files)
         if waiting:
             text += f" · fetching {waiting} …"
-        problems = list(dict.fromkeys(f["problem"] for f in files if f["problem"]))
-        said.set_content(text + "".join(f'<br><span class="if-bad">{html.escape(p)}. Tick it to try again.</span>'
-                                        for p in problems))
+        for f in files:
+            bad = bool(f["on"] and f["problem"])
+            f["button"].classes(add="if-failed") if bad else f["button"].classes(remove="if-failed")
+        problems = list(dict.fromkeys(f["problem"] for f in files if f["on"] and f["problem"]))
+        said.set_content(text + "".join(f'<br><span class="if-bad">{html.escape(p)}. Untick it, or tick it anew to '
+                                        'try again.</span>' for p in problems))
         on_change()
 
     said = ui.html("").classes("if-said")
@@ -128,9 +132,13 @@ def build_inat_files(session_factory, observation: inat.Observation, *, small: b
     show()
 
     def blockers() -> list[dict]:
-        waiting = any(f["on"] and f["path"] is None for f in files)
-        return [{"what": "photos", "field": None, "text": "The photos from iNaturalist are still being fetched"}] \
-            if waiting else []
+        missing = [f for f in files if f["on"] and f["path"] is None]
+        if not missing:
+            return []
+        failed = any(f["problem"] for f in missing)
+        return [{"what": "photos", "field": None, "text":
+                 "A photo from iNaturalist could not be fetched: untick it, or tick it anew to try again" if failed
+                 else "The photos from iNaturalist are still being fetched"}]
 
     def commit(session, fo_id: int) -> None:
         for f in files:

@@ -108,11 +108,12 @@ Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
   also where capitals make no difference (Windows, macOS).
 - **`media.xlsx`** in the folder tells of every file: number, collection, name, kind, caption, photographer, licence, source.
   Also those left out for want of a number, and those missing in the media folder.
-- **Privacy** as for the table: the same two switches and the same setting for consent. A file whose rights holder is
-  confidential is left out with the first switch. Confidential ones are only counted, never listed.
+- **Privacy** as for the table: the same two switches and the same setting for consent. A file whose rights holder
+  or photographer is confidential is left out with the first switch. A collector whose name the table leaves out for want of
+  consent is not named as the photographer either; other photographers are, as their licences ask for it. Confidential ones are only counted, never listed.
 - The choice of names is remembered in `config.json` and used by **"Save a copy"** and "Save all" on the sheets in Records
   (`media_export.sheet_names`): there also the files of the event ("EXC-1_event.jpg") and the hosts. One goes into
-  `exports/`, several into a folder of their own; what is there already with the same content is not copied again. There is
+  `exports/` (not again, if it is there with the same content), several always into a new folder of their own. There is
   no "open in folder" for the media store: its files are named by checksum and must not be changed.
 
 ## Not planned

@@ -149,6 +149,27 @@ def test_a_confidential_photographer(session, filled):
     assert "photographer" in {i.confidential for i in mx.gather(session, leave_out_records=False).items}
 
 
+def test_a_confidential_photographer_known_by_name_only(session, filled):
+    """As an iNaturalist photo has them, imported before they were added to People."""
+    session.query(Media).filter_by(relative_path=mx.gather(session).items[0].path).one().creator = "Bea Hidden"
+    session.add(Person(full_name="Bea Hidden", confidential=1, created_at="x", updated_at="x"))
+    session.flush()
+    assert (len(mx.gather(session).items), mx.gather(session).left_out) == (2, 1)
+
+
+def test_a_collector_without_consent_is_not_named_as_photographer(session, filled):
+    collector = Person(full_name="Ann Example", consent_approved=0, created_at="x", updated_at="x")
+    filled[0].collecting_event.recorded_by_person = collector
+    first, second = [m for m in session.query(Media).order_by(Media.id)][:2]
+    first.creator, second.creator = collector.full_name, "Somebody Else"
+    session.flush()
+    found = mx.gather(session, [filled[0].id])
+    assert ({i.photographer for i in found.items}, found.unnamed) == ({"", "Somebody Else"}, 1)
+    collector.consent_approved = 1
+    session.flush()
+    assert mx.gather(session, [filled[0].id]).unnamed == 0
+
+
 def test_only_those_chosen(session, filled):
     assert {i.co_id for i in mx.gather(session, [filled[1].id]).items} == {filled[1].id}
     assert mx.gather(session, []).items == ()
@@ -162,6 +183,11 @@ def test_copies_saved_by_hand(tmp_path, monkeypatch):
     assert mx.save_copies([(a, "A_1.jpg")], out) == [out / "A_1.jpg"]                # there already
     assert mx.save_copies([(b, "A_1.jpg")], out) == [out / "A_1 (2).jpg"]            # another one: both stay
     assert (out / "A_1.jpg").read_bytes() == b"one"
+    # all of a sheet: a folder of its own each time, as two specimens may be called the same
+    assert [p.parent.name for _ in range(2) for p in mx.save_together([(a, "A_1.jpg")], out, "A")] == ["A", "A (2)"]
+    with pytest.raises(FileNotFoundError):
+        mx.save_together([("zz/gone.jpg", "x.jpg")], out, "B")
+    assert not (out / "B").exists()
     with pytest.raises(FileNotFoundError):
         mx.save_copies([("zz/gone.jpg", "x.jpg")], out)
 
