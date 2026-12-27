@@ -45,7 +45,7 @@ def _is_hidden(path: Path) -> bool:
 
 def _folders(folder: Path) -> list[Path]:
     try:
-        return sorted((p for p in folder.iterdir() if p.is_dir() and not _is_hidden(p)),
+        return sorted((p for p in folder.iterdir() if os.path.isdir(p) and not _is_hidden(p)),     # isdir: no error for a dead drive
                       key=lambda p: p.name.casefold())
     except OSError:
         return []
@@ -58,7 +58,7 @@ def build_folder_picker(start: Path, *, on_change: Callable[[Path, svc.Folder], 
         here = Path(field.value.strip() or "/")
         if not here.is_absolute():
             return Path.home()
-        return next((p for p in (here, *here.parents) if p.is_dir()), Path.home())
+        return next((p for p in (here, *here.parents) if os.path.isdir(p)), Path.home())
 
     def look() -> None:
         here = Path((field.value or "").strip())

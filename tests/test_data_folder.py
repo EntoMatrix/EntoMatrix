@@ -270,6 +270,15 @@ def test_hidden_folders_are_not_offered(tmp_path, monkeypatch):
     for name in ("Berry", "AppData", ".cache"):
         (tmp_path / name).mkdir()
     assert [p.name for p in d._folders(tmp_path)] == ["AppData", "Berry"]
+    # One drive that does not answer must not empty the list, nor stop the page.
+    real = d.os.stat
+    def stat(path, *args, **kwargs):
+        if str(path).endswith("AppData"):
+            raise TimeoutError(110, "Connection timed out")
+        return real(path, *args, **kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(d.os, "stat", stat)
+        assert [p.name for p in d._folders(tmp_path)] == ["Berry"]
     # Windows: AppData is hidden; Berry has an icon of its own, so "system", and Explorer shows it.
     monkeypatch.setattr(d.os, "lstat", lambda p: SimpleNamespace(st_file_attributes=0x12 if p.name == "AppData" else 0x14))
     assert [p.name for p in d._folders(tmp_path)] == ["Berry"]
