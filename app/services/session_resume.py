@@ -54,7 +54,7 @@ RECONNECT_SECONDS = 365 * 86400.0      # how long a silent page may come back to
 _CLOSED_GRACE_SECONDS = 5.0  # let the socket of a closed page finish disconnecting
 
 _MAX_BYTES = 16_000_000      # uvicorn takes 16 MiB; engineio only 1 MB unless told, less than some borders
-_MAX_TEXT = 14_000_000       # in one field: room for the rest of the message and for escaped characters
+_MAX_TEXT = 14_000_000       # in one field, less than a whole message
 
 _CLOSED_ROUTE = "/_window_closed"
 _HEAD = f"""<script>
@@ -63,16 +63,18 @@ window.addEventListener('pagehide', function(){{
 }});
 // A message over the server's limit breaks the connection, and again when it is sent again. Refused
 // before it is in the field, or the field would show one text and the server have another.
-function tooLong(text){{ return text.length > {_MAX_TEXT // 4} && new Blob([text]).size > {_MAX_TEXT}; }}
-function tellTooLong(what){{
-  Quasar.Notify.create({{type: 'negative', position: 'bottom', timeout: 8000, message:
+function tooLong(text, limit){{ return text.length > limit / 4 && new Blob([text]).size > limit; }}
+function tellTooLong(what, timeout){{
+  Quasar.Notify.create({{type: 'negative', position: 'bottom', timeout: timeout, closeBtn: 'Close', message:
     what + ': the text is too long ({_MAX_TEXT // 1_000_000} MB at most).'}});
 }}
 document.addEventListener('paste', function(e){{
   var text = e.clipboardData && e.clipboardData.getData('text'), f = e.target, old = (f && f.value) || '';
-  if (!text || !tooLong(old.slice(0, f.selectionStart || 0) + text + old.slice(f.selectionEnd || 0))) return;
+  if (!text) return;
+  text = old.slice(0, f.selectionStart || 0) + text + old.slice(f.selectionEnd || 0);
+  if (text.length < {_MAX_TEXT // 12} || !tooLong(JSON.stringify(JSON.stringify(text)), {_MAX_TEXT})) return;     // as it is sent
   e.preventDefault(); e.stopImmediatePropagation();
-  tellTooLong('Not pasted');
+  tellTooLong('Not pasted', 8000);
 }}, true);
 (function sendInputUntilConfirmed(){{
   var s = window.socket;
@@ -87,8 +89,8 @@ document.addEventListener('paste', function(e){{
   }});
   s.emit = function(name, data, ack){{
     if (name === 'event') {{
-      if (tooLong(JSON.stringify(data))) {{        // dropped into the field, or a label with a picture
-        tellTooLong('Not taken, enter it again before you save');
+      if (tooLong(JSON.stringify(data), {_MAX_BYTES - 500_000})) {{   // dropped into the field, or a label with a picture
+        tellTooLong('Not taken, enter it again before you save', 0);        // stays: the field shows what is not there
         return s;
       }}
       var d = Object.assign({{}}, data, {{n: ++count}});

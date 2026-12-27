@@ -209,6 +209,7 @@ def test_a_large_text_arrives_and_a_too_large_one_is_told(serve, browser):
     expect(page.get_by_text("Not pasted: the text is too long")).to_be_visible()
     field.select_text()
     assert page.evaluate(paste, 12_000_000) is True         # instead of the 3
+    assert page.evaluate(paste.replace("'x'", "'\"'"), 4_000_000) is False     # 4 bytes each on the way
     field.fill("y" * 17_000_000)                            # not pasted: dropped with the mouse
     expect(page.get_by_text("Not taken, enter it again")).to_be_visible()
     field.fill("small again")
