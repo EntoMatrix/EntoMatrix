@@ -56,19 +56,15 @@ def _numbered(word: str):
                CollectionObject.id.in_(select(CollectionObject.id).join(Repository).where(_contains(shown, word))))
 
 
-def numbered(session: Session, text: str, *, repository_id: int | None = None) -> int | None:
-    """The one collection object with this number, as stored, or with the code of its
-    collection ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"); None if not one."""
-    co = CollectionObject
-    text = (text or "").strip(" \t\r\n,;|")
-    for number in (co.catalog_number, *(Repository.collection_code + sep + co.catalog_number for sep in " -")):
-        wanted = select(co.id).join(Repository, co.repository_id == Repository.id).where(number == text)
-        if repository_id is not None:
-            wanted = wanted.where(co.repository_id == repository_id)
-        ids = list(session.scalars(wanted.limit(2)))
-        if ids:
-            return ids[0] if len(ids) == 1 else None
-    return None
+def numbered(session: Session, text: str, *, repository_id: int | None = None) -> list[int]:
+    """The collection objects this number can mean: as stored, or with the code of its collection
+    ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"). More than one: not to be guessed."""
+    co, code = CollectionObject, Repository.collection_code
+    wanted = select(co.id).join(Repository, co.repository_id == Repository.id).where(or_(
+        co.catalog_number == text, code + " " + co.catalog_number == text, code + "-" + co.catalog_number == text))
+    if repository_id is not None:
+        wanted = wanted.where(co.repository_id == repository_id)
+    return list(session.scalars(wanted.order_by(co.id)))
 
 
 def words_of(text: str) -> list[str]:

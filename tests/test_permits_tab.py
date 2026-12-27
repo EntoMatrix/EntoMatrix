@@ -262,7 +262,9 @@ def test_manual_by_number(world):
     search.fill("TST-2, TST-9 TST-5")
     expect(page.get_by_text("Add these 2 collection objects")).to_be_visible()
     expect(page.get_by_text("TST-9 not found")).to_be_visible()
-    search.press("Enter")
+    search.press("Enter")                               # not all of it is clear: nothing by itself
+    expect(page.get_by_text("not certain to mean")).to_be_visible()
+    page.get_by_text("Add these 2 collection objects").click()
     expect(page.locator(".pm-row")).to_have_count(2)
     page.locator(".pm-row").first.get_by_role("button", name="Remove").click()
     expect(page.locator(".pm-row")).to_have_count(1)

@@ -62,16 +62,22 @@ def test_every_word_is_found_somewhere(session, world):
     assert _found(session, "ada 2023") == [twelve]                      # the second collector
     assert set(_found(session, "rossi mill")) == {twelve, foreign}
     assert _found(session, "mill", repository_id=other) == [foreign]
-    assert record_find.numbered(session, "own-RF-1") is None            # typed by hand: as it is written
-    assert record_find.numbered(session, "OWN-RF-1") == record_find.numbered(session, "RF-1", repository_id=own) == one
-    assert record_find.numbered(session, "RF-1") is None                # in two collections: not guessed
-    assert record_find.numbered(session, "RF-12; ") == twelve == _found(session, "RF-1", first=twelve)[0]
+    assert record_find.numbered(session, "own-RF-1") == []            # typed by hand: as it is written
+    assert record_find.numbered(session, "OWN-RF-1") == record_find.numbered(session, "RF-1", repository_id=own) == [one]
+    assert record_find.numbered(session, "RF-1") == [one, foreign]      # in two collections: not guessed
+    assert permits.find_catalog_numbers(session, "RF-12; ") == ([twelve], [])
+    assert _found(session, "RF-1", first=twelve)[0] == twelve
     assert permits.find_catalog_numbers(session, "OWN-RF-1, RF-12, OWN-RF-12, RF-1") == (
-        [one, twelve], ["RF-1 exists in 2 collections; add it in Records"])
+        [one, twelve], ["RF-1 can mean 2 collection objects; add it in Records"])
     shown = [identifiers.format_catalog_display("OWN", n) for n in ("RF-12", "RF-1")]
     assert permits.find_catalog_numbers(session, ", ".join(shown)) == ([twelve, one], []), shown
     session.get(CollectionObject, twelve).catalog_number = "2024 12"
+    session.get(CollectionObject, foreign).catalog_number = "12"        # not meant by any of these
     assert permits.find_catalog_numbers(session, "OWN-2024 12") == ([twelve], [])
+    assert permits.find_catalog_numbers(session, "OWN 2024 12, OWN RF-1") == ([twelve, one], [])
+    session.get(CollectionObject, foreign).catalog_number = "OWN RF-1"  # shown like the other is
+    assert permits.find_catalog_numbers(session, "OWN RF-1")[0] == []
+    session.get(CollectionObject, foreign).catalog_number = "RF-1"
     session.get(CollectionObject, twelve).catalog_number = "RF-12"
     assert _found(session, " ".join(f"RF-{n}" for n in range(300))) == []
     assert _found(session, "%") == _found(session, "  ") == []          # no wildcards

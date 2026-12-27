@@ -1064,6 +1064,8 @@ def build_taxon_search(
             prev.cancel()
 
         state["_dismissed"] = False
+        if state.pop("_in_page", False):
+            dropdown.style(remove="position:static")
         term = (e.value or "").strip()
         if term and state.pop("_kingdoms", False):      # no answer to what is typed now
             dropdown.clear()
@@ -1080,7 +1082,6 @@ def build_taxon_search(
                 await asyncio.sleep(0.15)
 
                 dropdown.clear()
-                dropdown.style(remove="position:static")
                 mark_term(dropdown, term)
 
                 if "local" in sources:
@@ -1120,6 +1121,7 @@ def build_taxon_search(
                         ui.label("Nothing found.").classes("tw-dropdown-empty")
                     if term == state.get("_seeded"):    # not typed: covers no button below the field
                         dropdown.style("position:static")
+                        state["_in_page"] = True        # stays, or the button moves under the hand
                     _show_dropdown()
 
             except asyncio.CancelledError:
@@ -1161,7 +1163,7 @@ def build_taxon_search(
     async def _on_blur(_):
         state["_dismissed"] = True
         await asyncio.sleep(0.2)
-        if state["_dismissed"]:                    # not back in the field already
+        if state["_dismissed"] and not state.get("_in_page"):      # not back in the field already
             _hide_dropdown()
 
     search_inp.on("blur", _on_blur)

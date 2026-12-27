@@ -10,6 +10,7 @@ with the reason: it is never silently counted and never silently left out.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -702,23 +703,18 @@ def find_catalog_numbers(session: Session, text: str, *,
     A number is unique only within its collection, so one found twice is not guessed;
     ``repository_id`` looks only in that collection. "EXC-12" is taken as shown, too."""
     from app.services import record_find
-    where = {} if repository_id is None else {"repository_id": repository_id}
     found, problems = [], []
-    if (whole := record_find.numbered(session, text, repository_id=repository_id)) is not None:
-        return [whole], []                      # "EXC 2024 12" is one number, not two
-
-    def _with(number: str) -> list[CollectionObject]:
-        return session.query(CollectionObject).filter_by(catalog_number=number, **where).all()
-    for number in batch_ops.split_catalog_numbers(session, text, repository_id):
-        rows = _with(number)
-        shown = None if rows else record_find.numbered(session, number, repository_id=repository_id)
-        if len(rows) == 1 or shown:
-            found.append(shown or rows[0].id)
-        elif rows:
-            problems.append(f"{number} exists in {len(rows)} collections; add it in Records")
-        else:
-            problems.append(f"{number} not found")
-    return list(dict.fromkeys(found)), problems
+    for piece in filter(None, (p.strip(" |") for p in re.split(r"[,;\t\r\n]+", text or ""))):
+        # Whole first: "EXC 2024 12" is one number, and its "12" may be somebody else's.
+        ids = record_find.numbered(session, piece, repository_id=repository_id)
+        for number in [piece] if ids else batch_ops.split_catalog_numbers(session, piece, repository_id):
+            ids = record_find.numbered(session, number, repository_id=repository_id)
+            if len(ids) == 1:
+                found.append(ids[0])
+            else:
+                problems.append(f"{number} can mean {len(ids)} collection objects; add it in Records" if ids else
+                                f"{number} not found")
+    return list(dict.fromkeys(found)), list(dict.fromkeys(problems))
 
 
 def add_document(session: Session, permit_id: int, data: bytes, filename: str) -> PermitDocument:

@@ -64,8 +64,8 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
         listing.clear()
         with listing:
             if several:                     # several numbers, not words of one record
-                # One hit beside others that are none may be a word like any other: "Mittenwald 2024 12".
-                with _row(sure=len(found) > 1 or not problems) as item:
+                # Beside something unclear a hit may be a word like any other: "Mittenwald 2024 12".
+                with _row(sure=not problems) as item:
                     ui.label(f"Add these {len(found)} collection objects" if len(found) > 1 else
                              "Add the one collection object with such a number")
                 item.on("click", lambda: _take(found, [], problems))
@@ -89,7 +89,9 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
     def _not_taken() -> None:
         """Enter that chose nothing: the script swallows it otherwise."""
         if text := (field.value or "").strip():
-            ui.notify(f"“{text}” is no catalog number of one collection object. Choose a row from the list.",
+            ui.notify(f"“{text[:60]}” is not certain to mean what is there. Choose a row from the list."
+                      if _numbers(text)[0] else
+                      f"“{text[:60]}” is no catalog number of one collection object. Choose a row from the list.",
                       type="warning", timeout=8000)
     field.on("keydown.enter", _not_taken)
 
