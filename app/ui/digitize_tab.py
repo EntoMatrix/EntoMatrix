@@ -842,7 +842,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             active = _active_spec[0]
             if active is obs:
                 for b in obs["blockers"]():
-                    add(0, "obs-" + b["field"], b["what"], b["text"], b["text"] + ".", b["field"])
+                    add(0, "obs-" + b["what"], b["what"], b["text"], b["text"] + ".", b["field"])
             elif active["policy"] == "visiting":
                 # Only the collection is required. A foreign collection's
                 # specimen may have no catalog number at all (migration 0072).

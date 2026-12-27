@@ -209,6 +209,7 @@ def server(tmp_path_factory):
                     pytest.fail("server did not start:\n" + log_path.read_text())
                 time.sleep(0.1)
             yield f"http://127.0.0.1:{port}/", engine
+            assert "Traceback" not in log_path.read_text(), log_path.read_text()[-3000:]
         finally:
             proc.terminate()
             proc.wait(timeout=10)
