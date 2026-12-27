@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from alembic.command import upgrade
 from alembic.config import Config
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
@@ -215,8 +216,20 @@ def open_page(server):
 
 
 def _pick_taxon(page, placeholder):
+    """The list stayed shut twice at GitHub (2026-12-27) and never here: a failure tells what the page did."""
+    page.evaluate("""() => { window.seen = []; for (const kind of ['focusin', 'focusout', 'input'])
+        document.addEventListener(kind, e => seen.push([Math.round(performance.now()), kind,
+            e.target.placeholder || e.target.ariaLabel || e.target.tagName, e.target.value]), true); }""")
     page.get_by_placeholder(placeholder).filter(visible=True).fill("Otiorhynchus")
-    page.locator(".tw-dropdown-item:visible").first.click()
+    try:
+        page.locator(".tw-dropdown-item:visible").first.click()
+    except PlaywrightTimeout:
+        pytest.fail("no list of names: " + str(page.evaluate("""() => ({now: Math.round(performance.now()), seen,
+            focus: document.activeElement.placeholder || document.activeElement.ariaLabel,
+            fields: [...document.querySelectorAll('input')].filter(e => e.getClientRects().length)
+                .map(e => [e.placeholder || e.ariaLabel, e.value]),
+            lists: [...document.querySelectorAll('[data-term]')]
+                .map(e => [e.dataset.term, e.style.display, e.innerText.slice(0, 60)])})""")))
 
 
 def _button(page, name):
