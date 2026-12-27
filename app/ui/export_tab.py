@@ -195,7 +195,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     def _numbers(selection) -> tuple:
         """What the page says. An export must hold just this."""
         return (len(selection.records), selection.left_out, selection.confidential, selection.nameless,
-                selection.no_consent)
+                selection.no_consent, selection.to_check, selection.not_taken)
 
     def _tell(selection) -> None:
         total = len(selection.records)
@@ -208,6 +208,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             parts.append(f"{selection.nameless:,} without the collectors’ names (see Settings).")
         if selection.no_consent:
             parts.append(f"{selection.no_consent:,} left out: a collector has not consented (see Settings).")
+        parts += svc.not_included(selection)
         note.set_text(" ".join(parts))
         note.style(f"color:var(--tp-{'warning' if len(parts) > 1 else 'base-soft'})")
 

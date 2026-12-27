@@ -311,3 +311,19 @@ def test_the_records_of_a_permit(session, specimens):
     assert ([r.id for r, _, _ in selection.records], selection.left_out) == ([specimens["plain"]], 1)
     with pytest.raises(ValueError, match="no longer exists"):
         te.select(session, source="loan:99")
+
+    from app.models import CollectionObject
+    from app.services.field_occurrence import create_field_occurrence
+    plain = session.get(CollectionObject, specimens["plain"])
+    seen = create_field_occurrence(session, collecting_event_id=plain.collecting_event_id,
+                                   taxon_id=plain.determinations[0].taxon_id)
+    permits.add_field_occurrences(session, permit.id, [seen.id])
+    assert te.not_included(te.select(session, source=key)) == ["1 field occurrence not included."]
+    assert te.not_included(te.select(session, source=key, observation_ids=None)) == []
+    assert te.not_included(te.Selection(to_check=5)) == ["5 still to check, not included."]
+
+    twin = Permit(title="Alps", kind=permits.PROJECT, mode=permits.MANUAL, date_from="2026-01-01",
+                  created_at="x", updated_at="x")
+    session.add(twin)
+    session.flush()
+    assert te.sources(session) == {key: "Project: Alps", f"permit:{twin.id}": "Project: Alps, 2026-01-01"}

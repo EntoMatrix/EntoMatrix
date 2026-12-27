@@ -142,10 +142,10 @@ def specimens(session: Session, loan_id: int) -> list[tuple[int, int, str | None
         .filter(LoanSpecimen.loan_id == loan_id).order_by(LoanSpecimen.id)]
 
 
-def record_ids(session: Session, loan_id: int) -> tuple[list[int], list[int]]:
-    """Its collection objects, returned ones too; and no field occurrences, as `permits.record_ids`."""
+def record_ids(session: Session, loan_id: int) -> tuple[list[int], list[int], int]:
+    """As `permits.record_ids`: its collection objects, returned ones too; it has nothing else."""
     _get(session, loan_id)
-    return [co_id for co_id, _, _ in specimens(session, loan_id)], []
+    return [co_id for co_id, _, _ in specimens(session, loan_id)], [], 0
 
 
 # ── writing ──────────────────────────────────────────────────────────────────

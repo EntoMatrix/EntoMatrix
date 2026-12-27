@@ -146,6 +146,8 @@ class Selection:
     unasked: list[object] = field(default_factory=list)      # left out: a collector was not asked
     unnamed: frozenset[int] = frozenset()      # taxa that must not be named
     hide_hosts: bool = False                   # nor hosts whose field observation is confidential
+    to_check: int = 0                          # of a permit or project: collection objects still to check
+    not_taken: int = 0                         # … and its field occurrences, when these are switched off
 
     @property
     def left_out(self) -> int:
@@ -228,15 +230,21 @@ def _load(session: Session, model, ids):
     return [r for i in range(0, len(ids), 500) for r in query.filter(model.id.in_(ids[i:i + 500]))]
 
 
+def not_included(found) -> list[str]:
+    """What belongs, or may belong, to the chosen permit or project and is not in the export, in words."""
+    n, seen = found.to_check, found.not_taken
+    return ([f"{n:,} still to check, not included."] if n else []) + (
+        [f"{seen:,} field occurrence{'' if seen == 1 else 's'} not included."] if seen else [])
+
+
 def sources(session: Session) -> dict[str, str]:
     """The permits, projects and loans whose records can be exported: key → name, for a choice field."""
-    kinds = {permits.PERMIT: "Permit", permits.PROJECT: "Project", None: "Permit or project"}
-    names = {f"permit:{p.id}": f"{kinds[p.kind]}: {p.title}" for p in permits.list_permits(session)}
+    names = {f"permit:{i}": name for i, name in permits.option_names(session).items()}
     return names | {f"loan:{i}": f"Loan: {name}" for i, name in loans.option_names(loans.views(session)).items()}
 
 
-def source_ids(session: Session, source: str) -> tuple[list[int], list[int]]:
-    """(collection objects, field occurrences) of one of `sources`, as they are now."""
+def source_ids(session: Session, source: str) -> tuple[list[int], list[int], int]:
+    """(collection objects, field occurrences, number still to check) of one of `sources`, as they are now."""
     kind, _, key = source.partition(":")
     return {"permit": permits, "loan": loans}[kind].record_ids(session, int(key))
 
@@ -245,12 +253,14 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
            leave_out_records: bool = True, leave_out_taxa: bool = True) -> Selection:
     """``co_ids`` None: every specimen. ``observation_ids`` None: every field observation.
     ``source``: only those of a permit, project or loan (`source_ids`)."""
+    to_check = not_taken = 0
     if source is not None:
-        co_ids, seen = source_ids(session, source)
+        co_ids, seen, to_check = source_ids(session, source)
+        not_taken = 0 if observation_ids is None else len(seen)
         observation_ids = seen if observation_ids is None else ()
     hidden = taxa.confidential_taxa(session)
     out = Selection(unnamed=frozenset(hidden) if leave_out_taxa else frozenset(),
-                    hide_hosts=leave_out_records)
+                    hide_hosts=leave_out_records, to_check=to_check, not_taken=not_taken)
     only_consented = (get_config().tw_export_nonconsent or "name_removed") != "name_removed"
     records: list = []
     for model, ids in ((CollectionObject, co_ids), (FieldOccurrence, observation_ids)):

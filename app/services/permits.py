@@ -431,11 +431,25 @@ def view_of(session: Session, permit_id: int) -> PermitView:
     return view(conditions(permit), _decisions(session, permit_id), load_facts(session), TaxonTree(session))
 
 
-def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int]]:
-    """(collection objects, field occurrences) that belong to it, as in its report; not what is
-    still to check."""
-    return ([e.facts.co_id for e in view_of(session, permit_id).entries if e.group in (COVERED, ADDED)],
-            field_occurrence_ids(session, permit_id))
+def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], int]:
+    """(collection objects, field occurrences) that belong to it, and how many objects are still to
+    check: not among them, but to be told."""
+    v = view_of(session, permit_id)
+    return ([e.facts.co_id for e in v.entries if e.group in (COVERED, ADDED)],
+            field_occurrence_ids(session, permit_id), len(v.group(CHECK)))
+
+
+def option_names(session: Session) -> dict[int, str]:
+    """For a choice field: those that would read the same get their number, their dates, then their id."""
+    kinds = {PERMIT: "Permit", PROJECT: "Project", None: "Permit or project"}
+    found = list_permits(session)
+    names = {p.id: f"{kinds[p.kind]}: {p.title}" for p in found}
+    for more in (lambda p: p.reference_number,
+                 lambda p: " to ".join(filter(None, (p.date_from, p.date_to))), lambda p: f"#{p.id}"):
+        seen = list(names.values())
+        names = {p.id: ", ".join(filter(None, (
+            names[p.id], more(p) if seen.count(names[p.id]) > 1 else None))) for p in found}
+    return names
 
 
 def add_field_occurrences(session: Session, permit_id: int, ids) -> int:

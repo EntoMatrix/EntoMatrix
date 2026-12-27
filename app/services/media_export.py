@@ -219,6 +219,11 @@ class Found:
     no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
+    to_check: int = 0                       # as in `table_export.Selection`
+    not_taken: int = 0
+
+
+not_included = table_export.not_included
 
 
 def count(marked: frozenset, sources) -> int:
@@ -230,8 +235,10 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     """The files of the collection objects, their associated organisms and collecting events, and of the field
     occurrences ``observation_ids``; the main picture first. None: of all. Who is left out: as in
     the table (`table_export.select`)."""
+    to_check = not_taken = 0
     if source is not None:
-        co_ids, chosen = table_export.source_ids(session, source)
+        co_ids, chosen, to_check = table_export.source_ids(session, source)
+        not_taken = 0 if observation_ids is None else len(chosen)
         observation_ids = chosen if observation_ids is None else ()
 
     def ids_of(query) -> set[int]:
@@ -350,7 +357,8 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 marked.add(("association", (kind, r.id)))
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
-    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated))
+    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
+                 to_check, not_taken)
 
 
 def _owner(values: dict, target: tuple[str, int]) -> tuple[str, int]:

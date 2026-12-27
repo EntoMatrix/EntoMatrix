@@ -177,7 +177,7 @@ is their number (empty for collection objects, which have a catalog number).
 An export is always the table of chosen columns and aliases (or the files); only the source differs (user, 2026-12-27):
 what is filtered in Explore, a **permit, project or loan** (`table_export.sources`), or all. "Export" on the page of a permit,
 project or loan opens Export with it chosen (`export_tab.take`). Of a permit or project what belongs to it
-(`permits.record_ids`; not what is still to check), of a loan all it holds, returned ones too. They are read in the same step
+(`permits.record_ids`; what is still to check and field occurrences not ticked are left out, and the page says how many), of a loan all it holds, returned ones too. They are read in the same step
 as they are counted or written. The choice stays until another is made; the file has the name of the permit or loan.
 
 ## No export button in Explore and Batch tools
