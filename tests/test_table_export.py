@@ -1,0 +1,194 @@
+"""The table export: what is in the file, who is left out, and the templates."""
+import csv
+from datetime import datetime
+from io import BytesIO, StringIO
+from types import SimpleNamespace
+
+import pytest
+from openpyxl import load_workbook
+
+from app.models import (
+    Annotation, AnnotationTerm, CollectionObject, ExternalIdentifier, Taxon, TaxonDetermination,
+)
+from app.services import export_templates, permit_report, persons, table_export as te
+from app.services.table_export import Column
+from tests.test_permits import names, world  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def consent(monkeypatch):
+    """The setting on collectors nobody asked; "name_removed" as in a new installation."""
+    config = SimpleNamespace(tw_export_nonconsent="name_removed")
+    monkeypatch.setattr(te, "get_config", lambda: config)
+    return config
+
+
+@pytest.fixture
+def specimens(session, names, world):  # noqa: F811
+    for who in ("Ann Holder", "Bob Two"):
+        persons.get_or_create_person(session, full_name=who).consent_approved = 1
+    persons.get_or_create_person(session, full_name="Con Fidential").confidential = 1
+    persons.get_or_create_person(session, full_name="Not Asked")
+    return {"plain": world("TE-1", "Carabusa auronitens", 3, people="Ann Holder | Bob Two", locality="=1+1"),
+            "synonym": world("TE-2", "Curculioa oldname", 2, people="Ann Holder"),
+            "person": world("TE-3", "Carabusa auronitens", 5, people="Con Fidential"),
+            "unasked": world("TE-4", "Carabusa auronitens", 5, people="Ann Holder | Not Asked"),
+            "taxon": world("TE-5", "Carabusa menetriesi", 5, people="Ann Holder")}
+
+
+def _table(session, ids, fields, **kw):
+    selection = te.select(session, list(ids), **kw)
+    data = te.build(session, selection, [Column(f) for f in fields], "field", "csv")
+    return selection, list(csv.DictReader(StringIO(data.decode("utf-8-sig"))))
+
+
+def test_every_field_can_be_exported(session, specimens):
+    session.get(CollectionObject, specimens["plain"]).collecting_event.event_date = "2024-06-15/2024-06-20"
+    _, rows = _table(session, specimens.values(), te.FIELDS)
+    first, second = rows[0], rows[1]
+    assert first["catalogNumber"] == "TE-1" and first["recordedBy"] == "Ann Holder | Bob Two"
+    assert (first["year"], first["month"], first["day"]) == ("2024", "6", "")
+    assert (first["genericName"], first["specificEpithet"], first["taxonomicStatus"]) == \
+        ("Carabusa", "auronitens", "accepted")
+    assert first["higherClassification"].endswith("Carabidaea | Carabusa")
+    assert (second["scientificName"], second["taxonomicStatus"], second["genus"], second["genericName"]) == \
+        ("Curculioa oldname", "synonym", "Otiora", "Curculioa")
+
+
+def test_every_field_is_known_to_the_values(session, specimens):
+    """A name in GROUPS that nothing fills would be a silently empty column."""
+    selection = te.select(session, list(specimens.values()))
+    co = session.get(CollectionObject, specimens["plain"])
+    co.determinations[0].taxon                                                 # it has one
+    filled = te._Values(session, selection).of(co, False)
+    assert set(te.FIELDS) - filled.keys() <= {"tags"}
+
+
+def test_who_is_left_out(session, specimens, consent):
+    session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one().confidential = 1
+    session.flush()
+    ids, fields = specimens.values(), ["catalogNumber", "recordedBy"]
+    selection, rows = _table(session, ids, fields)
+    assert [r["catalogNumber"] for r in rows] == ["TE-1", "TE-2", "TE-4"]
+    assert rows[-1]["recordedBy"] == "" and "confidential" not in rows[0]
+    assert (selection.left_out, selection.nameless, selection.confidential) == (2, 1, 0)
+
+    _, rows = _table(session, ids, fields, leave_out_taxa=False)               # each switch its own part
+    assert [(r["catalogNumber"], r["confidential"]) for r in rows][-1] == ("TE-5", "taxon")
+    assert "TE-3" not in {r["catalogNumber"] for r in rows}
+    _, rows = _table(session, ids, fields, leave_out_records=False)
+    assert {r["catalogNumber"]: r["confidential"] for r in rows}["TE-3"] == "collector"
+
+    # Confidential on both grounds: only with both off.
+    session.get(CollectionObject, specimens["taxon"]).confidential = 1
+    session.flush()
+    for off in ({"leave_out_taxa": False}, {"leave_out_records": False}):
+        assert "TE-5" not in {r["catalogNumber"] for r in _table(session, ids, fields, **off)[1]}
+    _, rows = _table(session, ids, fields, leave_out_taxa=False, leave_out_records=False)
+    assert rows[-1]["confidential"] == "specimen, taxon"
+
+    consent.tw_export_nonconsent = "consented_only"
+    selection, rows = _table(session, ids, fields)
+    assert "TE-4" not in {r["catalogNumber"] for r in rows} and selection.no_consent == 1
+
+
+def test_an_earlier_name_that_is_confidential_is_not_told(session, specimens):
+    hidden = session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one()
+    hidden.confidential = 1
+    session.add(TaxonDetermination(collection_object_id=specimens["plain"], taxon_id=hidden.id, is_current=0,
+                                   date_identified="2020-01-01"))
+    other = session.query(Taxon).filter_by(scientific_name="Otiora armadillo").one()
+    session.add(TaxonDetermination(collection_object_id=specimens["plain"], taxon_id=other.id, is_current=0,
+                                   identification_qualifier="cf.", date_identified="2021-01-01"))
+    session.flush()
+    session.expire_all()
+    ids = [specimens["plain"]]
+    told = _table(session, ids, ["previousIdentifications"])[1][0]["previousIdentifications"]
+    assert told == f"cf. Otiora armadillo, 2021-01-01 | {permit_report.UNNAMED}, 2020-01-01"
+    assert "menetriesi" in _table(session, ids, ["previousIdentifications"],
+                                  leave_out_taxa=False)[1][0]["previousIdentifications"]
+
+
+def test_attributes_tags_and_links(session, specimens):
+    length = AnnotationTerm(kind="data_attribute", name="length", allow_specimen=1)
+    tag = AnnotationTerm(kind="tag", name="to photograph", allow_event=1)
+    session.add_all([length, tag])
+    session.flush()
+    co = session.get(CollectionObject, specimens["plain"])
+    session.add_all([Annotation(collection_object_id=co.id, term_id=length.id, term_kind="data_attribute", value="6.2"),
+                     Annotation(collecting_event_id=co.collecting_event_id, term_id=tag.id, term_kind="tag"),
+                     ExternalIdentifier(collection_object_id=co.id, value="https://example.org/1")])
+    session.flush()
+    column = next(c for c in te.attributes(session) if c.name == "length")
+    data = te.build(session, te.select(session, [co.id]), [column, Column("tags"), Column("externalLinks")],
+                    "alias", "csv")
+    assert list(csv.reader(StringIO(data.decode("utf-8-sig")))) == [
+        ["attribute: length", "tags", "externalLinks"], ["6.2", "to photograph", "https://example.org/1"]]
+
+
+@pytest.mark.parametrize("text, parts", [
+    ("2024-06-15", (2024, 6, 15)), ("2024-06", (2024, 6, None)), ("2024", (2024, None, None)),
+    ("2024-06-15/2024-07-15", (2024, None, None)), ("2023-06-15/2024-06-15", (None, None, None)),
+    ("2024-06-15/2024-06", (2024, 6, None)), ("June 2024", (None, None, None)), (None, (None, None, None))])
+def test_date_parts(text, parts):
+    assert te.date_parts(text) == parts
+
+
+def test_headings(session, specimens):
+    cols = [Column("catalogNumber", "Nr."), Column("locality")]
+    assert te.head_rows(cols, "alias", mark=False) == [["Nr.", "locality"]]
+    assert te.head_rows(cols, "field", mark=True) == [["catalogNumber", "locality", "confidential"]]
+    assert te.head_rows(cols, "both", mark=False) == [["catalogNumber", "locality"], ["Nr.", ""]]
+    assert te.problem([], "alias") and te.problem(cols, "alias") is None
+    twice = [Column("locality", "Χώρα"), Column("country", "χώρα ")]
+    assert "called" in te.problem(twice, "alias") and te.problem(twice, "field") is None
+    assert te.problem([Column("locality", "Confidential")], "alias")
+    assert te.problem([Column("locality", "Χώρα"), Column("country", "Είδος")], "alias") is None
+
+
+def test_excel_keeps_text_as_text_and_numbers_as_numbers(session, specimens):
+    selection = te.select(session, [specimens["plain"]])
+    data = te.build(session, selection, [Column("locality", "Ort"), Column("individualCount")], "both", "xlsx")
+    sheet = load_workbook(BytesIO(data)).active
+    assert [[c.value for c in r] for r in sheet.iter_rows()] == [
+        ["locality", "individualCount"], ["Ort", None], ["=1+1", 3]]
+    assert sheet["A3"].data_type == "s" and sheet.freeze_panes == "A3"
+
+
+def test_file_names_windows_accepts(tmp_path):
+    save = lambda title: permit_report.write(b"", title, folder=tmp_path, now=datetime(2026, 1, 2),  # noqa: E731
+                                             suffix=".csv").name
+    assert save("a/b: c. ") == "a b c 2026-01-02.csv"
+    assert save("Short list") == "Short list 2026-01-02.csv" and save("Short list") == "Short list 2026-01-02 (2).csv"
+    assert save("nul") == "_nul 2026-01-02.csv"
+
+
+def test_templates(session):
+    term = AnnotationTerm(kind="data_attribute", name="elytra", allow_specimen=1)
+    session.add(term)
+    session.flush()
+    attribute = next(c for c in te.attributes(session) if c.name == "elytra")
+    columns = [Column("catalogNumber", "Nr."), attribute]
+    one = export_templates.create(session, " Museum ", columns, "both")
+    assert one.name == "Museum" and export_templates.load(session, one.id) == (columns, "both", [])
+    two = export_templates.create(session, "Report", columns[:1], "field")
+    for name in ("museum", "Short list", " "):
+        with pytest.raises(ValueError):
+            export_templates.create(session, name, columns, "alias")
+    export_templates.rename(session, two.id, "REPORT")                         # its own name, other case
+    export_templates.set_default(session, one.id)
+    export_templates.set_default(session, two.id)
+    assert export_templates.get_default(session).id == two.id
+    export_templates.update(session, two.id, columns, "alias")
+    assert export_templates.load(session, two.id)[1] == "alias"
+    # The same id, another attribute: not taken for the one that was chosen.
+    term.name = "colour"
+    session.flush()
+    assert export_templates.load(session, one.id) == (columns[:1], "both", ["attribute: elytra"])
+    export_templates.delete(session, one.id)
+    assert [t.name for t in export_templates.list_templates(session)] == ["REPORT"]
+
+
+def test_ready_made(session):
+    assert all(te.problem(te.ready_made(session, name), h) is None for name in te.READY_MADE for h in te.HEADERS)
+    assert len(set(te.FIELDS)) == len(te.FIELDS)

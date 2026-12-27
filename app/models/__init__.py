@@ -19,6 +19,7 @@ from .external_identifier import ExternalIdentifier
 from .life_stage import LifeStageRecord
 from .repository import Repository
 from .saved_search import SavedSearch
+from .export_template import ExportTemplate
 from .field_occurrence import FieldOccurrence
 from .import_dataset import ImportDataset, ImportDatasetRecord
 from .annotation import AnnotationTerm, Annotation
@@ -56,6 +57,7 @@ __all__ = [
     "LifeStageRecord",
     "Repository",
     "SavedSearch",
+    "ExportTemplate",
     "FieldOccurrence",
     "ImportDataset",
     "ImportDatasetRecord",

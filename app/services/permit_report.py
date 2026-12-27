@@ -23,7 +23,7 @@ INSTALL_HINT = ("The Excel report needs the package openpyxl. Install it in the 
                 "environment: pip install \"openpyxl==3.*\"")
 
 _LINEAGE = ("kingdom", "phylum", "class", "order", "family", "subfamily", "tribe", "genus")
-# dwc: term → the event's attribute; the vocabularies and people are resolved in _row.
+# dwc: term → the event's attribute; the vocabularies and people are resolved in event_values.
 _EVENT = {
     "eventDate": "event_date", "verbatimEventDate": "verbatim_event_date",
     "fieldNumber": "field_number", "verbatimLabel": "verbatim_label", "eventRemarks": "event_remarks",
@@ -101,48 +101,60 @@ def _associated(session: Session, co: CollectionObject, unnamed) -> str | None:
     return " | ".join(texts) or None
 
 
-def _row(session: Session, co: CollectionObject, index: dict[int, Taxon], unnamed) -> dict:
-    """``unnamed``: taxa whose name must not be told."""
-    name = lambda obj: obj.name if obj is not None else None        # noqa: E731
-    row: dict = {
+def _name(obj) -> str | None:
+    return obj.name if obj is not None else None
+
+
+def identification_values(determinations, index: dict[int, Taxon]) -> dict:
+    """The current identification, by Darwin Core term; empty if there is none."""
+    det = next((d for d in determinations if d.is_current), None)
+    if det is None:
+        return {}
+    tx = index[det.taxon_id]
+    accepted = index.get(tx.accepted_name_usage_id)
+    lineage = _lineage(accepted or tx, index)
+    return {
+        "sex": det.sex, "typeStatus": type_status_text(determinations, det),
+        # As determined, never resolved to the accepted name (CLAUDE.md §2).
+        "scientificName": tx.scientific_name,
+        "scientificNameAuthorship": tx.scientific_name_authorship,
+        "taxonRank": tx.taxon_rank, "nomenclaturalCode": tx.nomenclatural_code,
+        "acceptedNameUsage": taxa.format_scientific_name(accepted) if accepted else None,
+        "verbatimIdentification": det.verbatim_identification,
+        "identificationQualifier": det.identification_qualifier,
+        "identifiedBy": det.identified_by_person.full_name if det.identified_by_person else None,
+        "dateIdentified": det.date_identified,
+        "identificationRemarks": det.identification_remarks,
+        **{rank: lineage.get(rank) for rank in _LINEAGE},
+    }
+
+
+def event_values(ev) -> dict:
+    """The collecting event, by Darwin Core term; empty if there is none."""
+    if ev is None:
+        return {}
+    return {term: getattr(ev, attr) for term, attr in _EVENT.items()} | {
+        "recordedBy": ev.recorded_by, "habitat": _name(ev.habitat_obj),
+        "samplingProtocol": _name(ev.sampling_protocol_obj), "country": _name(ev.country_obj),
+        "countryCode": ev.country_obj.iso_code if ev.country_obj else None,
+        "stateProvince": _name(ev.state_province_obj), "county": _name(ev.county_obj),
+        "administrative region": _name(ev.administrative_region_obj), "island": _name(ev.island_obj),
+    }
+
+
+def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], unnamed) -> dict:
+    """Every value of a specimen by its term; also for the table export (`table_export`).
+    ``unnamed``: taxa whose name must not be told."""
+    return {
         "catalogNumber": co.catalog_number, "otherCatalogNumbers": co.other_catalog_numbers,
         "institutionCode": co.repository.institution_code,
         "collectionCode": co.repository.collection_code,
         "collection": co.repository.collection_full_name, "basisOfRecord": co.basis_of_record,
         "individualCount": co.individual_count, "lifeStage": co.life_stage,
-        "preparations": name(co.preparation), "disposition": name(co.disposition),
+        "preparations": _name(co.preparation), "disposition": _name(co.disposition),
         "materialEntityRemarks": co.occurrence_remarks, "associatedTaxa": _associated(session, co, unnamed),
+        **identification_values(co.determinations, index), **event_values(co.collecting_event),
     }
-    det = next((d for d in co.determinations if d.is_current), None)
-    if det is not None:
-        tx = index[det.taxon_id]
-        accepted = index.get(tx.accepted_name_usage_id)
-        lineage = _lineage(accepted or tx, index)
-        row |= {
-            "sex": det.sex, "typeStatus": type_status_text(co.determinations, det),
-            # As determined, never resolved to the accepted name (CLAUDE.md §2).
-            "scientificName": tx.scientific_name,
-            "scientificNameAuthorship": tx.scientific_name_authorship,
-            "taxonRank": tx.taxon_rank, "nomenclaturalCode": tx.nomenclatural_code,
-            "acceptedNameUsage": taxa.format_scientific_name(accepted) if accepted else None,
-            "verbatimIdentification": det.verbatim_identification,
-            "identificationQualifier": det.identification_qualifier,
-            "identifiedBy": det.identified_by_person.full_name if det.identified_by_person else None,
-            "dateIdentified": det.date_identified,
-            "identificationRemarks": det.identification_remarks,
-            **{rank: lineage.get(rank) for rank in _LINEAGE},
-        }
-    ev = co.collecting_event
-    if ev is not None:
-        row |= {term: getattr(ev, attr) for term, attr in _EVENT.items()}
-        row |= {
-            "recordedBy": ev.recorded_by, "habitat": name(ev.habitat_obj),
-            "samplingProtocol": name(ev.sampling_protocol_obj), "country": name(ev.country_obj),
-            "countryCode": ev.country_obj.iso_code if ev.country_obj else None,
-            "stateProvince": name(ev.state_province_obj), "county": name(ev.county_obj),
-            "administrative region": name(ev.administrative_region_obj), "island": name(ev.island_obj),
-        }
-    return row
 
 
 def confidential_count(session: Session, permit_id: int) -> int:
@@ -261,7 +273,7 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
 
 
 def _values(session, cos, entry, index, unnamed) -> list:
-    row = _row(session, cos[entry.facts.co_id], index, unnamed)
+    row = record_row(session, cos[entry.facts.co_id], index, unnamed)
     return [row.get(c) for c in COLUMNS]
 
 
@@ -317,7 +329,7 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
     from openpyxl.styles import Font
     for label, value in rows:
         if value is not None or label is None:
-            _append(sheet, [label, value])
+            append_row(sheet, [label, value])
             sheet.cell(sheet.max_row, 1).font = Font(bold=True)
     sheet.column_dimensions["A"].width, sheet.column_dimensions["B"].width = 26, 80
 
@@ -325,9 +337,9 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
 def _table(sheet, headings: list[str], rows: list[list]) -> None:
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
-    _append(sheet, headings)
+    append_row(sheet, headings)
     for row in rows:
-        _append(sheet, row)
+        append_row(sheet, row)
     for i, heading in enumerate(headings, start=1):
         sheet.cell(1, i).font = Font(bold=True)
         longest = max([len(heading), *(len(str(r[i - 1])) for r in rows[:200] if r[i - 1] is not None)])
@@ -341,7 +353,7 @@ def _table(sheet, headings: list[str], rows: list[list]) -> None:
 _ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-def _append(sheet, values: list) -> None:
+def append_row(sheet, values: list) -> None:
     """Text stays text: a remark that begins with "=" must not become a formula."""
     sheet.append([])                    # moves on by one row, empty ones included
     r = sheet._current_row
@@ -354,13 +366,19 @@ def _append(sheet, values: list) -> None:
             cell.value = value
 
 
-def write(data: bytes, title: str, *, folder: Path, now: datetime) -> Path:
-    """Save the report as "<title> 2026-12-25.xlsx"; an existing file is never overwritten."""
-    stem = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title).split()).strip(".")[:80] or "report"
+# Names Windows keeps for devices, with any ending.
+_DEVICES = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
+
+
+def write(data: bytes, title: str, *, folder: Path, now: datetime, suffix: str = ".xlsx") -> Path:
+    """Save the file as "<title> 2026-12-25.xlsx"; an existing one is never overwritten."""
+    stem = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title).split()).strip(". ")[:80].rstrip(". ") or "report"
+    if _DEVICES.fullmatch(stem):
+        stem = f"_{stem}"
     folder.mkdir(parents=True, exist_ok=True)
     n = 1
     while True:
-        path = folder / f"{stem} {now:%Y-%m-%d}{'' if n == 1 else f' ({n})'}.xlsx"
+        path = folder / f"{stem} {now:%Y-%m-%d}{'' if n == 1 else f' ({n})'}{suffix}"
         try:
             with open(path, "xb") as fh:
                 fh.write(data)

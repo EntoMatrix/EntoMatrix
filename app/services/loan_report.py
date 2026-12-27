@@ -66,13 +66,13 @@ def build(session: Session, loan_id: int, *, include_confidential: bool = False)
              f"left out: {n(hidden)}"),
             ("list made", f"{datetime.now():%Y-%m-%d %H:%M}")):
         if value is not None:
-            report._append(sheet, [label, value])
+            report.append_row(sheet, [label, value])
             sheet.cell(sheet.max_row, 1).font = Font(bold=True)
     sheet.column_dimensions["A"].width, sheet.column_dimensions["B"].width = 20, 80
     unnamed = frozenset() if include_confidential else frozenset(taxa_hidden)
     table = []
     for co, back in shown:
-        row = report._row(session, co, index, unnamed)
+        row = report.record_row(session, co, index, unnamed)
         table.append([*(row.get(c) for c in report.COLUMNS), back])
     report._table(wb.create_sheet("Specimens"),
                   [*map(report._heading, report.COLUMNS), "returned"], table)
