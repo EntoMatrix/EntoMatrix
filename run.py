@@ -62,6 +62,8 @@ logging.getLogger("weasyprint").setLevel(logging.ERROR)
 if sys.platform == "win32":
     import ctypes
     _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "EntoMatrixIsRunning")
+    from app.services import window_icon as _window_icon
+    _window_icon.keep_sharp(_paths.APP_NAME, _paths.REPO / "app.ico")       # the installer puts it there
 
 # No data folder: ask for one instead of starting with an empty collection.
 try:

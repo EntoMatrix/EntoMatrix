@@ -1,4 +1,4 @@
-<img width="1280" height="220" alt="banner" src="https://github.com/user-attachments/assets/65a8afb1-a148-4ee0-8c01-e1504c92e6a8" />
+<img width="1280" height="220" alt="EntoMatrix: a collection management system for personal insect collections" src="docs/images/banner.webp" />
 
 # Purpose
 Local database system to capture and edit specimen data for a personal entomological collection.  
