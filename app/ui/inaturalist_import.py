@@ -13,6 +13,7 @@ from nicegui import ui
 
 import app.services.inaturalist as inat
 from app.models import CollectingEvent, Person
+from app.ui.confirm_dialog import confirm
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, form_section, text_field
 
@@ -27,11 +28,15 @@ CSS = """<style>
 def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> dict:
     """The section, in the current context. ``parts()``: the cards it fills, as they are now:
     ``dets`` (`identification_list`), ``event`` (`collecting_event_form`), ``event_id`` (a linked
-    event, which is never changed, or None) and ``links`` (`external_id_panel`, staged).
+    event, which is never changed, or None), ``links`` (`external_id_panel`, staged) and
+    ``start_over()``, which empties the whole form.
 
-    Returns ``blockers()``, ``has_content()`` and ``reset()``."""
-    done = {"link": "", "url": "", "name": None, "event": {}}      # what the last look-up put where
-    turn = [0]                                                      # an answer to a form emptied meanwhile
+    Returns ``blockers()``, ``has_content()``, ``reset()`` (this section only) and ``forget()``: the
+    whole form is emptied, so no card holds the last import any more."""
+    # ``link``: the text that was looked up; ``url``: attached by it; ``id``: the import that the other
+    # cards may still hold, also after this one was cleared.
+    done = {"link": "", "url": "", "id": None}
+    turn = [0]                              # tells an answer to a form that was emptied meanwhile
     ui.add_head_html(CSS)
     _, body = form_section("Or import from iNaturalist", "link")
     with body:
@@ -47,18 +52,6 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             look_up = boxed_button("Look up", "travel_explore", lambda: _look_up())
         said = ui.html("").classes("inat-said")
     link_in.on("keydown.enter", lambda: _look_up())
-
-    def _take_back() -> None:
-        """Remove what the last look-up filled in, where it is still the same."""
-        p = parts()
-        items = p["links"]["staged_items"]
-        items[:] = [x for x in items if x["value"] != done["url"]]
-        p["links"]["refresh"]()
-        p["dets"]["withdraw_name"](done["name"])
-        if p["event_id"] is None:
-            p["event"]["take_back"](done["event"])
-        done.update(link="", url="", name=None, event={})
-        said.set_content("")
 
     def _fill(o: inat.Observation) -> None:
         p, filled, notes = parts(), [], []
@@ -77,11 +70,9 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                 notes.append(f"Name there: {name}")
         elif taxon_id:
             p["dets"]["propose_taxon"](taxon_id)
-            done["name"] = taxon_id
             filled.append("name")
         else:
             p["dets"]["search_taxon"](o.name)
-            done["name"] = o.name
             notes.append(f"Choose the name for {name} under Identifications")
         # ── the event ──
         if off:
@@ -120,7 +111,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                 notes.append(f"Observed by <b>{observer}</b>, who is not in your People yet")
             elif o.observer and who != o.observer:
                 notes.append(f"Observer there: {observer}")
-            done["event"] = p["event"]["fill"](put)
+            p["event"]["fill"](put)
         # ── the link ──
         items = p["links"]["staged_items"]
         if not any(inat.read_links(x["value"])[0] == [o.id] for x in items):
@@ -140,6 +131,10 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         if len(ids) > 1:
             ui.notify("One link at a time. Several observations of one event: Records → Events → "
                       "Add field observations.", type="negative", multi_line=True)
+            return
+        if done["link"] and ids[0] == done["id"]:
+            link_in.value = done["link"]
+            ui.notify(f"iNaturalist {ids[0]} is filled in already.", type="info")
             return
         with session_factory() as s:
             what = inat.recorded_as(s, ids[0])
@@ -165,9 +160,23 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         if not found:
             ui.notify(f"iNaturalist has no public observation {ids[0]}.", type="negative")
             return
-        _take_back()
+        text, p = (link_in.value or "").strip(), parts()
+        if done["id"] and (p["dets"]["has_name"]() or p["event"]["has_content"]() or p["event_id"]):
+            # Two observations must not be mixed: taking back single fields would miss what was
+            # derived from them, e.g. the country found from the coordinates.
+            if not await confirm(
+                    title="Start over with this link?", action_label="Start over",
+                    body=f"The form was filled in from iNaturalist {done['id']}. All its cards are emptied, "
+                         f"also what you entered yourself, and filled in from iNaturalist {ids[0]}."):
+                if turn[0] == mine:
+                    link_in.value = done["link"]
+                return
+            if turn[0] != mine:
+                return
+            p["start_over"]()
+            link_in.value = text
         _fill(found[0])
-        done["link"] = (link_in.value or "").strip()
+        done.update(link=text, id=ids[0])
 
     def blockers() -> list[dict]:
         text = (link_in.value or "").strip()
@@ -175,9 +184,13 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             if text and text != done["link"] else []
 
     def reset() -> None:
+        """This section and the link it attached; the other cards have their own Clear."""
         turn[0] += 1
-        if done["link"]:
-            _take_back()
+        links = parts()["links"]
+        links["staged_items"][:] = [x for x in links["staged_items"] if x["value"] != done["url"]]
+        links["refresh"]()
+        done.update(link="", url="")
         link_in.value = ""
+        said.set_content("")
 
-    return {"blockers": blockers, "reset": reset, "has_content": lambda: bool((link_in.value or "").strip())}
+    return {"blockers": blockers, "reset": reset, "forget": lambda: done.update(id=None), "has_content": lambda: bool((link_in.value or "").strip())}

@@ -273,9 +273,17 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     _sf, staged_store=_om_items, **target,
                     tooltip="Media of the observation (attached on Save)"))
 
+            obs_import: dict = {}
+
             def _obs_import() -> dict:
-                return build_inaturalist_import(_sf, parts=lambda: {
-                    "dets": det_state, "event": ce, "event_id": state["event_id"], "links": obs_extid})
+                obs_import.update(build_inaturalist_import(_sf, parts=lambda: {
+                    "dets": det_state, "event": ce, "event_id": state["event_id"], "links": obs_extid,
+                    "start_over": _start_over}))
+                return obs_import
+
+            def _start_over() -> None:
+                _clear_staged()
+                _clear_after_save()
 
             obs = build_observation_form(footer_slot=_obs_footer, import_slot=_obs_import) | {
                 # What only a specimen has: nothing locked, nothing counted.
@@ -306,6 +314,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     else [spec_media, spec_extid, spec_ls, spec_ann])
 
         def _clear_staged() -> None:
+            """Part of emptying the whole form."""
+            obs_import["forget"]()
             for x in (spec_media, spec_media_v, spec_extid, spec_extid_v, spec_ls, spec_ls_v,
                       spec_ann, spec_ann_v, obs_extid, obs_media, event_media, event_ann):
                 x["clear"]()

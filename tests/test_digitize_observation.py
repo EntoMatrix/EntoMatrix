@@ -118,30 +118,45 @@ def test_import_from_inaturalist(importing):
     _look_up(page, 1)
     expect(page.get_by_text("iNaturalist 1 is already recorded on a field observation.")).to_be_visible()
     expect(_field(page, "eventDate")).to_have_value("")
+    _field(page, "eventDate").fill("2026-05-02")            # the next observation: nothing to start over
+    _look_up(page, 2)
+    expect(said).to_contain_text("Date there: 2026-05-18")
+    expect(page.locator(".q-dialog")).to_have_count(0)
     with Session(engine) as s, s.begin():                   # as the other tests expect it
         s.query(ExternalIdentifier).delete()
 
 
-def test_what_is_entered_stays_and_a_second_link_replaces_the_first(importing):
+def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     page, _, said = importing
     _field(page, "eventDate").fill("2026-05-01")
     _look_up(page, 1)
     expect(said).to_contain_text("filled in: name, coordinates, observer")
     expect(said).to_contain_text("Date there: 2026-05-17")
-    _field(page, "iNaturalist link").fill("https://www.inaturalist.org/observations/2")
-    _field(page, "iNaturalist link").press("Enter")
+    _field(page, "locality").fill("Meadow")
+    link = _field(page, "iNaturalist link")
+    link.fill("https://www.inaturalist.org/observations/2")
+    link.press("Enter")
+    page.locator(".q-dialog").get_by_role("button", name="Cancel").click()
+    expect(link).to_have_value("https://www.inaturalist.org/observations/1")
+    expect(_field(page, "latitude")).to_have_value("47.46213")
+    _look_up(page, 2)
+    page.locator(".q-dialog").get_by_role("button", name="Start over").click()
     expect(said).to_contain_text("Coordinates left empty: the place is hidden on iNaturalist")
     expect(said).to_contain_text("Choose the name for Novus novus")
     expect(said).to_contain_text("Observed by Max Beispiel, who is not in your People yet")
-    expect(_field(page, "latitude")).to_have_value("")
-    expect(_field(page, "eventDate")).to_have_value("2026-05-01")
+    for label, value in (("latitude", ""), ("locality", ""), ("eventDate", "2026-05-18"),
+                         ("iNaturalist link", "https://www.inaturalist.org/observations/2")):
+        expect(_field(page, label)).to_have_value(value)
     expect(page.get_by_placeholder("Enter genus").filter(visible=True)).to_have_value("Novus novus")
+    card = page.locator(".q-card", has_text="seen, not collected")
+    expect(card.locator(".q-badge", has_text="1")).to_have_count(1)
+    # Cleared, the other cards still hold it: the next link asks as well.
+    card.get_by_role("button", name="Clear").click()
+    expect(link).to_have_value("")
+    expect(_field(page, "eventDate")).to_have_value("2026-05-18")
     _look_up(page, 1)
-    expect(said).to_contain_text("filled in: name, coordinates, observer")
-    page.locator(".q-card", has_text="seen, not collected").get_by_role("button", name="Clear").click()
-    expect(_field(page, "latitude")).to_have_value("")
-    expect(_field(page, "eventDate")).to_have_value("2026-05-01")
-    expect(page.get_by_placeholder("Enter genus").filter(visible=True)).to_have_value("")
+    page.locator(".q-dialog").get_by_role("button", name="Start over").click()
+    expect(said).to_have_text("iNaturalist 1 · filled in: name, date, coordinates, observer")
 
 
 def test_a_link_that_cannot_be_used_is_said(importing):

@@ -167,9 +167,10 @@ window of a host (`field_occurrence_editor.py`) use it.
   **Or import from iNaturalist** (`inaturalist_import.py`), below the fields: one link fills in the name,
   eventDate, coordinates with their uncertainty and recordedBy, and is attached. Only empty fields; a
   different value there is said below the link. An observer who is not in People is named, not
-  created. Hidden places: no coordinates. A linked event is not touched. Another link, or the card's
-  Clear, takes back what the last one filled in and nobody has changed since. Place names are
-  left to "Detect location".
+  created. Hidden places: no coordinates. A linked event is not touched. Place names are left to
+  "Detect location". While the form still holds one import, another link asks and then empties the
+  whole form: single fields are not taken back, for more hangs on them than was filled in (the
+  country found from the coordinates, a name already added).
 - **Records → Observations**: search, sheet, edit, delete. The sheet of an event lists its
   observations and has **Add field observations** (`add_observations.py`): what they share is
   entered once, then links to iNaturalist or names are collected and saved together.
