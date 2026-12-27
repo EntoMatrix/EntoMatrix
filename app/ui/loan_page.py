@@ -2,16 +2,15 @@
 ``permits_tab``; the rules are in ``app/services/loans.py``."""
 from __future__ import annotations
 
-import asyncio
 import html
-from datetime import date, datetime
+from datetime import date
 
 from nicegui import ui
 
 from app.models import Loan
-from app.services import explore, loan_report, permit_report
+from app.services import explore
 from app.services import loans as svc
-from app.ui import dialog_keys, icons, save_to
+from app.ui import dialog_keys, export_report, icons
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
@@ -81,7 +80,7 @@ async def ask_day(title: str, body: str, action: str, value: str | None = None) 
 
 
 def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed, on_redraw,
-              on_open_specimen, on_digitize) -> None:
+              on_open_specimen, on_digitize, on_export) -> None:
     """Render into the current context. ``st``: {"group", "shown"} of this page."""
     incoming = v.direction == svc.IN
     done = v.status == svc.RETURNED
@@ -130,9 +129,11 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
         ui.space()
         document_links(docs)
         boxed_button("Edit", "edit", on_edit).classes("shrink-0")
-        if not incoming:
-            boxed_button("Export loan list", "table_view", lambda: _export_dialog(
-                session_factory, v)).set_enabled(bool(rows))
+        boxed_button("Export", "save_alt", lambda: on_export(
+            f"Loan {v.title}", lambda s: ([r[0] for r in svc.specimens(s, v.id)], []),
+            None if incoming else
+            ("Loan list", lambda: export_report.loan(session_factory, v.id, f"Loan {v.title}")))) \
+            .classes("shrink-0").set_enabled(bool(rows))
         main = "btn-save shrink-0"
         if done:
             boxed_button("Undo return", "undo", lambda: _write(lambda s: svc.reopen(s, v.id)))
@@ -249,43 +250,3 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                          body="As if it had never been in it. If it came back, press "
                               "“Returned” instead. The collection object itself stays."):
             _write(lambda s: svc.remove_specimen(s, v.id, co_id))
-
-
-def _export_dialog(session_factory, v: svc.LoanView) -> None:
-    with session_factory() as s:
-        hidden = loan_report.confidential_count(s, v.id)
-        hosts = loan_report.confidential_hosts(s, v.id)
-
-    def _file(include: bool):
-        with session_factory() as s:
-            return loan_report.build(s, v.id, include_confidential=include)
-
-    with ui.dialog() as dlg, ui.card().style("width:480px; max-width:95vw"):
-        ui.label("Export loan list").classes("section-label")
-        ui.label("An Excel file with one row per collection object.").classes("text-sm")
-        conf = ui.checkbox("Include confidential collection objects", value=False).props("dense")
-        conf.set_visibility(bool(hidden or hosts))
-        ui.label().classes("text-sm pm-soft").bind_text_from(conf, "value", lambda on: (
-            permit_report.confidential_text(on, hidden, taxa=hosts)))
-        with ui.row().classes("w-full justify-end gap-2 mt-2"):
-            ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-
-            @save_to.on_page
-            async def _export() -> None:
-                go.disable()
-                try:
-                    path = await save_to.save_file(permit_report.file_name(f"Loan {v.title}", datetime.now()))
-                    if path is None:
-                        go.enable()
-                        return
-                    await asyncio.to_thread(lambda: save_to.write_file(path, _file(conf.value)))
-                except (RuntimeError, ValueError, OSError) as exc:
-                    ui.notify(str(exc), type="negative", timeout=0, close_button=True)
-                    go.enable()
-                    return
-                await save_to.written(path)
-                dlg.close()
-            go = ui.button("Export", on_click=_export).props("no-caps") \
-                .classes(f"btn-save {dialog_keys.ENTER}")
-    dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-    dlg.open()

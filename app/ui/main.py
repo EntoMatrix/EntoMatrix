@@ -1236,6 +1236,12 @@ def index(raining: bool = False):
             async def _export_shown(_=None) -> None:
                 if main_tabs.value == "import" and _import_sub.value == "export":
                     await _export_handle["on_shown"]()
+
+            def _export_records(title: str, read, report=None) -> None:
+                """From the page of a permit, project or loan."""
+                _export_handle["take"](title, read, report)
+                _import_sub.set_value("export")
+                main_tabs.set_value("import")           # shows it, see _export_shown
             _import_sub.on_value_change(_export_shown)
             main_tabs.on_value_change(_export_shown)
 
@@ -1318,7 +1324,8 @@ def index(raining: bool = False):
             with ui.column().classes("w-full max-w-[88rem] mx-auto px-4 pt-2 pb-16"):
                 _permits_handle = build_permits_tab(
                     _sf, _refreshers, on_open_specimen=_explore_open_spec,
-                    on_open_observation=_explore_open_observation, on_digitize_loan=_digitize_loan)
+                    on_open_observation=_explore_open_observation, on_digitize_loan=_digitize_loan,
+                    on_export=_export_records)
                 _permits_dirty = [False]
 
                 def _sync_permits_dirty():

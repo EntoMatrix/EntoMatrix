@@ -54,6 +54,16 @@ def page():
         return handle['on_shown']()
     ui.button('Show all', on_click=lambda: show(None))
     ui.button('Show one', on_click=lambda: show([1]))
+    def loan(ids):
+        def read(s):
+            if ids is None:
+                raise ValueError('This loan no longer exists.')
+            return ids, []
+        handle['take']('Loan to Graz', read, ('Loan list', lambda: ui.label('the list')))
+        return handle['on_shown']()
+    ui.button('From a loan', on_click=lambda: loan([2, 3]))
+    ui.button('From a lost loan', on_click=lambda: loan(None))
+    ui.button('Again', on_click=lambda: handle['on_shown']())
     ui.button('Slow', on_click=lambda: found.update(slow=1.5))
     ui.button('Broken', on_click=lambda: found.update(broken=True))
     ui.button('Well again', on_click=lambda: found.update(slow=0, broken=False))
@@ -373,3 +383,31 @@ def test_pictures_for_taxonworks(page, server):
     assert _files(folder) == ["EXC-1.jpg", "EXC-2.jpg", "media.xlsx"]
     _button(page, "Catalog number").click()
     expect(page.get_by_text("Between the parts")).to_be_visible()
+
+
+def test_the_records_of_a_loan(page, server):
+    out, before = server[2], len(_files(server[2]))
+    _button(page, "Show all").click()
+    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    _button(page, "From a loan").click()
+    expect(page.get_by_role("button", name="Loan to Graz (2)")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_text("1 row. 1 confidential left out.")).to_be_visible()
+    _button(page, "Loan list").click()
+    expect(page.get_by_text("the list")).to_be_visible()
+    expect(page.get_by_text("Leave out confidential taxa")).to_be_hidden()
+    _button(page, "Table").click()
+    _button(page, "CSV").click()
+    _button(page, "Export").click()
+    with _wait_for_file(page, out, before + 1).open(encoding="utf-8-sig", newline="") as f:
+        assert [r[0] for r in csv.reader(f)][1:] == ["EXC-2"]
+    _button(page, "All collection objects").click()                            # another choice is possible
+    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    _button(page, "Again").click()
+    expect(page.get_by_text("1 row. 1 confidential left out.")).to_be_visible()
+    _button(page, "Show one").click()                                          # filtered in Explore since
+    expect(page.get_by_role("button", name="Loan to Graz")).to_have_count(0)
+    expect(_button(page, "Loan list")).to_have_count(0)
+    expect(page.get_by_text("1 row.", exact=True)).to_be_visible()
+    _button(page, "From a lost loan").click()
+    expect(page.get_by_text("This loan no longer exists.")).to_be_visible()
+    expect(page.get_by_role("button", name="Filtered in Explore (1)")).to_have_attribute("aria-pressed", "true")

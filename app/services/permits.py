@@ -424,6 +424,20 @@ def field_occurrence_ids(session: Session, permit_id: int) -> list[int]:
     return [i for (i,) in session.query(r.field_occurrence_id).filter_by(permit_id=permit_id).order_by(r.id.desc())]
 
 
+def view_of(session: Session, permit_id: int) -> PermitView:
+    permit = session.get(Permit, permit_id)
+    if permit is None:
+        raise ValueError("This permit no longer exists.")
+    return view(conditions(permit), _decisions(session, permit_id), load_facts(session), TaxonTree(session))
+
+
+def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int]]:
+    """(collection objects, field occurrences) that belong to it, as in its report; not what is
+    still to check."""
+    return ([e.facts.co_id for e in view_of(session, permit_id).entries if e.group in (COVERED, ADDED)],
+            field_occurrence_ids(session, permit_id))
+
+
 def add_field_occurrences(session: Session, permit_id: int, ids) -> int:
     """Returns how many are new. Only by hand: conditions look for collection objects, and limits
     count what was taken."""

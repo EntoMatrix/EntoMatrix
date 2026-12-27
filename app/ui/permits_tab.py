@@ -5,17 +5,15 @@ permit with its map, conditions, limits and specimens. The rules are in
 """
 from __future__ import annotations
 
-import asyncio
 import html
-from datetime import datetime
 
 from nicegui import ui
 
 from app.models import FieldOccurrence, Permit
-from app.services import explore, loans, permit_area, permit_report
+from app.services import explore, loans, permit_area
 from app.services import permits as svc
 from app.services.taxa import format_scientific_name
-from app.ui import area_field, dialog_keys, loan_page, save_to
+from app.ui import area_field, export_report, loan_page
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.document_box import document_links
@@ -179,8 +177,9 @@ def _bar(lim: svc.LimitState) -> str:
 
 
 def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on_open_observation,
-                      on_digitize_loan) -> dict:
-    """Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
+                      on_digitize_loan, on_export) -> dict:
+    """``on_export(title, read, report)``: open the Export page with these records (`export_tab.take`).
+    Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
     ui.add_head_html(area_field.CSS)
     ui.add_head_html(LOAN_CSS)
@@ -320,7 +319,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                     session_factory, loan, st, on_redraw=_draw_page,
                     on_changed=lambda: (refresh(), _others_changed()),
                     on_edit=lambda: _open_form(None, loan=True, loan_id=loan.id),
-                    on_open_specimen=on_open_specimen, on_digitize=on_digitize_loan)
+                    on_open_specimen=on_open_specimen, on_digitize=on_digitize_loan,
+                    on_export=on_export)
                 return
             if v is None:
                 _draw_empty()
@@ -358,7 +358,10 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 ui.space()
                 document_links(docs)
                 boxed_button("Edit", "edit", lambda: _open_form(c.id)).classes("shrink-0")
-                ui.button("Export report", icon="table_view", on_click=lambda: _report_dialog(v)) \
+                ui.button("Export", icon="save_alt", on_click=lambda: on_export(
+                    c.title, lambda s: svc.record_ids(s, c.id),
+                    ("Report", lambda: export_report.permit(session_factory, c.id, c.title)))) \
+                    .tooltip("Its report, a table with the columns you choose, or pictures and files") \
                     .props("no-caps").classes("btn-save shrink-0")
 
             with ui.element("div").classes("pm-top w-full"):
@@ -558,61 +561,6 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 st.update(shown=st["shown"] + 4 * _PAGE), _draw_page())).props("flat no-caps dense")
 
     # ── report ───────────────────────────────────────────────────────────────
-
-    def _report_dialog(v: svc.PermitView) -> None:
-        with session_factory() as s:
-            hidden = permit_report.confidential_count(s, v.conditions.id)
-            holders = permit_report.confidential_people(s, v.conditions.id)
-            taxa = permit_report.confidential_taxa_named(s, v.conditions.id)
-        with ui.dialog() as dlg, ui.card().style("width:560px; max-width:95vw"):
-            ui.label("Export report").classes("section-label")
-            with ui.element("div").classes("ce-form"):
-                _, body = form_section("Contents", "view_list")
-                with body:
-                    rows = ui.checkbox("One row per collection object", value=True).props("dense")
-                    totals = ui.checkbox("Totals per species" + (", with the limits" if v.limits else ""),
-                                         value=True).props("dense")
-                    n = v.individuals(svc.CHECK)
-                    check = ui.checkbox(f"Collection objects to check ({n}), on their own sheet", value=True) \
-                        .props("dense")
-                    check.set_visibility(bool(n))
-                _, body = form_section("Confidential", "visibility_off")
-                with body:
-                    conf = ui.checkbox("Include confidential collection objects", value=False).props("dense")
-                    conf.set_enabled(bool(hidden or holders or taxa))
-                    ui.label().classes("text-sm").bind_text_from(conf, "value", lambda on: (
-                        permit_report.confidential_text(on, hidden, people=holders, taxa=taxa)))
-            with ui.row().classes("w-full items-center gap-2 mt-2"):
-                ui.label("Excel (.xlsx)").classes("text-sm pm-soft")
-                ui.space()
-                ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-
-                @save_to.on_page
-                async def _export() -> None:
-                    go.disable()
-                    options = dict(specimens=rows.value, totals=totals.value, to_check=check.value,
-                                   include_confidential=conf.value)
-                    try:
-                        path = await save_to.save_file(permit_report.file_name(v.conditions.title, datetime.now()))
-                        if path is None:
-                            go.enable()
-                            return
-                        await asyncio.to_thread(
-                            lambda: save_to.write_file(path, _report(v.conditions.id, options)))
-                    except (RuntimeError, ValueError, OSError) as exc:
-                        ui.notify(str(exc), type="negative", timeout=0, close_button=True)
-                        go.enable()
-                        return
-                    await save_to.written(path)
-                    dlg.close()
-                go = ui.button("Export", on_click=_export).props("no-caps") \
-                    .classes(f"btn-save {dialog_keys.ENTER}")
-        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-        dlg.open()
-
-    def _report(permit_id: int, options: dict) -> bytes:
-        with session_factory() as s:
-            return permit_report.build(s, permit_id, **options)
 
     return {"on_shown": refresh,
             "has_content": lambda: st["form"] is not None and st["form"]["has_changes"]()}

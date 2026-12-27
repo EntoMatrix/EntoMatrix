@@ -68,8 +68,9 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_text("undo that first")).to_be_visible()
     page.get_by_role("button", name="Undo return").click()
     expect(item).to_contain_text("overdue")
-    page.get_by_role("button", name="Export loan list").click()
-    page.get_by_role("dialog").get_by_role("button", name="Export", exact=True).click()
+    page.get_by_role("button", name="Export", exact=True).click()
+    expect(page.locator("#opened")).to_have_text(re.compile(r"Loan Bea Borrower.*: \(\[1, 2\], \[\]\)"))
+    page.get_by_role("button", name="Export", exact=True).first.click()        # of the loan list, drawn above
     expect(page.get_by_text("Saved as Loan Bea Borrower, 2026-1")).to_be_visible()
     import openpyxl
     book = openpyxl.load_workbook(next((tmp / "reports").glob("*.xlsx")))

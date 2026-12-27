@@ -172,7 +172,15 @@ converted values (user, 2026-12-27: feature creep).
 "Also the field occurrences" adds them as rows, off at first; `basisOfRecord` tells them apart, and `occurrenceID`
 is their number (empty for collection objects, which have a catalog number).
 
-## No export button in Explore
+## From a permit, project or loan
 
-Its CSV button is gone (user, 2026-12-27), as "Send to Batch tools" was before: the Export page takes the
-collection objects filtered in Explore, and leaves out what is confidential, which that button did not.
+"Export" on its page opens Export with its records as a choice of their own beside "Filtered in Explore"
+(`export_tab.take`): for a permit or project what belongs to it (`permits.record_ids`; not what is still to check), for a
+loan all it holds. They are read again each time Export is shown. A new filter in Explore ends the choice. The report
+of a permit and the list to go with a loan have a form of their own and stand beside "Table" and "Pictures and files"
+(`app/ui/export_report.py`), only when the page was opened from there: exporting has one place (user, 2026-12-27).
+
+## No export button in Explore and Batch tools
+
+Their CSV buttons are gone (user, 2026-12-27), as "Send to Batch tools" was before: the Export page takes the
+collection objects filtered in Explore, and leaves out what is confidential, which those buttons did not.
