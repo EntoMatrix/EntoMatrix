@@ -161,12 +161,25 @@ def _chain(rank, name, code="ICZN", **columns):
     return bi._chain_for_name({bi._norm(k): v for k, v in row.items()}, code)
 
 
-@pytest.mark.parametrize("columns", [{}, {"tribe": "Otiorhynchini"}, {"genus": "Otiorhynchus"}])
+@pytest.mark.parametrize("columns", [
+    {}, {"tribe": "Otiorhynchini"}, {"genus": "Otiorhynchus"},
+    {"tribe": "OTIORHYNCHINI"}, {"tribe": "Otiorhynchini Schoenherr, 1826"}])
 def test_a_name_between_family_and_genus_is_not_taken_for_its_family(columns):
     chain, error, _ = _chain("tribe", "Otiorhynchini", scientificNameAuthorship="Schoenherr, 1826", **columns)
     assert error is None
     assert [(c["name"], c["rank"], c["authorship"]) for c in chain] == [
         ("Curculionidae", "family", None), ("Otiorhynchini", "tribe", "Schoenherr, 1826")]
+
+
+@pytest.mark.parametrize("rank, name, author", [
+    ("subgenus", "Otiorhynchus (Dorymerus)", None), ("", "Otiorhynchus (Dorymerus)", None),
+    ("subgenus", "Otiorhynchus (Dorymerus) Seidlitz, 1890", "Seidlitz, 1890")])
+def test_a_subgenus_is_read_as_the_app_writes_it(rank, name, author):
+    chain, error, _ = _chain(rank, name)
+    assert error is None
+    assert [(c["name"], c["rank"], c["authorship"]) for c in chain] == [
+        ("Curculionidae", "family", None), ("Otiorhynchus", "genus", None),
+        ("Otiorhynchus (Dorymerus)", "subgenus", author)]
 
 
 def test_columns_below_a_family_are_not_its_name():
@@ -180,6 +193,7 @@ def test_columns_below_a_family_are_not_its_name():
     ("genus", "Otiorhynchus sulcatus", "ICZN", {}),
     ("species", "Otiorhynchus sulcatus alpinus", "ICZN", {}),
     ("subgenus", "Dorymerus", "ICZN", {}),
+    ("genus", "Otiorhynchus (Dorymerus)", "ICZN", {}),
     ("variety", "Quercus robur var. pilosa", "ICN", {})])
 def test_a_name_that_does_not_fit_its_rank_is_refused(rank, name, code, columns):
     chain, error, _ = _chain(rank, name, code, **columns)

@@ -149,6 +149,8 @@ def _chain_for_name(norm_row: dict[str, str], code: str
     author = _row_get(norm_row, _AUTHORSHIP) or inline_author or None
 
     genus, subgenus, specific, infra = taxa_svc.parse_scientific_name(bare_name)
+    if specific and specific.startswith("("):              # "Genus (Subgenus)", without an epithet
+        subgenus, specific = specific.strip("()"), None
     if not genus:
         return None, f"cannot parse a name from {raw_name!r}", bare_name
 
@@ -158,7 +160,7 @@ def _chain_for_name(norm_row: dict[str, str], code: str
             return None, f"rank {explicit_rank!r} is not valid for {code}", bare_name
         leaf_rank = explicit_rank
     else:
-        leaf_rank = taxa_svc.rank_from_parse(specific, infra)
+        leaf_rank = "subgenus" if subgenus and not specific else taxa_svc.rank_from_parse(specific, infra)
         # A lone uninomial with no taxonRank is genuinely ambiguous (genus? family?
         # order?). Guessing it would be the silent wrong value of §2 — surface it.
         if leaf_rank == "genus" and not specific:
@@ -183,7 +185,7 @@ def _chain_for_name(norm_row: dict[str, str], code: str
         # A family, tribe …: its own name is the leaf, whether or not the file repeats it in the
         # column of that rank; columns below it are not its ancestors.
         same = next((c["name"] for c in chain if c["rank"] == leaf_rank), bare_name)
-        if same != bare_name:
+        if taxa_svc.split_scientific_name_authorship(same)[0].casefold() != bare_name.casefold():
             return None, f"scientificName is the {leaf_rank} {bare_name}, but the column {leaf_rank} says {same}", bare_name
         chain = [c for c in chain if rank_order.index(c["rank"]) < leaf_i]
         chain.append({"name": bare_name, "rank": leaf_rank, "code": code, "authorship": None})
@@ -203,7 +205,8 @@ def _chain_for_name(norm_row: dict[str, str], code: str
         return None, f"could not build a lineage for rank {leaf_rank!r}", bare_name
 
     # Never the next higher name in its place, and nothing of the name left out.
-    if chain[-1]["rank"] != leaf_rank or (specific and not _below_or_at_leaf("species")) \
+    if chain[-1]["rank"] != leaf_rank or (subgenus and not _below_or_at_leaf("subgenus")) \
+            or (specific and not _below_or_at_leaf("species")) \
             or (infra and not _below_or_at_leaf("subspecies")):
         return None, f"taxonRank says {leaf_rank}, but {raw_name!r} is not read as one", bare_name
 
