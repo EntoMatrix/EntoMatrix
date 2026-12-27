@@ -152,3 +152,43 @@ def test_a_code_printed_before_it_was_bound(session, co):
     code.collection_object_id = co.id
     session.flush()
     assert _states(session, co)["identifier"].state == pl.PRINTED
+
+
+def test_only_the_last_print_counts(session, co):
+    ev, first = co.collecting_event, co.collecting_event.event_date
+    for at, day in (("2026-10-23 12:00", first), ("2026-10-24 12:00", "2020-02-02")):
+        ev.event_date = day
+        session.flush()
+        pl.print_label(session, co.id, "data")
+        _print(session, at)
+        assert _states(session, co)["data"].state == pl.PRINTED
+    ev.event_date = first                       # back to what the first label says
+    session.flush()
+    assert (_states(session, co)["data"].state, _states(session, co)["data"].printed_at) \
+        == (pl.CHANGED, "2026-10-24 12:00")
+
+
+def test_the_event_prints_an_unedited_label_again_as_unedited(session, co):
+    pl.print_label(session, co.id, "data")
+    pq.enqueue_event_data(session, collecting_event_id=co.collecting_event_id, count=2)
+    _print(session)
+    session.query(PrintedLabel).update({"html": "<div>As it looked before an update of the app</div>"})
+    found = pl.event_labels(session, co.collecting_event_id)
+    assert {(x.with_specimens, x.override, x.co_ids) for x in found} == {(True, None, (co.id,)), (False, None, ())}
+
+
+def test_no_two_identifications_share_a_place_on_the_sheet(session, co):
+    """The number of a queue row may be that of another row's identification."""
+    old = session.query(TaxonDetermination).filter_by(collection_object_id=co.id).one()
+    new = TaxonDetermination(collection_object_id=co.id, taxon_id=old.taxon_id, is_current=0,
+                             created_at=NOW, updated_at=NOW)
+    session.add(new)
+    session.flush()
+    pq.reprint_specimen(session, co.id)
+    pl.unqueue_label(session, co.id, "determination")
+    pl.print_label(session, co.id, "determination")
+    row = max(session.query(PrintQueue).filter_by(label_type="determination"), key=lambda r: r.id)
+    assert row.taxon_determination_id == old.id
+    rows = [PrintQueue(id=i, collection_object_id=9, taxon_determination_id=d) for i, d in ((57, None), (3, 57))]
+    taken = {("co", 9): "x"}
+    assert len({pq._det_column_key(r, taken, lambda c: True) for r in rows}) == 2

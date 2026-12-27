@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from app.ui import dialog_keys
+from app.ui.confirm_dialog import confirm
 from nicegui import ui
 
 import app.services.media as media_svc
@@ -283,7 +284,7 @@ def build_media_button(
                                           target_id=_target_id(), attachment_id=e["att_id"])
         _rebuild()
 
-    def _delete(e):
+    async def _delete(e):
         if staged:
             staged_items.pop(e["key"])
         elif deferred:
@@ -293,6 +294,9 @@ def build_media_button(
             else:
                 it["deleted"] = True        # existing row: deleted by commit(), reversible
         else:
+            if not await confirm(title="Delete this file?", body="It is deleted at once, also from the "
+                                 "media folder unless another record uses it.", action_label="Delete"):
+                return
             # Commits the row deletion, then unlinks the orphaned bytes — never the other
             # way round, or a failed commit leaves a media row pointing at nothing (#63).
             media_svc.delete_attachment_and_file(session_factory, e["att_id"])

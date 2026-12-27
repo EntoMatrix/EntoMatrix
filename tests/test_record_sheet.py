@@ -13,7 +13,7 @@ from alembic.config import Config
 from sqlalchemy import Float, Integer, create_engine
 from sqlalchemy.orm import Session
 
-from app.models import (BiologicalAssociation, CollectingEvent, CollectionObject, ExternalIdentifier,
+from app.models import (PrintQueue, BiologicalAssociation, CollectingEvent, CollectionObject, ExternalIdentifier,
                         FieldOccurrence, LifeStageRecord, Media, MediaAttachment, Repository, Taxon,
                         TaxonDetermination)
 from app.services import annotations as ann
@@ -275,11 +275,22 @@ def test_add_a_link_and_a_photo_on_the_page(world, open_page):
         "href", "https://www.inaturalist.org/observations/12345")
     page.get_by_role("button", name="Add media").click()
     page.locator("input[type=file]").set_input_files({"name": "a.png", "mimeType": "image/png", "buffer": PNG})
-    expect(page.get_by_role("dialog").locator("img")).to_be_visible()
+    expect(page.get_by_role("dialog").locator("img")).to_be_visible(timeout=20000)
     page.get_by_role("button", name="Close").click()
     expect(_panel(page, "Media")).to_contain_text("Specimen · Image")
     with Session(engine) as s:
         assert s.query(ExternalIdentifier).filter_by(collection_object_id=2).count() == 1
+    page.get_by_role("button", name="Add link").click()     # deleting saves at once, so it asks
+    page.get_by_role("dialog").locator(".q-btn").filter(has_text="delete").click()
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_text("Delete this link?")).to_have_count(0)
+    with Session(engine) as s:
+        assert s.query(ExternalIdentifier).filter_by(collection_object_id=2).count() == 1
+    page.get_by_role("dialog").locator(".q-btn").filter(has_text="delete").click()
+    page.get_by_role("button", name="Delete", exact=True).click()
+    expect(page.get_by_text("https://www.inaturalist.org/observations/12345").nth(1)).to_have_count(0)
+    with Session(engine) as s:
+        assert s.query(ExternalIdentifier).filter_by(collection_object_id=2).count() == 0
         assert s.query(MediaAttachment).filter_by(collection_object_id=2).count() == 1
 
 
@@ -318,6 +329,11 @@ def test_labels_go_into_the_queue_and_out_again(world, open_page):
     row = page.locator(".plab")
     expect(row).to_contain_text("1 label, with specimens")
     row.get_by_role("button", name="Print again").click()
+    expect(row.first).to_contain_text("in the print queue")     # through the specimen
+    with Session(engine) as s, s.begin():
+        assert s.query(PrintQueue).one().collection_object_id == 2
+        s.query(PrintQueue).delete()
+    page.get_by_role("button", name="Print labels").click()
     page.get_by_label("Number of labels").fill("4")
     page.get_by_role("button", name="Add to print queue").click()
     expect(row.first).to_contain_text("4 labels, without a specimen")

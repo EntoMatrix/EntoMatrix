@@ -121,11 +121,27 @@ def build_event_labels(session_factory, event_id: int, body, *, card) -> None:
         with session_factory() as s:
             labels = svc.event_labels(s, event_id)
         card.set_visibility(bool(labels))
+
+        def print_for_specimens(x) -> None:
+            """Through the specimens: only their labels name the host."""
+            try:
+                with session_factory() as s, s.begin():
+                    n = sum(svc.print_label(s, co_id, "data") for co_id in x.co_ids)
+            except Exception as exc:
+                ui.notify(f"Failed: {exc}", type="negative")
+                return
+            ui.notify(f"{n} label{'s' * (n != 1)} added to the print queue." if n
+                      else "These labels are in the print queue already.", type="info")
+            refresh()
+
         for x in labels if every["on"] else labels[:_SHOWN]:
             name = f"{x.count} label{'s' * (x.count != 1)}, " + (
                 "with specimens" if x.with_specimens else "without a specimen")
             with _row(x, name):
-                if x.state != svc.QUEUED:
+                if x.with_specimens and x.state != svc.QUEUED:
+                    _button(x, lambda x=x: print_for_specimens(x)) \
+                        .tooltip("Add one label for each of these specimens to the print queue")
+                elif x.state != svc.QUEUED:
                     _button(x, lambda x=x: open_event_locality_dialog(
                         session_factory, event_id, count=x.count, text_override=x.override,
                         on_queued=refresh)).tooltip("Choose how many to add to the print queue")

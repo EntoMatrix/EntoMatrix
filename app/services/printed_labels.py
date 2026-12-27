@@ -42,6 +42,7 @@ class LabelState:
     count: int = 1          # events: this many alike
     with_specimens: bool = False    # events: printed for its specimens, not for the event alone
     override: str | None = None     # printing it again takes this text; None = what the record gives
+    co_ids: tuple[int, ...] = ()    # events: the specimens it was printed for
 
 
 def _fields(label) -> str:
@@ -105,7 +106,9 @@ def _note(printed: PrintedLabel, label) -> str:
 
 
 def _state(session: Session, kind: str, label, queued, printed) -> LabelState:
-    """``queued`` and ``printed``: this label's rows, printed ones newest first."""
+    """``queued`` and ``printed``: this label's rows, printed ones newest first. Only the last
+    print counts: an earlier one that fits today's data again is no longer on the pin."""
+    printed = [p for p in printed if p.printed_at == printed[0].printed_at]
     if queued:
         row = queued[0]
         return LabelState(kind, QUEUED, pq.row_current_html(session, row.id),
@@ -178,6 +181,8 @@ def print_label(session: Session, co_id: int, kind: str) -> bool:
         return False
     row = {"label_code_id": _code_of(session, co_id).id} if kind == "identifier" \
         else {"collection_object_id": co_id, "text_override": lbl.canonical_override(state.override)}
+    if kind == "determination":
+        row["taxon_determination_id"] = _current_determination(session.get(CollectionObject, co_id)).id
     session.add(PrintQueue(label_type=kind, print_group_id=pq.reprint_group(session),
                            source=pq.SOURCE_REPRINT, created_at=_utcnow(), updated_at=_utcnow(), **row))
     session.flush()
@@ -200,8 +205,7 @@ def event_labels(session: Session, event_id: int) -> list[LabelState]:
     ev = session.get(CollectingEvent, event_id)
     if ev is None:
         raise ValueError(f"Collecting event #{event_id} not found.")
-    own = pq._ev_to_data_label(ev)
-    now = {None: own} | {co.id: pq._co_to_data_label(session, co) for co in ev.collection_objects}
+    now = {None: pq._ev_to_data_label(ev)} | {co.id: pq._co_to_data_label(session, co) for co in ev.collection_objects}
     found: dict[tuple, list] = {}
     of_event = lambda T: (T.label_type == "data",  # noqa: E731
                           or_(T.collecting_event_id == event_id, T.collection_object_id.in_(
@@ -218,9 +222,9 @@ def event_labels(session: Session, event_id: int) -> list[LabelState]:
         key = (PRINTED if same else CHANGED, p.html, p.printed_at, p.pdf_name, bool(p.edited),
                "" if same else _note(p, label), p.collection_object_id is not None)
         found.setdefault(key, []).append(p)
-    auto = lbl.label_auto_html(own)
     return [LabelState("data", state, html, at, pdf, edited, note, len(rows), with_specimens,
-                       html if state == PRINTED and html != auto else None)
+                       html if state == PRINTED and edited else None,
+                       tuple(sorted({r.collection_object_id for r in rows})) if with_specimens else ())
             for (state, html, at, pdf, edited, note, with_specimens), rows in found.items()]
 
 

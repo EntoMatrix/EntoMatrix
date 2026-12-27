@@ -342,9 +342,9 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
     def _added(load, record_id: int) -> None:
         """Something was added on a sheet, which saves at once: show it, here and elsewhere."""
-        load(record_id)
         if on_saved:
-            on_saved()
+            on_saved()                  # first: `load` deletes the button this runs under
+        load(record_id)
 
     # ── Specimen loader ──────────────────────────────────────────────────────
     def _load_specimen(co_id: int, edit: bool = False) -> None:

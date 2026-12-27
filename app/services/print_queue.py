@@ -359,7 +359,7 @@ def _det_column_key(row: PrintQueue, columns: dict, filled) -> tuple:
         return ("plain", row.id)
     co_key = ("co", row.collection_object_id)
     if co_key in columns and filled(columns[co_key]):
-        return ("det", row.taxon_determination_id or row.id)
+        return ("det", row.id)
     return co_key
 
 

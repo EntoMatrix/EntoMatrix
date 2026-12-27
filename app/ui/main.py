@@ -1071,6 +1071,7 @@ def index(raining: bool = False):
     # triggers one rebuild — and kicked once on load so the mirror + starter .qgz exist
     # immediately. The rebuild is guarded (geo_mirror.refresh never raises into a save).
     _geo_pending: dict = {"timer": None}
+    _page = ui.context.client
 
     def _run_geo_refresh():
         _geo_pending["timer"] = None
@@ -1083,7 +1084,8 @@ def index(raining: bool = False):
 
     def _schedule_geo_refresh():
         if _geo_pending["timer"] is None:
-            _geo_pending["timer"] = ui.timer(0.8, _run_geo_refresh, once=True)
+            with _page:             # not under what was clicked: with that, the timer would go
+                _geo_pending["timer"] = ui.timer(0.8, _run_geo_refresh, once=True)
 
     _refreshers["geo_mirror"] = _schedule_geo_refresh
     _schedule_geo_refresh()   # initial build on page load (existing data + starter .qgz)

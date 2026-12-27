@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from app.ui import dialog_keys
+from app.ui.confirm_dialog import confirm
 from nicegui import ui
 
 import app.services.external_ids as ext_svc
@@ -104,7 +105,7 @@ def build_external_id_button(
         if on_change:
             on_change()
 
-    def _delete(e: dict):
+    async def _delete(e: dict):
         if staged:
             staged_items.pop(e["key"])
         elif deferred:
@@ -114,6 +115,9 @@ def build_external_id_button(
             else:
                 _pending_delete.append(key)     # existing row: deleted by commit()
         else:
+            if not await confirm(title="Delete this link?", body=f"{e['value']} is deleted at once.",
+                                 action_label="Delete"):
+                return
             with session_factory() as s:
                 with s.begin():
                     ext_svc.delete_identifier(s, e["key"])
