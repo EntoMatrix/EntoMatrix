@@ -7,13 +7,13 @@ Main goal is close integration with the [weevil project on TaxonWorks](https://c
 Based on python, user interface in an internet browser.
 ## Key features
 
-https://github.com/user-attachments/assets/c37d0907-d8cf-4043-afd7-4f30c9f096d9
+https://github.com/user-attachments/assets/4c18f87d-c122-4700-a753-c8f723f4e2d8
 
-Data structure designed around Darwin Core and the [Darwin Core Batch Importer on TaxonWorks](https://docs.taxonworks.org/guide/import.html)
+Data structure designed around [Darwin Core](https://dwc.tdwg.org/) and the [Darwin Core Batch Importer on TaxonWorks](https://docs.taxonworks.org/guide/import.html)
 #### Taxonomy Import
 Search taxon names, import them with synonymy status, authorship and their parent taxa if not already present in the local database.
 - For weevils from [weevil project on TaxonWorks](https://catalog.curculionoidea.org)
-- For plants also from [weevil project on TaxonWorks](https://catalog.curculionoidea.org) (compatibility, more taxonomic ranks possible) or the [World Checklist of Vascular Plants](https://powo.science.kew.org/about-wcvp), whose archive is downloaded once from within the app and then searched offline.
+- For plants also from [weevil project on TaxonWorks](https://catalog.curculionoidea.org) (compatibility, more taxonomic ranks possible) or the [World Checklist of Vascular Plants](https://powo.science.kew.org/about-wcvp), whose archive is downloaded once from within the app and then searched offline. Or Catalogue of Life.
 #### Unique Identifiers
 - unique identifiers for collection objects
     - streamlined workflow to assign unique identifiers for collections (such as my own) which have been digitized without unique identifiers
@@ -48,18 +48,16 @@ Search taxon names, import them with synonymy status, authorship and their paren
 - Notifications about errors, fading by themselves unless you hover with mouse cursor above them
 
 ## Planned features:
-- Map view of the collection, and tools to analyse the data (currently outsourced to QGIS)
-- Bulk-import for collections that have unique identifiers
 - Enrich collecting events with a habitat classification, by intersecting the coordinates with a habitat map. More metadata, e.g. plant lists for localities etc etc
 
 ## How to get it running
 Developed and tested mostly on Linux. On Windows, only the setup was tested, it was never tested on macOS.
 
 ### Windows
-Once there is a release: download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
+Download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
 
 ### macOS (Apple silicon)
-Once there is a release: download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
+Not tested: Download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
 
 ### Where your data is
 The installed app asks at its first start where to keep the collection. You can change that in *Settings → Data folder*. Updating or removing the app never touches that folder. Choose one on your own disk: the database can be damaged in a folder that is synchronised with the cloud, or on a network drive.
