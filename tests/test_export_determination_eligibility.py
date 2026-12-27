@@ -144,7 +144,7 @@ def test_a_confidential_specimen_is_a_privacy_withholding(session, species):
     session.flush()
     decision = export_decision(co)
     assert decision.withheld_for_privacy
-    assert decision.privacy_reasons == ("specimen is flagged confidential",)
+    assert decision.privacy_reasons == ("collection object is flagged confidential",)
 
 
 def test_both_causes_are_reported_together(session, species):
@@ -156,7 +156,7 @@ def test_both_causes_are_reported_together(session, species):
     session.flush()
     decision = export_decision(co)
     assert len(decision.reasons) == 2
-    assert decision.privacy_reasons == ("specimen is flagged confidential",)
+    assert decision.privacy_reasons == ("collection object is flagged confidential",)
     assert decision.withheld_for_privacy
 
 

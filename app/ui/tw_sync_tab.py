@@ -73,7 +73,7 @@ CSS = """<style>
 # Behind the "?".
 _HELP_COLLECTION = ("TaxonWorks allows only one collection (namespace) per upload. "
                     "Select a collection to work on:")
-_HELP_SCOPE = ("Only specimens currently determined within this taxon (and its "
+_HELP_SCOPE = ("Only collection objects currently determined within this taxon (and its "
                "descendants) are in scope — e.g. Curculionoidea only. Leave "
                "empty for the whole collection. Applies to the export file and "
                "to the report below.")
@@ -220,7 +220,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         catalog_numbers = [c for c in catalog_numbers if c]
         if numberless:
             ui.notify(
-                f"{numberless} specimen(s) without a catalog number cannot be listed "
+                f"{numberless} collection object(s) without a catalog number cannot be listed "
                 "here — find them in Explore by their collection.",
                 type="warning", multi_line=True, timeout=8000)
         if not catalog_numbers:
@@ -417,7 +417,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             if state["repo_id"] is None:
                 ui.label("Choose a collection.").classes("text-lg font-semibold")
             elif not counts.get("total"):
-                ui.label("No specimens here.").classes("text-lg font-semibold")
+                ui.label("No collection objects here.").classes("text-lg font-semibold")
             elif state["box"] == "not_uploaded":
                 _render_export(data)
             elif state["box"] in tw_divergence.STATES:
@@ -752,7 +752,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             def _on_progress(done: int, total: int) -> None:
                 _status(
                     f"Compared {done} "
-                    f"of {total} specimen(s) against TaxonWorks…"
+                    f"of {total} collection object(s) against TaxonWorks…"
                 )
 
             tw_by_cat = await tw_compare.fetch_tw_rows_for_catalog_numbers(

@@ -1,4 +1,4 @@
-"""Specimens under invalid names, and those that stay as identified (#185)."""
+"""Collection objects under invalid names, and those that stay as identified (#185)."""
 import pytest
 
 import app.services.taxa as taxa

@@ -55,13 +55,13 @@ def confidential_reason(*, own: bool, from_event: bool, taxon: str = "") -> str:
         return (f"Withheld from export: the taxon {taxon} is confidential, with everything below it "
                 "and its synonyms." + (" " + more if more else ""))
     if own and from_event:
-        return ("Withheld from export: this specimen is flagged confidential, and its "
-                "collecting event is too (a confidential event withholds all of its specimens).")
+        return ("Withheld from export: this collection object is flagged confidential, and its "
+                "collecting event is too (a confidential event withholds all of its collection objects).")
     if own:
-        return "Withheld from export: this specimen is flagged confidential."
+        return "Withheld from export: this collection object is flagged confidential."
     if from_event:
         return ("Withheld from export: its collecting event is confidential, which withholds "
-                "every specimen collected at it.")
+                "every collection object collected at it.")
     return ""
 
 
@@ -120,7 +120,7 @@ def observation_html(host_of) -> str:
     sighting of its own or the host of a specimen."""
     if not host_of:
         return ('<span class="rs-cat"><span class="material-icons rs-eye" aria-hidden="true">visibility</span>'
-                'observation</span>')
+                'field occurrence</span>')
     relationship, name, rank, catalog = host_of[0]
     more = f" +{len(host_of) - 1}" if len(host_of) > 1 else ""
     return (f'<span class="rs-cat" title="{_html.escape(relationship)}">'
@@ -321,7 +321,7 @@ def event_html(
 ) -> str:
     """One collecting event: its locality line, its counts, and the padlock."""
     count = "".join(f'<span class="rs-badge">{n} {what}</span>' for n, what in
-                    ((n_specimens, "spec."), (n_observations, "obs.")) if n)
+                    ((n_specimens, "coll.\u00a0obj."), (n_observations, "field\u00a0occ.")) if n)
     return (
         '<div class="rs-row">'
         '<div class="rs-top">'

@@ -35,7 +35,7 @@ from app.ui.version_card import build_version_card
 REMIND_AFTER_DAYS = 30
 _SHOWN = 25             # groups or rows at once; the tile gives the whole number
 KEEP = "Keep old identification"
-KEEP_HELP = ("Changes nothing on the specimens or their labels: they stay identified under the name they were "
+KEEP_HELP = ("Changes nothing on the collection objects or their labels: they stay identified under the name they were "
              "given. They are no longer counted here and move to a closed line below the list, where you can "
              "take it back. They are listed again if their name or its valid name changes.")
 _SOFT = "color:var(--tp-base-soft)"
@@ -196,28 +196,28 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                         ui.label(rest).classes("hc-d")
 
     def render_figures(f: Figures) -> None:
-        specimens, events = mark("MaterialEntity", "specimens"), mark("Event", "collecting events")
+        specimens, events = mark("MaterialEntity", "collection objects"), mark("Event", "collecting events")
         named, placed = f.specimens - len(f.not_to_species), \
             f.specimens - len(f.no_coordinates) - len(f.no_event)
         empty = f.events - f.events_with_coordinates - f.events_to_place
         figures.clear()
         with figures:
-            figure(str(f.specimens), mark("MaterialEntity", "Specimens"))
+            figure(str(f.specimens), mark("MaterialEntity", "Collection objects"))
             figure(str(f.species), "Species")
             figure(percent(named, f.specimens), "Identified to species", bar=(named, f.specimens),
-                   below=f"{named} of {f.specimens} specimens", show=[
+                   below=f"{named} of {f.specimens} collection objects", show=[
                        (f"show {len(f.not_to_species)}", f.not_to_species, "Not identified to species", "specimens")])
             figure(f"{percent(placed, f.specimens)} <small>{specimens}</small>"
                    f"{percent(f.events_with_coordinates, f.events)} <small>{events}</small>",
                    "With coordinates", bar=(placed, f.specimens),
-                   below=f"{placed} of {f.specimens} specimens, "
+                   below=f"{placed} of {f.specimens} collection objects, "
                          f"{f.events_with_coordinates} of {f.events} collecting events",
                    show=[
                        # The coordinates are entered once per event, so the events are what is to do.
                        (f"show {_n(f.events_to_place, 'event')}", f.no_coordinates, "Without coordinates", "events"),
-                       (f"show {_n(len(f.no_event), 'specimen')} without an event", f.no_event,
+                       (f"show {_n(len(f.no_event), 'collection object')} without an event", f.no_event,
                         "Without a collecting event", "specimens")],
-                   rest=f"{_n(empty, 'event')} without specimens" if empty else "")
+                   rest=f"{_n(empty, 'event')} without collection objects" if empty else "")
 
     def render() -> None:
         state["stale"] = False
@@ -318,7 +318,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                                 lambda _e, v=valid.id, c=co_ids: new_identification(v, c)),
                                 f"The {good} name is filled in already.")
                         title, icon, text = (
-                            "List again", "undo", "Lists these specimens above again, to look at them later.") \
+                            "List again", "undo", "Lists these collection objects above again, to look at them later.") \
                             if kept else (KEEP, "done", KEEP_HELP)
                         explain(boxed_button(title, icon,
                                              lambda _e, i=tid, c=co_ids: set_kept(i, c, not kept)), title, text)
@@ -332,7 +332,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
 
     def explore_button(co_ids: list[int], label: str) -> None:
         n = len(co_ids)
-        boxed_button(f"Show {n} specimen{'s' * (n != 1)}", "travel_explore",
+        boxed_button(f"Show {n} collection object{'s' * (n != 1)}", "travel_explore",
                      lambda: open_in_explore(co_ids, label))
 
     def open_in_explore(co_ids: list[int], label: str, view: str = "specimens") -> None:
@@ -421,7 +421,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                     return
                 fetch_first = known is None
             n = len(co_ids)
-            keep = ("lock_outline", f"{n} specimen{'s' * (n != 1)} keep{'s' * (n == 1)} the name on "
+            keep = ("lock_outline", f"{n} collection object{'s' * (n != 1)} keep{'s' * (n == 1)} the name on "
                     f"{'its' if n == 1 else 'their'} identification and labels")
             if f.kind == "classification":
                 title = action = "Update classification"
@@ -440,7 +440,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 pair = _pair([(good, ours, True),
                               ("here", "synonym of " + taxa_svc.render_full_name_of(old), False)])
                 steps.append(("link_off", f"{short} is no longer a synonym of {old_short}"))
-                warning = f"Specimens identified as {old_short} may belong to {short}. Look at them again."
+                warning = f"Collection objects identified as {old_short} may belong to {short}. Look at them again."
                 co_ids = [i for (i,) in s.query(CollectionObject.id).join(TaxonDetermination).filter(
                     TaxonDetermination.taxon_id == old.id, TaxonDetermination.is_current == 1)]
             else:
@@ -455,7 +455,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                 steps.append(("link", f"{short} becomes {'invalid, as its' if bad == 'invalid' else 'its'} synonym"))
                 if not f.payload.get("same_name"):
                     warning = ("Check first that both names mean the same taxon (the same taxon "
-                               "concept), in the source and on your specimens.")
+                               "concept), in the source and on your collection objects.")
             if n:
                 steps.append(keep)
             below = compare.valid_names_below(s, t.id) if f.kind == "synonymy" and brief else []

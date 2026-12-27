@@ -56,7 +56,7 @@ from app.services.validation import validate_event_fields, missing_event_fields
 # mode → (button, icon, tooltip, search-field label)
 _REUSE_MODES = {
     "reuse": ("Reuse existing event", "link",
-              "Link this specimen to an existing event", "Search events to reuse…"),
+              "Link this collection object to an existing event", "Search events to reuse…"),
     "copy": ("Detach and copy", "fork_right",
              "Copy everything from an event into a new, editable one",
              "Search events to copy…"),
@@ -146,10 +146,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         if _mode_state["value"] == "observation":
             seen = _with_session(lambda s: explore.query_observations(s, limit=_RECENT_LIMIT))
             return f'<div class="rc-list">{"".join(map(_record_summary.explore_row_html, seen))}</div>' \
-                if seen else '<div class="rc-empty">No field observations yet.</div>'
+                if seen else '<div class="rc-empty">No field occurrences yet.</div>'
         rows = _with_session(lambda s: svc.recent_specimens(s, limit=_RECENT_LIMIT))
         if not rows:
-            return '<div class="rc-empty">No specimens yet.</div>'
+            return '<div class="rc-empty">No collection objects yet.</div>'
         cards = [
             _record_summary.specimen_html(
                 catalog=id_svc.format_catalog_display(
@@ -227,15 +227,15 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _sf, staged=True, staged_store=ls_store))
             ann_holder.update(build_annotation_button(
                 _sf, target="specimen", staged=True, staged_store=ann_store,
-                tooltip="Specimen annotations (added on Save)"))
+                tooltip="Collection object annotations (added on Save)"))
             extid_holder.update(build_external_id_button(
                 _sf, target_kind="collection_object", staged=True,
                 staged_store=extid_store,
-                tooltip="Specimen resource identifiers (attached on Save)"))
+                tooltip="Collection object resource identifiers (attached on Save)"))
             media_holder.update(build_media_button(
                 _sf, target_kind="collection_object", staged=True,
                 staged_store=media_store,
-                tooltip="Specimen media (attached on Save)"))
+                tooltip="Collection object media (attached on Save)"))
 
         with ui.row().classes("w-full flex-wrap gap-4 items-start") as spec_row:
             # Shared specimen-field block (see app/ui/specimen_form.py).
@@ -268,10 +268,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 target = dict(target_kind="field_occurrence", staged=True)
                 obs_extid.update(build_external_id_button(
                     _sf, staged_store=_oe_items, **target,
-                    tooltip="Links of the observation, e.g. iNaturalist (attached on Save)"))
+                    tooltip="Links of the field occurrence, e.g. iNaturalist (attached on Save)"))
                 obs_media.update(build_media_button(
                     _sf, staged_store=_om_items, **target,
-                    tooltip="Media of the observation (attached on Save)"))
+                    tooltip="Media of the field occurrence (attached on Save)"))
 
             obs_import: dict = {}
 
@@ -672,7 +672,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                             build_external_id_button(
                                 _sf, target_kind="field_occurrence",
                                 staged=True, staged_store=a["extid_items"],
-                                tooltip="Observation resource identifier "
+                                tooltip="Field occurrence resource identifier "
                                         "(iNaturalist URL, on Save)")
                             build_media_button(
                                 _sf, target_kind="biological_association",
@@ -722,7 +722,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         with ui.row().classes("tp-dig-actions w-full items-center gap-4 px-1") as std_save_row:
             locked_btn = ui.button(icon="lock", on_click=lambda: _show_locked()) \
                 .props("flat no-caps dense").classes("boxed-btn") \
-                .tooltip("This stays for the next specimens. Click to go to the lock.")
+                .tooltip("This stays for the next collection objects. Click to go to the lock.")
             locked_btn.set_visibility(False)
             # The number is on the first step, Save on the last: show what will be saved.
             count_chip = ui.button(on_click=lambda: _show_locked()).props("flat no-caps dense") \
@@ -735,7 +735,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             status_lbl = ui.label("").classes("text-sm italic").style("color:var(--tp-base-soft)")
             with ui.row().classes("items-center gap-3 no-wrap ml-auto min-w-0"):  # wraps as one
                 show_save_state = ready_note(lambda: _clear_half_entries(None))
-                save_btn = ui.button("Save specimen", icon="save").classes("btn-save shrink-0")
+                save_btn = ui.button("Save collection object", icon="save").classes("btn-save shrink-0")
 
         # ── STEP NAV (single-card mode, non-final steps) ─────────
         # Back / Next between cards; shown only in single-card mode and
@@ -755,7 +755,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # ── RECENT SPECIMENS ──────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
             with ui.row().classes("items-center gap-2 mb-1"):
-                recent_title = ui.label("Recent Specimens").classes("section-label")
+                recent_title = ui.label("Recent collection objects").classes("section-label")
                 ui.space()
                 ui.button("", icon="refresh", on_click=lambda: _refresh_table()) \
                     .props("flat dense round").tooltip("Refresh")
@@ -848,7 +848,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 # specimen may have no catalog number at all (migration 0072).
                 if not (active["repo_field"]["get_value"]() or "").strip():
                     add(0, "spec-collection", "Collection", "Collection is missing",
-                        "Choose the collection this specimen belongs to.", "Collection")
+                        "Choose the collection this collection object belongs to.", "Collection")
                 taken = active["taken_number"]()
                 if taken:
                     add(0, "spec-number-taken", "another catalog number",
@@ -1053,7 +1053,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                 session, **event, observation_fields=obs["get_fields"](),
                                 determinations=[{"taxon_id": d["taxon_id"], "is_current": int(d is cur_det),
                                                  **_det_fields(d)} for d in dets])
-                            saved = "Saved — field observation"
+                            saved = "Saved — field occurrence"
                         else:
                             code = active["get_identifier_fields"]()["catalog_number"]
                             record = svc.save_specimen_entry(
@@ -1070,7 +1070,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                         session, collection_object_id=record.id,
                                         taxon_id=d["taxon_id"], type_status=d.get("type_status"),
                                         is_current=0, **_det_fields(d))
-                            saved = f"Saved — specimen #{record.id}  [{id_svc.catalog_label(code)}]"
+                            saved = f"Saved — collection object #{record.id}  [{id_svc.catalog_label(code)}]"
                             # Shared finalization seam (see finalize_specimen):
                             # Standard binds the reserved code but queues no
                             # labels — the identifier is pre-printed and pinned
@@ -1142,7 +1142,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _step_idx[0] = 0
             _visited.clear()
             _refresh_card_visibility()
-            _mark_form_clean("Specimen Digitization")
+            _mark_form_clean("Digitization")
             active["shake_lock"]()
             if active["counting"]() is not None:
                 active["bump_count"]()
@@ -1212,7 +1212,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     out.append({
                         "group": "Existing event at these coordinates and date",
                         "key": f"ev-match-{m['id']}",
-                        "text": f"{m['label']} · {n} specimen{'' if n == 1 else 's'}",
+                        "text": f"{m['label']} · {n} collection object{'' if n == 1 else 's'}",
                         "strip_text": f"Same place and date: {m['label']}",
                         "on_click": lambda eid=m["id"]: on_open_event(eid),
                         "tooltip": "Examine this event in Records",
@@ -1268,7 +1268,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             event_ann["clear"](); event_media["clear"]()
             _refresh_search()
             _refresh_table()
-            _mark_form_clean("Specimen Digitization")
+            _mark_form_clean("Digitization")
             for fn in _refreshers.values():
                 fn()
 
@@ -1279,7 +1279,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             event_ann["clear"](); event_media["clear"]()
             _refresh_search()
             _use_event(eid)
-            _mark_form_clean("Specimen Digitization")
+            _mark_form_clean("Digitization")
             for fn in _refreshers.values():
                 fn()
 
@@ -1317,13 +1317,13 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             ce["reset"]()
             ms_state["wipe"]()
             _show_kind()
-            _mark_form_clean("Specimen Digitization")
+            _mark_form_clean("Digitization")
 
         def _show_kind() -> None:
             """The words and the recent list for what is being entered."""
             observing = _active_spec[0] is obs
-            save_btn.set_text("Save observation" if observing else "Save specimen")
-            recent_title.set_text("Recent Field Observations" if observing else "Recent Specimens")
+            save_btn.set_text("Save field occurrence" if observing else "Save collection object")
+            recent_title.set_text("Recent field occurrences" if observing else "Recent collection objects")
             _step_names[0].set_text(_step_label(0))
             _refresh_table()
 
@@ -1333,11 +1333,11 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         # the last step). Mounting keeps its own staging layout and
         # ignores the stepper regardless of the config setting.
         _step_idx = [0]
-        _STEP_LABELS = ["Specimen", "Identifications",
+        _STEP_LABELS = ["Collection object", "Identifications",
                         "Collecting Event", "Biological Associations"]
 
         def _step_label(step: int) -> str:
-            return "Observation" if step == 0 and _active_spec[0] is obs else _STEP_LABELS[step]
+            return "Field occurrence" if step == 0 and _active_spec[0] is obs else _STEP_LABELS[step]
 
         _visited: set[int] = set()        # steps left once since the last save
 
@@ -1516,7 +1516,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _dig_dirty[0] = cur
                 ui.run_javascript(
                     "window.tpSetScope && window.tpSetScope("
-                    f"'Specimen Digitization', {'true' if cur else 'false'})"
+                    f"'Digitization', {'true' if cur else 'false'})"
                 )
 
         ui.timer(1.0, _sync_dig_dirty)

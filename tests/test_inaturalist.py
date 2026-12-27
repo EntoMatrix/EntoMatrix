@@ -91,7 +91,7 @@ def test_recorded_already(session):
     fo = create_field_occurrence(session, collecting_event_id=f["de"].id, taxon_id=f["sp1"].id)
     ext_svc.add_identifier(session, target_kind="field_occurrence", target_id=fo.id,
                            value="https://www.inaturalist.org/observations/123?x=1")
-    assert inat.recorded_as(session, 123) == "a field observation"
+    assert inat.recorded_as(session, 123) == "a field occurrence"
     assert inat.recorded_as(session, 12) is None and inat.recorded_as(session, 1234) is None
 
 

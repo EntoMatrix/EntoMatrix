@@ -193,7 +193,7 @@ def test_values_with_code_and_default(world):
     _tab(page, "Preparations")
     if other_name:
         _row(page, other_name).first.get_by_role("button").first.click()
-        expect(page.get_by_text("Value for new specimens updated")).to_be_visible()
+        expect(page.get_by_text("Value for new collection objects updated")).to_be_visible()
         with Session(engine) as s:
             assert s.query(Preparation).filter_by(is_default=1).one().name == other_name
     assert default is None or default.name != other_name
@@ -218,12 +218,12 @@ def test_tags_share_the_windows(world):
     expect(page.get_by_text("Not saved")).to_be_visible()                    # refused, nothing lost
     dialog.get_by_label("Colour").fill("#254d0d")
     dialog.get_by_role("button", name="Save").click()
-    expect(_row(page, "Type material")).to_contain_text("specimens, events")
+    expect(_row(page, "Type material")).to_contain_text("collection objects, events")
 
     _row(page, "Type material").get_by_role("button", name="Edit").click()
     expect(name).to_have_value("Type material")
     dialog.get_by_role("button", name="Data attribute").click()
-    dialog.get_by_text("specimens", exact=True).click()
+    dialog.get_by_text("collection objects", exact=True).click()
     dialog.get_by_role("button", name="Save").click()
     expect(_row(page, "Type material")).to_contain_text("Data attribute")
     with Session(engine) as s:

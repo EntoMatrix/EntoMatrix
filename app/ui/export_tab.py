@@ -78,13 +78,13 @@ CSS = """<style>
 # What is no Darwin Core term says itself what it is.
 _OWN_TEXT = {
     "collectionName": "The full name of the collection.",
-    "lifeStageHistory": "For reared specimens: the earlier stages with their dates.",
+    "lifeStageHistory": "For reared collection objects: the earlier stages with their dates.",
     "administrativeRegion": "The level between province and county, e.g. a Regierungsbezirk.",
-    "externalLinks": "The links of the specimen, e.g. to iNaturalist.",
-    "tags": "All tags of the specimen and of its collecting event.",
+    "externalLinks": "The links of the collection object, e.g. to iNaturalist.",
+    "tags": "All tags of the collection object and of its collecting event.",
 }
 KINDS = {"xlsx": "Excel", "csv": "CSV"}
-WHAT = {"table": "Writes specimens into a table, one row each, with the columns you choose. "
+WHAT = {"table": "Writes records into a table, one row each, with the columns you choose. "
                  "Nothing in the database is changed.",
         "files": "Copies pictures and other files into a folder and gives them readable names. "
                  "Nothing in the database is changed."}
@@ -122,17 +122,17 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             what = ui.toggle({"table": "Table", "files": "Pictures and files"}, value="table") \
                 .props("no-caps dense unelevated padding='6px 14px'")
             with ui.element("div").classes("ce-form"):
-                _, body = form_section("Specimens", "filter_alt")
+                _, body = form_section("Records", "filter_alt")
                 with body:
                     with ui.row().classes("items-center gap-3"):
-                        which = ui.toggle({"set": "Filtered in Explore", "all": "All specimens"}, value="all") \
+                        which = ui.toggle({"set": "Filtered in Explore", "all": "All collection objects"}, value="all") \
                             .props("no-caps dense unelevated padding='4px 12px'")
                         boxed_button("Open Explore", "travel_explore", open_explore)
                     with ui.row().classes("items-center gap-x-6 gap-y-1"):
-                        records = ui.checkbox("Leave out confidential specimens, events and collectors", value=True) \
+                        records = ui.checkbox("Leave out confidential collection objects, events and collectors", value=True) \
                             .props("dense")
                         hidden_taxa = ui.checkbox("Leave out confidential taxa", value=True).props("dense")
-                        observations = ui.checkbox("Also the field observations").props("dense")
+                        observations = ui.checkbox("Also the field occurrences").props("dense")
             with ui.column().classes("w-full gap-4") as as_table:
                 with ui.element("div").classes("ce-form"):
                     head, body = form_section("Table", "table_rows")
@@ -205,7 +205,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         st["counted"], st["turn"] = None, st["turn"] + 1
         turn = st["turn"]
         which.set_options({"set": "Filtered in Explore" + (f" ({len(found):,})" if found is not None else ""),
-                           "all": "All specimens"}, value=which.value)
+                           "all": "All records" if observations.value else "All collection objects"}, value=which.value)
         which._props["options"][0]["disable"] = found is None        # nothing is filtered there
         ui.element.update(which)            # not its own, which writes the options anew
         choice = _choice(found)
@@ -227,7 +227,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             there, gone = _with(lambda s: svc.still_there(s, st["columns"]))     # those of now, not of before
         except Exception as e:                 # said here; otherwise it would count for ever
             if turn == st["turn"]:
-                note.set_text(f"The specimens could not be counted: {e}")
+                note.set_text(f"The records could not be counted: {e}")
                 note.style("color:var(--tp-danger)")
                 again.set_visibility(True)
             return
@@ -423,7 +423,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             set_default=lambda i: _write(lambda s: templates.set_default(s, i)),
             refuse=lambda: None if st["columns"] else "Add at least one field before saving a template."),
         title="Templates", noun="template", save_label="Save as a new template",
-        save_hint="The columns, aliases, order and header, not the specimens.",
+        save_hint="The columns, aliases, order and header, not the records.",
         empty="None yet. Choose fields, then “Save as a new template”.",
         default_hint="Chosen when Export opens", mark=_mark, before_save=_changes_button, below=_ready_made)
 
@@ -463,7 +463,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             _check()
         if not done:
             await _count()
-            ui.notify("No specimen to export." if not numbers[0] else
+            ui.notify("No record to export." if not numbers[0] else
                       "Something changed meanwhile. Look at the numbers and press Export again.", type="warning")
             return
         await save_to.written(path, f"{_n(numbers[0], 'row')} saved as {path.name} in {path.parent}")

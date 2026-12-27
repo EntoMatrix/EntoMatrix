@@ -355,9 +355,9 @@ def _local_entry(session: Session, a: BiologicalAssociation, anchor_co_id: int,
                       "field occurrence", notes)
     co = a.object_collection_object if anchor_is_subject else a.subject_collection_object
     t = _current_taxon(co)
-    label = f"specimen {co.catalog_number or '(no catalog number)'}"
+    label = f"collection object {co.catalog_number or '(no catalog number)'}"
     return _Local(a, anchor_co_id, anchor_is_subject, t,
-                  f"{label} ({taxa.compose_full_name(session, t)})" if t else label, "specimen", notes)
+                  f"{label} ({taxa.compose_full_name(session, t)})" if t else label, "collection object", notes)
 
 
 def _verified(rel, host: str) -> bool:
@@ -400,7 +400,7 @@ def _tw_annotation_lines(tags: list, data: list) -> tuple[str, ...]:
 
 # ── The comparison ───────────────────────────────────────────────────────────────
 
-_DEMOTED = "another association on this specimen could not be compared"
+_DEMOTED = "another association on this collection object could not be compared"
 
 
 def compare_associations(session: Session, *, repository_id: int,

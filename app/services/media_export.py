@@ -152,8 +152,8 @@ def number_records(files: list[tuple[str, tuple, str]], between: str, taken: set
     return number_files(out, between, taken, counted)
 
 
-_BESIDES = {"collecting_event": "event", "biological_association": "association", "field_occurrence": "observation",
-            "collection_object": "specimen"}
+_BESIDES = {"collecting_event": "event", "biological_association": "association", "field_occurrence": "field_occurrence",
+            "collection_object": "collection_object"}
 
 
 def own_stem(naming: Naming, number: str | None, taxon: str) -> str:

@@ -6,7 +6,7 @@ from app.ui import icons
 
 _TABS = {
     "overview": ("Overview", "home"),
-    "digitize": ("Specimen Digitization", icons.DIGITIZE),
+    "digitize": ("Digitization", icons.DIGITIZE),
     "records": ("Records", "edit_note"),
     "explore": ("Explore", "travel_explore"),
     "batch": ("Batch tools", "checklist"),

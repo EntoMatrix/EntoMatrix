@@ -137,9 +137,9 @@ def test_a_new_synonymy_is_shown_reviewed_and_added(world):
     expect(page.get_by_text("last compared today")).to_be_visible()
     page.get_by_role("button", name="Review").click()
     w = _window(page)
-    for text in ("subjective synonym of", "Rossi. Mantissa <script>", "same taxon concept", "2 specimens keep the name"):
+    for text in ("subjective synonym of", "Rossi. Mantissa <script>", "same taxon concept", "2 collection objects keep the name"):
         expect(w).to_contain_text(text)
-    w.get_by_role("button", name="Show 2 specimens").click()
+    w.get_by_role("button", name="Show 2 collection objects").click()
     expect(page.locator("#opened")).to_have_text("explore 2 specimens")
     w.get_by_role("button", name="Add synonymy").click()
     expect(_tile(page, "synonymy")).to_contain_text("OK")
@@ -160,9 +160,9 @@ def test_the_figures_of_the_collection(world):
     expect(figs.nth(0)).to_contain_text("2")
     expect(figs.nth(2)).to_contain_text("100 %")
     expect(figs.nth(2).get_by_role("button")).to_have_count(0)
-    expect(figs.nth(3)).to_contain_text("0 of 2 specimens, 0 of 1 collecting events")
+    expect(figs.nth(3)).to_contain_text("0 of 2 collection objects, 0 of 1 collecting events")
     assert figs.locator("[data-dwc-term]").evaluate_all("l => l.map(e => [e.textContent, e.dataset.dwcTerm])") == [
-        ["Specimens", "MaterialEntity"], ["specimens", "MaterialEntity"], ["collecting events", "Event"]]
+        ["Collection objects", "MaterialEntity"], ["collection objects", "MaterialEntity"], ["collecting events", "Event"]]
     expect(figs.nth(3).get_by_role("button")).to_have_count(1)
     figs.nth(3).get_by_role("button", name="show 1 event", exact=True).click()
     expect(page.locator("#opened")).to_have_text("explore 2 events")
@@ -176,11 +176,11 @@ def test_specimens_without_an_event_and_events_without_specimens_are_named(world
     page.reload()
     page.wait_for_function("window.did_handshake")
     fig = page.locator(".ov-fig").nth(3)
-    expect(fig).to_contain_text("0 of 2 specimens, 0 of 2 collecting events")
-    expect(fig).to_contain_text("1 event without specimens")
+    expect(fig).to_contain_text("0 of 2 collection objects, 0 of 2 collecting events")
+    expect(fig).to_contain_text("1 event without collection objects")
     fig.get_by_role("button", name="show 1 event", exact=True).click()
     expect(page.locator("#opened")).to_have_text("explore 1 events")
-    fig.get_by_role("button", name="show 1 specimen without an event").click()
+    fig.get_by_role("button", name="show 1 collection object without an event").click()
     expect(page.locator("#opened")).to_have_text("explore 1 specimens")
 
 
@@ -275,16 +275,16 @@ def test_a_new_identification_for_the_specimens_of_an_invalid_name(world):
     page.get_by_role("button", name="Add updated identification").click()
     w = page.locator(".ni-window")
     for text in ("2 of 2 chosen", "Otiorhynchus armadillo", "2 recommended fields are empty",
-                 "2 specimens are types (paratype)", "stays as an earlier identification"):
+                 "2 collection objects are types (paratype)", "stays as an earlier identification"):
         expect(w).to_contain_text(text)
     w.get_by_role("checkbox", name="OWN-2").click()
     expect(w).to_contain_text("1 of 2 chosen")
     w.get_by_role("checkbox", name="OWN-1").click()
-    expect(w).to_contain_text("No specimen is chosen")
+    expect(w).to_contain_text("No collection object is chosen")
     expect(w.get_by_text("What happens")).to_be_hidden()
     w.get_by_role("checkbox", name="OWN-1").click()
     w.get_by_role("checkbox", name="Queue 1 identification label").click()
-    w.get_by_role("button", name="Identify 1 specimen").click()
+    w.get_by_role("button", name="Identify 1 collection object").click()
     expect(w).to_have_count(0)
     expect(_tile(page, "invalid")).to_contain_text("1")
     expect(page.locator("#told")).to_have_text("1")
@@ -301,7 +301,7 @@ def test_the_two_buttons_are_explained(world):
     page.reload()
     page.wait_for_function("window.did_handshake")
     for name, words in (("Add updated identification", "stays as an earlier one"),
-                        ("Keep old identification", "Changes nothing on the specimens")):
+                        ("Keep old identification", "Changes nothing on the collection objects")):
         button = page.get_by_role("button", name=name)
         expect(button).to_have_attribute("data-help", name)
         assert words in button.get_attribute("data-help-text")

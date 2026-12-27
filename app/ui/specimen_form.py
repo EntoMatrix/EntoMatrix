@@ -138,7 +138,7 @@ def build_specimen_form(
 
     with ui.card().classes("w-full shadow-sm") as card:
         with ui.row().classes("items-center gap-2 mb-1 w-full"):
-            card_heading("Specimen")
+            card_heading("Collection object")
             if is_edit and identity_label:
                 ui.label(identity_label).classes("text-sm font-mono") \
                     .style("color:var(--tp-base-soft)")
@@ -155,9 +155,9 @@ def build_specimen_form(
         ui.separator()
 
         def _count():
-            return ui.number("specimens", value=v_count, min=0, precision=0) \
+            return ui.number("individuals", value=v_count, min=0, precision=0) \
                 .props("outlined dense") \
-                .tooltip("Number of specimens under this identifier (individualCount)")
+                .tooltip("Number of individuals (individualCount)")
 
         def _preparations() -> dict:
             return build_vocab_field(session_factory, preparation_vocab, "preparations",
@@ -199,8 +199,8 @@ def build_specimen_form(
                         taken_lbl.set_visibility(False)
                         with cat_num:
                             ui.tooltip(
-                                "The number this specimen carries in that collection. "
-                                "Optional — a specimen without one is recorded without "
+                                "The number this collection object carries in that collection. "
+                                "Optional — a collection object without one is recorded without "
                                 "one, but can never be exported. If the collection "
                                 "has a prefix, it is filled in; the prefix alone counts as "
                                 "no number.")
@@ -281,7 +281,7 @@ def build_specimen_form(
                     session_factory, "Collection",
                     initial_value=init.get("collection_name") or None)
                 repo_field["element"].tooltip(
-                    "Change only when re-homing this specimen to another "
+                    "Change only when re-homing this collection object to another "
                     "collection (gifting). Its catalogNumber travels with it.")
                 if not init.get("catalog_number"):
                     # Fill-once: a specimen saved without a catalog number may be
@@ -289,12 +289,12 @@ def build_specimen_form(
                     cat_num = (
                         text_field("catalogNumber",
                                    placeholder="none yet — can be set once")
-                        .tooltip("This specimen has no catalog number. Enter one "
+                        .tooltip("This collection object has no catalog number. Enter one "
                                  "here if it has since been given one; after "
                                  "saving it can no longer be changed."))
             othercat_in = (
                 text_field("otherCatalogNumbers", value=v_other)
-                .tooltip("Catalog numbers this specimen carried at previous owning "
+                .tooltip("Catalog numbers this collection object carried at previous owning "
                          "collections (free text). Its own catalogNumber is fixed.")
             )
             rem_in = text_field("materialEntityRemarks", value=v_rem)
@@ -318,7 +318,7 @@ def build_specimen_form(
                     value=(bool(init.get("confidential")) if is_edit else False),
                 )
                 .props("dense")
-                .tooltip("Withhold from public export — a confidential specimen is "
+                .tooltip("Withhold from public export — a confidential collection object is "
                          "left out entirely. Local-only flag.")
             )
             if footer_slot is not None:
@@ -379,7 +379,7 @@ def build_specimen_form(
             return repo.id
         repo_id = repo_field["commit"](session)
         if repo_id is None:
-            raise ValueError("Choose the collection this specimen belongs to.")
+            raise ValueError("Choose the collection this collection object belongs to.")
         return repo_id
 
     def refresh_codes() -> None:
@@ -451,8 +451,8 @@ def build_specimen_form(
         _number["count"] = on
         count_btn.props(f'aria-label="{"Stop adding +1" if on else "Add previous number +1"}" '
                         f"aria-pressed={'true' if on else 'false'}")
-        count_tip.set_text("On: every specimen gets the previous number +1. Click to stop." if on
-                           else "Add previous number +1, for this and the next specimens")
+        count_tip.set_text("On: every collection object gets the previous number +1. Click to stop." if on
+                           else "Add previous number +1, for this and the next collection objects")
         num_box.classes(**{"add" if on else "remove": "count-on"})
 
     def _toggle_count() -> None:
@@ -478,7 +478,7 @@ def build_specimen_form(
             else:
                 ui.notify("This collection has no number"
                           + (f" starting with “{_number['stem']}”" if _number["stem"] else "")
-                          + " yet. Type the first one; the next specimens get +1.",
+                          + " yet. Type the first one; the next collection objects get +1.",
                           type="info")
         bump_count()
 
@@ -517,8 +517,8 @@ def build_specimen_form(
         repo_field["set_readonly"](on)
         lock_btn.props(f"icon={'lock' if on else 'lock_open'} "
                        f'aria-label="{"Unlock" if on else "Lock"} collection"')
-        lock_tip.set_text("Locked: this collection stays for the next specimens. Click to unlock."
-                          if on else "Keep this collection for the next specimens")
+        lock_tip.set_text("Locked: this collection stays for the next collection objects. Click to unlock."
+                          if on else "Keep this collection for the next collection objects")
         repo_box.classes(add="field-locked") if on else repo_box.classes(remove="field-locked")
         if not on and _number["count"]:
             _toggle_count()

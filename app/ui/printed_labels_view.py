@@ -157,11 +157,11 @@ def build_event_labels(session_factory, event_id: int, body, *, card) -> None:
 
         for x in labels if every["on"] else labels[:_SHOWN]:
             name = f"{x.count} label{'s' * (x.count != 1)}, " + (
-                "with specimens" if x.with_specimens else "without a specimen")
+                "with collection objects" if x.with_specimens else "without a collection object")
             with _row(x, name, names):
                 if x.with_specimens and x.state != svc.QUEUED:
                     _button(x, lambda x=x: print_for_specimens(x)) \
-                        .tooltip("Add one label for each of these specimens to the print queue")
+                        .tooltip("Add one label for each of these collection objects to the print queue")
                 elif x.state != svc.QUEUED:
                     _button(x, lambda x=x: open_event_locality_dialog(
                         session_factory, event_id, count=x.count, text_override=x.override,

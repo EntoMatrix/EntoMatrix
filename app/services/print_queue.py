@@ -568,7 +568,7 @@ def reprint_specimen(session: Session, co_id: int) -> QueueSummary:
     """
     co = session.get(CollectionObject, co_id)
     if co is None:
-        raise ValueError(f"Specimen #{co_id} not found.")
+        raise ValueError(f"Collection object #{co_id} not found.")
 
     gid = reprint_group(session)
     n_data = n_id = n_det = 0

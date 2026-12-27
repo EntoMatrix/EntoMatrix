@@ -170,7 +170,7 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
         raise ValueError("Outgoing or incoming? Choose one.")
     incoming = data.direction == IN
     if incoming and data.repository_id is None:
-        raise ValueError("The collection the specimens belong to is missing.")
+        raise ValueError("The collection they belong to is missing.")
     if data.repository_id is None and data.person_id is None:
         raise ValueError("To whom? Enter a person or a collection.")
     if data.repository_id is not None:
@@ -191,7 +191,7 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
         if first and start > first:
             raise ValueError(f"A return on {first} is recorded, before the loan would begin.")
     if data.specimen_count is not None and data.specimen_count < 1:
-        raise ValueError("The number of specimens must be at least 1.")
+        raise ValueError("The number of collection objects must be at least 1.")
     now = _utcnow()
     if loan_id is None:
         loan = Loan(direction=data.direction, created_at=now)
@@ -200,7 +200,7 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
         if loan.direction != data.direction:
             raise ValueError("A loan does not change its direction. Delete it and make a new one.")
         if incoming and loan.repository_id != data.repository_id and loan.specimens:
-            raise ValueError("The specimens of this loan belong to "
+            raise ValueError("The collection objects of this loan belong to "
                              f"{loan.repository.collection_full_name}, so its collection cannot change.")
 
     def _text(value: str | None) -> str | None:
@@ -220,7 +220,7 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
 
 
 def _label(co: CollectionObject) -> str:
-    return co.catalog_number or f"specimen #{co.id}"
+    return co.catalog_number or f"collection object #{co.id}"
 
 
 def refusal(session: Session, loan: Loan, co: CollectionObject) -> str | None:
@@ -255,7 +255,7 @@ def add_specimens(session: Session, loan_id: int, co_ids) -> tuple[int, list[str
     for co_id in dict.fromkeys(co_ids):
         co = session.get(CollectionObject, co_id)
         if co is None:
-            raise ValueError("This specimen no longer exists.")
+            raise ValueError("This collection object no longer exists.")
         if co_id in known:
             problems.append(f"{_label(co)} is already in this loan"
                             + (", returned" if known[co_id].date_returned else ""))
@@ -280,7 +280,7 @@ def set_returned(session: Session, loan_id: int, co_id: int, on: str | None) -> 
     loan = _get(session, loan_id)
     row = next((r for r in loan.specimens if r.collection_object_id == co_id), None)
     if row is None:
-        raise ValueError("This specimen is no longer in the loan.")
+        raise ValueError("This collection object is no longer in the loan.")
     if on is None:
         if loan.date_returned:
             raise ValueError("The whole loan is returned. Undo that first.")

@@ -115,11 +115,11 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         with ui.row().classes("items-center gap-3 mb-3"):
             ui.label("Find record").classes("section-label")
             ui.space()
-            mode_spec_btn = ui.button("Specimens", icon="bug_report") \
+            mode_spec_btn = ui.button("Collection objects", icon="bug_report") \
                 .props("no-caps color=secondary dense")
-            mode_ev_btn = ui.button("Events", icon="place") \
+            mode_ev_btn = ui.button("Collecting events", icon="place") \
                 .props("no-caps flat dense")
-            mode_obs_btn = ui.button("Observations", icon="visibility") \
+            mode_obs_btn = ui.button("Field occurrences", icon="visibility") \
                 .props("no-caps flat dense").tooltip("Seen, not collected")
 
         # The picker row carries what actually identifies a specimen in the hand — the name, but
@@ -234,10 +234,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             return select, rows, apply
 
         spec_select, _rows_cache, _ = _rich_select(
-            "Search specimens…  (catalog, taxon, locality, date, collector)", _specimen_rows,
+            "Search collection objects…  (catalog, taxon, locality, date, collector)", _specimen_rows,
             active=lambda: True)
         obs_select, _obs_rows, _apply_obs_rows = _rich_select(
-            "Search field observations…  (taxon, locality, date, observer)", _observation_rows,
+            "Search field occurrences…  (taxon, locality, date, observer)", _observation_rows,
             active=lambda: _mode["kind"] == "observation")
         obs_select.style("display:none")
 
@@ -321,7 +321,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         open_record = {"specimen": _open_specimen, "event": _open_event,
                        "observation": _open_observation}[kind]
         with ui.card().classes("w-full shadow-sm"):
-            ui.label("Recently updated " + ("field observations" if kind == "observation" else f"{kind}s")).classes("section-label")
+            ui.label("Recently updated " + {"specimen": "collection objects", "event": "collecting events",
+                                               "observation": "field occurrences"}[kind]).classes("section-label")
             if not rows:
                 ui.label("Nothing yet.").classes("text-caption text-grey")
                 return
@@ -393,7 +394,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             co = s.get(CollectionObject, co_id)
             if co is None:
                 with detail:
-                    ui.label("Specimen not found.").classes("text-sm text-negative")
+                    ui.label("Collection object not found.").classes("text-sm text-negative")
                 return
 
             ev_id = co.collecting_event_id
@@ -630,7 +631,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
     async def _delete_observation(fo_id: int) -> None:
         if not await confirm(
-                title="Delete this field observation?", action_label="Delete",
+                title="Delete this field occurrence?", action_label="Delete",
                 body="Its identifications, links and media go with it. The collecting event stays."):
             return
         try:
@@ -640,7 +641,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             ui.notify(f"Not deleted: {exc}", type="negative")
             return
         media_svc.delete_unused_files(session_factory, orphans)
-        ui.notify("Observation deleted.", type="positive")
+        ui.notify("Field occurrence deleted.", type="positive")
         with detail:                    # the sheet the clicked button was on goes now
             if on_saved:
                 on_saved()
@@ -655,7 +656,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             _back_button()
         editor = build_observation_editor(session_factory, fo_id)
         if editor is None:
-            ui.label("Observation not found.").classes("text-sm text-negative")
+            ui.label("Field occurrence not found.").classes("text-sm text-negative")
             return
         with session_factory() as s:
             fo = s.get(FieldOccurrence, fo_id)
@@ -671,7 +672,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
                 return
-            ui.notify(f"Detached — new Event #{new_id} created for this observation.", type="positive")
+            ui.notify(f"Detached — new Event #{new_id} created for this field occurrence.", type="positive")
             _load_observation(fo_id, edit=True)
 
         # The host of a specimen is not counted itself and stays at the specimen's event.
@@ -728,13 +729,13 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             _sub["ext"] = build_external_id_button(
                 session_factory, target_kind="collection_object",
                 target_id_getter=lambda: co_id,
-                tooltip="Specimen resource identifiers", deferred=True)
+                tooltip="Collection object resource identifiers", deferred=True)
             _sub["media"] = build_media_button(
                 session_factory, target_kind="collection_object",
-                target_id_getter=lambda: co_id, tooltip="Specimen media", deferred=True)
+                target_id_getter=lambda: co_id, tooltip="Collection object media", deferred=True)
             _sub["ann"] = build_annotation_button(
                 session_factory, target="specimen", target_id_getter=lambda: co_id,
-                deferred=True, tooltip="Specimen annotations")
+                deferred=True, tooltip="Collection object annotations")
             return (
                 _sub["ann"]["button"],
                 _sub["ls"]["button"],
@@ -790,7 +791,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             # Post-commit cleanup OUTSIDE the try (#59): the new event is
             # already created+relinked; a hiccup in the reload must not be
             # reported as a failure (a retry would detach a SECOND copy).
-            ui.notify(f"Detached — new Event #{new_id} created for this specimen.", type="positive")
+            ui.notify(f"Detached — new Event #{new_id} created for this collection object.", type="positive")
             _load_specimen(co_id, edit=True)   # stay in the editor mid-edit
 
         event = _build_event_card(ev_id, ev_users, ev_snap, others=sum(ev_users) - 1,
@@ -842,7 +843,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                                 if a.get("fo_id"):
                                     ui.button("", icon="edit_note") \
                                         .props("flat dense round size=sm color=secondary") \
-                                        .tooltip("Edit the full observation (field occurrence)") \
+                                        .tooltip("Edit the whole field occurrence") \
                                         .on_click(lambda _, fid=a["fo_id"], aid=a["id"]:
                                                   open_field_occurrence_editor(
                                                       session_factory, fid,
@@ -854,7 +855,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                                     _ext_btn(session_factory,
                                              target_kind="field_occurrence",
                                              target_id=a["fo_id"],
-                                             tooltip="Observation resource identifier (iNaturalist URL)")
+                                             tooltip="Field occurrence resource identifier (iNaturalist URL)")
                                 build_annotation_button(
                                     session_factory, target="association",
                                     target_id_getter=lambda aid=a["id"]: aid,
@@ -867,7 +868,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                                 # attached to it. Say so rather than showing dead buttons.
                                 ui.icon("schedule", size="xs") \
                                     .style("color:var(--tp-base-soft)") \
-                                    .tooltip("Saved with the specimen — attach media, a "
+                                    .tooltip("Saved with the collection object — attach media, a "
                                              "resource identifier or annotations afterwards")
                             (
                                 ui.button("", icon="close")
@@ -982,7 +983,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
         def _save():
             if not (repo_field["get_value"]() or "").strip():
-                ui.notify("A specimen must belong to a collection.", type="warning")
+                ui.notify("A collection object must belong to a collection.", type="warning")
                 return
             if not _add_entered():
                 return

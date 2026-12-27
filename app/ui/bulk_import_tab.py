@@ -32,7 +32,7 @@ def build_bulk_import_tab(session_factory, refreshers: dict | None = None) -> No
     # ── upload / stage card (top) ───────────────────────────────────────────
     with ui.card().classes("w-full"):
         with ui.row().classes("items-center w-full"):
-            ui.label("Bulk import specimen records").classes("text-lg font-medium")
+            ui.label("Bulk import collection object records").classes("text-lg font-medium")
             ui.space()
             ui.button("Save a CSV template", icon="save_alt") \
                 .props("flat dense size=sm") \
@@ -40,11 +40,11 @@ def build_bulk_import_tab(session_factory, refreshers: dict | None = None) -> No
                     "bulk_import_template.csv", bi.OCCURRENCE_TEMPLATE_CSV.encode("utf-8"))) \
                 .tooltip("A two-row example showing the columns bulk import reads")
         ui.label(
-            "Stage a whole DwC/CSV of specimen records, review what will and won't "
+            "Stage a whole DwC/CSV of collection object records, review what will and won't "
             "import, then import in one go. Each row must already carry its identifier "
             "(catalogNumber); a collection column can target other collections (blank = "
             "your default). Records are matched on (collection, catalog number), never "
-            "duplicated. To stamp one specimen at a time use Import & Assign."
+            "duplicated. To stamp one collection object at a time use Import & Assign."
         ).classes("text-sm").style("color:var(--tp-base-soft)")
 
         with ui.row().classes("items-center gap-3 mt-2"):

@@ -47,7 +47,7 @@ def _located(session_factory) -> tuple[list[int], list[tuple]]:
 
 
 def _specimens(n: int) -> str:
-    return f"{n} specimen{'s' * (n != 1)}"
+    return f"{n} collection object{'s' * (n != 1)}"
 
 
 def build_area_field(session_factory, *, value: AreaInfo | None = None,
@@ -60,7 +60,7 @@ def build_area_field(session_factory, *, value: AreaInfo | None = None,
     def _popup(co_id: int) -> str:
         with session_factory() as s:
             row = next(iter(explore.query_specimens(s, [{"kind": "co_ids", "key": [co_id]}])), None)
-        return rs.explore_row_html(row) if row else "This specimen no longer exists."
+        return rs.explore_row_html(row) if row else "This collection object no longer exists."
 
     def _map(area: AreaInfo | None, height: str, *, wheel: bool, on_drawn=None):
         """Dots of specimens outside the area are grey. Returns (map, how many are inside)."""

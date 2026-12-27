@@ -23,7 +23,7 @@ from app.vocab import LIFE_STAGE_OPTIONS
 _NEW = {"individual_count": 1, "life_stage": "", "occurrence_remarks": "", "confidential": 0}
 
 
-def build_observation_form(*, initial: dict | None = None, heading: str = "Field observation",
+def build_observation_form(*, initial: dict | None = None, heading: str = "Field occurrence",
                            framed: bool = True, footer_slot: Callable | None = None,
                            import_slot: Callable[[], dict] | None = None) -> dict:
     """The card with what is the observation's own. ``initial``: a saved one, else empty with a
@@ -47,7 +47,7 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
                         .props("flat dense no-caps size=sm").tooltip("Clear this card's unsaved fields")
             ui.separator()
         with ui.element("div").classes("ce-form"):
-            with form_section("Observation", "visibility")[1]:
+            with form_section("Field occurrence", "visibility")[1]:
                 with field_grid("ce-g3"):
                     count_in = ui.number("individualCount", value=start["individual_count"], min=0,
                                          precision=0).props("outlined dense") \
@@ -58,8 +58,8 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
                     explain(ui.input("basisOfRecord", value=start.get("basis_of_record") or fo_svc.BASIS_OF_RECORD)
                             .props("outlined dense readonly tabindex=-1"),
                             "dwc:basisOfRecord", TERMS["basisOfRecord"]["definition"],
-                            "Always HumanObservation for a field observation: somebody saw it, and nothing was "
-                            "collected. The app fills it in. What was collected is entered as a specimen.")
+                            "Always HumanObservation for a field occurrence: somebody saw it, and nothing was "
+                            "collected. The app fills it in. What was collected is entered as a collection object.")
                 remarks_in = text_field("occurrenceRemarks", value=start["occurrence_remarks"])
             extra = import_slot() if import_slot else None
         with ui.row().classes("w-full items-center justify-between"):
@@ -114,11 +114,11 @@ def build_observation_editor(session_factory, fo_id: int, *, framed: bool = True
     def footer() -> None:
         target = dict(target_kind="field_occurrence", target_id_getter=lambda: fo_id, deferred=True)
         staged.append(build_external_id_button(
-            session_factory, tooltip="Links of this observation (iNaturalist URL)", **target))
+            session_factory, tooltip="Links of this field occurrence (iNaturalist URL)", **target))
         if media:
             media()
         else:
-            staged.append(build_media_button(session_factory, tooltip="Media of this observation", **target))
+            staged.append(build_media_button(session_factory, tooltip="Media of this field occurrence", **target))
 
     form = build_observation_form(initial=initial, framed=framed, footer_slot=footer)
     with ui.card().classes("w-full shadow-sm") if framed else ui.column().classes("w-full gap-2"):

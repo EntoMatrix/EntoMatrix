@@ -239,7 +239,7 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
     _, engine, out = server
     _button(page, "Show all").click()
     said = page.get_by_text("1 confidential in the file, marked in a last column.")
-    page.get_by_text("Leave out confidential specimens").click()
+    page.get_by_text("Leave out confidential collection objects").click()
     expect(said).to_be_visible()
     expect(page.get_by_text("3 rows.")).to_be_visible()
     _button(page, "Show one").click()                                          # come back later
@@ -325,8 +325,8 @@ def test_pictures_and_files(page, server):
     _button(page, "Show all").click()
     _button(page, "Pictures and files").click()
     expect(page.locator(".xt")).to_be_hidden()
-    expect(page.get_by_text("Also the field observations")).to_be_visible()
-    expect(page.get_by_text("3 files of 2 records, 1 kB. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("Also the field occurrences")).to_be_visible()
+    expect(page.get_by_text("3 files, 1 kB. 1 confidential left out.")).to_be_visible()
     names = page.locator(".xm-ex b")
     expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "media.xlsx"])
     _button(page, "Taxon name and catalog number").click()
@@ -336,7 +336,7 @@ def test_pictures_and_files(page, server):
     page.get_by_text("Collecting events (1)").click()
     expect(names).to_have_text(["Otiorhynchus-EXC-2.jpg", "Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav",
                                 "event-2024-05-12-Mittenwald.jpg", "media.xlsx"])
-    expect(page.get_by_text("4 files of 3 records")).to_be_visible()
+    expect(page.get_by_text("4 files, ")).to_be_visible()
     page.get_by_text("Collecting events (1)").click()
     page.get_by_text("Sounds (1)").click()
     expect(names).to_have_text(["Otiorhynchus-EXC-1.jpg", "media.xlsx"])
@@ -354,7 +354,7 @@ def test_pictures_and_files(page, server):
     expect(names.nth(1)).to_have_text("Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav")
     _button(page, "Catalog number").click()
     _button(page, "Show one").click()
-    expect(page.get_by_text("2 files of 1 record, 1 kB.")).to_be_visible()
+    expect(page.get_by_text("2 files, 1 kB.")).to_be_visible()
 
 
 def test_pictures_for_taxonworks(page, server):

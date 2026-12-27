@@ -31,7 +31,7 @@ class Folder:
 
 
 def _specimens(n: int) -> str:
-    return f"{n:,} specimen{'s' * (n != 1)}"
+    return f"{n:,} collection object{'s' * (n != 1)}"
 
 
 def look_at(folder: Path) -> Folder:

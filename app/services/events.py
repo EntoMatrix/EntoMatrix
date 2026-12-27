@@ -406,8 +406,8 @@ def count_sightings_at_event(session: Session, event_id: int) -> int:
 def users_text(n_specimens: int, n_observations: int) -> str:
     """"3 specimens and 1 observation", what an event is shared by."""
     parts = [f"{n} {word}{'s' * (n != 1)}" for n, word in
-             ((n_specimens, "specimen"), (n_observations, "observation")) if n]
-    return " and ".join(parts) or "0 specimens"
+             ((n_specimens, "collection object"), (n_observations, "field occurrence")) if n]
+    return " and ".join(parts) or "0 collection objects"
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -501,7 +501,7 @@ def copy_and_relink_event(session: Session, co_id: int) -> int:
     if co is None:
         raise ValueError(f"CollectionObject {co_id} not found")
     if co.collecting_event_id is None:
-        raise ValueError("Specimen has no collecting event to detach")
+        raise ValueError("Collection object has no collecting event to detach")
     old_ev = co.collecting_event
     new_ev = _copy_event(session, old_ev)
     co.collecting_event_id = new_ev.id
@@ -523,7 +523,7 @@ def copy_event_for_observation(session: Session, fo_id: int) -> int:
     if fo is None:
         raise ValueError(f"field_occurrence {fo_id} not found")
     if fo.object_associations:
-        raise ValueError("The host of a specimen shares its event.")
+        raise ValueError("The host of a collection object shares its event.")
     fo.collecting_event_id = _copy_event(session, fo.collecting_event).id
     fo.updated_at = _utcnow()
     session.flush()

@@ -28,7 +28,7 @@ _LABELS = {
     "elev min m": "minimumElevationInMeters",
     "elev max m": "maximumElevationInMeters",
     "identifier *": "catalogNumber",
-    "specimens": "individualCount",
+    "individuals": "individualCount",
     "qualifier": "identificationQualifier",
     "Qualifier": "identificationQualifier",
     "remarks": "identificationRemarks",
@@ -77,11 +77,11 @@ SHEET_LABELS = {
 }
 # Panel headings, in lower case and without a count → the class whose terms the panel holds.
 CLASSES = {
-    "specimen": "MaterialEntity",
-    "specimens": "MaterialEntity",
-    "specimens to be labeled": "MaterialEntity",
+    "collection object": "MaterialEntity",
+    "collection objects": "MaterialEntity",
+    "collection objects to be labeled": "MaterialEntity",
     "in the collection": "MaterialEntity",
-    "observation": "Occurrence",
+    "field occurrence": "Occurrence",
     "identifications": "Identification",
     "set identification": "Identification",
     "name": "Taxon",
@@ -94,33 +94,33 @@ CLASSES = {
 TABS = {
     "Overview": "Your collection in figures, and health checks of your names: identifications under invalid "
         "names, and broken links between names.",
-    "Specimen Digitization": "Enter new specimens with their identification, collecting event "
+    "Digitization": "Enter new collection objects with their identification, collecting event "
         "and biological associations.",
-    "Standard": "For specimens with no digital record, no identifier, but otherwise all labels. "
+    "Standard": "For collection objects with no digital record, no identifier, but otherwise all labels. "
         "Nothing is added to the print queue. Use pre-printed identifier labels",
-    "Mounting Session": "For specimens without labels and no digital record. "
+    "Mounting Session": "For collection objects without labels and no digital record. "
         "Everything is added to the print queue.",
-    "Digitize other Collection": "For specimens without a digital record and either no identifier "
+    "Digitize other Collection": "For collection objects without a digital record and either no identifier "
         "or a numbering system distinct from yours. Use for material in other collections.",
-    "Field observation": "For what you saw but did not collect. It gets an identification and a "
-        "collecting event like a specimen, but no catalog number and no labels. The host of a "
-        "specimen is entered with the specimen, under Biological Associations.",
-    "Records": "Look up, correct or reprint one specimen or collecting event that is already "
+    "Field occurrence": "For what you saw but did not collect. It gets an identification and a "
+        "collecting event like a collection object, but no catalog number and no labels. The host of a "
+        "collection object is entered with the collection object, under Biological Associations.",
+    "Records": "Look up, correct or reprint one collection object or collecting event that is already "
         "saved.",
     "Explore": "Search and filter the whole database: as a checklist, as events, on a map or "
         "as statistics.",
-    "Import / Export": "Import from a CSV file, in two ways, or write specimens into a table of your own.",
-    "Import & Assign": "For specimens with digital record outside of this system, but no "
+    "Import / Export": "Import from a CSV file, in two ways, or write records into a table of your own.",
+    "Import & Assign": "For collection objects with digital record outside of this system, but no "
         "identifier. Import records from a CSV file while assigning physical identifier labels.",
     "Bulk import": "Import a whole file at once. Every row is checked first and problems are "
-        "listed; nothing is saved until you start the import. Specimens need a catalog number.",
-    "Export": "Write specimens into an Excel or CSV file, with the columns, headings and order you "
+        "listed; nothing is saved until you start the import. Collection objects need a catalog number.",
+    "Export": "Write records into an Excel or CSV file, with the columns, headings and order you "
         "choose. Nothing in the database is changed.",
-    "Batch tools": "Change many specimens at once: set their disposition, move them to another "
-        "collection, or add them to a permit, project or loan. The specimens are those you filtered in Explore.",
+    "Batch tools": "Change many collection objects at once: set their disposition, move them to another "
+        "collection, or add them to a permit, project or loan. The collection objects are those you filtered in Explore.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
-    "Permits/Projects/Loans": "Specimens collected or sent under a permit, or belonging to a project: "
+    "Permits/Projects/Loans": "Collection objects collected or sent under a permit, or belonging to a project: "
         "what is covered, how full the limits are, and a report. And loans: what is still out, "
         "and what others lent to you.",
     "TaxonWorks": "Export to TaxonWorks and track divergence between both databases.",

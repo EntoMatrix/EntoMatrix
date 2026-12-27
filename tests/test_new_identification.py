@@ -48,7 +48,7 @@ def test_labels_are_one_group_with_the_new_name(world):
 
 
 @pytest.mark.parametrize("change, words", [
-    ({"co_ids": []}, "No specimen"), ({"co_ids": [1, 99999]}, "no longer exist"),
+    ({"co_ids": []}, "No collection object"), ({"co_ids": [1, 99999]}, "no longer exist"),
     ({"taxon_id": 99999}, "name no longer"), ({"date_identified": "2999-01-01"}, "dateIdentified"),
     ({"date_identified": "2020/2021"}, "dateIdentified"), ({"qualifier": "maybe"}, "qualifier")])
 def test_bad_input_changes_nothing(world, change, words):

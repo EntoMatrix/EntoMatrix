@@ -32,9 +32,9 @@ def build_plain_det_labels_card(session_factory, *, on_queued: callable | None =
     with ui.card().classes("w-full shadow-sm"):
         help_for(ui.label("Identification labels").classes("section-label mb-2"), "Identification labels")
         ui.label(
-            "Print identification labels that are not tied to a specimen record — "
+            "Print identification labels that are not tied to a collection object record — "
             "e.g. for a series you identify at the bench. No identification is "
-            "recorded: to record one, add it to the specimen in Records. (A determiner "
+            "recorded: to record one, add it to the collection object in Records. (A determiner "
             "who is new is added to People.)"
         ).classes("text-sm mb-4").style("color:var(--tp-base-soft)")
 

@@ -27,8 +27,8 @@ from app.ui.taxon_search import build_taxon_search
 
 _MODES = (
     (svc.AUTO, "Find automatically", "By time frame, people, area and taxa below. You can still "
-                                     "add or exclude single specimens."),
-    (svc.MANUAL, "Add manually", "Only what you add counts. Specimens that do not fit the area "
+                                     "add or exclude single collection objects."),
+    (svc.MANUAL, "Add manually", "Only what you add counts. Collection objects that do not fit the area "
                                  "or the taxa are marked."),
 )
 # What time frame and people mean, by mode.
@@ -38,7 +38,7 @@ _ROLE = {svc.AUTO: ("collected within", "collected by any of them"),
 
 LOAN = "loan"                      # a choice of "New", with a form of its own (loan_form)
 _KIND_TEXT = {svc.PERMIT: "What you are allowed to do: reference number, who issued it, limits.",
-              svc.PROJECT: "Why specimens belong together: a study, a site, a book."}
+              svc.PROJECT: "Why collection objects belong together: a study, a site, a book."}
 # Suggested for a new entry when its kind is chosen.
 _KIND_MODE = {svc.PERMIT: svc.AUTO, svc.PROJECT: svc.MANUAL}
 
@@ -88,7 +88,7 @@ def choice_heading(build_choice):
 def kind_choice(on_pick, *, with_loan: bool = False):
     """Permit or project (or loan)?"""
     return big_choice([(k, KINDS[k][0], KINDS[k][2], text) for k, text in _KIND_TEXT.items()]
-                      + ([(LOAN, "Loan", "swap_horiz", "Specimens that are away for a while: lent "
+                      + ([(LOAN, "Loan", "swap_horiz", "Collection objects that are away for a while: lent "
                            "to somebody, or to you.")] if with_loan else []), on_pick)
 
 
@@ -129,7 +129,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                     placeholder="taxon, with everything in it" if row_kind == "include"
                     else "except this taxon, with everything in it")
                 if row_kind == "include":
-                    row["maximum"] = ui.number("at most (specimens)", value=maximum, min=1,
+                    row["maximum"] = ui.number("at most (collection objects)", value=maximum, min=1,
                                                precision=0, format="%d").props("outlined dense")
                     row["maximum"].set_visibility(kind[0] != svc.PROJECT)
                 row_button("close", "Remove row", lambda: (rows.remove(row), row["box"].delete()))
@@ -155,7 +155,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             number = text_field("reference no.", value=was["reference_number"])
             issued_by = text_field("issued by", value=was["issued_by"])
 
-        _, body = form_section("Which specimens", "playlist_add_check")
+        _, body = form_section("Which collection objects", "playlist_add_check")
         with body:
             mode_buttons = {}
             for key, name, text in _MODES:
@@ -265,7 +265,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             field.set_visibility(permit)
         taxa_name.set_text("Taxa and limits" if permit else "Taxa")
         taxa_hint.set_text("No taxon: all taxa." + (
-            " No number: no limit. A number without a taxon limits all specimens together."
+            " No number: no limit. A number without a taxon limits all collection objects together."
             if permit else ""))
 
     def _set_mode(value: str) -> None:
@@ -363,7 +363,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     async def _delete() -> None:
         if not await confirm(title=f"Delete “{was['title']}”?", action_label="Delete",
                              body="Its conditions, limits and your decisions are lost. "
-                                  "No specimen is changed."):
+                                  "No collection object is changed."):
             return
         with session_factory() as s, s.begin():
             files = svc.delete_permit(s, permit_id)

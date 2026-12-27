@@ -48,7 +48,7 @@ class _RepositoryVocab:
         repo = repo_svc.get_or_create_by_name(session, name)
         if self.exclude_default and repo.is_default:
             raise ValueError(
-                f"{repo.collection_full_name!r} is your own collection — its specimens "
+                f"{repo.collection_full_name!r} is your own collection — its collection objects "
                 "are entered in the standard Digitize mode, with a reserved identifier.")
         return repo
 

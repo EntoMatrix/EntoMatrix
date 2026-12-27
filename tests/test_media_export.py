@@ -144,7 +144,7 @@ def test_confidential_ones_stay_out(session, filled):
     found = mx.gather(session)
     assert ({i.co_id for i in found.items}, mx.count(found.left_out, OWN)) == ({filled[1].id}, 1)
     found = mx.gather(session, leave_out_records=False)
-    assert {i.confidential for i in found.items if i.co_id == filled[0].id} == {"specimen"}
+    assert {i.confidential for i in found.items if i.co_id == filled[0].id} == {"collection object"}
 
 
 def test_a_confidential_photographer(session, filled):

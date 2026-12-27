@@ -316,8 +316,8 @@ def count_text(view: str, c: dict) -> str:
     if view == "events":
         return n("events", "event")
     if view == "map":
-        return f"{n('georeferenced', 'record' if c['observations'] else 'specimen')} and {n('georeferenced_events', 'event')} georeferenced"
-    return n("specimens", "specimen") + (f" and {n('observations', 'observation')}" if c["observations"] else "")
+        return f"{n('georeferenced', 'record' if c['observations'] else 'collection object')} and {n('georeferenced_events', 'event')} georeferenced"
+    return n("specimens", "collection object") + (f" and {n('observations', 'field occurrence')}" if c["observations"] else "")
 
 
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
@@ -373,16 +373,16 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             .style("flex:1 1 300px; min-width:0"):
                         count_lbl = ui.label("").classes("text-sm") \
                             .style("color:var(--tp-base-soft)")
-                        observations_sw = ui.switch("Field observations", value=state["observations"]) \
+                        observations_sw = ui.switch("Field occurrences", value=state["observations"]) \
                             .props("dense").classes("text-sm shrink-0") \
                             .tooltip("Also show what was seen, but not collected")
                     with ui.row().classes("items-center gap-x-1 gap-y-2"):
                         taxa_btn = ui.button("Taxa", icon="account_tree").props("dense no-caps")
-                        specimens_btn = ui.button("Specimens", icon="list") \
-                            .props("dense no-caps flat").tooltip("Flat list of matching specimens")
+                        specimens_btn = ui.button("Collection objects", icon="list") \
+                            .props("dense no-caps flat").tooltip("Flat list of matching collection objects")
                         events_btn = ui.button("Events", icon="place").props("dense no-caps flat")
                         map_btn = ui.button("Map", icon="map").props("dense no-caps flat") \
-                            .tooltip("The matching specimens on a map")
+                            .tooltip("The matching collection objects on a map")
                         dashboard_btn = ui.button("Dashboard", icon="insights") \
                             .props("dense no-caps flat").tooltip("Charts for the filtered set")
                         csv_btn = ui.button("CSV", icon="save_alt").props("flat dense no-caps") \
@@ -696,7 +696,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         on_open_specimen(r.co_id) if r.co_id is not None else on_open_observation(r.fo_id)
 
     def _nothing() -> None:
-        ui.label("Nothing matches." if state["observations"] else "No specimens match.") \
+        ui.label("Nothing matches." if state["observations"] else "No collection objects match.") \
             .classes("text-sm italic mt-3").style("color:var(--tp-base-faint)")
 
     def _render_taxa(groups):
@@ -722,9 +722,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             if sp.needs_attention:
                                 ui.html('<span class="ex-warn" title="needs attention">⚠</span>')
                             ui.html(f'<span class="ex-sp">{_name_auth(sp.short_label, sp.short_auth)}</span>'
-                                    + (f'<span class="ex-pill" title="specimens / lots">{sp.count}</span>'
+                                    + (f'<span class="ex-pill" title="collection objects / lots">{sp.count}</span>'
                                        if sp.count else "")
-                                    + (f'<span class="ex-pill" title="field observations">{sp.n_observations} obs.</span>'
+                                    + (f'<span class="ex-pill" title="field occurrences">{sp.n_observations} field occ.</span>'
                                        if sp.n_observations else ""))
                     with exp:
                         for lg in sp.lot_groups:
@@ -738,7 +738,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                                 with lexp.add_slot("header"):
                                     ui.html('<div class="ex-lot">'
                                             f'{_html.escape(lg.locality or "—")}'
-                                            f'<span class="ex-pill" title="identical specimens">{lg.count}</span>'
+                                            f'<span class="ex-pill" title="identical collection objects">{lg.count}</span>'
                                             "</div>")
                                 with lexp:
                                     for lot in lg.specimens:
@@ -785,7 +785,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         """One dot per matching record; those without coordinates are counted above it."""
         by_id = {r.key: r for r in rows if r.lat is not None and r.lon is not None}
         missing = len(rows) - len(by_id)
-        kind = "record" if state["observations"] else "specimen"
+        kind = "record" if state["observations"] else "collection object"
         if not by_id:
             if rows:
                 ui.label(f"No matching {kind} has coordinates.") \
@@ -808,11 +808,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             """The button, ``beside()``, then the hint, which so moves nothing. Returns what the map
             is to call when the drawing is over."""
             button = boxed_button("Add to the area" if area else "Select an area", "highlight_alt", lambda: _start())
-            explain(button, "Select an area", "Draw a polygon around the specimens you want. It becomes a filter "
+            explain(button, "Select an area", "Draw a polygon around the collection objects you want. It becomes a filter "
                     "like the others, for all views, favorites and Batch tools; ✕ on it takes it away.",
                     "Another polygon is added to the area. When the Dashboard compares searches, the area counts "
                     "for the search it stands in, like every filter.",
-                    "Specimens without coordinates are in no area. How exact a coordinate is does not count.")
+                    "Collection objects without coordinates are in no area. How exact a coordinate is does not count.")
             beside()
             hint = ui.label().classes("text-xs").style("color:var(--tp-base-soft)")
 
@@ -919,7 +919,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         can_compare = len(groups_with_facets) >= 2
         compare = state["dash_compare"] and can_compare
         show_c, show_i = _effective_dates()
-        records = "Specimens and observations" if state["observations"] else "Specimens"
+        records = "All records" if state["observations"] else "Collection objects"
 
         # cohorts: in compare mode, one per search group (each evaluated on its own);
         # otherwise the single combined set.

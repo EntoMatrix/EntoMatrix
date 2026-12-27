@@ -67,8 +67,8 @@ def _set_tooltip(el, text: str) -> None:
     el.tooltip(text)
 
 
-_CONF_TOOLTIP = ("Withhold this event's specimens from public export — a confidential event "
-                 "leaves out all its specimens. Local-only flag.")
+_CONF_TOOLTIP = ("Withhold this event's collection objects from public export — a confidential event "
+                 "leaves out all its collection objects. Local-only flag.")
 
 
 _LOOKUP_TOOLTIP = ("Fill country, stateProvince, admin. region, county, municipality and "

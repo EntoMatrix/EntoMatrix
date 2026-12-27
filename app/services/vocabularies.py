@@ -42,8 +42,8 @@ PREPARATION = VocabSpec(
     key="preparations",
     vocab=preparation_vocab,
     title="Preparations",
-    help="Values used in the specimen preparations field (e.g. pinned, in ethanol). "
-         "Flag one (★) to auto-fill it on new specimens.",
+    help="Values used in the collection object preparations field (e.g. pinned, in ethanol). "
+         "Flag one (★) to auto-fill it on new collection objects.",
     add_label="Add preparation",
     field_label="preparations",
     supports_default=True,
@@ -53,7 +53,7 @@ DISPOSITION = VocabSpec(
     key="disposition",
     vocab=disposition_vocab,
     title="Dispositions",
-    help="Holding status of a specimen (e.g. in collection, on loan, loaned to Jeffrey).",
+    help="Holding status of a collection object (e.g. in collection, on loan, loaned to Jeffrey).",
     add_label="Add disposition",
     field_label="disposition",
 )

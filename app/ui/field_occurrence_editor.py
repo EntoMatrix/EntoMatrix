@@ -20,7 +20,7 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
     then that of the association, which saves at once."""
     dlg = ui.dialog()
     with dlg, ui.card().classes("w-[760px] max-w-full gap-2 fo-window"):
-        ui.label("Edit observation").classes("section-label")
+        ui.label("Edit field occurrence").classes("section-label")
         editor = build_observation_editor(
             session_factory, fo_id, framed=False,
             media=association_id and (lambda: build_media_button(
@@ -28,7 +28,7 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
                 target_id_getter=lambda: association_id, tooltip="Association media")))
         if editor is None:
             dlg.delete()
-            ui.notify("Observation not found.", type="negative")
+            ui.notify("Field occurrence not found.", type="negative")
             return
 
         def _check() -> None:
@@ -46,7 +46,7 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
                 ui.notify(f"Not saved: {exc}", type="negative")
                 return
             media_svc.delete_unused_files(session_factory, orphans)
-            ui.notify("Observation saved.", type="positive")
+            ui.notify("Field occurrence saved.", type="positive")
             dlg.close()
             if on_saved:
                 on_saved()

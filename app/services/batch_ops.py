@@ -39,7 +39,7 @@ class SpecimenMatch:
     catalog: str | None     # None — a foreign-collection specimen without a number
     taxon_label: str
     disposition: str        # current disposition name, or "" if none
-    confidential: str = ""  # which flags withhold it: "specimen", "event", "taxon", or ""
+    confidential: str = ""  # which flags withhold it: "collection object", "collecting event", "taxon", or ""
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,7 @@ def _to_match(co: CollectionObject, idx: dict[int, Taxon], hidden: dict[int, str
         taxon_label=_current_taxon_label(co, idx),
         disposition=(co.disposition.name if co.disposition else ""),
         confidential=", ".join(
-            [label for label, record in (("specimen", co), ("event", co.collecting_event))
+            [label for label, record in (("collection object", co), ("collecting event", co.collecting_event))
             if record is not None and record.confidential]
             + ["taxon"] * bool(told_taxon_ids(co.determinations) & hidden.keys())),
     )
@@ -170,11 +170,11 @@ def _load_in_scope(
     found = {co.id for co in cos}
     missing = [i for i in ids if i not in found]
     if missing:
-        raise ValueError(f"Specimen ids not found: {missing}")
+        raise ValueError(f"Collection object ids not found: {missing}")
     foreign = [co.id for co in cos if co.repository_id != source_repository_id]
     if foreign:
         raise ValueError(
-            f"Refusing to modify {len(foreign)} specimen(s) that are not in the working "
+            f"Refusing to modify {len(foreign)} collection object(s) that are not in the working "
             f"collection (cross-collection safety): {foreign}"
         )
     return cos
@@ -262,8 +262,8 @@ def apply_repository(
         numberless = sum(1 for co in cos if co.catalog_number is None)
         if numberless:
             raise ValueError(
-                f"{numberless} of these specimens have no catalog number, and every "
-                "specimen in your own collection must have one. Give them a number "
+                f"{numberless} of these collection objects have no catalog number, and every "
+                "collection object in your own collection must have one. Give them a number "
                 "in Records first, or leave them out. Nothing was moved.")
     now = _utcnow()
     for co in cos:

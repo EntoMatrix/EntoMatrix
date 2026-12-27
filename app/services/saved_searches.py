@@ -57,7 +57,7 @@ def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
     for g in _resolve_groups(session, json.loads(json.dumps(groups)))[0]:
         for f in g["facets"]:
             if f["stale"]:
-                why = "is a fixed list of specimens" if f["kind"] in ("co_ids", "catalog_numbers") else \
+                why = "is a fixed list of collection objects" if f["kind"] in ("co_ids", "catalog_numbers") else \
                     "cannot be found again later"
                 raise ValueError(f"Not saved: the filter “{f.get('label') or f['kind']}” {why}, "
                                  "so it cannot be part of a favorite.")

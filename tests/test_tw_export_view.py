@@ -36,7 +36,7 @@ def test_names_say_what_is_wrong_and_how_many_specimens_wait():
                  blocking_names=(_check(1, "missing"), _check(2, "ambiguous", _cand("Marsham, 1802"), _cand("Fabricius, 1792"))))
     one, two = _all(p)
     assert one.text == "<i>Curculio glandium</i> Marsham, 1802 is not on TaxonWorks"
-    assert (one.sub, one.action) == ("2 specimens", "create")
+    assert (one.sub, one.action) == ("2 collection objects", "create")
     assert "has 2 matches" in two.text and "Fabricius, 1792" in two.sub
     assert (two.action, two.target) == ("taxon", 2)
 
@@ -60,8 +60,8 @@ def test_a_problem_many_share_is_said_once():
                                     ("B", ("occurrenceID: the collection has no institutionCode; set it", "sex: x")))))
     assert [(f.text, f.action) for f in fixes] == [
         ("The collection has no institutionCode", "collection"),
-        ("2 specimens have a value TaxonWorks would reject", "specimens")]
-    assert fixes[0].sub == "2 specimens" and fixes[1].target == ("A", "B")
+        ("2 collection objects have a value TaxonWorks would reject", "specimens")]
+    assert fixes[0].sub == "2 collection objects" and fixes[1].target == ("A", "B")
 
 
 def test_an_unknown_reason_is_shown_as_it_is_and_none_is_none():
@@ -70,7 +70,7 @@ def test_an_unknown_reason_is_shown_as_it_is_and_none_is_none():
 
 
 def test_exported_line():
-    assert exported_line(datetime(2026, 10, 23, 9, 5), 1) == "File with 1 specimen saved at 09:05"
+    assert exported_line(datetime(2026, 10, 23, 9, 5), 1) == "File with 1 collection object saved at 09:05"
 
 
 def test_plan_is_current_only_when_nothing_changed_during_the_check():

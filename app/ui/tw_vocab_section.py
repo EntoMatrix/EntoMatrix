@@ -32,7 +32,7 @@ _TERM_KIND = {links.KEYWORD: "tag", links.PREDICATE: "data_attribute"}
 _STATE_CHIP = {"local_only": ("local only", "grey-6"),
                "verified": ("TaxonWorks ✓", "positive"),
                "not_verified": ("not verified", "warning")}
-_ALLOW_COLS = (("allow_specimen", "specimens"), ("allow_event", "events"),
+_ALLOW_COLS = (("allow_specimen", "collection objects"), ("allow_event", "events"),
                ("allow_association", "associations"))
 
 
@@ -147,7 +147,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
 
         table, _refresh = vocab_list(
             "Tags & data attributes" if terms else "Biological relationships",
-            ("Flags and name → value facts for specimens, events and associations."
+            ("Flags and name → value facts for collection objects, events and associations."
              + tw_on * " Link a term to TaxonWorks to export it; an unlinked term stays local.")
             if terms else
             ("The relationship vocabulary of biological associations (e.g. feeds on)."

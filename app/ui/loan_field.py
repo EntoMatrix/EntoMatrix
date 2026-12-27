@@ -15,8 +15,8 @@ from app.ui.permit_field import CSS as KIND_CSS
 from app.ui.permit_field import shake
 
 # Name, icon and what it means: a box with an arrow out of it, or into it.
-DIRECTIONS = {loans.OUT: ("Outgoing", "output", "You lend specimens to somebody."),
-              loans.IN: ("Incoming", "input", "Somebody lends specimens to you.")}
+DIRECTIONS = {loans.OUT: ("Outgoing", "output", "You lend collection objects to somebody."),
+              loans.IN: ("Incoming", "input", "Somebody lends collection objects to you.")}
 _STATUS = {loans.OPEN: ("active", "schedule"), loans.OVERDUE: ("late", "event_busy"),
            loans.RETURNED: ("done", "check")}
 
@@ -97,8 +97,8 @@ def build_loan_field(session_factory, *, on_pick) -> dict:
         select.props("readonly" if on else "clearable", remove="clearable" if on else "readonly")
         lock_btn.props(f"icon={'lock' if on else 'lock_open'} "
                        f'aria-label="{"Unlock" if on else "Lock"} loan"')
-        tip.set_text("Locked: every specimen is added to this loan. Click to unlock." if on
-                     else "Digitize the contents of this loan: keep it for the next specimens")
+        tip.set_text("Locked: every collection object is added to this loan. Click to unlock." if on
+                     else "Digitize the contents of this loan: keep it for the next collection objects")
         lock_box.classes(**{"add" if on else "remove": "field-locked"})
 
     def _toggle() -> None:

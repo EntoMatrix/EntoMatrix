@@ -48,7 +48,7 @@ class Fix:
 
 
 def specimens(n: int) -> str:
-    return f"{n} specimen{'s' * (n != 1)}"
+    return f"{n} collection object{'s' * (n != 1)}"
 
 
 def _name_fix(c: NameCheck, n: int) -> Fix:

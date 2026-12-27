@@ -7,11 +7,11 @@ from nicegui import ui
 _KINDS = {
     "Collecting Event":        ("place", "var(--tp-secondary)"),
     "Biological Associations": ("eco", "var(--tp-leaf)"),
-    "Specimen":                ("bug_report", "var(--tp-heading)"),
-    "Field observation":       ("visibility", "var(--tp-mode-observation)"),
+    "Collection object":                ("bug_report", "var(--tp-heading)"),
+    "Field occurrence":       ("visibility", "var(--tp-mode-observation)"),
     "Identifications":         ("label", "var(--tp-heading)"),
     "Set identification":      ("label", "var(--tp-heading)"),
-    "Specimens to be labeled": ("bug_report", "var(--tp-heading)"),
+    "Collection objects to be labeled": ("bug_report", "var(--tp-heading)"),
 }
 
 

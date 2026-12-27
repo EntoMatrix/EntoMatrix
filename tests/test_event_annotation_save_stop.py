@@ -52,7 +52,7 @@ def test_reused_event_asks(session, monkeypatch, answer, proceeds, dropped):
     (kw,) = asked
     assert kw["title"] == "Add annotations to an existing event?"
     assert "2 event annotations" in kw["body"] and f"#{ev.id}" in kw["body"]
-    assert "2 specimens" in kw["body"]
+    assert "2 collection objects" in kw["body"]
     assert kw["options"] == [("drop", "Save without them", "secondary"),
                              ("add", f"Add them to event #{ev.id}", "primary")]
 

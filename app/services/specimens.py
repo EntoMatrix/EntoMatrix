@@ -78,8 +78,8 @@ def _require_catalog_number_in_own_collection(
         repo = session.get(Repository, repository_id)
     if repo is not None and repo.is_default:
         raise ValueError(
-            "A specimen in your own collection must have a catalog number. Only a "
-            "specimen held in another collection may be saved without one.")
+            "A collection object in your own collection must have a catalog number. Only a "
+            "collection object held in another collection may be saved without one.")
 
 
 def catalog_number_taken(session: Session, repository_id: int, catalog_number: str) -> bool:
@@ -131,7 +131,7 @@ def _refuse_duplicate_catalog_number(
         clash = q.first()
     if clash is not None:
         raise ValueError(
-            f"Catalog number {catalog_number!r} is already used by another specimen "
+            f"Catalog number {catalog_number!r} is already used by another collection object "
             "in that collection.")
 
 
@@ -527,7 +527,7 @@ def retire_and_add_determination(
 
 def _of_subject(co_id: int | None, fo_id: int | None):
     if (co_id is None) == (fo_id is None):
-        raise ValueError("A specimen or a field observation, exactly one of them.")
+        raise ValueError("A collection object or a field occurrence, exactly one of them.")
     return (TaxonDetermination.collection_object_id == co_id if fo_id is None
             else TaxonDetermination.field_occurrence_id == fo_id)
 

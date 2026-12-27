@@ -116,7 +116,7 @@ _GROUPS = {svc.COVERED: "Covered", svc.CHECK: "To check", svc.ADDED: "Added by y
            svc.EXCLUDED: "Excluded by you"}
 
 
-def _many(n: int, one: str = "specimen") -> str:
+def _many(n: int, one: str = "collection object") -> str:
     return f"{n} {one}{'' if n == 1 else 's'}"
 
 
@@ -360,7 +360,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
                 if auto:
                     _draw_map(v)
                 else:
-                    _, body = form_section("Specimens", "playlist_add")
+                    _, body = form_section("Collection objects", "playlist_add")
                     with body:
                         ui.label("Only what you add counts: while digitizing, with the Batch tools, "
                                  "in Records, or here by number.").classes("text-sm")
@@ -412,8 +412,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
     def _draw_empty() -> None:
         with ui.column().classes("w-full items-center gap-2 py-10"):
             ui.icon("gavel", size="40px").style("color:var(--tp-base-faint)")
-            ui.label("Collect specimens under a name: a collecting or export permit, or a project.")
-            ui.label("Give it a time frame, people, an area and taxa, and it finds its specimens by "
+            ui.label("Group collection objects under a name: a collecting or export permit, or a project.")
+            ui.label("Give it a time frame, people, an area and taxa, and it finds its collection objects by "
                      "itself. Or add them by hand. Loans are kept here too, in both directions.").classes("text-sm pm-soft")
             ui.button("New permit, project or loan", icon="add", on_click=lambda: _go(None, new=True)) \
                 .props("no-caps").classes("btn-save mt-2")
@@ -429,7 +429,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
             with session_factory() as s:
                 row = _rows(s, [co_id]).get(co_id)
             if row is None:
-                return "This specimen no longer exists."
+                return "This collection object no longer exists."
             return rs.explore_row_html(row) + _why_html(reasons[co_id])
 
         with ui.element("div").classes("pm-map"):
@@ -465,7 +465,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
             with ui.element("div").classes("w-full max-w-md mb-2"):
                 _add_by_number()
         if not entries:
-            empty = {svc.COVERED: "No specimen meets the conditions."
+            empty = {svc.COVERED: "No collection object meets the conditions."
                      if v.conditions.any_condition else
                      "There is no condition yet, so nothing is found.",
                      svc.CHECK: "Nothing to check."}.get(group, "None.")
@@ -526,16 +526,16 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
             with ui.element("div").classes("ce-form"):
                 _, body = form_section("Contents", "view_list")
                 with body:
-                    rows = ui.checkbox("One row per specimen", value=True).props("dense")
+                    rows = ui.checkbox("One row per collection object", value=True).props("dense")
                     totals = ui.checkbox("Totals per species" + (", with the limits" if v.limits else ""),
                                          value=True).props("dense")
                     n = v.individuals(svc.CHECK)
-                    check = ui.checkbox(f"Specimens to check ({n}), on their own sheet", value=True) \
+                    check = ui.checkbox(f"Collection objects to check ({n}), on their own sheet", value=True) \
                         .props("dense")
                     check.set_visibility(bool(n))
                 _, body = form_section("Confidential", "visibility_off")
                 with body:
-                    conf = ui.checkbox("Include confidential specimens", value=False).props("dense")
+                    conf = ui.checkbox("Include confidential collection objects", value=False).props("dense")
                     conf.set_enabled(bool(hidden or holders or taxa))
                     ui.label().classes("text-sm").bind_text_from(conf, "value", lambda on: (
                         permit_report.confidential_text(on, hidden, people=holders, taxa=taxa)))

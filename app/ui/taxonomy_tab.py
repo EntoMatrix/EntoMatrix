@@ -108,7 +108,7 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                                         "Merge is for the SAME name written two ways — a "
                                         "typo, or an exact / subgenus duplicate. It is NOT "
                                         "synonymisation. It permanently DELETES one row and "
-                                        "moves its specimens, associations and children onto "
+                                        "moves its collection objects, associations and children onto "
                                         "the other. If one name is a synonym of the other, "
                                         "cancel and record that with the pencil beside the name instead."
                                     ).classes("text-xs").style("color:var(--tp-warning)")
@@ -226,7 +226,7 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                           <button v-if="props.node.spec_count > 0" type="button"
                                   class="tax-stat-chip tax-stat-spec" @keydown.stop @keypress.stop
                                   @click.stop="_tpEmit('tax_specimens', props.node.id)">
-                            {{ props.node.spec_count }}&nbsp;{{ props.node.spec_count === 1 ? 'specimen' : 'specimens' }}
+                            {{ props.node.spec_count }}&nbsp;{{ props.node.spec_count === 1 ? 'collection object' : 'collection objects' }}
                             <q-tooltip>Show in Explore</q-tooltip>
                           </button>
                           <a v-if="props.node.tw_url"

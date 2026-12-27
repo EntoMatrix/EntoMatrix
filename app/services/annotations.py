@@ -31,7 +31,7 @@ TARGETS = {
 }
 _ALLOW = {"specimen": "allow_specimen", "event": "allow_event",
           "association": "allow_association"}
-_NOUN = {"specimen": "specimen", "event": "collecting event",
+_NOUN = {"specimen": "collection object", "event": "collecting event",
          "association": "biological association"}
 _KIND_NOUN = {"tag": "tag", "data_attribute": "data attribute"}
 _HEX_RE = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
@@ -240,7 +240,7 @@ def _record_label(a: Annotation) -> str:
     for target, col in TARGETS.items():
         rid = getattr(a, col)
         if rid is not None:
-            return f"{target} #{rid}"
+            return f"{_NOUN[target]} #{rid}"
     return f"annotation #{a.id}"
 
 

@@ -119,7 +119,7 @@ def build_divergence_report(
                       ("media", media)):
         if res is None and kind not in failed:
             raise ValueError(f"no {kind} compare result and no {kind} failure — "
-                             f"its specimens would read as synced")
+                             f"its collection objects would read as synced")
     leaked_by = {lk.catalog_number: lk for lk in compare.leaked}
     population = (set(compare.synced) | {d.catalog_number for d in compare.diverged}
                   | set(compare.on_tw_not_compared) | set(leaked_by)
@@ -231,9 +231,9 @@ def build_divergence_report(
     if associations is not None:
         for count, what in (
                 (associations.not_on_tw_count,
-                 "association(s) on specimens not on TaxonWorks yet — export them first"),
+                 "association(s) on collection objects not on TaxonWorks yet — export them first"),
                 (associations.numberless_count,
-                 "association(s) on specimens without a catalog number — never exported"),
+                 "association(s) on collection objects without a catalog number — never exported"),
                 (associations.taxon_subject_count,
                  "association(s) with a taxon as subject — not compared")):
             if count:

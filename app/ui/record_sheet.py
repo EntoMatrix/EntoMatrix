@@ -53,13 +53,13 @@ _CAT_ICON = {"Image": "image", "Sound": "volume_up", "Video": "movie",
              "Document": "description", "Sequence": "biotech", "Other": "insert_drive_file"}
 
 _WHY_OBSERVATIONS = (
-    "Field observations",
-    "Add insect observations without a physical specimen, or other species that were observed at "
+    "Field occurrences",
+    "Add insects that were seen but not collected, or other species that were observed at "
     "that event (e.g. a plant list).",
     "Each one is saved with the basisOfRecord HumanObservation: somebody saw it, and nothing was "
     "collected. It has its own identification, but no catalog number and no labels.",
-    "The hosts of the specimens from this event are listed too. They are entered with the "
-    "specimen and removed there.")
+    "The hosts of the collection objects from this event are listed too. They are entered with the "
+    "collection object and removed there.")
 
 CSS = """<style>
 .rsheet-hero  { font-size: 1.5rem; line-height: 1.2; }
@@ -165,7 +165,7 @@ def _association(session, row) -> tuple[dict, list[dict]]:
             "Identification remarks": det.identification_remarks if det else None,
             "Observed": " · ".join(filter(None, (
                 f"{fo.individual_count}×" if fo.individual_count > 1 else "", det.sex if det else None, fo.life_stage))),
-            "Observation remarks": fo.occurrence_remarks,
+            "Field occurrence remarks": fo.occurrence_remarks,
         }
     media = [m for kind, i in targets for m in _media_items(session, kind, i, short)]
     return {"id": a.id, "fo_id": fo.id if fo else None, "short": short,
@@ -185,7 +185,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
     with session_factory() as s:
         co = s.get(CollectionObject, co_id)
         if co is None:
-            ui.label("Specimen not found.").classes("text-sm text-negative")
+            ui.label("Collection object not found.").classes("text-sm text-negative")
             return
         ev = co.collecting_event
         dets = sp_svc.get_determination_history(s, co_id)
@@ -230,7 +230,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
         det_hist = _det_rows(s, dets)
         # Media, links and annotations hang off the specimen, its event or a host (#137):
         # each is gathered with its owner's name.
-        media = _media_items(s, "collection_object", co_id, "Specimen")
+        media = _media_items(s, "collection_object", co_id, "Collection object")
         if ev:
             media += _media_items(s, "collecting_event", ev.id, "Collecting event")
         assocs = []
@@ -245,7 +245,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
         links = _links(s, ("collection_object", co_id))
 
         annotations = {
-            "Specimen": annotations_html(ann_svc.views_for(s, "specimen", co_id)),
+            "Collection object": annotations_html(ann_svc.views_for(s, "specimen", co_id)),
             "Collecting event": annotations_html(ann_svc.views_for(s, "event", ev.id)) if ev else "",
         }
 
@@ -273,7 +273,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
             ui.notify(f"Reprint failed: {exc}", type="negative")
             return False
         if summ.total == 0:
-            ui.notify("Nothing to reprint for this specimen.", type="warning")
+            ui.notify("Nothing to reprint for this collection object.", type="warning")
             return False
         ui.notify(
             f"Queued {summ.total} label{'s' if summ.total != 1 else ''} for reprint — "
@@ -494,14 +494,14 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
                 with _panel("Original label & georeference")[1]:
                     _grid(original)
         with ui.element("div").classes("rsheet-col"):
-            with _panel(f"Specimens ({len(specimens)})")[1].classes(remove="gap-2", add="gap-0"):
+            with _panel(f"Collection objects ({len(specimens)})")[1].classes(remove="gap-2", add="gap-0"):
                 for sp in specimens:
                     _specimen_row(sp, on_open_specimen)
                 if not specimens:
-                    ui.html('<div class="rsheet-muted">No specimens.</div>')
-            head, body = _panel(f"Field observations ({len(observations)})", why=_WHY_OBSERVATIONS)
+                    ui.html('<div class="rsheet-muted">No collection objects.</div>')
+            head, body = _panel(f"Field occurrences ({len(observations)})", why=_WHY_OBSERVATIONS)
             with head:
-                ui.button("Add field observations", icon="add", on_click=on_add_observations) \
+                ui.button("Add field occurrences", icon="add", on_click=on_add_observations) \
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Several at once, from iNaturalist links or by name")
             with body.classes(remove="gap-2", add="gap-0"):
@@ -526,7 +526,7 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
                         with row:
                             ui.html(f'<div style="font-size:.85rem">{_html.escape(e["label"])}'
                                     f'</div><div class="rsheet-muted">{dist} away · '
-                                    f'{e["n_specimens"]} specimen(s)</div>')
+                                    f'{e["n_specimens"]} collection object(s)</div>')
                         if on_open_event:
                             row.on("click", lambda _, i=e["id"]: on_open_event(i))
 
@@ -560,7 +560,7 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                         f'  ·  <span class="rsheet-muted">{_html.escape(ident["collection"] or "")}</span>'
                         f'  {det}  {lock}{consent}{doubt}')
             with ui.row().classes("items-center gap-2 shrink-0"):
-                add_buttons("collection_object", co_id, "this specimen",
+                add_buttons("collection_object", co_id, "this collection object",
                             link=("collection_object", co_id), tags=True)
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
                 # The tooltip lives on a wrapper, not the button: a disabled Quasar
@@ -575,7 +575,7 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                     reprint_btn.set_enabled(not disabled)
                     reprint_tip.set_text(
                         "Already in the print queue" if disabled
-                        else "Reprint this specimen's labels")
+                        else "Reprint this collection object's labels")
 
                 def _do_reprint():
                     if on_reprint():           # queued OK → now already in the queue
@@ -649,12 +649,12 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
     with session_factory() as s:
         rows = explore_svc.query_observations(s, where=[FieldOccurrence.id == fo_id])
         if not rows:
-            ui.label("Observation not found.").classes("text-sm text-negative")
+            ui.label("Field occurrence not found.").classes("text-sm text-negative")
             return
         row = rows[0]
         fo = s.get(FieldOccurrence, fo_id)
         dets = _det_rows(s, fo.determinations)
-        media = _media_items(s, "field_occurrence", fo_id, "Observation")
+        media = _media_items(s, "field_occurrence", fo_id, "Field occurrence")
         targets, hosted = [("field_occurrence", fo_id)], []
         for a in fo.object_associations:
             targets.append(("biological_association", a.id))
@@ -684,7 +684,7 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
                         f'<span class="rsheet-muted">seen, not collected</span>  '
                         f'{mark("identifiedBy", rs._det_html(row.identified_by, row.date_identified))}  {lock}')
             with ui.row().classes("items-center gap-2 shrink-0"):
-                _adders(session_factory, "field_occurrence", fo_id, "this observation",
+                _adders(session_factory, "field_occurrence", fo_id, "this field occurrence",
                         link=("field_occurrence", fo_id), on_close=on_changed)
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
                 if not hosted:          # a host goes with the association on its specimen
@@ -700,7 +700,7 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
         with ui.element("div").classes("rsheet-col"):
             _event_panel(place, ev, "Observed by", on_open_event, rs.explore_row_html(row))
         with ui.element("div").classes("rsheet-col"):
-            with _panel("Observation")[1]:
+            with _panel("Field occurrence")[1]:
                 _grid(facts)
             if links:
                 with _panel("Links")[1]:
@@ -806,7 +806,7 @@ def _ecology_block(assocs, life_stages, links, add_buttons) -> None:
             f'<span class="rsheet-muted">{_html.escape(x)}</span>' if i > 1 else _html.escape(x)
             for i, x in enumerate((r["stage"], r["date"], r["basis"], r["remarks"])) if x) + "</div>"
             for r in life_stages)
-        ui.html('<div class="rsheet-owner">This specimen</div><div class="rsheet-of">'
+        ui.html('<div class="rsheet-owner">This collection object</div><div class="rsheet-of">'
                 + _rows_html({"Life stages": stages, "Links": _links_html(links)}) + "</div>") \
             .classes("w-full")
     for a in assocs:

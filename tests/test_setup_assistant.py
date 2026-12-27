@@ -216,8 +216,6 @@ def test_later_asks_again_only_after_a_new_start(opened):
 
 
 def test_a_settings_file_that_cannot_be_written_stays_as_it_was(tmp_path, monkeypatch):
-    from pathlib import Path
-
     import app.config as config
     path = tmp_path / "config.json"
     path.write_text('{"tw_token": "kept"}')
@@ -225,10 +223,10 @@ def test_a_settings_file_that_cannot_be_written_stays_as_it_was(tmp_path, monkey
     monkeypatch.setattr(config, "_instance", None)
     cfg = config.reload_config()
 
-    def full(self, *args, **kwargs):
-        self.touch()
+    def full(new, data):
+        new.touch()
         raise OSError("disk full")
-    monkeypatch.setattr(Path, "write_text", full)
+    monkeypatch.setattr(config, "_write_private", full)
     with pytest.raises(OSError):
         config.save_config(cfg)
     assert path.read_text() == '{"tw_token": "kept"}' and [p.name for p in tmp_path.iterdir()] == ["config.json"]

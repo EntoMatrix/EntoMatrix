@@ -693,11 +693,11 @@ def test_each_view_shows_its_own_number():
     from app.ui.explore import count_text
     c = {"specimens": 4, "observations": 0, "species_group": 2, "events": 1, "georeferenced": 3, "georeferenced_events": 1}
     assert count_text("taxa", c) == "2 species-group names"
-    assert count_text("specimens", c) == count_text("dashboard", c) == "4 specimens"
+    assert count_text("specimens", c) == count_text("dashboard", c) == "4 collection objects"
     assert count_text("events", c) == "1 event"
-    assert count_text("map", c) == "3 specimens and 1 event georeferenced"
+    assert count_text("map", c) == "3 collection objects and 1 event georeferenced"
     c["observations"] = 1
-    assert count_text("specimens", c) == "4 specimens and 1 observation"
+    assert count_text("specimens", c) == "4 collection objects and 1 field occurrence"
     assert count_text("map", c) == "3 records and 1 event georeferenced"
 
 

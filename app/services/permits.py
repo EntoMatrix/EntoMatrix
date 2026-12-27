@@ -375,7 +375,7 @@ def _limits(c: Conditions, entries: list[Entry], tree: TaxonTree) -> list[LimitS
                 sure += e.facts.count
             elif place != OUT:
                 unsure += e.facts.count
-        label = tree.name.get(row.taxon_id, "?") if row.taxon_id is not None else "All specimens"
+        label = tree.name.get(row.taxon_id, "?") if row.taxon_id is not None else "All collection objects"
         out.append(LimitState(label, row.maximum, sure, unsure))
     return out
 

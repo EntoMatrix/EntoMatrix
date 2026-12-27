@@ -1,4 +1,4 @@
-"""The "Field observation" mode of Digitize, in a real browser (#193)."""
+"""The "Field occurrence" mode of Digitize, in a real browser (#193)."""
 import re
 
 import pytest
@@ -22,7 +22,7 @@ def test_an_observation_is_saved(open_page, server, layout):  # noqa: F811
     with Session(engine) as s:
         specimens = s.query(CollectionObject).count()
     page.get_by_role("button", name="To observation").click()
-    expect(page.get_by_text("Observation", exact=True).filter(visible=True).first).to_be_visible()
+    expect(page.get_by_text("Field occurrence", exact=True).filter(visible=True).first).to_be_visible()
     expect(page.get_by_text("Biological Associations").filter(visible=True)).to_have_count(0)
     page.get_by_label("individualCount").filter(visible=True).fill("4")
     page.get_by_label("occurrenceRemarks").filter(visible=True).fill("on a leaf")
@@ -38,10 +38,10 @@ def test_an_observation_is_saved(open_page, server, layout):  # noqa: F811
     if steps:
         _button(page, "Next").click()
     page.get_by_label("locality", exact=True).filter(visible=True).fill("Meadow")
-    _button(page, "Save observation").click()
+    _button(page, "Save field occurrence").click()
     page.locator(".q-dialog .q-btn").last.click()          # the event is incomplete: save anyway
-    expect(page.get_by_text("Saved — field observation")).to_be_visible()
-    expect(page.locator(".rc-list .rs-row").first).to_contain_text("observation")
+    expect(page.get_by_text("Saved — field occurrence")).to_be_visible()
+    expect(page.locator(".rc-list .rs-row").first).to_contain_text("field occurrence")
     s, fo = _last(engine)
     with s:
         assert (fo.individual_count, fo.life_stage, fo.occurrence_remarks) == (4, None, "on a leaf")
@@ -57,7 +57,7 @@ def test_back_to_specimens_nothing_is_left(open_page):  # noqa: F811
     page.get_by_role("button", name="To observation").click()
     page.get_by_label("occurrenceRemarks").filter(visible=True).fill("on a leaf")
     page.get_by_role("button", name="To standard").click()
-    expect(_button(page, "Save specimen")).to_be_visible()
+    expect(_button(page, "Save collection object")).to_be_visible()
     expect(page.get_by_text("Biological Associations").filter(visible=True).first).to_be_visible()
     expect(page.get_by_text("Sex and type").filter(visible=True)).to_be_visible()
     page.get_by_role("button", name="To observation").click()
@@ -69,7 +69,7 @@ def test_what_is_missing_is_said(open_page):  # noqa: F811
     page.get_by_role("button", name="To observation").click()
     page.get_by_label("individualCount").filter(visible=True).fill("")
     expect(page.get_by_text("individualCount is missing").filter(visible=True).first).to_be_visible()
-    _button(page, "Save observation").click()
+    _button(page, "Save field occurrence").click()
     expect(page.locator(".q-dialog")).to_have_count(0)
 
 
@@ -95,16 +95,16 @@ def test_import_from_inaturalist(importing):
     page, engine, said = importing
     expect(page.locator(".ce-title:visible", has_text="Or import from iNaturalist")).to_be_visible()
     titles = page.locator(".ce-title:visible").all_text_contents()
-    assert titles.index("Or import from iNaturalist") == titles.index("Observation") + 1
+    assert titles.index("Or import from iNaturalist") == titles.index("Field occurrence") + 1
     _look_up(page, 1)
     expect(said).to_have_text("iNaturalist 1 · filled in: name, date, coordinates, observer")
     for label, value in (("eventDate", "2026-05-17"), ("latitude", "47.46213"), ("longitude", "11.25087"),
                          ("uncertainty m", "12")):
         expect(_field(page, label)).to_have_value(value)
     expect(page.get_by_role("button", name="Detect location").filter(visible=True)).to_be_enabled()
-    _button(page, "Save observation").click()
+    _button(page, "Save field occurrence").click()
     page.locator(".q-dialog .q-btn").last.click()          # country and so on are recommended
-    expect(page.get_by_text("Saved — field observation")).to_be_visible()
+    expect(page.get_by_text("Saved — field occurrence")).to_be_visible()
     expect(_field(page, "iNaturalist link")).to_have_value("")
     expect(said).to_have_text("")
     s, fo = _last(engine)
@@ -117,7 +117,7 @@ def test_import_from_inaturalist(importing):
         assert [x.value for x in s.query(ExternalIdentifier).filter_by(field_occurrence_id=fo.id)] \
             == ["https://www.inaturalist.org/observations/1"]
     _look_up(page, 1)
-    expect(page.get_by_text("iNaturalist 1 is already recorded on a field observation.")).to_be_visible()
+    expect(page.get_by_text("iNaturalist 1 is already recorded on a field occurrence.")).to_be_visible()
     expect(_field(page, "eventDate")).to_have_value("")
     _field(page, "eventDate").fill("2026-05-02")            # the next observation: nothing to start over
     _look_up(page, 2)
@@ -215,7 +215,7 @@ def test_a_linked_event_is_not_changed(importing):
     expect(page.locator(".ev-chip")).to_be_visible()
     _look_up(page, 1)
     expect(said).to_contain_text("filled in: name")
-    expect(said).to_contain_text("The linked event stays as it is. The observation: the event has no coordinates")
+    expect(said).to_contain_text("The linked event stays as it is. The field occurrence: the event has no coordinates")
     expect(_field(page, "eventDate")).to_have_value("")
     # The wrong observation: with the name and the link gone, another one is taken without a question.
     page.locator(".q-card", has_text="New identification").last.get_by_role("button", name="Clear").first.click()
@@ -236,7 +236,7 @@ def test_photos_come_with_the_observation(importing):
     # one that cannot be fetched is never left out silently
     told = page.locator(".if-said").first
     expect(told).to_contain_text("iNaturalist did not send the file. Untick it, or tick it anew to try again.")
-    _button(page, "Save observation").click()
+    _button(page, "Save field occurrence").click()
     expect(page.get_by_text("A photo from iNaturalist could not be fetched").filter(visible=True).first).to_be_visible()
     expect(page.locator(".q-dialog")).to_have_count(0)
     photos.nth(3).click()
@@ -248,12 +248,12 @@ def test_photos_come_with_the_observation(importing):
     photos.nth(2).focus()
     page.keyboard.press("Space")                                # allowed by the photographer
     expect(told).to_contain_text("2 of 4 photos are attached when you save · fetching 1")
-    _button(page, "Save observation").click()                   # Save waits for it
+    _button(page, "Save field occurrence").click()                   # Save waits for it
     expect(page.locator(".q-dialog")).to_have_count(0)
     expect(told).not_to_contain_text("fetching")
-    _button(page, "Save observation").click()
+    _button(page, "Save field occurrence").click()
     page.locator(".q-dialog .q-btn").last.click()
-    expect(page.get_by_text("Saved — field observation")).to_be_visible()
+    expect(page.get_by_text("Saved — field occurrence")).to_be_visible()
     expect(photos).to_have_count(0)
     s, fo = _last(engine)
     with s:

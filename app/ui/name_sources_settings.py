@@ -449,10 +449,10 @@ def _build_datasets(session_factory, refreshers: dict) -> None:
                     f"importable names (of {total:,}), plus their parent ranks. It is a "
                     f"large, one-way write to your database: there is no undo, and the "
                     f"Taxonomy tree will contain the whole checklist whether or not you "
-                    f"hold specimens of those taxa."
+                    f"hold collection objects of those taxa."
                 ).classes("text-xs mb-2").style("color:var(--tp-danger)")
                 ui.label(
-                    "You do not need this to record specimens: picking a name in the "
+                    "You do not need this to record collection objects: picking a name in the "
                     "taxon search imports it (and its parents) on demand. Import all is "
                     "for working offline from a complete checklist."
                 ).classes("text-xs mb-3").style("color:var(--tp-base-soft)")

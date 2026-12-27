@@ -137,7 +137,7 @@ def build_life_stage_button(
         with ui.dialog() as dlg, ui.card().classes("min-w-[480px] gap-2"):
             ui.label(tooltip).classes("text-base font-medium")
             ui.label("Earlier stages of this reared individual (e.g. the wild larva). The "
-                     "locality comes from the specimen's collecting event.") \
+                     "locality comes from the collection object's collecting event.") \
                 .classes("text-xs").style("color:var(--tp-base-soft)")
             rows = ui.column().classes("w-full gap-1")
             _rebuild()

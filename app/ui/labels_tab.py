@@ -387,7 +387,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                 help_for(ui.label("Identifier labels").classes("section-label mb-2"), "Identifier labels")
                 ui.label(
                     "Pre-print blank identifier labels to pin onto undigitised "
-                    "specimens. Each label carries a unique sequential code "
+                    "collection objects. Each label carries a unique sequential code "
                     "(e.g. JJPC-00001) and QR code. Codes are reserved in the "
                     "database immediately."
                 ).classes("text-sm mb-4").style("color:var(--tp-base-soft)")

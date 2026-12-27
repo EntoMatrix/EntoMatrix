@@ -40,7 +40,7 @@ CSS = """<style>
 .fl-svg .fl-check .fl-n { fill:var(--tp-on-fill); }
 </style>"""
 
-LABEL = {"total": "specimens", "not_eligible": "Not eligible", "eligible": "Eligible",
+LABEL = {"total": "collection objects", "not_eligible": "Not eligible", "eligible": "Eligible",
          "leaked": "Leaked", "not_uploaded": "Not uploaded", "uploaded": "Uploaded",
          "synced": "Synced", "diverged": "Diverged", "not_fully_checked": "Not fully checked"}
 _LOOK = {"not_eligible": ("", "block"), "eligible": ("fl-elig", "thumb_up_off_alt"),
@@ -52,7 +52,7 @@ _LOOK = {"not_eligible": ("", "block"), "eligible": ("fl-elig", "thumb_up_off_al
 
 def _node(col: int, y: float, key: str, n: int, on: bool) -> str:
     look, icon = _LOOK.get(key, ("", ""))
-    x, label = _X[col], "specimen" if key == "total" and n == 1 else LABEL[key]
+    x, label = _X[col], "collection object" if key == "total" and n == 1 else LABEL[key]
     click = "" if key == "uploaded" else f' data-box="{key}" role="button" tabindex="0"'
     return (f'<g class="{look}{" fl-on" if on else ""}"{click}>'
             f'<rect x="{x}" y="{y:g}" width="{W}" height="{H}" rx="9"/>'

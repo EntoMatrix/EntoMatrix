@@ -57,7 +57,7 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     page.get_by_role("button", name="Save", exact=True).click()
 
     item = page.locator(".pm-item--on")
-    expect(item).to_contain_text(re.compile("Bea Borrower.*overdue.*5 specimens still out", re.S))
+    expect(item).to_contain_text(re.compile("Bea Borrower.*overdue.*5 collection objects still out", re.S))
     seg = page.locator(".pm-seg")
     expect(seg).to_have_text(["Still out 5", "Returned 0", "All 5"])
     page.locator(".pm-row").first.get_by_role("button", name="Returned").click()
@@ -73,7 +73,7 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_text("Saved as Loan Bea Borrower, 2026-1")).to_be_visible()
     import openpyxl
     book = openpyxl.load_workbook(next((tmp / "reports").glob("*.xlsx")))
-    assert [r[0] for r in book["Specimens"].iter_rows(values_only=True)] == [
+    assert [r[0] for r in book["Collection objects"].iter_rows(values_only=True)] == [
         "dwc:catalogNumber", "TST-1", "TST-2"]
 
     # Records says where it is; a second loan refuses it.
@@ -102,9 +102,9 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     expect(page.get_by_text("Collection is missing").first).to_be_visible()
     page.get_by_label("collection *").fill("Coll. Private")
     page.locator(".pf-item:visible").filter(has_text="Coll. Private").click()
-    page.get_by_label("number of specimens").fill("40")
+    page.get_by_label("number of collection objects").fill("40")
     page.get_by_role("button", name="Save", exact=True).click()
-    expect(page.get_by_text("0 of 40 specimens digitized, 40 to go")).to_be_visible()
+    expect(page.get_by_text("0 of 40 collection objects digitized, 40 to go")).to_be_visible()
     with Session(engine) as s:
         loan = s.query(Loan).one()
         assert (loan.direction, loan.repository.collection_full_name, loan.specimen_count) == (
@@ -115,7 +115,7 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     # Everything can go back undigitized; the page says what is missing.
     page.get_by_role("button", name="All returned").click()
     dialog = page.get_by_role("dialog")
-    expect(dialog).to_contain_text("40 of its 40 specimens are not digitized")
+    expect(dialog).to_contain_text("40 of its 40 collection objects are not digitized")
     dialog.get_by_role("button", name="All returned").click()
     expect(page.locator(".pm-item--on")).to_contain_text("returned")
     # A new entry can still become a permit, and nothing typed is lost unasked.
@@ -141,7 +141,7 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.get_by_label("Open loan").click()
     page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
     page.get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("Added 1 specimen(s) to Outgoing: Bea Borrower")).to_be_visible()
+    expect(page.get_by_text("Added 1 collection object(s) to Outgoing: Bea Borrower")).to_be_visible()
     expect(page.get_by_text("TST-5 is already in this loan")).to_be_visible()
 
 
@@ -170,7 +170,7 @@ def test_digitizing_the_contents_of_a_loan(open_page, server, loan):  # noqa: F8
     for number in ("EXM-L1", "EXM-L2"):
         page.get_by_label("catalogNumber").filter(visible=True).press_sequentially(number[4:])
         _pick_taxon(page, "Enter genus")
-        _button(page, "Save specimen").click()
+        _button(page, "Save collection object").click()
         page.get_by_role("button", name="Save anyway").click()
         expect(page.get_by_text(re.compile("Last saved.*" + number, re.S)).first).to_be_attached()
     expect(page.locator(".loan-done")).to_contain_text("2 of 3 digitized")

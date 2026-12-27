@@ -29,7 +29,7 @@ def _search(page, text):
 def test_a_region_is_searched_chosen_and_saved_with_its_source(world):  # noqa: F811
     page, engine, _ = world
     _edit(page)
-    expect(page.get_by_text("5 specimens inside")).to_be_visible()
+    expect(page.get_by_text("5 collection objects inside")).to_be_visible()
     page.get_by_role("button", name="Remove area").click()
     page.get_by_label("Search a region").fill("Karw")
     page.wait_for_timeout(400)
@@ -47,7 +47,7 @@ def test_a_region_is_searched_chosen_and_saved_with_its_source(world):  # noqa: 
     expect(page.locator(".ar-hit").first).to_contain_text("Tirol")
     page.locator(".ar-hit", has_text="Karwendel").click()
     expect(page.get_by_text("OpenStreetMap, a licence")).to_be_visible()
-    expect(page.get_by_text("3 specimens inside")).to_be_visible()
+    expect(page.get_by_text("3 collection objects inside")).to_be_visible()
     expect(page.locator(".sp-area")).to_have_count(1)
     geom, name, source = _saved(page, engine)
     assert geom.bounds == (11, 47, 11.12, 47.1)

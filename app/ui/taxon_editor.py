@@ -211,7 +211,7 @@ def open_taxon_window(session_factory, *, taxon_id: int | None = None, prefill: 
         if through:
             conf_note.set_content(f"Confidential through {taxa_svc.scientific_name_html(through, flagged_ranks.get(through))}")
         elif fields["conf"].value:
-            n = f"{covered} specimen{'s' * (covered != 1)} now" if taxon_id else "specimens"
+            n = f"{covered} collection object{'s' * (covered != 1)} now" if taxon_id else "collection objects"
             conf_note.set_content(
                 f"Withheld from export with everything below it and all its synonyms: {n}, and all to come."
                 + (" What is already on TaxonWorks stays there; the comparison lists it."

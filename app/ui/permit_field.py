@@ -167,8 +167,8 @@ def build_permit_field(session_factory, *, lockable: bool = False, initial=()) -
         select.props("readonly" if on else "", remove="" if on else "readonly")
         lock_btn.props(f"icon={'lock' if on else 'lock_open'} "
                        f'aria-label="{"Unlock" if on else "Lock"} permits"')
-        tip.set_text("Locked: every specimen is added to these. Click to unlock." if on
-                     else "Add the next specimens to these as well")
+        tip.set_text("Locked: every collection object is added to these. Click to unlock." if on
+                     else "Add the next collection objects to these as well")
         box.classes(**{"add" if on else "remove": "field-locked"})
 
     def _toggle_lock() -> None:

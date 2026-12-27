@@ -156,7 +156,7 @@ def specimen_labels(session: Session, co_id: int) -> list[LabelState]:
     has the data for them, and what is known of each."""
     co = session.get(CollectionObject, co_id)
     if co is None:
-        raise ValueError(f"Specimen #{co_id} not found.")
+        raise ValueError(f"Collection object #{co_id} not found.")
     labels = {"data": pq._co_to_data_label(session, co) if co.collecting_event_id else None,
               "determination": pq._co_to_det_label(co)}
     out = [_state(session, kind, label, _queued(session, co, kind),
@@ -180,7 +180,7 @@ def print_label(session: Session, co_id: int, kind: str, override=_AS_LAST) -> b
     ``override``: the text of an earlier print instead of the last one's, None for today's data."""
     state = next((x for x in specimen_labels(session, co_id) if x.kind == kind), None)
     if state is None:
-        raise ValueError("This specimen no longer has the data for this label.")
+        raise ValueError("This collection object no longer has the data for this label.")
     if state.state == QUEUED:
         return False
     row = {"label_code_id": _code_of(session, co_id).id} if kind == "identifier" \

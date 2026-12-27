@@ -757,7 +757,7 @@ def query_specimens(session: Session, filters: list[dict] | None = None,
         assocs = co.subject_associations
         hosts = [h for a in assocs if (h := _assoc_host(session, a))]
         assoc_names = [h[1] for h in hosts] + [
-            f"specimen #{a.object_collection_object_id}"
+            f"collection object #{a.object_collection_object_id}"
             for a in assocs if a.object_collection_object_id]
         shared = _shared_fields(t, td, ev, assoc_names)
         # Single source of truth (#170) — reusing `export_decision` here, rather than

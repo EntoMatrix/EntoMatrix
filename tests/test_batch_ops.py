@@ -158,4 +158,4 @@ def test_the_set_shows_which_flag_withholds_a_specimen(session, world, events):
     session.flush()
     got = {m.co_id: m.confidential for m in batch.fetch_by_ids(
         session, repository_id=world["home"], co_ids=[world[k].id for k in ("s1", "s2", "s4")])}
-    assert got == {world["s1"].id: "specimen, event", world["s2"].id: "", world["s4"].id: "event"}
+    assert got == {world["s1"].id: "collection object, collecting event", world["s2"].id: "", world["s4"].id: "collecting event"}

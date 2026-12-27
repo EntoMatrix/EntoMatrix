@@ -150,7 +150,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                 options={},
                 with_input=True,
                 clearable=True,
-                label="Find specimen record  (taxon, date, locality, collector…)",
+                label="Find collection object record  (taxon, date, locality, collector…)",
             ).classes("w-full")
             row_sel.on_value_change(
                 lambda e: _select_row(state["rows"][e.value])
@@ -182,9 +182,9 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         clearable=True,
                         label="identifier *",
                     ).classes("w-48")   # wide enough for a full code, e.g. JJPC-00304
-                    count_in  = ui.number("specimens", value=1, min=0, precision=0) \
+                    count_in  = ui.number("individuals", value=1, min=0, precision=0) \
                         .classes("w-24") \
-                        .tooltip("Number of specimens under this identifier (individualCount)")
+                        .tooltip("Number of individuals (individualCount)")
                     sex_sel   = ui.select(SEX_OPTIONS, label="sex").classes("w-28")
                     prep_field = build_vocab_field(
                         session_factory, preparation_vocab, "preparations",
@@ -463,7 +463,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         ui.label(
                             f'"{cand_name}" is in the database with authorship {local_author!r}, '
                             f'but this row says {author!r}. Same name, different author — '
-                            "confirm which taxon this specimen is."
+                            "confirm which taxon this collection object is."
                         ).classes("text-sm").style("color:var(--tp-warning)")
                     ui.button(f"Use the local {cand_name} ({local_author})", icon="check") \
                       .props("flat dense size=sm") \
@@ -1024,7 +1024,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                     "wasn't resolved, so no association was attached. Add it in "
                     "Records.", type="warning", timeout=6000)
             else:
-                ui.notify(f"Saved — specimen #{saved_id}  [{code}]", type="positive")
+                ui.notify(f"Saved — collection object #{saved_id}  [{code}]", type="positive")
 
             # Reset for the next specimen: clear the selection + fields and drop
             # focus back on the row selector so the loop is keyboard-continuous.

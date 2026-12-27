@@ -1,4 +1,4 @@
-"""Field observations in Records and the window that adds several to an event, in a real
+"""Field occurrences in Records and the window that adds several to an event, in a real
 browser (#193)."""
 import re
 import socket
@@ -177,7 +177,7 @@ def test_the_sheet_of_an_observation(world):
     expect(page.locator(".rsheet-hero")).to_contain_text("Aus cus")
     expect(page.locator(".rsheet-hero")).to_contain_text("3× male")
     for text in ("larva", "HumanObservation", "under bark"):
-        expect(_panel(page, "Observation")).to_contain_text(text)
+        expect(_panel(page, "Field occurrence")).to_contain_text(text)
     expect(_panel(page, "Links").get_by_role("link")).to_have_attribute(
         "href", "https://www.inaturalist.org/observations/77")
     expect(_panel(page, "Collecting event")).to_contain_text("Observed by")
@@ -186,21 +186,21 @@ def test_the_sheet_of_an_observation(world):
 
 def test_the_box_of_an_event_is_explained(world):
     page = world[0]("?event=1")
-    expect(_panel(page, "Field observations")).to_be_visible()
+    expect(_panel(page, "Field occurrences")).to_be_visible()
     page.keyboard.press("Alt+Shift+Slash")
     page.locator(".dwc-bubble[data-dwc='help:']").hover()
     texts = page.locator("#dwc-pop p")
-    expect(texts.nth(0)).to_contain_text("without a physical specimen")
+    expect(texts.nth(0)).to_contain_text("seen but not collected")
     expect(texts.nth(0)).to_contain_text("a plant list")
     expect(texts.nth(1)).to_contain_text("HumanObservation")
     expect(texts.nth(2)).to_contain_text("are listed too")
-    expect(_panel(page, "Field observations").locator(".ex-spec-row", has_text="Petasites")).to_have_count(1)
+    expect(_panel(page, "Field occurrences").locator(".ex-spec-row", has_text="Petasites")).to_have_count(1)
 
 
 def test_edit_an_observation_and_give_it_its_own_event(world):
     page, engine = world[0]("?observation=2"), world[1]
     page.get_by_role("button", name="Edit", exact=True).click()
-    expect(page.get_by_text("Event #1 — shared by 1 specimen and 1 observation")).to_be_visible()
+    expect(page.get_by_text("Event #1 — shared by 1 collection object and 1 field occurrence")).to_be_visible()
     expect(page.get_by_text("typeStatus").filter(visible=True)).to_have_count(0)
     expect(page.locator("#changed")).to_have_text("clean")
     page.get_by_label("individualCount").fill("7")
@@ -243,14 +243,14 @@ def test_the_host_of_a_specimen(world):
     try:
         expect(page.locator(".rsheet-hero")).to_contain_text("Aus bus")
     except AssertionError:
-        pytest.fail(f"the specimen did not open: {page.evaluate('seen')}")
+        pytest.fail(f"the collection object did not open: {page.evaluate('seen')}")
 
 
 def test_delete_an_observation(world):
     page, engine = world[0]("?observation=2"), world[1]
     page.get_by_role("button", name="Delete").click()
     page.locator(".q-dialog").get_by_role("button", name="Delete").click()
-    expect(page.get_by_text("Recently updated field observations")).to_be_visible()
+    expect(page.get_by_text("Recently updated field occurrences")).to_be_visible()
     expect(page.locator(".tp-recent-row")).to_have_count(1)
     with Session(engine) as s:
         assert [f.id for f in s.query(FieldOccurrence)] == [1]
@@ -270,15 +270,15 @@ def test_an_old_observation_stays_open_while_others_are_added(world):
 
 def test_search_among_observations(world):
     page = world[0]("")
-    page.get_by_role("button", name="Observations").click()
+    page.get_by_role("button", name="Field occurrences").click()
     expect(page.locator(".tp-recent-row")).to_have_count(2)
-    page.get_by_label("Search field observations").fill("cus")
+    page.get_by_label("Search field occurrences").fill("cus")
     page.locator(".q-menu .q-item").filter(has_text="Aus cus").click()
     expect(page.locator(".rsheet-hero")).to_contain_text("Aus cus")
 
 
 def _add_window(page):
-    _panel(page, "Field observations (2)").get_by_role("button", name="Add field observations").click()
+    _panel(page, "Field occurrences (2)").get_by_role("button", name="Add field occurrences").click()
     return page.locator(".ao-window")
 
 
@@ -298,11 +298,11 @@ def test_add_several_to_an_event(world):
     expect(rows.nth(0)).to_contain_text("22 m away (±10 m) · same day, 14:32")
     expect(rows.nth(0).locator(".ao-off")).to_have_count(0)
     expect(rows.nth(1).locator(".ao-off")).to_have_text(["6.3 km away (±10 m)", "3 days later"])
-    expect(page.get_by_text("77 is already recorded on a field observation")).to_be_visible()
+    expect(page.get_by_text("77 is already recorded on a field occurrence")).to_be_visible()
     expect(page.get_by_text("no public observation 99")).to_be_visible()
     save = win.locator(".btn-save")
     expect(win.get_by_text("Links that are not looked up yet").or_(
-        win.get_by_text("One observation has no name")).first).to_be_visible()
+        win.get_by_text("One field occurrence has no name")).first).to_be_visible()
     save.click()
     expect(rows).to_have_count(2)                                    # refused
     win.get_by_label("iNaturalist links").fill("")
@@ -314,7 +314,7 @@ def test_add_several_to_an_event(world):
     rows.nth(1).get_by_label("count").fill("4")
     expect(save).to_have_text("saveSave all (2)")
     save.click()
-    expect(_panel(page, "Field observations (4)")).to_be_visible()
+    expect(_panel(page, "Field occurrences (4)")).to_be_visible()
     with Session(engine) as s:
         a, b = s.query(FieldOccurrence).filter(FieldOccurrence.id > 2).order_by(FieldOccurrence.id)
         for fo, name, count in ((a, "Aus bus", 1), (b, "Aus cus", 4)):
@@ -351,7 +351,7 @@ def test_a_name_that_is_not_here_is_picked_by_hand(world):
     win.get_by_role("button", name="Look up").click()
     row = win.locator(".ao-row")
     expect(row).to_contain_text("there: Cus dus")
-    expect(win.get_by_text("One observation has no name").first).to_be_visible()
+    expect(win.get_by_text("One field occurrence has no name").first).to_be_visible()
     row.locator("input").first.click()
     expect(row.locator("input").first).to_have_value("Cus dus")
     row.locator("input").first.fill("Aus cus")
@@ -365,31 +365,31 @@ def test_a_name_that_is_not_here_is_picked_by_hand(world):
 
 def test_explore_with_and_without_observations(world):
     page = world[0]("explore")
-    told, switch = page.locator("#told"), page.get_by_role("switch", name="Field observations")
-    page.get_by_role("button", name="Specimens", exact=True).click()
+    told, switch = page.locator("#told"), page.get_by_role("switch", name="Field occurrences")
+    page.get_by_role("button", name="Collection objects", exact=True).click()
     rows = page.locator(".ex-spec-row")
     expect(rows).to_have_count(1)
     switch.click()
     expect(rows).to_have_count(3)
-    expect(page.get_by_text("1 specimen and 2 observations")).to_be_visible()
+    expect(page.get_by_text("1 collection object and 2 field occurrences")).to_be_visible()
     expect(rows.filter(has_text="host of EXC-1")).to_contain_text("Petasites hybridus")
     rows.filter(has_text="Aus cus").click()
     expect(told).to_have_text("observation 2")
     rows.filter(has_text="Aus bus").click()
     expect(told).to_have_text("specimen 1")
     page.get_by_role("button", name="Taxa", exact=True).click()
-    expect(page.locator(".ex-pill")).to_have_text(["1 obs.", "1", "1 obs."])
+    expect(page.locator(".ex-pill")).to_have_text(["1 field occ.", "1", "1 field occ."])
     page.get_by_role("button", name="Events", exact=True).click()
-    expect(page.locator(".rs-badge").filter(has_text="obs.")).to_have_text("2\u00a0obs.")
+    expect(page.locator(".rs-badge").filter(has_text="field occ.")).to_have_text("2\u00a0field\u00a0occ.")
     page.get_by_role("button", name="Map", exact=True).click()
     expect(page.get_by_text("3 records and 1 event georeferenced")).to_be_visible()
     page.get_by_role("button", name="Dashboard", exact=True).click()
-    expect(page.get_by_text("Specimens and observations over time")).to_be_visible()
+    expect(page.get_by_text("All records over time")).to_be_visible()
     page.reload()                                                       # remembered
     page.wait_for_function("window.did_handshake")
     expect(switch).to_be_checked()
     switch.click()
-    expect(page.get_by_text("Specimens over time")).to_be_visible()
+    expect(page.get_by_text("Collection objects over time")).to_be_visible()
 
 
 def test_a_copy_of_a_picture(world, tmp_path):

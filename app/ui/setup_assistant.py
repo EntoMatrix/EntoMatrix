@@ -73,7 +73,7 @@ async def open_setup_assistant(session_factory) -> bool:
             sample = ui.label().classes("su-help")
         with pages[2]:
             ui.html("<b>TaxonWorks</b> is a web workbench for taxonomy, where a project can publish its names and "
-                    "specimens. The app can take names from it and compare your collection with it. "
+                    "collection objects. The app can take names from it and compare your collection with it. "
                     "You do not need it: your collection always stays on this computer.").classes("su-help")
             use_tw = ui.radio({False: "Work without TaxonWorks", True: "Connect to my TaxonWorks project"},
                               value=bool(cfg.taxonworks_enabled))

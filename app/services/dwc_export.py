@@ -223,7 +223,7 @@ def export_decision(
     recorded_by_state = ""
 
     if co.confidential:
-        reasons.append("specimen is flagged confidential")
+        reasons.append("collection object is flagged confidential")
     if event is not None and event.confidential:
         reasons.append("collecting event is flagged confidential")
 
@@ -251,7 +251,7 @@ def export_decision(
         if confidential_taxa is None:
             session = object_session(co)
             if session is None:                 # never decide "public" without looking
-                raise ValueError("the specimen belongs to no database session")
+                raise ValueError("the collection object belongs to no database session")
             confidential_taxa = taxa.confidential_taxa(session)
         confidential_taxon = confidential_taxa.get(det.taxon_id, "")
         if confidential_taxon:
@@ -579,7 +579,7 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
         problems.append(RowProblem(
             catalog_number=cat_num,
             column="catalogNumber",
-            message="catalogNumber is empty; a specimen without a catalog number is "
+            message="catalogNumber is empty; a collection object without a catalog number is "
                     "never exported (it could not be matched on TaxonWorks again).",
         ))
 
@@ -591,7 +591,7 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
             column="basisOfRecord",
             message=f"basisOfRecord '{basis}' is not PreservedSpecimen or "
                     f"FossilSpecimen (TW rejects anything else); change it on the "
-                    f"specimen in Records before exporting.",
+                    f"collection object in Records before exporting.",
         ))
 
     # 2. occurrence.rb:892 — sex must be a single word.
@@ -610,7 +610,7 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
             catalog_number=cat_num,
             column="typeStatus",
             message=f"typeStatus '{row['typeStatus']}' names several types; TaxonWorks takes "
-                    f"one per specimen on import. Enter this specimen there by hand.",
+                    f"one per collection object on import. Enter this collection object there by hand.",
         ))
 
     # 3. occurrence.rb:1394-1403 — unlike eventDate, dateIdentified rejects a range.
@@ -657,7 +657,7 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
                     f"{missing or 'institutionCode/collectionCode'}; set it on the "
                     f"collection in Controlled Vocabularies before exporting. Without "
                     f"it TaxonWorks cannot resolve the catalog-number namespace, and a "
-                    f"later export would upload this specimen a second time.",
+                    f"later export would upload this collection object a second time.",
         ))
 
     # 5. No current determination (or its taxon) means no name at all.

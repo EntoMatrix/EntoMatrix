@@ -60,7 +60,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
     dlg = ui.dialog().props("persistent")
     with dlg, ui.card().classes("ao-window gap-3 p-4"):
         with ui.column().classes("w-full gap-0"):
-            ui.label("Add field observations").classes("section-label")
+            ui.label("Add field occurrences").classes("section-label")
             ui.label(where or f"Event #{event_id}").classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.element("div").classes("ce-form"):
             _, body = form_section("For all of them", "done_all")
@@ -113,7 +113,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                     with ui.element("div").classes("min-w-0"):
                         e["search"] = build_taxon_search(
                             session_factory, sources=("local", "taxonworks", "plants", "datasets"),
-                            placeholder=f"Choose the name for {seen.name or 'this observation'}…")
+                            placeholder=f"Choose the name for {seen.name or 'this field occurrence'}…")
                         if seen.name:
                             e["search"]["suggest"](seen.name)
                 e["count"] = ui.number("count", value=1, min=1, precision=0).props("outlined dense")
@@ -211,7 +211,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
             out = []
             n = sum(_taxon_of(e) is None for e in entries)
             if n:
-                out.append(b(f"{n} without a name" if n > 1 else "One observation has no name"))
+                out.append(b(f"{n} without a name" if n > 1 else "One field occurrence has no name"))
             if any(not e["count"].value for e in entries):
                 out.append(b("A count is missing"))
             if (links_in.value or "").strip():
@@ -232,7 +232,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
             """The warning before the page is closed or loaded anew."""
             if on != guarded[0]:
                 guarded[0] = on
-                ui.run_javascript(f"window.tpSetScope && window.tpSetScope('Add field observations', {str(on).lower()})")
+                ui.run_javascript(f"window.tpSetScope && window.tpSetScope('Add field occurrences', {str(on).lower()})")
 
         guarded = [False]
 
@@ -273,14 +273,14 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                 ui.notify(f"Not saved: {exc}", type="negative")
                 return
             n = len(entries)
-            ui.notify(f"{n} field observation{'s' * (n != 1)} saved.", type="positive")
+            ui.notify(f"{n} field occurrence{'s' * (n != 1)} saved.", type="positive")
             _guard(False)
             dlg.close()
             on_saved()
 
         async def _cancel() -> None:
             if _has_content() and not await confirm(
-                    title="Discard these observations?", action_label="Discard",
+                    title="Discard these field occurrences?", action_label="Discard",
                     body="What you added here is not saved yet."):
                 return
             _guard(False)

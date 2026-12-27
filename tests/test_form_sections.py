@@ -234,7 +234,7 @@ def test_help_mode_explains_the_fields(page):
 
     page.mouse.move(0, 0)
     expect(pop).to_be_hidden()
-    page.get_by_label("specimens").fill("3")                 # an explained field stays usable
+    page.get_by_label("individuals").fill("3")                 # an explained field stays usable
     expect(shade).to_be_visible()
     page.mouse.click(2, 2)                                   # beside the fields: ends it
     expect(shade).to_have_count(0)
@@ -249,7 +249,7 @@ def test_help_mode_explains_the_fields(page):
 def test_help_mode_explains_panels_and_unlabelled_values(page):
     page.evaluate("""() => {
         document.body.insertAdjacentHTML('afterbegin', `
-          <div style="padding:40px"><div class="rsheet-hd">Specimens (3)</div>
+          <div style="padding:40px"><div class="rsheet-hd">Collection objects (3)</div>
           <dl class="rsheet-grid"><dt>Life stage</dt><dd>adult</dd></dl>
           <span data-dwc-term="eventDate">2024-08-10</span>
           <div class="seg-btn"><i>grid_view</i>Mounting Session</div></div>`);

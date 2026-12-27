@@ -31,7 +31,7 @@ CONFIDENTIAL = "confidential"                 # the extra last column
 
 # Field names by the cards of the forms, in the order they are offered.
 GROUPS: dict[str, tuple[str, ...]] = {
-    "Specimen": (
+    "Collection object": (
         "catalogNumber", "otherCatalogNumbers", "institutionCode", "collectionCode", "collectionName",
         "basisOfRecord", "individualCount", "lifeStage", "lifeStageHistory", "preparations", "disposition",
         "materialEntityRemarks"),
@@ -169,7 +169,7 @@ def _reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
     `dwc_export.export_decision`."""
     event, own = record.collecting_event, []
     if record.confidential:
-        own.append("specimen" if isinstance(record, CollectionObject) else "field observation")
+        own.append("collection object" if isinstance(record, CollectionObject) else "field occurrence")
     if event is not None and event.confidential:
         own.append("collecting event")
     if event is not None and any(p.confidential for p in event.collectors):
@@ -222,7 +222,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
             if named and not leave_out_taxa and not taxon:
                 taxon = ["taxon"]
             if host and not leave_out_records:
-                own.append("associated field observation")
+                own.append("associated field occurrence")
         people = record.collecting_event.collectors if record.collecting_event is not None else []
         unasked = any(not p.confidential and not p.consent_approved for p in people)
         if unasked and only_consented:

@@ -155,7 +155,7 @@ class TestDeterminationWithoutACurrentIdentification:
         session.flush()
         assert n == 1                                   # only its own row
         session.refresh(row_b)
-        assert row_b.text_override is None, "the edit leaked onto another specimen"
+        assert row_b.text_override is None, "the edit leaked onto another collection object"
 
         # The preview must not claim they are identical either (no shared highlight group).
         cols = {c["det_qid"]: c for g in pq.preview_model(session)

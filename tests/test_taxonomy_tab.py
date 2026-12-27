@@ -222,7 +222,7 @@ def test_the_opening_window_leaves_the_cursor_where_the_user_put_it(world):
 def test_a_name_becomes_a_synonym_and_valid_again(world):
     page, engine, ids = world
     window = _edit(page, ids["Curculio armadillo"])
-    expect(window).to_contain_text("in use: 2 specimens")
+    expect(window).to_contain_text("in use: 2 collection objects")
     expect(window.get_by_role("button", name="Delete")).to_be_disabled()
     window.get_by_role("button", name="Synonym of …").click()
     expect(window).to_contain_text("The valid name is needed")
@@ -295,7 +295,7 @@ def test_a_confidential_taxon_covers_what_is_below_it(world):
     window = page.locator(".taxon-window")
     page.evaluate(f"window._tpEmit('tax_edit', 'taxon-{ids['Curculio']}')")
     window.get_by_role("checkbox", name="Confidential").click()
-    expect(window).to_contain_text("all its synonyms: 2 specimens now, and all to come")
+    expect(window).to_contain_text("all its synonyms: 2 collection objects now, and all to come")
     window.get_by_role("button", name="Save").click()
     expect(window).to_have_count(0)
     with Session(engine) as s:
@@ -379,7 +379,7 @@ def test_the_count_opens_the_specimens_in_explore(world):
         s.get(Taxon, ids["Curculio armadillo"]).accepted_name_usage_id = ids["Otiorhynchus armadillo"]
         s.get(Taxon, ids["Curculio armadillo"]).parent_name_usage_id = ids["Curculio"]
     page.get_by_role("button", name="show ICZN", exact=True).click()
-    pills = _tree(page).get_by_role("button", name="2 specimens")
+    pills = _tree(page).get_by_role("button", name="2 collection objects")
     expect(pills).to_have_count(4)              # family, genus, species and the synonym
     for i, kind in ((0, "Family"), (3, "Identified as")):
         pills.nth(i).click()

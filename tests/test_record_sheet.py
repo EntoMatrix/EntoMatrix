@@ -280,7 +280,7 @@ def test_add_a_link_and_a_photo_on_the_page(world, open_page):
     page.locator("input[type=file]").set_input_files({"name": "a.png", "mimeType": "image/png", "buffer": PNG})
     expect(page.get_by_role("dialog").locator("img")).to_be_visible(timeout=20000)
     page.get_by_role("button", name="Close").click()
-    expect(_panel(page, "Media")).to_contain_text("Specimen · Image")
+    expect(_panel(page, "Media")).to_contain_text("Collection object · Image")
     with Session(engine) as s:
         assert s.query(ExternalIdentifier).filter_by(collection_object_id=2).count() == 1
     page.get_by_role("button", name="Add link").click()     # deleting saves at once, so it asks
@@ -330,7 +330,7 @@ def test_labels_go_into_the_queue_and_out_again(world, open_page):
 
     page = open_page("/event/1")
     row = page.locator(".plab")
-    expect(row).to_contain_text("1 label, with specimens")
+    expect(row).to_contain_text("1 label, with collection objects")
     row.get_by_role("button", name="Print again").click()
     expect(row.first).to_contain_text("in the print queue")     # through the specimen
     with Session(engine) as s, s.begin():
@@ -339,7 +339,7 @@ def test_labels_go_into_the_queue_and_out_again(world, open_page):
     page.get_by_role("button", name="Print labels").click()
     page.get_by_label("Number of labels").fill("4")
     page.get_by_role("button", name="Add to print queue").click()
-    expect(row.first).to_contain_text("4 labels, without a specimen")
+    expect(row.first).to_contain_text("4 labels, without a collection object")
     expect(row.first).to_contain_text("in the print queue")
 
 
@@ -347,7 +347,7 @@ def test_an_event_without_labels_has_no_panel_for_them(open_page, world):
     with Session(world[2]) as s, s.begin():
         s.add(CollectingEvent(id=9, locality="Bare", created_at=NOW, updated_at=NOW))
     page = open_page("/event/9")
-    expect(page.locator(".rsheet-hd", has_text="Specimens (0)")).to_be_visible()
+    expect(page.locator(".rsheet-hd", has_text="Collection objects (0)")).to_be_visible()
     expect(page.locator(".rsheet-hd", has_text="Locality labels")).to_be_hidden()
 
 

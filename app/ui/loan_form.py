@@ -139,7 +139,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
                     if fixed_collection:
                         f["collection"]["set_readonly"](True)
                         f["collection"]["element"].tooltip(
-                            "Specimens of this collection are in the loan, so it cannot change.")
+                            "Collection objects of this collection are in the loan, so it cannot change.")
 
                 def _person():
                     f["person"] = build_person_field(
@@ -167,13 +167,13 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
                 with header:
                     ui.label("The number shows how much is left to digitize.").classes("text-xs pm-soft")
                 with body, field_grid("ce-g14"):
-                    f["specimen_count"] = ui.number("number of specimens", value=was["specimen_count"],
+                    f["specimen_count"] = ui.number("number of collection objects", value=was["specimen_count"],
                                                     min=1, precision=0, format="%d") \
                         .props("outlined dense")
                     f["description"] = text_field("description, e.g. 1 box, unidentified",
                                                   value=was["description"])
             elif loan_id is None:
-                _, body = form_section("Specimens", "playlist_add")
+                _, body = form_section("Collection objects", "playlist_add")
                 with body:
                     f["number"], f["add"] = add_by_number(session_factory, _stage)
                     f["staged"] = ui.element("div").classes("w-full")
@@ -200,7 +200,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
                     ui.notify(why + ".", type="warning", timeout=8000)
                     refused = True
                 else:
-                    staged.append((co_id, co.catalog_number or f"specimen #{co_id}"))
+                    staged.append((co_id, co.catalog_number or f"collection object #{co_id}"))
         _show_staged()
         return not refused
 
@@ -279,8 +279,8 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
 
     async def _delete() -> None:
         if not await confirm(title=f"Delete the loan “{title}”?", action_label="Delete",
-                             body="Which specimens were in it, and when they came back, is lost. "
-                                  "No specimen is deleted."):
+                             body="Which collection objects were in it, and when they came back, is lost. "
+                                  "No collection object is deleted."):
             return
         with session_factory() as s, s.begin():
             files = svc.delete_loan(s, loan_id)

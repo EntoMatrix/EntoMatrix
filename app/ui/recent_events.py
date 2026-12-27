@@ -79,7 +79,7 @@ def build_recent_events_card(session_factory, *, on_use_event) -> dict:
                                     .classes("text-sm italic pl-4") \
                                     .style("color:var(--tp-base-soft)")
                         else:
-                            ui.label("No specimens yet.").classes("text-sm italic pl-4") \
+                            ui.label("No collection objects yet.").classes("text-sm italic pl-4") \
                                 .style("color:var(--tp-base-faint)")
                     ui.button("Use", icon="input",
                               on_click=lambda _, eid=r.id: on_use_event(eid)) \

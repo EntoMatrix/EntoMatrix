@@ -203,8 +203,8 @@ def recorded_as(session: Session, observation_id: int) -> str | None:
         ExternalIdentifier.value.like(f"%/observations/{observation_id}_%")))
     for link in links:
         if read_links(link.value)[0] == [observation_id]:
-            return "a specimen" if link.collection_object_id else \
-                "a field observation" if link.field_occurrence_id else "an association"
+            return "a collection object" if link.collection_object_id else \
+                "a field occurrence" if link.field_occurrence_id else "an association"
     return None
 
 

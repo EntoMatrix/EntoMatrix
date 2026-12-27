@@ -54,12 +54,12 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             explain(link_in, "Import from iNaturalist",
                     "Paste the link of one observation and press \"Look up\". It proposes the name, the date, "
                     "the coordinates and the observer, and the link and the photos are attached. Fields you have filled in "
-                    "stay as they are, and nothing is saved before you save the observation.",
+                    "stay as they are, and nothing is saved before you save the field occurrence.",
                     "Photos under an open licence are ticked, with their photographer and licence. Those with all "
                     "rights reserved are ticked only if you are the observer: the person set in Settings as "
                     "default recordedBy.",
                     "Only public data are read. The coordinates stay empty if the place is hidden on iNaturalist.",
-                    "Several observations of one event: Records → Events → Add field observations.")
+                    "Several observations of one event: Records → Collecting events → Add field occurrences.")
             look_up = boxed_button("Look up", "travel_explore", lambda: _look_up())
         said = ui.html("").classes("inat-said")
         pictures = ui.column().classes("w-full gap-2")
@@ -103,7 +103,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             notes.append(f"Choose the name for {name} under Identifications")
         # ── the event ──
         if off:
-            notes.append(f"The linked event stays as it is. The observation: {html.escape(off.place)} · "
+            notes.append(f"The linked event stays as it is. The field occurrence: {html.escape(off.place)} · "
                          f"{html.escape(off.time)}")
         elif p["event_id"] is None:
             now = p["event"]["collect_fields"]()
@@ -158,8 +158,8 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                       else "Paste a link to an iNaturalist observation.", type="negative")
             return
         if len(ids) > 1:
-            ui.notify("One link at a time. Several observations of one event: Records → Events → "
-                      "Add field observations.", type="negative", multi_line=True)
+            ui.notify("One link at a time. Several observations of one event: Records → Collecting events → "
+                      "Add field occurrences.", type="negative", multi_line=True)
             return
         with session_factory() as s:
             what = inat.recorded_as(s, ids[0])

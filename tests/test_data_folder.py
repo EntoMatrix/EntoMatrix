@@ -97,7 +97,7 @@ def test_what_a_folder_holds(tmp_path, data, database):
     assert svc.look_at(data.parent).kind == svc.OTHER
     assert svc.look_at(Path("data")).kind == svc.look_at(data / "config.json").kind == svc.REFUSED
     before = sorted(p.name for p in data.iterdir())
-    assert svc.look_at(data) == svc.Folder(svc.COLLECTION, "A collection with 0 specimens.")
+    assert svc.look_at(data) == svc.Folder(svc.COLLECTION, "A collection with 0 collection objects.")
     assert sorted(p.name for p in data.iterdir()) == before         # looking leaves nothing behind
     with sqlite3.connect(data / "collection.db") as db:
         db.execute("UPDATE alembic_version SET version_num = '9999'")
@@ -344,7 +344,7 @@ def test_change_in_settings(tmp_path, data, open_page):
     expect(window.get_by_text("This folder holds other files")).to_be_visible()
     expect(window.get_by_role("button", name="Copy my data here")).to_be_disabled()
     window.get_by_text("data", exact=True).click()                  # a click into the folder in use
-    expect(window.get_by_text("A collection with 0 specimens.")).to_be_visible()
+    expect(window.get_by_text("A collection with 0 collection objects.")).to_be_visible()
     expect(window.get_by_role("button", name="Use this collection")).to_be_disabled()
     window.get_by_label("Folder").fill(str(tmp_path / "Sammlung" / "data"))
     expect(window.get_by_text("stays as it is")).to_be_visible()

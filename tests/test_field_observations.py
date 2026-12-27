@@ -1,4 +1,4 @@
-"""Field observations: the record, its identifications, its event, and Explore with them (#193)."""
+"""Field occurrences: the record, its identifications, its event, and Explore with them (#193)."""
 import sqlite3
 
 import pytest
@@ -64,7 +64,7 @@ def test_delete_a_sighting_but_not_a_host(session, world):
     assert fo_svc.delete_field_occurrence(session, fo.id) == []
     assert session.get(FieldOccurrence, fo.id) is None and session.query(ExternalIdentifier).count() == 0
     assert ev_svc.get_event(session, world["de"].id) is not None
-    with pytest.raises(ValueError, match="host of a specimen"):
+    with pytest.raises(ValueError, match="host of a collection object"):
         fo_svc.delete_field_occurrence(session, world["ba"].object_field_occurrence_id)
 
 
@@ -77,8 +77,8 @@ def test_the_host_goes_with_its_association(session, world):
 def test_who_shares_an_event(session, world):
     ev = world["de"]
     assert (ev_svc.count_co_at_event(session, ev.id), ev_svc.count_sightings_at_event(session, ev.id)) == (2, 1)
-    assert ev_svc.users_text(2, 1) == "2 specimens and 1 observation"
-    assert ev_svc.users_text(0, 0) == "0 specimens"
+    assert ev_svc.users_text(2, 1) == "2 collection objects and 1 field occurrence"
+    assert ev_svc.users_text(0, 0) == "0 collection objects"
 
 
 def test_a_detached_event_takes_the_host_along(session, world):

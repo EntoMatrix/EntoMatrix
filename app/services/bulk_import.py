@@ -320,7 +320,7 @@ def stage_occurrence_row(session: Session, row: dict[str, str],
     if not catalog:
         return StagedRow(
             "errored",
-            error_message="no catalogNumber — a bulk-imported specimen must already "
+            error_message="no catalogNumber — a bulk-imported collection object must already "
                           "carry its identifier")
 
     code, code_err = _resolve_code(norm_row, default_code)

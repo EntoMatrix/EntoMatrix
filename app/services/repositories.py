@@ -165,7 +165,7 @@ def delete_repository(session: Session, repo_id: int) -> None:
     )
     if n:
         raise ValueError(
-            f"Cannot delete collection {display_label(r)!r}: {n} specimen(s) still "
+            f"Cannot delete collection {display_label(r)!r}: {n} collection object(s) still "
             f"belong to it. Reassign them to another collection first."
         )
     if n := session.query(Loan).filter(Loan.repository_id == repo_id).count():
@@ -240,8 +240,8 @@ def set_default(session: Session, repo_id: int) -> None:
     n = count_without_catalog_number(session, repo_id)
     if n:
         raise ValueError(
-            f"{display_label(r)!r} holds {n} specimen(s) without a catalog number, so "
-            "it cannot be the default collection — every specimen in your own "
+            f"{display_label(r)!r} holds {n} collection object(s) without a catalog number, so "
+            "it cannot be the default collection — every collection object in your own "
             "collection must have one.")
     now = _utcnow()
     session.query(Repository).filter(Repository.is_default == 1).update(

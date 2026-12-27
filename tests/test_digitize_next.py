@@ -275,12 +275,12 @@ def _expect_outline(page, label, colour):
 
 def test_next_blocks_adds_and_recommends(open_page, server):
     page = open_page("single_card")
-    nxt, save = _button(page, "Next"), _button(page, "Save specimen")
+    nxt, save = _button(page, "Next"), _button(page, "Save collection object")
     note, chip = page.locator(".ready-note:visible"), page.locator(".tp-step-chip")
 
     expect(nxt).to_have_class(REQUIRED)
     expect(note).to_contain_text("Identifier code is missing")
-    assert _outline(page, "identifier") == "red" and _outline(page, "specimens") is None
+    assert _outline(page, "identifier") == "red" and _outline(page, "individuals") is None
     nxt.click()
     expect(page.get_by_label("identifier *")).to_be_focused()        # stays, cursor in the field
     page.locator(".tp-step-chip.active").click()
@@ -417,7 +417,7 @@ def test_a_reused_events_empty_fields_are_named(open_page):
 
 def test_a_button_that_is_not_ready_stays_readable_under_the_mouse(open_page):
     page = open_page("normal")
-    save = _button(page, "Save specimen")
+    save = _button(page, "Save collection object")
     expect(save).to_have_class(REQUIRED)
     save.hover()
     page.wait_for_timeout(500)
@@ -430,7 +430,7 @@ def test_a_button_that_is_not_ready_stays_readable_under_the_mouse(open_page):
 
 def test_a_half_entered_second_identification_blocks(open_page):
     page = open_page("normal")
-    save, note = _button(page, "Save specimen"), page.locator(".ready-note:visible")
+    save, note = _button(page, "Save collection object"), page.locator(".ready-note:visible")
     expect(note).to_have_text(re.compile("Missing: Identifier code · Taxon name$"))
     _pick_taxon(page, "Enter genus")
     expect(note).to_have_text(re.compile("Identifier code is missing$"))
@@ -560,7 +560,7 @@ def test_a_locked_collection_stays_until_unlocked(open_page, server):
     page.wait_for_function("window.shakes === 1")
     _replace_number(page, "L-1")
     _pick_taxon(page, "Enter genus")
-    _button(page, "Save specimen").click()
+    _button(page, "Save collection object").click()
     page.get_by_role("button", name="Save anyway").click()
     expect(page.get_by_text("Last saved")).to_be_attached()
     expect(_locked(page)).to_contain_text("Example Museum")
@@ -619,14 +619,14 @@ def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, serve
     expect(number).to_have_value("EXM-77")
     page.get_by_role("button", name="Lock collection").click()
     _pick_taxon(page, "Enter genus")
-    _button(page, "Save specimen").click()
+    _button(page, "Save collection object").click()
     page.get_by_role("button", name="Save anyway").click()
     expect(number).to_have_value("EXM-")                             # ready for the next one
 
     status = page.get_by_text("Last saved")
     first = status.text_content()
     _pick_taxon(page, "Enter genus")                                 # the prefix alone: no number
-    _button(page, "Save specimen").click()
+    _button(page, "Save collection object").click()
     page.get_by_role("button", name="Save anyway").click()
     expect(status).not_to_have_text(first)
     _replace_number(page, "alt 5")                                      # a legacy number is kept
@@ -730,7 +730,7 @@ def test_a_prefix_changed_meanwhile_is_not_taken_for_a_number(open_page, server)
 
 def _save_with_name(page):
     _pick_taxon(page, "Enter genus")
-    _button(page, "Save specimen").click()
+    _button(page, "Save collection object").click()
     page.get_by_role("button", name="Save anyway").click()
 
 
@@ -778,7 +778,7 @@ def test_plus_one_counts_on_from_the_last_number(open_page, server):
         "EXM-C-098 already exists in this collection")
     before = _rows(server, "SELECT count(*) FROM collection_object")
     _pick_taxon(page, "Enter genus")
-    _button(page, "Save specimen").click()
+    _button(page, "Save collection object").click()
     page.wait_for_timeout(800)
     assert _rows(server, "SELECT count(*) FROM collection_object") == before
 
@@ -818,7 +818,7 @@ def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server)
             "(SELECT count(*) FROM taxon_determination WHERE collection_object_id IS NOT NULL)"
     objects, dets = _rows(server, count)[0]
     last = _rows(server, "SELECT coalesce(max(id), 0) FROM print_queue")[0][0]
-    save = page.get_by_role("button", name="Save specimens and print labels")
+    save = page.get_by_role("button", name="Save collection objects and print labels")
     save.click()
     question = page.locator(".q-dialog").get_by_text("Row 1 has no identification", exact=True)
     expect(question).to_be_visible()
@@ -827,7 +827,7 @@ def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server)
     assert _rows(server, count)[0] == (objects, dets)
     save.click()
     page.get_by_role("button", name="Save anyway").click()
-    expect(page.get_by_text("Saved 1 specimen")).to_be_visible()
+    expect(page.get_by_text("Saved 1 collection object")).to_be_visible()
     assert _rows(server, count)[0] == (objects + 1, dets)
     assert sorted(r[0] for r in _rows(
         server, "SELECT label_type FROM print_queue WHERE id > :i", i=last)) == ["data", "identifier"]
@@ -849,7 +849,7 @@ _EVENT_MEDIA = """SELECT e."dwc:locality" FROM media_attachment a JOIN media m O
 
 
 @pytest.mark.parametrize("button, saved", [
-    ("Save specimens and print labels", "Saved 1 specimen"),
+    ("Save collection objects and print labels", "Saved 1 collection object"),
     ("Save event only", "Saved collecting event")])
 def test_mounting_saves_the_events_media(open_page, server, button, saved):
     """#177: it was dropped, and stayed in the button."""
@@ -918,12 +918,12 @@ def test_media_for_a_reused_event_is_asked_about(open_page, server, answer, atta
     page.get_by_label("Search events to reuse").fill("Reused place")
     page.locator(".q-menu .q-item").first.click()
     expect(page.get_by_label("locality", exact=True)).to_have_value("Reused place")
-    page.get_by_role("button", name="Save specimens and print labels").click()
+    page.get_by_role("button", name="Save collection objects and print labels").click()
     window = page.locator(".q-dialog", has_text="Add media to an existing event?")
     window.get_by_role("button", name=answer).click()
     expect(window).to_have_count(0)
     page.locator(".q-dialog").get_by_role("button", name="Save anyway").click()
-    expect(page.get_by_text("Saved 1 specimen")).to_be_visible()
+    expect(page.get_by_text("Saved 1 collection object")).to_be_visible()
     assert _rows(server, _EVENT_MEDIA, name=name) == [("Reused place",)] * attached
 
 
@@ -1034,7 +1034,7 @@ def test_save_asks_about_an_older_identification_without_a_date_too(open_page):
     page.get_by_role("button", name="Add identification").click()
     expect(page.locator(".added:visible")).to_have_count(1)
     _pick_taxon(page, "Enter genus")                             # a second one, without either
-    page.get_by_role("button", name="Save specimen").click()
+    page.get_by_role("button", name="Save collection object").click()
     expect(page.get_by_role("dialog").filter(visible=True)).to_contain_text(
         "Identification is missing Identified by, Date identified")
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
@@ -1087,11 +1087,11 @@ def test_permits_in_the_specimen_form(open_page, server):
         page.get_by_label("eventDate", exact=True).fill("1993-05-06")
         expect(checks).to_contain_text("Covered by: Weevils 1993")
         expect(checks).to_contain_text("Weevils 1993: Otiorhynchus 1 of 3")
-        page.get_by_label("specimens").filter(visible=True).fill("4")
+        page.get_by_label("individuals").filter(visible=True).fill("4")
         expect(checks).to_contain_text("Weevils 1993: limit reached, Otiorhynchus 4 of 3")
         page.get_by_label("eventDate", exact=True).fill("1992-12-30/1993-01-02")
         expect(checks).to_contain_text("Weevils 1993, to check: Date range")
-        _button(page, "Save specimen").click()
+        _button(page, "Save collection object").click()
         page.get_by_role("button", name="Save anyway").click()
         expect(page.get_by_text("Last saved")).to_be_attached()
         expect(bar).to_be_visible()                                      # stays for the next one
@@ -1113,7 +1113,7 @@ def test_permits_in_a_mounting_session(open_page, server):
         page.get_by_role("button", name="To mounting").click()
         page.get_by_role("button", name="Add row").click()
         _choose_permit(page, "Trip")
-        page.get_by_role("button", name="Save specimens and print labels").click()
+        page.get_by_role("button", name="Save collection objects and print labels").click()
         page.get_by_role("button", name="Save anyway").click()
         expect(page.get_by_text("labels queued for printing")).to_be_visible()
         assert _rows(server, "SELECT count(*) FROM permit_specimen WHERE permit_id = :p",

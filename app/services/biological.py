@@ -97,7 +97,7 @@ def association_host(
 def specimen_name(co) -> tuple[str, str | None]:
     """(name, rank) of a specimen's current identification."""
     det = next((d for d in co.determinations if d.is_current), None)
-    return (det.taxon.scientific_name or "", det.taxon.taxon_rank) if det else ("unidentified specimen", None)
+    return (det.taxon.scientific_name or "", det.taxon.taxon_rank) if det else ("unidentified collection object", None)
 
 
 def host_taxon(session: Session, a: BiologicalAssociation):
@@ -192,7 +192,7 @@ def get_associations_for_specimen(
             obj_label = format_scientific_name(r.object_taxon)
             obj_taxon_id = r.object_taxon_id
         else:
-            obj_label = f"specimen #{r.object_collection_object_id}"
+            obj_label = f"collection object #{r.object_collection_object_id}"
         out.append(AssociationRow(
             r.id, rel_name, obj_label, obj_taxon_id, r.biological_relationship_id,
             object_field_occurrence_id=fo_id, identification_qualifier=qualifier))
@@ -249,7 +249,7 @@ def save_association_as_field_occurrence(
     event_id = co.collecting_event_id
     if event_id is None:
         raise ValueError(
-            "cannot record a host observation for a specimen with no collecting event")
+            "cannot record a host field occurrence for a collection object with no collecting event")
 
     fo = fo_svc.create_field_occurrence(
         session,

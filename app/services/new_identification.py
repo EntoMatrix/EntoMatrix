@@ -23,9 +23,9 @@ def identify(session: Session, co_ids: list[int], *, taxon_id: int, identified_b
     """Add the identification to all of them, as the current one. Returns how many."""
     ids = list(dict.fromkeys(co_ids))
     if not ids:
-        raise ValueError("No specimen is chosen.")
+        raise ValueError("No collection object is chosen.")
     if len(ids) > MAX_SPECIMENS:
-        raise ValueError(f"At most {MAX_SPECIMENS} specimens at once.")
+        raise ValueError(f"At most {MAX_SPECIMENS} collection objects at once.")
     taxon = session.get(Taxon, taxon_id)
     if taxon is None:
         raise ValueError("This name no longer exists.")
@@ -38,7 +38,7 @@ def identify(session: Session, co_ids: list[int], *, taxon_id: int, identified_b
     found = {co.id: co for co in session.query(CollectionObject).options(
         selectinload(CollectionObject.determinations)).filter(CollectionObject.id.in_(ids))}
     if len(found) != len(ids):
-        raise ValueError(f"{len(ids) - len(found)} of the specimens no longer exist.")
+        raise ValueError(f"{len(ids) - len(found)} of the collection objects no longer exist.")
     name = taxa.compose_full_name(session, taxon)
     group = pq.next_print_group_id(session) if queue_labels else None
     now = _utcnow()

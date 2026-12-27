@@ -47,14 +47,14 @@ _CSS = """<style>
 
 def add_button_help(button, *more: str) -> None:
     """The text behind the "?", the same wherever the button is."""
-    explain(button, ADD, "Gives all these specimens one new identification at once. The identification they "
+    explain(button, ADD, "Gives all these collection objects one new identification at once. The identification they "
             "have now is not deleted: it stays as an earlier one, with who made it, when, and the type status.",
-            "You choose the name and the specimens in a window, which says what happens before it is saved. "
+            "You choose the name and the collection objects in a window, which says what happens before it is saved. "
             "Identification labels are printed only if you ask for them.", *more)
 
 
 def _specimens(n: int) -> str:
-    return f"{n} specimen{'s' * (n != 1)}"
+    return f"{n} collection object{'s' * (n != 1)}"
 
 
 def open_new_identification(session_factory, co_ids: list[int], *, taxon_id: int | None = None,
@@ -62,10 +62,10 @@ def open_new_identification(session_factory, co_ids: list[int], *, taxon_id: int
     """``taxon_id`` fills in the name. ``on_saved`` runs after the save."""
     co_ids = list(dict.fromkeys(co_ids))
     if not co_ids:
-        ui.notify("There are no specimens in this list.", type="warning")
+        ui.notify("There are no collection objects in this list.", type="warning")
         return
     if len(co_ids) > MAX_SPECIMENS:
-        ui.notify(f"These are {len(co_ids)} specimens. At most {MAX_SPECIMENS} can get an "
+        ui.notify(f"These are {len(co_ids)} collection objects. At most {MAX_SPECIMENS} can get an "
                   "updated identification at once, so narrow the search down first.", type="warning")
         return
     with session_factory() as s:
@@ -109,7 +109,7 @@ def open_new_identification(session_factory, co_ids: list[int], *, taxon_id: int
                 date = text_field("dateIdentified", placeholder="YYYY-MM-DD")
                 append_today_pin(date)
                 attach_date_validation(date, no_future=True)
-            header, body = form_section("Specimens", "list")
+            header, body = form_section("Collection objects", "list")
             with header:
                 count = ui.label().classes("text-sm").style(_SOFT)
             with body, ui.element("div").classes("ni-list"):
@@ -145,7 +145,7 @@ def open_new_identification(session_factory, co_ids: list[int], *, taxon_id: int
         elif taxon["taxon_id"] == -1:
             out.append({"what": "name", "text": "The name is still being added"})
         if not picked():
-            out.append({"what": "specimens", "text": "No specimen is chosen"})
+            out.append({"what": "specimens", "text": "No collection object is chosen"})
         if person["unpicked"]():
             out.append({"what": "identifiedBy", "text": f"“{person['unpicked']()}” is typed but not chosen"})
         return out

@@ -86,7 +86,7 @@ def test_who_is_left_out(session, specimens, consent):
     for off in ({"leave_out_taxa": False}, {"leave_out_records": False}):
         assert "TE-5" not in {r["catalogNumber"] for r in _table(session, ids, fields, **off)[1]}
     _, rows = _table(session, ids, fields, leave_out_taxa=False, leave_out_records=False)
-    assert rows[-1]["confidential"] == "specimen, taxon"
+    assert rows[-1]["confidential"] == "collection object, taxon"
 
     consent.tw_export_nonconsent = "consented_only"
     selection, rows = _table(session, ids, fields)
@@ -219,7 +219,7 @@ def test_what_is_named_besides_is_marked(session, specimens):
     _, rows = _table(session, ids, fields, leave_out_taxa=False)
     assert [r["confidential"] for r in rows] == ["taxon", ""] and "armadillo" not in rows[1]["associatedTaxa"]
     _, rows = _table(session, ids, fields, leave_out_records=False)
-    assert [r["confidential"] for r in rows] == ["", "associated field observation"]
+    assert [r["confidential"] for r in rows] == ["", "associated field occurrence"]
     assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == permit_report.UNNAMED
 
 

@@ -25,7 +25,7 @@ AWAY, BACK, ALL = "away", "back", "all"
 
 
 def _many(n: int) -> str:
-    return f"{n} specimen{'' if n == 1 else 's'}"
+    return f"{n} collection object{'' if n == 1 else 's'}"
 
 
 def item_html(v: svc.LoanView) -> str:
@@ -39,7 +39,7 @@ def item_html(v: svc.LoanView) -> str:
                  f'{bar_html(v.entered, v.expected)}</span>' if v.expected else
                  f"{v.entered} digitized")
     elif not v.entered:
-        state = "no specimens yet"
+        state = "no collection objects yet"
     elif v.status == svc.OVERDUE:
         state = f'<span class="pm-bad">{_many(v.away)} still out</span>'
     else:
@@ -105,7 +105,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
 
     async def _all_returned() -> None:
         left = (v.expected or 0) - v.entered if incoming else 0
-        body = (f"{left} of its {v.expected} specimens are not digitized." if left > 0 else
+        body = (f"{left} of its {v.expected} collection objects are not digitized." if left > 0 else
                 "" if incoming else f"{_many(v.away)} still out will be marked as returned.")
         day = await ask_day("Everything went back?" if incoming else "Everything came back?", body,
                             "All returned")
@@ -147,7 +147,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
     # ── contents and details ─────────────────────────────────────────────────
     with ui.element("div").classes("pm-top w-full"):
         with ui.element("div").classes("min-w-0"):
-            _, body = form_section("Contents" if incoming else "Add specimens",
+            _, body = form_section("Contents" if incoming else "Add collection objects",
                                    "inventory_2" if incoming else "playlist_add")
             with body:
                 if incoming:
@@ -164,10 +164,10 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                     if description:
                         ui.label(description).classes("text-sm pm-soft")
                 if done:
-                    ui.label("This loan is returned. To add specimens, undo that first.") \
+                    ui.label("This loan is returned. To add collection objects, undo that first.") \
                         .classes("text-sm pm-soft")
                 else:
-                    ui.label("Specimens that are already in the database:" if incoming else
+                    ui.label("Collection objects that are already in the database:" if incoming else
                              "By number here, or many at once with the Batch tools.") \
                         .classes("text-sm pm-soft")
 
@@ -221,7 +221,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
             s, [{"kind": "co_ids", "key": [r[0] for r in page]}])} if page else {}
     with ui.element("div").classes("w-full"):
         if not members:
-            ui.label("No specimens yet." if not rows else "None.").classes("text-sm pm-soft py-3")
+            ui.label("No collection objects yet." if not rows else "None.").classes("text-sm pm-soft py-3")
         for co_id, _, back in page:
             row = found.get(co_id)
             if row is None:            # deleted in this moment, in another window
@@ -247,7 +247,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
     async def _remove(co_id: int) -> None:
         if await confirm(title="Remove from this loan?", action_label="Remove",
                          body="As if it had never been in it. If it came back, press "
-                              "“Returned” instead. The specimen itself stays."):
+                              "“Returned” instead. The collection object itself stays."):
             _write(lambda s: svc.remove_specimen(s, v.id, co_id))
 
 
@@ -262,8 +262,8 @@ def _export_dialog(session_factory, v: svc.LoanView) -> None:
 
     with ui.dialog() as dlg, ui.card().style("width:480px; max-width:95vw"):
         ui.label("Export loan list").classes("section-label")
-        ui.label("An Excel file with one row per specimen.").classes("text-sm")
-        conf = ui.checkbox("Include confidential specimens", value=False).props("dense")
+        ui.label("An Excel file with one row per collection object.").classes("text-sm")
+        conf = ui.checkbox("Include confidential collection objects", value=False).props("dense")
         conf.set_visibility(bool(hidden or hosts))
         ui.label().classes("text-sm pm-soft").bind_text_from(conf, "value", lambda on: (
             permit_report.confidential_text(on, hidden, taxa=hosts)))

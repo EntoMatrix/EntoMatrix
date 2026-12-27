@@ -117,7 +117,7 @@ def test_a_new_term_must_be_allowed_but_an_existing_one_stays(session):
     ann.update_term(session, t.id, allow_specimen=False)
     ann.set_annotations(session, "specimen", co.id, [AnnotationItem(t.id)])   # kept: fine
     other = make_term(session, name="Other", specimen=False)
-    with pytest.raises(ValueError, match="not offered for specimens"):
+    with pytest.raises(ValueError, match="not offered for collection objects"):
         ann.set_annotations(session, "specimen", co.id,
                             [AnnotationItem(t.id), AnnotationItem(other.id)])
 
@@ -212,8 +212,8 @@ def test_merge_refuses_conflicting_values(session):
     ann.set_annotations(session, "specimen", co.id,
                         [AnnotationItem(keep.id, "G1.6"), AnnotationItem(absorb.id, "G1.7")])
     preview = ann.merge_preview(session, keep_id=keep.id, absorb_id=absorb.id)
-    assert preview.conflicts == (f"specimen #{co.id}: 'G1.6' vs 'G1.7'",)
-    with pytest.raises(ValueError, match=f"specimen #{co.id}"):
+    assert preview.conflicts == (f"collection object #{co.id}: 'G1.6' vs 'G1.7'",)
+    with pytest.raises(ValueError, match=f"collection object #{co.id}"):
         ann.merge_terms(session, keep_id=keep.id, absorb_id=absorb.id)
 
 

@@ -87,14 +87,14 @@ _EXPORT = {"": "Not asked", "consent": "Agreed to be named", "conf": "Confidenti
 _EXPORT_HINT = {
     "": "Nobody has asked this person yet.",
     "consent": "Asked, and agreed to be published with their name.",
-    "conf": "No specimen this person collected is ever exported.",
+    "conf": "No collection object this person collected is ever exported.",
 }
 _EXPORT_CELL = """
     <q-td :props="props" class="text-center">
       <q-icon v-if="props.value === 'consent'" name="lock_open" size="18px" style="color:var(--tp-success)">
         <q-tooltip>Agreed to be named: exported with the name</q-tooltip></q-icon>
       <q-icon v-else-if="props.value === 'conf'" name="lock" size="18px" style="color:var(--tp-warning)">
-        <q-tooltip>Confidential: no specimen this person collected is exported</q-tooltip></q-icon>
+        <q-tooltip>Confidential: no collection object this person collected is exported</q-tooltip></q-icon>
     </q-td>"""
 
 
@@ -297,8 +297,8 @@ def _build_repository_section(session_factory) -> None:
 # A star flags the value filled into new specimens (only where the vocabulary has one).
 _ROW_STAR = """<q-btn flat dense round size="xs" :icon="props.row.is_default ? 'star' : 'star_border'"
     :color="props.row.is_default ? 'amber' : 'grey-5'" @click="$parent.$emit('set_default', props.row)">
-    <q-tooltip>{{ props.row.is_default ? 'Filled into new specimens (click to clear)'
-                                       : 'Fill into new specimens' }}</q-tooltip></q-btn>"""
+    <q-tooltip>{{ props.row.is_default ? 'Filled into new collection objects (click to clear)'
+                                       : 'Fill into new collection objects' }}</q-tooltip></q-btn>"""
 
 
 def _build_vocab_section(session_factory, spec) -> None:
@@ -363,7 +363,7 @@ def _build_vocab_section(session_factory, spec) -> None:
             ui.notify(f"Not changed: {exc}", type="negative")
             return
         refresh()
-        ui.notify("Value for new specimens updated.", type="positive")
+        ui.notify("Value for new collection objects updated.", type="positive")
 
     with ui.card().classes("w-full shadow-sm"):
         open_entry = build_entry_window(session_factory, vocab.noun, build=form, save=save,

@@ -940,7 +940,7 @@ def index(raining: bool = False):
             ("standard", "Standard",                  icons.DIGITIZE, "var(--tp-mode-standard)"),
             ("mounting", "Mounting Session",          "grid_view", "var(--tp-mode-mounting)"),
             ("visiting", "Digitize other Collection", "museum",    "var(--tp-mode-visiting)"),
-            ("observation", "Field observation",      "visibility", "var(--tp-mode-observation)"),
+            ("observation", "Field occurrence",      "visibility", "var(--tp-mode-observation)"),
         ]
         # has_content: aggregate "does the Digitize form hold unsaved data?",
         # set after the tab content is built (see _mode_state["has_content"] = …).
@@ -1436,7 +1436,7 @@ def index(raining: bool = False):
 
     # #172: clicking a scope name in the unsaved-changes banner jumps to that tab.
     # Import & Assign additionally needs the Import tab's own sub-tab switched.
-    _banner_scope_tabs = {"Specimen Digitization": "digitize", "Records": "records",
+    _banner_scope_tabs = {"Digitization": "digitize", "Records": "records",
                           PERMITS_SCOPE: "permits", SETTINGS_SCOPE: "settings"}
 
     def _on_banner_nav(e):

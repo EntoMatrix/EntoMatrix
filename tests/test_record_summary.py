@@ -89,7 +89,7 @@ class TestConfidentiality:
     def test_the_specimens_own_flag_shows_the_padlock(self):
         html = rs.specimen_html(catalog="X", name="Curculio", rank="genus", confidential=True)
         assert ">lock<" in html
-        assert "this specimen is flagged confidential" in html
+        assert "this collection object is flagged confidential" in html
 
     def test_it_is_INHERITED_from_a_confidential_event(self):
         """A confidential event withholds every specimen collected at it — so the specimen is
@@ -101,7 +101,7 @@ class TestConfidentiality:
 
     def test_both_flags_are_reported_together(self):
         reason = rs.confidential_reason(own=True, from_event=True)
-        assert "specimen is flagged" in reason and "collecting event is too" in reason
+        assert "collection object is flagged" in reason and "collecting event is too" in reason
 
     def test_one_glyph_means_one_thing(self):
         """Own vs inherited are the same STATE (withheld); only the tooltip differs."""

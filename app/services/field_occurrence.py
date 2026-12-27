@@ -61,7 +61,7 @@ def save_observation_entry(session: Session, *, event_id: int | None, event_fiel
     from app.services.specimens import create_determination
     current = [d for d in determinations if d["is_current"]]
     if len(current) != 1:
-        raise ValueError("An observation needs one current identification.")
+        raise ValueError("A field occurrence needs one current identification.")
     if event_id is None:
         event_id = create_collecting_event(session, **event_fields).id
     first = {k: v for k, v in current[0].items() if k != "is_current"}
@@ -75,7 +75,7 @@ def save_observation_entry(session: Session, *, event_id: int | None, event_fiel
 def _set_fields(fo: FieldOccurrence, fields: dict) -> None:
     unknown = set(fields) - set(FIELDS)
     if unknown:
-        raise ValueError(f"An observation has no {', '.join(sorted(unknown))}.")
+        raise ValueError(f"A field occurrence has no {', '.join(sorted(unknown))}.")
     for key, value in fields.items():
         setattr(fo, key, value)
 
@@ -100,8 +100,8 @@ def delete_field_occurrence(session: Session, fo_id: int) -> list[str]:
     if fo is None:
         raise ValueError(f"field_occurrence {fo_id} not found")
     if fo.object_associations:
-        raise ValueError("This observation is the host of a specimen. Remove the association "
-                         "on the specimen instead.")
+        raise ValueError("This field occurrence is the host of a collection object. Remove the association "
+                         "on the collection object instead.")
     orphans = [media_svc.delete_attachment(session, a.id) for a in media_svc.list_attachments(
         session, target_kind="field_occurrence", target_id=fo_id)]
     session.query(ExternalIdentifier).filter_by(field_occurrence_id=fo_id).delete()
@@ -121,7 +121,7 @@ def object_label(session: Session, fo: FieldOccurrence) -> str:
     det = current_determination(session, fo)
     if det and det.taxon:
         return format_scientific_name(det.taxon)
-    return f"observation #{fo.id}"
+    return f"field occurrence #{fo.id}"
 
 
 def event_recorded_by_id(session: Session, collecting_event_id: int) -> int | None:

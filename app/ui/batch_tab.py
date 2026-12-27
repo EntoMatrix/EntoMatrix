@@ -37,7 +37,7 @@ USE = "Use the filtered set from Explore"
 
 
 def _n(n: int) -> str:
-    return f"{n} specimen{'s' * (n != 1)}"
+    return f"{n} collection object{'s' * (n != 1)}"
 
 
 def build_batch_tab(session_factory, refreshers: dict | None = None, *,
@@ -79,15 +79,15 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
     with ui.card().classes("w-full max-w-5xl mx-auto shadow-sm"):
         ui.label("Batch tools").classes("text-lg font-semibold")
-        ui.label("Change many specimens in one go: give them an updated identification, set a disposition, "
+        ui.label("Change many collection objects in one go: give them an updated identification, set a disposition, "
                  "mark them as confidential, move them to another collection, or add them to a permit, project or loan.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full items-center gap-3 mt-1"):
             use_btn = boxed_button(USE, "filter_alt", lambda: _use_explore())
-            explain(use_btn, USE, "Takes the specimens that match your search in Explore now. There you can search "
+            explain(use_btn, USE, "Takes the collection objects that match your search in Explore now. There you can search "
                     "for taxa, places, people, a list of catalog numbers or an area on the map.",
                     "A set that is here already is replaced. Later changes in Explore do not change the set. "
-                    "Field observations are never part of it.")
+                    "Field occurrences are never part of it.")
             boxed_button("Open Explore", "travel_explore", lambda: open_explore())
             found_lbl = ui.label().classes("text-sm").style("color:var(--tp-base-soft)")
         ui.separator().classes("my-3")
@@ -100,7 +100,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             ids = explore_specimens()
             use_btn.set_enabled(bool(ids))
             found_lbl.set_text("Nothing is filtered in Explore yet." if ids is None
-                               else f"{_n(len(ids))} found there" if ids else "No specimen matches the filter there.")
+                               else f"{_n(len(ids))} found there" if ids else "No collection object matches the filter there.")
 
         def _use_explore() -> None:
             ids = explore_specimens()
@@ -127,13 +127,13 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             with results:
                 rows = st["matched"]
                 if not st["ids"]:
-                    ui.label("No specimens in the set.").classes("text-sm") \
+                    ui.label("No collection objects in the set.").classes("text-sm") \
                         .style("color:var(--tp-base-soft)")
                     return
                 with ui.row().classes("items-center gap-3"):
                     ui.label(f"The set: {_n(len(st['ids']))}").classes("text-sm font-medium")
                     drop = boxed_button("Drop this set", "close", lambda: set_specimens([]))
-                    explain(drop, "Drop this set", "Empties this page. The specimens themselves are not changed.")
+                    explain(drop, "Drop this set", "Empties this page. The collection objects themselves are not changed.")
                 # What is left out first — loud, never silently dropped.
                 if st["gone"]:
                     ui.label(f"⚠ {_n(st['gone'])} of the set no longer exist{'s' * (st['gone'] == 1)}.") \
@@ -150,7 +150,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             .props("flat dense no-caps size=sm")
                 if not rows:
                     if st["repo_id"] is not None:
-                        ui.label(f"No specimen of the set is in {st['repo_name']}.").classes("text-sm")
+                        ui.label(f"No collection object of the set is in {st['repo_name']}.").classes("text-sm")
                     return
 
                 with ui.row().classes("items-center gap-2 mt-1"):
@@ -178,7 +178,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
                 # ── Apply ──
                 ui.separator().classes("my-3")
-                ui.label("Apply to these specimens").classes("text-sm font-semibold")
+                ui.label("Apply to these collection objects").classes("text-sm font-semibold")
                 any_permit, open_loans = bool(st["permits"]), st["loans"]
                 op = ui.toggle({"ident": "Identification", "disp": "Set disposition", "move": "Reassign collection",
                                 "conf": "Confidential",
@@ -209,7 +209,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                         .props("no-caps color=negative")
 
                 with ui.row().classes("w-full items-center gap-2 mt-1") as conf_row:
-                    conf_on = ui.toggle({"specimens": "Specimens", "events": "Collecting events"},
+                    conf_on = ui.toggle({"specimens": "Collection objects", "events": "Collecting events"},
                                         value="specimens").props("no-caps")
                     ui.button("Mark as confidential", icon="lock",
                               on_click=lambda: _apply_confidential(conf_on.value, True)) \
@@ -254,7 +254,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
                 return
-            ui.notify(f"Set disposition on {n} specimen(s).", type="positive")
+            ui.notify(f"Set disposition on {n} collection object(s).", type="positive")
             _after_apply(); _refetch()
 
         async def _apply_confidential(on: str, value: bool) -> None:
@@ -262,7 +262,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             also concerns specimens that are not in the set."""
             scope = {"source_repository_id": st["repo_id"],
                      "co_ids": [m.co_id for m in st["matched"]]}
-            what = f"{len(scope['co_ids'])} specimen(s)"
+            what = f"{len(scope['co_ids'])} collection object(s)"
             body = ("They are then left out of every export." if value else
                     "They can then be exported, unless something else withholds them, such as "
                     "a confidential collecting event or collector.")
@@ -274,19 +274,19 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                     ui.notify(str(exc), type="negative")
                     return
                 if not reach.events:
-                    ui.notify("None of these specimens has a collecting event.", type="warning")
+                    ui.notify("None of these collection objects has a collecting event.", type="warning")
                     return
                 what = f"{reach.events} collecting event(s)"
-                body = ("All specimens of these events are then left out of every export."
+                body = ("All collection objects of these events are then left out of every export."
                         if value else
-                        "Their specimens can then be exported, unless something else withholds "
+                        "Their collection objects can then be exported, unless something else withholds "
                         "them, such as their own mark or a confidential collector.")
                 if reach.others_here or reach.others_elsewhere:
-                    body += (f" This also concerns {reach.others_here} more specimen(s) in this "
+                    body += (f" This also concerns {reach.others_here} more collection object(s) in this "
                              f"collection and {reach.others_elsewhere} in other collections, "
                              "which are not in your set.")
                 if reach.without_event:
-                    body += (f" {reach.without_event} specimen(s) of the set have no collecting "
+                    body += (f" {reach.without_event} collection object(s) of the set have no collecting "
                              "event and are not changed.")
             if not await confirm(
                     title=(f"Mark {what} as confidential?" if value
@@ -316,7 +316,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             except ValueError as exc:
                 ui.notify(str(exc), type="negative")
                 return
-            ui.notify(f"Added {len(st['matched'])} specimen(s) to "
+            ui.notify(f"Added {len(st['matched'])} collection object(s) to "
                       f"{permit_sel.options[permit_sel.value]}.", type="positive")
             if "digitize_checks" in refreshers:
                 refreshers["digitize_checks"]()          # its limits are fuller now
@@ -337,7 +337,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if len(problems) > 5:
                 ui.notify(f"{len(problems) - 5} more were not added.", type="warning", timeout=8000)
             if added:
-                ui.notify(f"Added {added} specimen(s) to {loan_sel.options[loan_sel.value]}.",
+                ui.notify(f"Added {added} collection object(s) to {loan_sel.options[loan_sel.value]}.",
                           type="positive")
 
         async def _apply_move(target_sel) -> None:
@@ -362,7 +362,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
                 return
-            ui.notify(f"Moved {n} specimen(s) to the target collection.", type="positive")
+            ui.notify(f"Moved {n} collection object(s) to the target collection.", type="positive")
             _after_apply()
             # They have left the working collection; what was left out is still to do.
             st["ids"] = [i for i in st["ids"] if i not in co_ids]

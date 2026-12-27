@@ -140,28 +140,28 @@ def test_from_the_first_check_to_the_file(world):
     expect(page.get_by_role("button", name="Export", exact=True)).to_be_disabled()
     _press(page, "names")
     _press(page, "Check again")
-    expect(page.get_by_text("1 specimen ready")).to_be_visible()
+    expect(page.get_by_text("1 collection object ready")).to_be_visible()
     expect(page.locator(".tw-warn")).to_have_count(0)
     _press(page, "Export")
-    expect(page.get_by_text("File with 1 specimen saved")).to_be_visible()
+    expect(page.get_by_text("File with 1 collection object saved")).to_be_visible()
     expect(page.get_by_role("button", name="Upload in TaxonWorks")).to_be_visible()
     (file,) = out.glob("*.tsv")
     text = file.read_text()
     assert "OWN-1" in text and "OWN-2" not in text and "OWN-3" not in text
     expect(_box(page, "not_uploaded")).to_contain_text("1")          # a file is no upload
     _press(page, "come back")                                       # checks again: earlier files do not count
-    expect(page.get_by_text("1 specimen ready")).to_be_visible()
+    expect(page.get_by_text("1 collection object ready")).to_be_visible()
     expect(page.get_by_role("button", name="Export", exact=True)).to_be_enabled()
 
 
 def test_each_box_shows_its_specimens(world):
     page, _ = world
     _box(page, "not_eligible").click()                              # known without a check
-    expect(page.get_by_text("1 specimen stays here")).to_be_visible()
+    expect(page.get_by_text("1 collection object stays here")).to_be_visible()
     expect(page.locator(".tw-row")).to_contain_text("confidential")
     _box(page, "check").click()
     _box(page, "diverged").click()
-    expect(page.get_by_text("1 specimen differs")).to_be_visible()
+    expect(page.get_by_text("1 collection object differs")).to_be_visible()
     expect(page.locator(".dv-lines")).to_contain_text("individualCount")
     _press(page, "Edit here")
     expect(page.locator("#opened")).to_contain_text("specimen")
@@ -226,7 +226,7 @@ def test_explanations_are_behind_the_question_mark(world):
     page, _ = world
     _press(page, "names")
     _box(page, "check").click()
-    expect(page.get_by_text("1 specimen ready")).to_be_visible()
+    expect(page.get_by_text("1 collection object ready")).to_be_visible()
     expect(page.get_by_text("descendants")).to_have_count(0)
     _press(page, "help")
     expect(page.locator(".dwc-bubble")).to_have_count(4)

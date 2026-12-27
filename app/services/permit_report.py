@@ -63,7 +63,7 @@ _LOCAL = {"collection", "administrative region"}
 
 
 UNNAMED = "(a confidential taxon, not named)"
-UNNAMED_HOST = "(a confidential field observation, not named)"
+UNNAMED_HOST = "(a confidential field occurrence, not named)"
 
 
 def _heading(column: str) -> str:
@@ -260,14 +260,14 @@ def build(session: Session, permit_id: int, *, specimens: bool = True, totals: b
     _overview(sheet, session, permit, view.conditions, index, counted, unclear, hidden,
               include_confidential, shows_unclear=to_check, unnamed=unnamed)
     if specimens:
-        _table(wb.create_sheet("Specimens"), [*map(_heading, COLUMNS), "belongs because"],
+        _table(wb.create_sheet("Collection objects"), [*map(_heading, COLUMNS), "belongs because"],
                [[*_values(session, cos, e, index, unnamed),
                  "added by hand" if e.group == permits.ADDED else "meets the conditions"]
                 for e in counted])
     if totals:
         _table(wb.create_sheet("Totals"), ["dwc:family", "dwc:scientificName",
                                            "dwc:scientificNameAuthorship", "dwc:taxonRank",
-                                           "specimens (rows)", "dwc:individualCount"],
+                                           "collection objects (rows)", "dwc:individualCount"],
                _totals(counted, index))
         if limits:
             _table(wb.create_sheet("Limits"),
@@ -315,7 +315,7 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
         people.append(f"({kept_back} confidential, not named)")
     n = lambda es: f"{sum(e.facts.count for e in es)} in {len(es)} row{'s' * (len(es) != 1)}"  # noqa: E731
     if not hidden:
-        private = "no confidential specimens"
+        private = "no confidential collection objects"
     elif with_hidden:
         private = f"INCLUDED in this file: {n(hidden)}"
     else:
@@ -327,10 +327,10 @@ def _overview(sheet, session, permit, c, index, counted, unclear, hidden, with_h
         ("people", " | ".join(people) or None), ("area", permit.area_name),
         ("area source", permit.area_source),
         ("taxa", names(c.taxa)), ("except", names(c.excepted)), ("remarks", permit.remarks),
-        ("specimens were", "found by the conditions above" if c.mode == permits.AUTO
+        ("contents", "found by the conditions above" if c.mode == permits.AUTO
          else "added by hand"),
         (None, None),
-        ("specimens", n(counted)),
+        ("collection objects", n(counted)),
         ("to check, not counted", n(unclear) + ("" if shows_unclear else ", not listed in this file")
          if unclear else None),
         ("confidential", private), ("report made", f"{datetime.now():%Y-%m-%d %H:%M}"),

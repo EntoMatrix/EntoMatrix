@@ -40,7 +40,7 @@ def build_event_locality_labels_card(session_factory, *, on_queued=None) -> None
     with ui.card().classes("w-full shadow-sm"):
         help_for(ui.label("Locality labels").classes("section-label mb-2"), "Locality labels")
         ui.label(
-            "Print locality labels for an existing collecting event, without a specimen "
+            "Print locality labels for an existing collecting event, without a collection object "
             "record — e.g. for material that is not mounted yet. Nothing is recorded."
         ).classes("text-sm mb-4").style("color:var(--tp-base-soft)")
 

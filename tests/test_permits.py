@@ -205,7 +205,7 @@ def test_groups_decisions_and_limits(session, names, world):
     # c is certainly a beetle (covered), but nobody knows of which family
     assert (carab.sure, carab.unsure, carab.over, carab.may_be_over) == (3, 2, 0, False)
     assert (curc.sure, curc.unsure, curc.over, curc.may_be_over) == (4, 2, 1, False)
-    assert (total.label, total.sure, total.unsure) == ("All specimens", 9, 0)
+    assert (total.label, total.sure, total.unsure) == ("All collection objects", 9, 0)
 
     permits.decide(session, permit.id, [d], ADDED)
     permits.decide(session, permit.id, [b], EXCLUDED)

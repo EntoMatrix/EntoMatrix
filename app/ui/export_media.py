@@ -144,7 +144,7 @@ def build_export_media(session_factory) -> dict:
                                 on_change=lambda e, k=kind: (st["off"].discard(k) if e.value else st["off"].add(k),
                                                              _show())).props("dense")
             if not items:
-                ui.label("These records have no pictures or files.").classes("text-sm") \
+                ui.label("There are no pictures or files.").classes("text-sm") \
                     .style("color:var(--tp-base-soft)")
 
     def _show() -> None:
@@ -162,7 +162,7 @@ def build_export_media(session_factory) -> dict:
         examples.set_content('<div class="xm-ex">' + "".join(
             f"<b>{html.escape(names)}</b><span>{html.escape(what)}</span>" for names, what in _examples(p, _how()))
             + "</div>" if p.files else "")
-        parts = [f"{_n(len(p.files), 'file')} of {_n(p.records, 'record')}, {svc.size_text(p.size)}."]
+        parts = [f"{_n(len(p.files), 'file')}, {svc.size_text(p.size)}."]
         calm = True
         if p.by_taxon:
             parts.append(f"{p.by_taxon:,} without a catalog number {'is' if p.by_taxon == 1 else 'are'} "

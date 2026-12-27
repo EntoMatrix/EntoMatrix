@@ -36,7 +36,7 @@ async def confirm_incomplete_event(fields: dict, *, recorded_by: bool,
     if identification:
         return await confirm(
             title="Identification is missing " + ", ".join(identification),
-            body="Later nobody can tell who identified the specimen, or when."
+            body="Later nobody can tell who identified the collection object, or when."
                  + (f" The event is also missing {', '.join(missing)}." if missing else "")
                  + " Save anyway?",
             action_label="Save anyway",

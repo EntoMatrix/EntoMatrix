@@ -120,7 +120,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         offer()
         ui.timer(2.0, offer)
         with body:
-            hint("Your own collection: new specimens belong to it, and its code begins their "
+            hint("Your own collection: new collection objects belong to it, and its code begins their "
                  "catalog numbers. Its name and codes are edited in Controlled Vocabularies.")
             collection_sel = ui.select(collection_options(), label="Default collection",
                                        with_input=True).props("outlined dense")
@@ -161,10 +161,10 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
             # A confidential collector is no preference, so it is said here but cannot be set
             # (see AppConfig.tw_export_nonconsent).
             hint("For what goes to other people: the tables of Import / Export, and TaxonWorks if it is used. "
-                 "Specimens of a person marked “confidential” are left out there, unless you switch that off "
+                 "Collection objects of a person marked “confidential” are left out there, unless you switch that off "
                  "for a table. For persons who have not agreed to be named:"
                  if get_config().taxonworks_enabled else
-                 "For the tables of Import / Export. Specimens of a person marked “confidential” are left out "
+                 "For the tables of Import / Export. Collection objects of a person marked “confidential” are left out "
                  "there, unless you switch that off for a table. For persons who have not agreed to be named:")
             config_fields["tw_export_nonconsent"] = ui.select(
                 {"name_removed": "Export the record with their name removed",

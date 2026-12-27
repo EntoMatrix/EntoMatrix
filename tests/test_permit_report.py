@@ -44,8 +44,8 @@ def _by_number(rows):
 
 def test_sheets(session, permit):
     wb, s = _sheets(session, permit)
-    assert list(s) == ["Overview", "Specimens", "Totals", "Limits", "To check"]
-    rows = _by_number(s["Specimens"])
+    assert list(s) == ["Overview", "Collection objects", "Totals", "Limits", "To check"]
+    rows = _by_number(s["Collection objects"])
     assert list(rows) == ["PTC-1", "PTC-2", "PTC-3"]                  # not 4 (check), 5, 6
     one, syn = rows["PTC-1"], rows["PTC-2"]
     assert one["dwc:recordedBy"] == "Ann Holder | Bob Two" and one["dwc:individualCount"] == 3
@@ -53,7 +53,7 @@ def test_sheets(session, permit):
     assert one["belongs because"] == "added by hand"
     assert (syn["dwc:scientificName"], syn["dwc:acceptedNameUsage"], syn["dwc:family"]) == \
         ("Curculioa oldname", "Otiora armadillo", "Curculionidaea")
-    cell = next(c for r in wb["Specimens"].iter_rows() for c in r if c.value == "=1+1")
+    cell = next(c for r in wb["Collection objects"].iter_rows() for c in r if c.value == "=1+1")
     assert cell.data_type == "s"                                      # text, not a formula
 
     assert [r[1:2] + r[4:] for r in s["Totals"][1:]] == [
@@ -69,7 +69,7 @@ def test_confidential_is_left_out_and_said_so(session, permit):
     assert over["confidential"] == \
         "left out of every sheet and total: 5 in 1 row"
     s = _sheets(session, permit, include_confidential=True)[1]
-    assert "PTC-5" in _by_number(s["Specimens"]) and s["Limits"][1][2:] == [8, 7, 4]
+    assert "PTC-5" in _by_number(s["Collection objects"]) and s["Limits"][1][2:] == [8, 7, 4]
     assert dict(r[:2] for r in s["Overview"])["confidential"].startswith("INCLUDED")
 
 

@@ -158,7 +158,7 @@ def _verify_filter_applied(rows: object, catalog_number: str) -> list[dict]:
             f"the lookup for {catalog_number!r} returned {len(rows)} row(s) carrying "
             f"other catalog numbers ({shown}) — the catalogNumber filter did not "
             f"apply. Treating this as a lookup failure: trusting it would either "
-            f"invent duplicates or re-upload specimens TaxonWorks already holds."
+            f"invent duplicates or re-upload collection objects TaxonWorks already holds."
         )
     return rows
 
@@ -396,7 +396,7 @@ async def fetch_catalog_index(on_progress=None) -> CatalogIndex:
         raise TaxonWorksUnreachable(
             f"the identifier index returned {tracker.received} of {tracker.total} rows "
             f"— an incomplete index would read as 'not on TaxonWorks' and re-upload "
-            f"those specimens, so this is treated as a lookup failure."
+            f"those collection objects, so this is treated as a lookup failure."
         )
     return build_catalog_index(rows)
 
@@ -632,7 +632,7 @@ def _life_stage_as_sex(co: CollectionObject, tw_row: dict) -> str:
 def _field_note(co: CollectionObject, tw_row: dict) -> str:
     stage = _life_stage_as_sex(co, tw_row)
     return (f"TaxonWorks shows the life stage “{stage}” as sex, because its biocuration class is in the "
-            "group for sex there. Nothing to change on the specimen.") if stage else ""
+            "group for sex there. Nothing to change on the collection object.") if stage else ""
 
 
 def _current_taxon(co: CollectionObject) -> Taxon | None:

@@ -29,12 +29,12 @@ def draw(engine):
 
 
 def test_headlines():
-    assert headline("diverged", 1) == "1 specimen differs"
-    assert headline("diverged", 2) == "2 specimens differ"
-    assert headline("synced", 1) == "1 specimen matches"
-    assert headline("leaked", 3) == "3 specimens should not be on TaxonWorks"
-    assert headline("leaked", 3, confidential=1) == "3 specimens should not be on TaxonWorks, 1 of them confidential"
-    assert headline("leaked", 1, confidential=1) == "1 specimen should not be on TaxonWorks, confidential here"
+    assert headline("diverged", 1) == "1 collection object differs"
+    assert headline("diverged", 2) == "2 collection objects differ"
+    assert headline("synced", 1) == "1 collection object matches"
+    assert headline("leaked", 3) == "3 collection objects should not be on TaxonWorks"
+    assert headline("leaked", 3, confidential=1) == "3 collection objects should not be on TaxonWorks, 1 of them confidential"
+    assert headline("leaked", 1, confidential=1) == "1 collection object should not be on TaxonWorks, confidential here"
 
 
 def test_a_failed_check_is_not_among_the_clean_ones(draw):
@@ -50,15 +50,15 @@ def test_a_box_shows_its_specimens_with_every_problem(draw):
     r = _report(_spec("A", *kinds), _spec("B", "leaked", state="leaked"),
                 _spec("C", "not_checked", state="not_fully_checked"),
                 _spec("D", "confirmed_note", state="synced"), _spec("E", state="synced"), notes=("a note",))
-    for state, cn, head in (("diverged", "A", "1 specimen differs"),
-                            ("leaked", "B", "1 specimen should not be on TaxonWorks"),
-                            ("not_fully_checked", "C", "1 specimen not fully checked. Run Check again."),
-                            ("synced", "D", "2 specimens match")):
+    for state, cn, head in (("diverged", "A", "1 collection object differs"),
+                            ("leaked", "B", "1 collection object should not be on TaxonWorks"),
+                            ("not_fully_checked", "C", "1 collection object not fully checked. Run Check again."),
+                            ("synced", "D", "2 collection objects match")):
         texts = draw(r, state)
         assert head in texts and "a note" in texts
         assert [c for c in "ABCDE" if f"{c} — no longer in the local database" in texts] == [cn]
     assert all(f"{k} line" in draw(r) for k in kinds)
-    assert "1 specimen matches, with a note" in draw(r, "synced")
+    assert "1 collection object matches, with a note" in draw(r, "synced")
 
 
 def test_a_field_shows_both_values_and_is_escaped(draw):

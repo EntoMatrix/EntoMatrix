@@ -40,7 +40,7 @@ _CHECKS = ("field", "association", "annotation", "media")
 _SOFT = "color:var(--tp-base-soft)"
 # #166 — nothing on TaxonWorks is not the same as "nothing differs"; the two must never
 # share one message, or an empty compare reads as a positive result.
-EMPTY_TEXT = "No specimens in scope are on TaxonWorks yet — nothing was compared."
+EMPTY_TEXT = "No collection objects in scope are on TaxonWorks yet — nothing was compared."
 _RED_TEXT = "text-negative"
 
 CSS = """<style>
@@ -56,7 +56,7 @@ CSS = """<style>
 
 
 def _s(n: int) -> str:
-    return f"{n} specimen{'s' * (n != 1)}"
+    return f"{n} collection object{'s' * (n != 1)}"
 
 
 def headline(state: str, n: int, *, confidential: int = 0) -> str:

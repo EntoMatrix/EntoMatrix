@@ -60,8 +60,8 @@ def build(session: Session, loan_id: int, *, include_confidential: bool = False)
             ("contact person", v.person if v.person != v.name else None),
             ("loan no.", loan.reference_number), ("purpose", loan.purpose),
             ("sent" if out else "received", loan.date_start), ("due back", loan.date_due),
-            ("remarks", loan.remarks), ("specimens", n([co for co, _ in shown])),
-            ("confidential", "no confidential specimens" if not hidden else
+            ("remarks", loan.remarks), ("collection objects", n([co for co, _ in shown])),
+            ("confidential", "no confidential collection objects" if not hidden else
              f"INCLUDED in this file: {n(hidden)}" if include_confidential else
              f"left out: {n(hidden)}"),
             ("list made", f"{datetime.now():%Y-%m-%d %H:%M}")):
@@ -74,7 +74,7 @@ def build(session: Session, loan_id: int, *, include_confidential: bool = False)
     for co, back in shown:
         row = report.record_row(session, co, index, unnamed)
         table.append([*(row.get(c) for c in report.COLUMNS), back])
-    report._table(wb.create_sheet("Specimens"),
+    report._table(wb.create_sheet("Collection objects"),
                   [*map(report._heading, report.COLUMNS), "returned"], table)
     data = BytesIO()
     wb.save(data)

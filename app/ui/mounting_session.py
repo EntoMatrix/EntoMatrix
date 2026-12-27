@@ -198,7 +198,7 @@ def build_mounting_session_section(
 
     with ui.card().classes("w-full shadow-sm"):
         with ui.row().classes("items-center gap-3 mb-1 w-full"):
-            card_heading("Specimens to be labeled")
+            card_heading("Collection objects to be labeled")
             ui.space()
             boxed_button("Add row", "add", lambda: _add_row())
         ui.separator()
@@ -248,9 +248,9 @@ def build_mounting_session_section(
                         .tooltip("Code assigned on save")
                     )
                     # n
-                    n_in = ui.number("specimens", value=row["n"], min=1, precision=0) \
+                    n_in = ui.number("individuals", value=row["n"], min=1, precision=0) \
                         .props("outlined dense").classes("w-24") \
-                        .tooltip("Number of specimens under this identifier (individualCount)")
+                        .tooltip("Number of individuals (individualCount)")
                     n_in.on_value_change(lambda e, idx=i: rows[idx].update({"n": int(e.value or 1)}))
                     # preparations (controlled vocab — same dropdown as the main forms)
                     _prep_holder: dict = {}
@@ -273,7 +273,7 @@ def build_mounting_session_section(
                                      lambda _, idx=i: _open_det_dialog(idx)) \
                             .props("align=left").classes("flex-1 boxed-recommended") \
                             .tooltip("Recommended: without it there is no identification label, "
-                                     "and the specimen cannot be exported")
+                                     "and the collection object cannot be exported")
                         # copy-from-previous shortcut
                         if i > 0 and rows[i - 1]["det"] is not None:
                             (
@@ -324,7 +324,7 @@ def build_mounting_session_section(
                     build_annotation_button(
                         session_factory, target="specimen", staged=True,
                         staged_store=row.setdefault("annotations", []),
-                        tooltip="Annotations for this row's specimen (on Save)")
+                        tooltip="Annotations for this row's collection object (on Save)")
                     # remove row
                     (
                         ui.button(
@@ -345,7 +345,7 @@ def build_mounting_session_section(
             if repo_svc.get_default(s) is None:
                 return "No default collection set — open Settings and choose one."
         if not rows:
-            return "Add at least one specimen row."
+            return "Add at least one collection object row."
         # Same event/coordinate checks as the standard Digitize path, so a malformed
         # shared collecting event fails with a friendly message up front rather than
         # a cryptic CHECK-constraint rollback after codes are reserved.
@@ -497,7 +497,7 @@ def build_mounting_session_section(
             return
 
         ui.notify(
-            f"Saved {n} specimen{'s' if n > 1 else ''} — labels queued for printing.",
+            f"Saved {n} collection object{'s' if n > 1 else ''} — labels queued for printing.",
             type="positive",
         )
         wipe()
@@ -517,8 +517,8 @@ def build_mounting_session_section(
         if bio_state["associations"]:
             # An association belongs to a specimen; saving the event alone would leave
             # it with nothing to attach to. Refuse rather than drop it.
-            ui.notify("Biological associations are saved with a specimen — save the "
-                      "specimens, or remove the associations to save the event alone.",
+            ui.notify("Biological associations are saved with a collection object — save the "
+                      "collection objects, or remove the associations to save the event alone.",
                       type="warning")
             return
         if not event_has_content():
@@ -550,7 +550,7 @@ def build_mounting_session_section(
             ui.notify(f"Save failed: {exc}", type="negative")
             return
 
-        ui.notify(f"Saved collecting event #{event_id} — no specimens were saved.",
+        ui.notify(f"Saved collecting event #{event_id} — no collection objects were saved.",
                   type="positive")
         if on_event_saved is not None:
             on_event_saved(event_id)
@@ -563,11 +563,11 @@ def build_mounting_session_section(
         (
             ui.button("Save event only", icon="place", on_click=_do_save_event_only)
             .props("outline no-caps")
-            .tooltip("Save the collecting event without specimens — e.g. to print "
+            .tooltip("Save the collecting event without collection objects — e.g. to print "
                      "its locality labels from the Labels tab")
         )
         (
-            ui.button("Save specimens and print labels", icon="print", on_click=_do_save)
+            ui.button("Save collection objects and print labels", icon="print", on_click=_do_save)
             .classes("btn-save")
         )
 

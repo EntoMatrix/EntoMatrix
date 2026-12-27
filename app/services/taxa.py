@@ -1182,8 +1182,8 @@ def taxon_usage(session: Session, taxon_id: int) -> list[str]:
     subjects = session.query(Det.collection_object_id, Det.field_occurrence_id).filter(
         Det.taxon_id == taxon_id).all()
     counts = (
-        (len({c for c, _ in subjects if c}), "specimen"),
-        (len({f for _, f in subjects if f}), "observation"),
+        (len({c for c, _ in subjects if c}), "collection object"),
+        (len({f for _, f in subjects if f}), "field occurrence"),
         (session.query(Taxon).filter(Taxon.parent_name_usage_id == taxon_id).count(), "name below it"),
         (session.query(Taxon).filter(Taxon.accepted_name_usage_id == taxon_id).count(), "synonym"),
         (session.query(BiologicalAssociation).filter(or_(
