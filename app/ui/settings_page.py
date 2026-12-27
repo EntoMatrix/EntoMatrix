@@ -44,9 +44,7 @@ _CODES = {"ICN": "🌿 ICN", "ICZN": "ICZN", "ICNP": "ICNP", "ICVCN": "ICVCN"}
 _PRIVACY_STEPS = (
     ("collection object", "Is the collection object marked confidential?", ""),
     ("collecting event", "Is its collecting event confidential?", "Goes for all its collection objects."),
-    ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons. “Without the name” also takes out the "
-     "label text, links, and whatever names the person, except in names of taxa and places; initials are not found. Pictures and files are "
-     "not exported."),
+    ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons."),
     ("taxon", "Is its taxon confidential?", "Marked itself, below a marked taxon, or a synonym of one."),
     ("unasked", "Has one of its collectors not agreed to be named?", "All without “Agreed to be named” in Controlled Vocabularies, Persons."),
     ("besides", "Does it name something confidential?", "An earlier identification or an associated organism."),

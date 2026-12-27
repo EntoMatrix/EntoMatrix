@@ -15,7 +15,6 @@ import app.config as config
 import app.services.media as media_svc
 import app.services.specimens as spec_svc
 import app.services.tw_media_compare as twm
-from app.models import CollectingEvent, Person
 from app.services.tw_compare import build_catalog_index
 from tests.helpers import ensure_repo
 
@@ -315,20 +314,3 @@ def test_run_media_compare_offloads_hashing_to_a_thread(media_env, monkeypatch):
 
     assert result.matched_count == 1
     assert result.gaps == ()
-
-
-def test_pictures_of_a_confidential_collector_are_not_asked_for(media_env, monkeypatch):
-    session, _store = media_env
-    repo = ensure_repo(session, "JJPC")
-    co = _specimen(session, "JJPC-00001", repo)
-    media_svc.add_attachment(session, target_kind="collection_object", target_id=co.id, data=b"x", filename="label.jpg")
-    who = Person(full_name="Eva M", confidential=1, created_at="x", updated_at="x")
-    co.collecting_event = CollectingEvent(recorded_by_person=who, created_at="x", updated_at="x")
-    session.flush()
-
-    async def nothing(ids):
-        assert ids == []
-        return {}
-    monkeypatch.setattr(twm, "fetch_depictions_by_object", nothing)
-    monkeypatch.setattr(twm, "fetch_image_fingerprints", nothing)
-    assert asyncio.run(twm.run_media_compare(session, repository_id=repo, index=_index(("JJPC-00001", 501)))).gaps == ()

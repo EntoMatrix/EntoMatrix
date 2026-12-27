@@ -343,6 +343,12 @@
    "examples": "`ICN`; `ICZN`; `BC`; `ICNCP`; `BioCode`",
    "issued": "2023-06-28"
   },
+  "occurrenceID": {
+   "prefix": "dwc",
+   "definition": "An identifier for a dwc:Occurrence (as opposed to a particular digital record of a dwc:Occurrence).",
+   "examples": "`https://arctos.database.museum/guid/MSB:Mamm:231731?seid=966527`; `3854b337a-da0b-483f-a1c7-107403bdbb40`; `http://n2t.net/ark:/65665/3854b337a-da0b-483f-a1c7-107403bdbb40`",
+   "issued": "2026-05-26"
+  },
   "occurrenceRemarks": {
    "prefix": "dwc",
    "definition": "Comments or notes about the dwc:Occurrence.",

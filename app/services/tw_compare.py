@@ -785,14 +785,7 @@ def compare_repository(
                 on_tw_not_compared.append(cat)
             else:
                 diffs = _diff_one(session, co, matches[0])
-                there = {k: v for k, v in matches[0].items() if k in dwc_export.DWC_COLUMNS}
-                told = [k for k, v in dwc_export.take_out_names(there, decision.hidden_people).items() if v != there[k]]
-                if told:            # exported without the name, but TaxonWorks still tells it
-                    leaked.append(LeakedRow(
-                        catalog_number=cat, tw_object_id=matches[0]["dwc_occurrence_object_id"],
-                        reasons=(*decision.blank_notes, f"TaxonWorks still tells: {', '.join(told)}"),
-                        privacy=True, field_diffs=diffs))
-                elif diffs:
+                if diffs:
                     diverged.append(DivergedRow(
                         catalog_number=cat,
                         tw_object_id=matches[0]["dwc_occurrence_object_id"],

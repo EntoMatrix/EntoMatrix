@@ -20,13 +20,12 @@ import pytest
 
 import app.services.dwc_export as dwc_export
 import app.services.specimens as spec_svc
-from app.models import CollectingEvent, Taxon
+from app.models import Taxon
 from app.models.base import _utcnow
 from app.services.taxa import compose_scientific_name
 from app.services.tw_compare import (
     build_catalog_index, compare_repository, eligible_specimens, ineligible_specimens,
 )
-from tests.annotation_helpers import hidden_collector
 from tests.helpers import ensure_repo
 
 _TYPE = "Identifier::Local::CatalogNumber"
@@ -605,16 +604,3 @@ def test_another_author_of_the_valid_name_of_a_synonym_is_reported(session):
     sp.accepted_name_usage_id = valid.id
     assert _diverged_fields(session, scientificName="Otiorhynchus validus",
                             scientificNameAuthorship="Jones, 1950") == ["scientificNameAuthorship"]
-
-
-def test_a_name_still_on_taxonworks_is_a_leak_though_the_record_goes_out_without_it(session, monkeypatch):
-    co = _specimen(session, "JJPC-00022", individual_count=1)
-    co.collecting_event = CollectingEvent(created_at=_utcnow(), updated_at=_utcnow())
-    hidden_collector(session, monkeypatch, co.collecting_event)
-
-    def compare(**there):
-        return compare_repository(session, {"JJPC-00022": [_occurrence("JJPC-00022", 522, **there)]},
-                                  repository_id=_repo_id(session), index=_index(("JJPC-00022", 522, "JJPC")))
-    (leak,) = compare(recordedBy="Eva Müller").leaked
-    assert leak.privacy and "TaxonWorks still tells: recordedBy" in leak.reasons
-    assert compare(recordedBy="").leaked == ()

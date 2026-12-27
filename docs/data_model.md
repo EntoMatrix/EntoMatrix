@@ -155,7 +155,7 @@ event match relies on.
   on labels it is "A, B & C" (`label_text.people_text`).
 - An existing person whose name contains a `|` stays one person: splitting it would leave its
   confidential flag behind.
-- **Privacy:** one confidential collector withholds the record (or takes the names out, below). One who has not consented blanks
+- **Privacy:** one confidential collector withholds the record (or empties `recordedBy`, below). One who has not consented blanks
   the whole field: "A" alone would state that A collected it without anybody else.
 - Merging two people on the same event keeps one place for them.
 
@@ -169,7 +169,7 @@ on **four** tables, with **two different export semantics**:
 
 | Table | Confidential means (at DwC export — **Phase 3, contract only; not yet wired**) |
 |-------|------------------------------------------------------------------------------|
-| `person` | **Drop the record** of a confidential collector (default), **or export it without the name**: the choice of the user in Settings (`AppConfig.export_confidential_collector`, 2026-12-27; from 2026-07-25 until then there was no choice). Without the name means every value that tells it is empty (`dwc_export.take_out_names`): `recordedBy`, the label text, links, and what names the person, `identifiedBy` included: one word of the name is enough, but in names of taxa and places only the full name. Each emptied value is listed under "About this file" of the TaxonWorks export; a name TaxonWorks still tells is a privacy leak in the Check. Initials in remarks are not found, and pictures and files stay left out, as a label in one may tell the name. Otherwise `identifiedBy` is *never* withheld or blanked — a determiner's name is a scientific attribution. No placeholder is ever written: an aggregator cannot tell it from a real name. |
+| `person` | **Drop the record** of a confidential collector (default), **or export it without the name**: the choice of the user in Settings (`AppConfig.export_confidential_collector`, 2026-12-27; from 2026-07-25 until then there was no choice). Without the name means an empty `recordedBy`, nothing else, as for a collector not asked for consent: a confidential name stands only there (user, 2026-12-27). `identifiedBy` is *never* withheld or blanked — a determiner's name is a scientific attribution. No placeholder is ever written: an aggregator cannot tell it from a real name. |
 | `collection_object` | **Drop.** The specimen is omitted from the export entirely. |
 | `collecting_event` | **Drop its specimens.** A confidential event withholds *all* its specimens from the export (you cannot keep the occurrence but blank the locality — that breaks the record). |
 | `taxon` | **Drop the specimens of the taxon** (migration 0082, decided 2026-12-26): everything below the flagged name and all synonyms, the same scope as "this taxon" everywhere else (`taxa.expand_taxon_scope`). Computed by `taxa.confidential_taxa`, never copied to specimens, so a new specimen, a moved species or a new synonym is covered at once. Only the **current** identification counts: a corrected mistake must not hide a specimen for good. Except a name the type status still tells ("Holotype of <name>", `type_status.named_taxa`). Set in the taxon window, which says how many specimens it covers; a name covered by another one says by which. Merging names keeps the flag. |

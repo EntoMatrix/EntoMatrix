@@ -58,7 +58,7 @@ from sqlalchemy.orm import Session
 
 import app.services.taxonworks as tw_svc
 from app.config import get_config
-from app.models import CollectionObject, Person
+from app.models import CollectionObject
 from app.services import media as media_svc
 from app.services.taxonworks import TaxonWorksUnreachable, explain_tw_error
 from app.services.tw_compare import CatalogIndex, edit_url
@@ -344,12 +344,6 @@ async def run_media_compare(
     """I/O + computation together — the entrypoint the tab calls."""
     specimens, ambiguous = specimens_on_tw(
         session, repository_id=repository_id, index=index)
-    # Pictures of a confidential collector are never exported (docs/export.md): not asked for here either.
-    kept_back = {co.id for co in session.query(CollectionObject).filter(
-        CollectionObject.repository_id == repository_id, CollectionObject.collecting_event_id.is_not(None))
-        if any(p.confidential for p in co.collecting_event.collectors)} \
-        if session.query(Person).filter(Person.confidential == 1).first() else set()
-    specimens = [s for s in specimens if s[1] not in kept_back]
     tw_ids = [tw_object_id for _cat, _co_id, tw_object_id in specimens]
     depictions_by_object = await fetch_depictions_by_object(tw_ids)
     image_ids = sorted({iid for ids in depictions_by_object.values() for iid in ids})

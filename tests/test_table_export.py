@@ -8,10 +8,10 @@ import pytest
 from openpyxl import load_workbook
 
 from app.models import (
-    Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Person, Taxon,
+    Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Taxon,
     TaxonDetermination,
 )
-from app.services import biological, dwc_export, export_templates, permit_report, persons, table_export as te
+from app.services import biological, export_templates, permit_report, persons, table_export as te
 from app.services.table_export import Column
 from tests.test_permits import names, world  # noqa: F401
 
@@ -21,7 +21,6 @@ def consent(monkeypatch):
     """The setting on collectors nobody asked; "name_removed" as in a new installation."""
     config = SimpleNamespace(tw_export_nonconsent="name_removed", export_confidential_collector="left_out")
     monkeypatch.setattr(te, "get_config", lambda: config)
-    monkeypatch.setattr(dwc_export, "get_config", lambda: config)
     return config
 
 
@@ -278,43 +277,18 @@ def test_the_overview_counts_every_object_at_its_first_step(session, specimens):
 
 def test_a_confidential_collector_without_the_name(session, specimens, consent):
     consent.export_confidential_collector = "name_removed"
-    person = session.query(Person).filter_by(full_name="Con Fidential").one()
-    co = session.get(CollectionObject, specimens["person"])
-    ev = co.collecting_event
-    ev.verbatim_label, ev.event_remarks, ev.locality = "leg. C.F.", "with FIDENTIAL's net", "Fidential"
-    co.occurrence_remarks = "confidentially kept"
-    co.determinations[0].identified_by_id = person.id
+    session.get(CollectionObject, specimens["person"]).collecting_event.event_remarks = "Con Fidential"
     session.flush()
-    fields = ["catalogNumber", "recordedBy", "identifiedBy", "verbatimLabel", "eventRemarks", "locality",
-              "materialEntityRemarks"]
+    fields = ["catalogNumber", "recordedBy", "eventRemarks"]
     selection, rows = _table(session, specimens.values(), fields)
     row = next(r for r in rows if r["catalogNumber"] == "TE-3")
-    assert list(row.values()) == ["TE-3", "", "", "", "", "Fidential", "confidentially kept"]
+    assert (row["recordedBy"], row["eventRemarks"]) == ("", "Con Fidential")            # only recordedBy
     assert (selection.left_out, selection.nameless, selection.confidential) == (0, 2, 0)
     # Switched off by hand: with the name, and marked.
     _, rows = _table(session, specimens.values(), fields, leave_out_records=False)
     row = next(r for r in rows if r["catalogNumber"] == "TE-3")
     assert (row["recordedBy"], row["confidential"]) == ("Con Fidential", "collector")
-    # Another reason still leaves it out; so does a second collector nobody asked, if Settings say so.
-    ev.confidential = 1
-    session.flush()
-    assert te.select(session, [co.id]).left_out == 1
-
-
-def test_names_of_taxa_are_not_taken_for_the_person():
-    row = {"scientificName": "Carabus Müller, 1821", "scientificNameAuthorship": "Müller, 1821",
-           "verbatimLocality": "Müller", "otherCatalogNumbers": "Müller 1234", "fieldNumber": "Müller_2021_04", "TW:Tag:x:leg. Müller": "true", "TW:DataAttribute:CollectionObject:x": "von müller", "country": "Austria"}
-    out = te.take_out_names(row, ["Eva Müller"])
-    assert [k for k, v in out.items() if not v] == ["otherCatalogNumbers", "fieldNumber", "TW:Tag:x:leg. Müller",
-                                                   "TW:DataAttribute:CollectionObject:x"]
-    for name in ("Müller E.", "Müller, E.", "Eva Müller jun.", "Eva Müller (Wien)", "E. v. Müller"):
-        assert te.take_out_names({"eventRemarks": "Light trap of Müller", "habitat": "E. of Wien"}, [name]) == \
-            {"eventRemarks": "", "habitat": "E. of Wien"}
-    assert te.take_out_names(row, []) is row
-
-
-def test_the_overview_counts_a_nameless_one_where_it_is_kept_out(session, specimens, consent):
-    consent.export_confidential_collector = "name_removed"
+    # A confidential taxon still keeps it out, and is where the overview counts it.
     assert te.privacy_steps(session)["collector"] == 1
     session.query(Taxon).filter_by(scientific_name="Carabusa auronitens").one().confidential = 1
     session.flush()

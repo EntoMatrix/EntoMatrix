@@ -65,13 +65,3 @@ def make_specimen(session, catalog_number: str, *, event_id: int | None = None,
     session.flush()
     session.refresh(co)
     return co
-
-
-def hidden_collector(session, monkeypatch, event, name="Eva Müller"):
-    """The event's collector is confidential, and Settings export the records without the name."""
-    from app import config
-    from app.models import Person
-    from app.models.base import _utcnow
-    event.recorded_by_person = Person(full_name=name, confidential=1, created_at=_utcnow(), updated_at=_utcnow())
-    monkeypatch.setattr(config, "_instance", config.AppConfig(export_confidential_collector="name_removed"))
-    session.flush()

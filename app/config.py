@@ -147,8 +147,7 @@ class AppConfig:
     # What happens to the records of a `confidential` collector (user, 2026-12-27; before, they
     # were always left out):
     #   "left_out"     → they are not exported (default)
-    #   "name_removed" → exported without anything that tells the name
-    #                    (`dwc_export.take_out_names`); their pictures and files stay left out
+    #   "name_removed" → exported with an empty recordedBy
     export_confidential_collector: str = "left_out"
 
     # The setting below governs only the undecided middle — a person who is neither

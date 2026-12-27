@@ -10,7 +10,7 @@ from app.services import annotations as ann
 from app.services import biological as bio
 from app.services.annotations import AnnotationItem
 from app.services.dwc_export import DWC_COLUMNS, export_occurrences
-from tests.annotation_helpers import (SANDBOX, SFG, hidden_collector, make_event, make_specimen, make_term,
+from tests.annotation_helpers import (SANDBOX, SFG, make_event, make_specimen, make_term,
                                       species)
 
 
@@ -124,20 +124,3 @@ def test_header_collision_blocks_both_terms(session):
     assert result.tsv == ""
     assert {n for n, _ in result.annotation_blocked} == {"Adventive A", "Adventive B"}
     assert all("shares the export column" in r for _, r in result.annotation_blocked)
-
-
-def test_what_names_a_confidential_collector_is_emptied_and_told(session, monkeypatch):
-    tag = make_term(session, name="legacy", tw_id=21, tw_name="leg. Müller", tw_host=SFG)
-    data = make_term(session, "data_attribute", "donated by", tw_id=22, tw_name="donated by", tw_host=SFG)
-    ev = make_event(session)
-    ev.field_number = "Müller12"
-    hidden_collector(session, monkeypatch, ev)
-    secret = make_specimen(session, "ANNX-00130", event_id=ev.id)
-    ann.set_annotations(session, "specimen", secret.id, [AnnotationItem(tag.id), AnnotationItem(data.id, "von Müller")])
-    other = make_specimen(session, "ANNX-00131")
-    ann.set_annotations(session, "specimen", other.id, [AnnotationItem(data.id, "Museum")])
-    result = export_occurrences(session, [secret, other], host=SFG)
-    assert "Müller" not in result.tsv                               # nor in a heading
-    assert [r["TW:DataAttribute:CollectionObject:donated by"] for r in _rows(result.tsv)] == ["", "Museum"]
-    (number, notes), = [r for r in result.redacted if r[0] == "ANNX-00130"]
-    assert {n.split(":")[0] for n in notes} >= {"recordedBy", "fieldNumber"} and any("donated by" in n for n in notes)

@@ -156,8 +156,8 @@ Schema is in production use (migrations through 0088). Rules that apply everywhe
   system's own dialog). Media leave the app only as copies under readable names, through `media_export.py` (`docs/export.md`).
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
   synonyms, computed by `taxa.confidential_taxa`) means **drop the record**. Only for a
-  confidential collector Settings can say "without the name" instead (`export_confidential_collector`); then
-  `dwc_export.take_out_names` empties all that tells it, never one field alone. The flags are never pushed to TaxonWorks.
+  confidential collector Settings can say "without the name" instead (`export_confidential_collector`): an empty
+  `recordedBy`, nothing else; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
   The table export may include them only when switched off by hand, marked in the file; the consent setting
   (`tw_export_nonconsent`) holds for it and for TaxonWorks.
 

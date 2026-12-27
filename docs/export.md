@@ -84,7 +84,7 @@ Decided by the user, 2026-12-27.
 - **The overview in Settings** ("Privacy: what is not exported", asked for by the user) shows these rules as steps, with the number of
   collection objects at each (`table_export.privacy_steps`: each once, at the first step that applies). The two steps
   about collectors are a choice, "Not exported" or "Without the collector’s name"; a confidential one is left out unless
-  chosen otherwise. What "without the name" empties: `docs/data_model.md` "Confidential / privacy flag". With the
+  chosen otherwise. Without the name: `recordedBy` is empty, nothing else. With the
   first switch off, a confidential collector is in the file with the name, and marked.
 
 ## Templates

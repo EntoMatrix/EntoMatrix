@@ -22,7 +22,6 @@ from app.models import (
 )
 from app.models.life_stage import LifeStageRecord
 from app.services import biological, permit_report, taxa
-from app.services.dwc_export import names_to_hide, take_out_names
 from app.services.permit_report import UNNAMED
 from app.services.type_status import told_taxon_ids
 
@@ -141,8 +140,8 @@ def problem(columns: list[Column], header: str) -> str | None:
 @dataclass
 class Selection:
     """What an export would hold. ``records``: (specimen or field observation, reasons why it is
-    confidential, why its collector's name is taken out: "unasked", "confidential" or "" for not)."""
-    records: list[tuple[object, tuple[str, ...], str]] = field(default_factory=list)
+    confidential, whether its collector's name is taken out)."""
+    records: list[tuple[object, tuple[str, ...], bool]] = field(default_factory=list)
     hidden: list[object] = field(default_factory=list)       # left out: confidential
     unasked: list[object] = field(default_factory=list)      # left out: a collector was not asked
     unnamed: frozenset[int] = frozenset()      # taxa that must not be named
@@ -162,7 +161,7 @@ class Selection:
 
     @property
     def nameless(self) -> int:
-        return sum(bool(blank) for _, _, blank in self.records)
+        return sum(blank for _, _, blank in self.records)
 
 
 def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
@@ -193,7 +192,7 @@ def privacy_steps(session: Session) -> dict[str, int]:
     out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "besides", "full"), 0)
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
-        if own[:1] == ["collector"] and without_name and (taxon or (only_consented and _unasked(record))):
+        if own == ["collector"] and without_name and (taxon or (only_consented and _unasked(record))):
             own = []                                    # a later step keeps it out all the same
         first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
         out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
@@ -254,8 +253,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
         if unasked and only_consented:
             out.unasked.append(record)
             continue
-        out.records.append((record, tuple(own + taxon),
-                            "confidential" if secret else "unasked" if unasked else ""))
+        out.records.append((record, tuple(own + taxon), secret or unasked))
     return out
 
 
@@ -334,7 +332,7 @@ class _Values:
             self.notes["co", a.collection_object_id].append(a)
             self.notes["ev", a.collecting_event_id].append(a)
 
-    def of(self, record, blank_name: str) -> dict:
+    def of(self, record, blank_name: bool) -> dict:
         specimen = isinstance(record, CollectionObject)
         event = record.collecting_event
         if specimen:
@@ -367,8 +365,6 @@ class _Values:
             if text and text not in texts[key]:
                 texts[key].append(text)
         row |= {key: SEPARATOR.join(found) for key, found in texts.items()}
-        if blank_name == "confidential":
-            row = take_out_names(row, names_to_hide(event))
         return {key: int(v) if isinstance(v, float) and v.is_integer() else v for key, v in row.items()}   # 50, not 50.0
 
 

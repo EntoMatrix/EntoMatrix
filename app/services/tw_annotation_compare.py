@@ -38,10 +38,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import app.services.taxonworks as tw
-from app.config import get_config
 from app.models import Annotation, AnnotationTerm, CollectionObject
 from app.services import annotations as ann
-from app.services import dwc_export, tw_media_compare
+from app.services import tw_media_compare
 from app.services.taxonworks import TaxonWorksUnreachable
 from app.services.tw_compare import CatalogIndex
 
@@ -282,20 +281,12 @@ def compare_annotations(session: Session, specimens: list[tuple[str, int, int]],
                 Annotation.collecting_event_id.in_(ev_ids))):
             by_ev[a.collecting_event_id].append(a)
 
-    hide = {co.id: dwc_export.names_to_hide(co.collecting_event) for co in session.query(CollectionObject).filter(
-        CollectionObject.id.in_(co_ids))} if get_config().export_confidential_collector == "name_removed" else {}
-
-    def exported(annotations, names) -> list:
-        """Without those the export empties, as they name a confidential collector."""
-        return [a for a in annotations if dwc_export.take_out_names(
-            {f"TW:{a.term.tw_name or a.term.name}": a.value or "true"}, names).popitem()[1]]
-
     findings: list[AnnotationFinding] = []
     for cat, co_id, tw_id in specimens:
-        _diff(findings, cat, tw_id, "specimen", exported(by_co.get(co_id, []), hide.get(co_id, ())),
+        _diff(findings, cat, tw_id, "specimen", by_co.get(co_id, []),
               co_tags.get(tw_id, []), co_data.get(tw_id, []), verified)
         local_ev = event_of_co[co_id]
-        local_event = exported(by_ev.get(local_ev, []), hide.get(co_id, ())) if local_ev else []
+        local_event = by_ev.get(local_ev, []) if local_ev else []
         tw_event = event_of[tw_id]
         _diff(findings, cat, tw_id, "event", local_event,
               ev_tags.get(tw_event, []) if tw_event else [],
