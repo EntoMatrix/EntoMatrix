@@ -115,12 +115,14 @@ def data_dir() -> Path:
 
 def new_log(folder: Path) -> Path:
     """Where this start writes: a file of its own, as a start that hangs is followed by others that
-    must not wipe out the reason. The ten newest stay."""
+    must not wipe out the reason, however often the icon is clicked. Each stays for 30 days."""
     logs = folder / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    for old in sorted(logs.glob("*.txt"))[:-9]:
+    now = datetime.now()
+    for old in logs.glob("*.txt"):
         try:
-            old.unlink()
+            if now.timestamp() - old.stat().st_mtime > 30 * 86400:
+                old.unlink()
         except OSError:                        # Windows: still being written
             pass
-    return logs / f"{datetime.now():%Y-%m-%d %H%M%S} {os.getpid()}.txt"
+    return logs / f"{now:%Y-%m-%d %H%M%S} {os.getpid()}.txt"

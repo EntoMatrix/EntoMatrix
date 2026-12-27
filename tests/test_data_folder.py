@@ -1,4 +1,5 @@
 """Which folder the data is in, and copying it to another one."""
+import os
 import json
 import shutil
 import socket
@@ -340,10 +341,12 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
 
 
 def test_every_start_has_a_log_of_its_own(tmp_path):
-    (tmp_path / "logs").mkdir()
-    for day in range(1, 13):
-        (tmp_path / "logs" / f"2026-01-{day:02} 120000 7.txt").write_text(str(day))
-    log = paths.new_log(tmp_path)
-    log.write_text("now")
-    kept = sorted(p.name for p in log.parent.iterdir())
-    assert len(kept) == 10 and kept[0].startswith("2026-01-04") and kept[-1] == log.name
+    hung = paths.new_log(tmp_path)
+    hung.write_text("the reason")
+    for i in range(20):                                # clicked again and again
+        (hung.parent / f"2026-01-01 1200{i:02} 7.txt").write_text("")
+    old = hung.parent / "2025-01-01 120000 7.txt"
+    old.write_text("")
+    os.utime(old, (time.time() - 31 * 86400,) * 2)
+    paths.new_log(tmp_path)
+    assert hung.read_text() == "the reason" and not old.exists() and len(list(hung.parent.iterdir())) == 21

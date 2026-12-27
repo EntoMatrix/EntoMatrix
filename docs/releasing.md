@@ -30,7 +30,7 @@ A pull request that changes `packaging/`, `uv.lock` or `run.py` builds both too;
   refuses the first start until *Open Anyway*. Avoiding that needs a paid Apple developer account; the same goes for
   the warning of Windows and a certificate.
 - The installed app downloads nothing at its start and writes nothing into its folder. What it would print is in
-  `logs/`, one file per start, in the user's settings folder (`paths.user_dir()`).
+  `logs/`, one file per start, kept for 30 days, in the user's settings folder (`paths.user_dir()`).
 - The data folder is never inside the program, which an update replaces; the app refuses to use one there.
 
 ## What is tried at GitHub
