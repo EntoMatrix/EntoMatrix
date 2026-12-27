@@ -7,7 +7,7 @@ Main goal is close integration with the [weevil project on TaxonWorks](https://c
 Based on python, user interface in an internet browser.
 ## Key features
 
-https://github.com/user-attachments/assets/4c18f87d-c122-4700-a753-c8f723f4e2d8
+https://github.com/user-attachments/assets/2bf362fd-44c4-4875-a368-1127c056c4e2
 
 Data structure designed around [Darwin Core](https://dwc.tdwg.org/) and the [Darwin Core Batch Importer on TaxonWorks](https://docs.taxonworks.org/guide/import.html)
 #### Taxonomy Import
