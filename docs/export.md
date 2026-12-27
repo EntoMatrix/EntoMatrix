@@ -81,9 +81,9 @@ Decided by the user, 2026-12-27.
 - Export writes only what was said on the page: the numbers (rows, left out, confidential, without names) are taken
   again, and if one differs, nothing is written until the second click.
 
-- **The overview in Settings** ("Privacy: what an export leaves out", asked for by the user) shows these rules as steps, with the number of
+- **The overview in Settings** ("Privacy: what is not exported", asked for by the user) shows these rules as steps, with the number of
   collection objects at each (`table_export.privacy_steps`: each once, at the first step that applies). The two steps
-  about collectors are a choice, "Leave out" or "Without the collector’s name"; a confidential one is left out unless
+  about collectors are a choice, "Not exported" or "Without the collector’s name"; a confidential one is left out unless
   chosen otherwise. What "without the name" empties: `docs/data_model.md` "Confidential / privacy flag". With the
   first switch off, a confidential collector is in the file with the name, and marked.
 

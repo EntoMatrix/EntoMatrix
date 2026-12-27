@@ -45,17 +45,17 @@ _PRIVACY_STEPS = (
     ("collection object", "Is the collection object marked confidential?", ""),
     ("collecting event", "Is its collecting event confidential?", "Goes for all its collection objects."),
     ("collector", "Is one of its collectors confidential?", "Marked in Controlled Vocabularies, Persons. “Without the name” also takes out the "
-     "label text, links, and remarks or identifiers that name them; initials are not found. Pictures and files stay "
-     "left out."),
+     "label text, links, and remarks or identifiers that name them; initials are not found. Pictures and files are "
+     "not exported."),
     ("taxon", "Is its taxon confidential?", "Marked itself, below a marked taxon, or a synonym of one."),
     ("unasked", "Has one of its collectors not agreed to be named?", "All without “Agreed to be named” in Controlled Vocabularies, Persons."),
     ("besides", "Does it name something confidential?", "An earlier identification or an associated organism."),
     ("full", "None of these", ""),
 )
-_PRIVACY_CHOICES = {        # step: (AppConfig attribute, its value for "Leave out", label)
+_PRIVACY_CHOICES = {        # step: (AppConfig attribute, its value for "Not exported", label)
     "collector": ("export_confidential_collector", "left_out", "Confidential collectors"),
     "unasked": ("tw_export_nonconsent", "consented_only", "Collectors who have not agreed to be named")}
-_PRIVACY_RESULT = {"besides": "Without that name", "full": "Exported in full"}       # the others: left out
+_PRIVACY_RESULT = {"besides": "Without that name", "full": "Exported in full"}       # the others: not exported
 _PRIVACY_CSS = """<style>
 .pv-step { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 260px); gap: 12px;
            align-items: center; padding: 6px 0; min-height: 40px; }
@@ -184,7 +184,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     {"street": "Street map", "satellite": "Satellite",
                      "satellite_labels": "Satellite + labels"},
                     label="Default map layer").props("outlined dense")
-        _, body = form_section("Privacy: what an export leaves out", "privacy_tip")
+        _, body = form_section("Privacy: what is not exported", "privacy_tip")
         with body:
             # The two steps about persons are a choice (AppConfig); the other marks could not be
             # switched off here without meaning nothing (docs/export.md "Privacy").
@@ -205,10 +205,10 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                         if step in _PRIVACY_CHOICES:
                             attribute, leave_out, what = _PRIVACY_CHOICES[step]
                             config_fields[attribute] = ui.select(
-                                {leave_out: "Leave out", "name_removed": "Without the collector’s name"}) \
+                                {leave_out: "Not exported", "name_removed": "Without the collector’s name"}) \
                                 .props(f'outlined dense aria-label="{what}"')
                         else:
-                            ui.label(_PRIVACY_RESULT.get(step, "Left out")).classes("text-sm")
+                            ui.label(_PRIVACY_RESULT.get(step, "Not exported")).classes("text-sm")
         header, body = form_section("Data folder", "folder_open")
         database = config_file._DATA_DIR / "collection.db"
         with header:

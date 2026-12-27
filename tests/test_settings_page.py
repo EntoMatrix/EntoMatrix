@@ -289,7 +289,7 @@ def test_the_privacy_overview_counts_and_its_choice_is_saved(world):
     expect(count("collection object")).to_have_text("2")
     expect(count("full")).to_have_text("1")
     page.get_by_label("Collectors who have not agreed to be named").click()
-    page.locator(".q-menu .q-item").filter(has_text="Leave out").click()
+    page.locator(".q-menu .q-item").filter(has_text="Not exported").click()
     expect(page.locator(".q-menu")).to_have_count(0)
     page.get_by_label("Confidential collectors").click()
     page.locator(".q-menu .q-item").filter(has_text="Without the collector").click()
