@@ -179,6 +179,14 @@ def _chain_for_name(norm_row: dict[str, str], code: str
     def _below_or_at_leaf(rank: str) -> bool:
         return rank in rank_order and rank_order.index(rank) <= leaf_i
 
+    if leaf_rank in rank_order and leaf_i < rank_order.index("genus"):
+        # A family, tribe …: its own name is the leaf, whether or not the file repeats it in the
+        # column of that rank; columns below it are not its ancestors.
+        same = next((c["name"] for c in chain if c["rank"] == leaf_rank), bare_name)
+        if same != bare_name:
+            return None, f"scientificName is the {leaf_rank} {bare_name}, but the column {leaf_rank} says {same}", bare_name
+        chain = [c for c in chain if rank_order.index(c["rank"]) < leaf_i]
+        chain.append({"name": bare_name, "rank": leaf_rank, "code": code, "authorship": None})
     if genus and _below_or_at_leaf("genus"):
         chain.append({"name": genus, "rank": "genus", "code": code, "authorship": None})
     if subgenus and _below_or_at_leaf("subgenus"):
@@ -193,6 +201,11 @@ def _chain_for_name(norm_row: dict[str, str], code: str
 
     if not chain:
         return None, f"could not build a lineage for rank {leaf_rank!r}", bare_name
+
+    # Never the next higher name in its place, and nothing of the name left out.
+    if chain[-1]["rank"] != leaf_rank or (specific and not _below_or_at_leaf("species")) \
+            or (infra and not _below_or_at_leaf("subspecies")):
+        return None, f"taxonRank says {leaf_rank}, but {raw_name!r} is not read as one", bare_name
 
     chain[-1]["authorship"] = author            # authorship belongs to the named leaf
     return chain, None, chain[-1]["name"]

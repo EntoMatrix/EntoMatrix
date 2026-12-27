@@ -154,3 +154,33 @@ def test_delete_dataset_keeps_imported_taxa(session):
     bi.delete_dataset(session, ds.id)
     assert session.get(ImportDataset, ds.id) is None
     assert session.query(Taxon).count() == n           # taxa are local rows now
+
+
+def _chain(rank, name, code="ICZN", **columns):
+    row = {"scientificName": name, "taxonRank": rank, "family": "Curculionidae", **columns}
+    return bi._chain_for_name({bi._norm(k): v for k, v in row.items()}, code)
+
+
+@pytest.mark.parametrize("columns", [{}, {"tribe": "Otiorhynchini"}, {"genus": "Otiorhynchus"}])
+def test_a_name_between_family_and_genus_is_not_taken_for_its_family(columns):
+    chain, error, _ = _chain("tribe", "Otiorhynchini", scientificNameAuthorship="Schoenherr, 1826", **columns)
+    assert error is None
+    assert [(c["name"], c["rank"], c["authorship"]) for c in chain] == [
+        ("Curculionidae", "family", None), ("Otiorhynchini", "tribe", "Schoenherr, 1826")]
+
+
+def test_columns_below_a_family_are_not_its_name():
+    chain, _, _ = _chain("family", "Curculionidae", tribe="Otiorhynchini")
+    assert [c["name"] for c in chain] == ["Curculionidae"]
+
+
+@pytest.mark.parametrize("rank, name, code, columns", [
+    ("tribe", "Otiorhynchini", "ICZN", {"tribe": "Entimini"}),          # the file contradicts itself
+    ("species", "Otiorhynchus", "ICZN", {}),
+    ("genus", "Otiorhynchus sulcatus", "ICZN", {}),
+    ("species", "Otiorhynchus sulcatus alpinus", "ICZN", {}),
+    ("subgenus", "Dorymerus", "ICZN", {}),
+    ("variety", "Quercus robur var. pilosa", "ICN", {})])
+def test_a_name_that_does_not_fit_its_rank_is_refused(rank, name, code, columns):
+    chain, error, _ = _chain(rank, name, code, **columns)
+    assert chain is None and rank in error
