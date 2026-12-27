@@ -83,7 +83,7 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
                     ui.label("There are more. Type another word.").classes("tw-dropdown-empty")
             if not rows and not several:
                 too_many = len(record_find.words_of(text)) > record_find.MAX_WORDS      # not searched: a list
-                for line in problems if too_many else ["Nothing found."]:
+                for line in ["Too many words for a search. Type fewer.", *problems] if too_many else ["Nothing found."]:
                     ui.label(line).classes("tw-dropdown-empty")
 
     def _not_taken() -> None:

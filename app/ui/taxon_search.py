@@ -1080,6 +1080,7 @@ def build_taxon_search(
                 await asyncio.sleep(0.15)
 
                 dropdown.clear()
+                dropdown.style(remove="position:static")
                 mark_term(dropdown, term)
 
                 if "local" in sources:
@@ -1115,12 +1116,11 @@ def build_taxon_search(
 
                 if not any(isinstance(el, (ui.label, ui.html)) for el in dropdown.descendants()):
                     dropdown.clear()            # an empty box is no answer
-                    if term == state.get("_seeded"):    # not typed: covers nothing below the field
-                        _hide_dropdown()
-                    else:
-                        with dropdown:
-                            ui.label("Nothing found.").classes("tw-dropdown-empty")
-                        _show_dropdown()
+                    with dropdown:
+                        ui.label("Nothing found.").classes("tw-dropdown-empty")
+                    if term == state.get("_seeded"):    # not typed: covers no button below the field
+                        dropdown.style("position:static")
+                    _show_dropdown()
 
             except asyncio.CancelledError:
                 pass

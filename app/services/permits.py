@@ -704,6 +704,8 @@ def find_catalog_numbers(session: Session, text: str, *,
     from app.services import record_find
     where = {} if repository_id is None else {"repository_id": repository_id}
     found, problems = [], []
+    if (whole := record_find.numbered(session, text, repository_id=repository_id)) is not None:
+        return [whole], []                      # "EXC 2024 12" is one number, not two
 
     def _with(number: str) -> list[CollectionObject]:
         return session.query(CollectionObject).filter_by(catalog_number=number, **where).all()

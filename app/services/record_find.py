@@ -50,17 +50,18 @@ def _identified(column, word: str):
 
 
 def _numbered(word: str):
-    """"EXC-12" is found as shown, also where the code of the collection is not part of the number."""
+    """"EXC-12" is found, also where the code of the collection is not part of the number."""
     shown = Repository.collection_code + "-" + CollectionObject.catalog_number
     return or_(_contains(CollectionObject.catalog_number, word),
                CollectionObject.id.in_(select(CollectionObject.id).join(Repository).where(_contains(shown, word))))
 
 
 def numbered(session: Session, text: str, *, repository_id: int | None = None) -> int | None:
-    """The one collection object with this number, as stored or as shown ("EXC-12"); None if not one."""
+    """The one collection object with this number, as stored, or with the code of its
+    collection ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"); None if not one."""
     co = CollectionObject
     text = (text or "").strip(" \t\r\n,;|")
-    for number in (co.catalog_number, Repository.collection_code + "-" + co.catalog_number):
+    for number in (co.catalog_number, *(Repository.collection_code + sep + co.catalog_number for sep in " -")):
         wanted = select(co.id).join(Repository, co.repository_id == Repository.id).where(number == text)
         if repository_id is not None:
             wanted = wanted.where(co.repository_id == repository_id)

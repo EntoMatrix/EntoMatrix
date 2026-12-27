@@ -322,6 +322,7 @@ def test_records_are_found_by_name_place_and_number(world):
     search.fill("7 TST-1")                              # numbers, or words of a record: both are offered
     expect(page.get_by_text("Add these 2 collection objects")).to_be_visible()
     search.fill(", ".join(f"NO-{n}" for n in range(13)))
+    expect(page.get_by_text("Too many words for a search")).to_be_visible()
     expect(page.get_by_text("NO-12 not found")).to_be_visible()
     search.fill("no such thing")
     expect(page.get_by_text("Nothing found.")).to_be_visible()
