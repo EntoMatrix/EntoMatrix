@@ -74,7 +74,7 @@ Decided by the user, 2026-12-27.
   and for this export: the whole `recordedBy` stays empty, or the specimen is left out. No switch on the page; how many it concerns is
   said beside Export. The name and the text of the setting are then no longer about TaxonWorks alone.
 - While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
-  confidential taxon, not named)", as in the reports on permits and loans (`permit_report._associated`); a host whose own
+  confidential taxon, not named)" (`record_values._associated`); a host whose own
   field occurrence is confidential likewise, while the first switch is on.
 - With a switch off, the file gets a last column `confidential` with the reason, also where only an
   earlier identification or a host is confidential, as nobody may pass it on unawares.

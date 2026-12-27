@@ -1,7 +1,7 @@
 """The table export (docs/export.md): specimens, one row each, with the columns the user chose.
 
 Not the TaxonWorks export (`dwc_export`), which serves its importer and changes values for it.
-The values are those of the permit report (`permit_report.record_row`); here are the fields worked
+The values are those of `record_values`; here are the fields worked
 out from them, who is left out, and the two kinds of file.
 """
 from __future__ import annotations
@@ -21,8 +21,8 @@ from app.models import (
     FieldOccurrence, Taxon,
 )
 from app.models.life_stage import LifeStageRecord
-from app.services import biological, loans, permit_report, permits, taxa
-from app.services.permit_report import UNNAMED
+from app.services import biological, loans, record_values, permits, taxa
+from app.services.record_values import UNNAMED
 from app.services.type_status import told_taxon_ids
 
 SEPARATOR = " | "
@@ -57,7 +57,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
 FIELDS = tuple(f for names in GROUPS.values() for f in names)
 # Not Darwin Core (checked against TDWG's term_versions.csv, 2026-12-27); neither are the attributes.
 OWN = {"collectionName", "lifeStageHistory", "administrativeRegion", "externalLinks", "tags"}
-# How permit_report calls them.
+# How `record_values` calls them.
 _REPORT_NAME = {"collectionName": "collection", "administrativeRegion": "administrative region"}
 _SINGLE_RANKS = ("kingdom", "phylum", "class", "order", "superfamily", "family", "subfamily", "tribe", "genus")
 
@@ -211,7 +211,7 @@ def _named_besides(session: Session, record, hidden: dict[int, str]) -> tuple[bo
     hosts = record.subject_associations if isinstance(record, CollectionObject) else []
     taxon = any(d.taxon_id in hidden for d in record.determinations) or (bool(hidden) and any(
         host is not None and host.id in hidden for host, _ in (biological.host_taxon(session, a) for a in hosts)))
-    return taxon, any(permit_report.host_is_confidential(a) for a in hosts)
+    return taxon, any(record_values.host_is_confidential(a) for a in hosts)
 
 
 def _load(session: Session, model, ids):
@@ -243,8 +243,8 @@ def sources(session: Session) -> dict[str, str]:
     return names | {f"loan:{i}": f"Loan: {name}" for i, name in loans.option_names(loans.views(session)).items()}
 
 
-def source_ids(session: Session, source: str) -> tuple[list[int], list[int], int]:
-    """(collection objects, field occurrences, number still to check) of one of `sources`, as they are now."""
+def source_ids(session: Session, source: str) -> tuple[list[int], list[int], list[int]]:
+    """(collection objects, field occurrences, objects still to check) of one of `sources`, as they are now."""
     kind, _, key = source.partition(":")
     return {"permit": permits, "loan": loans}[kind].record_ids(session, int(key))
 
@@ -255,7 +255,8 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     ``source``: only those of a permit, project or loan (`source_ids`)."""
     to_check = not_taken = 0
     if source is not None:
-        co_ids, seen, to_check = source_ids(session, source)
+        co_ids, seen, unsure = source_ids(session, source)
+        to_check = len(unsure)
         not_taken = 0 if observation_ids is None else len(seen)
         observation_ids = seen if observation_ids is None else ()
     hidden = taxa.confidential_taxa(session)
@@ -366,10 +367,10 @@ class _Values:
         specimen = isinstance(record, CollectionObject)
         event = record.collecting_event
         if specimen:
-            row = permit_report.record_row(self.session, record, self.index, self.selection.unnamed,
+            row = record_values.record_row(self.session, record, self.index, self.selection.unnamed,
                                            self.selection.hide_hosts)
         else:
-            row = permit_report.field_occurrence_row(record, self.index)
+            row = record_values.field_occurrence_row(record, self.index)
             row["occurrenceID"] = record.occurrence_id          # it has no catalog number
         for ours, theirs in _REPORT_NAME.items():
             row[ours] = row.get(theirs)
@@ -444,7 +445,7 @@ def build(session: Session, selection: Selection, columns: list[Column], header:
     sheet = book.active
     sheet.title = "Export"
     for row in [*head, *table]:
-        permit_report.append_row(sheet, row)
+        record_values.append_row(sheet, row)
     for i in range(len(head[0])):
         for r in range(1, len(head) + 1):
             sheet.cell(r, i + 1).font = Font(bold=True)

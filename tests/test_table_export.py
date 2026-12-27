@@ -11,7 +11,7 @@ from app.models import (
     Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Taxon,
     TaxonDetermination,
 )
-from app.services import biological, export_templates, permit_report, persons, table_export as te
+from app.services import biological, export_templates, record_values, persons, table_export as te
 from app.services.table_export import Column
 from tests.test_permits import names, world  # noqa: F401
 
@@ -105,7 +105,7 @@ def test_an_earlier_name_that_is_confidential_is_not_told(session, specimens):
     session.expire_all()
     ids = [specimens["plain"]]
     told = _table(session, ids, ["previousIdentifications"])[1][0]["previousIdentifications"]
-    assert told == f"cf. Otiora armadillo, 2021-01-01 | {permit_report.UNNAMED}, 2020-01-01"
+    assert told == f"cf. Otiora armadillo, 2021-01-01 | {record_values.UNNAMED}, 2020-01-01"
     assert "menetriesi" in _table(session, ids, ["previousIdentifications"],
                                   leave_out_taxa=False)[1][0]["previousIdentifications"]
 
@@ -157,7 +157,7 @@ def test_excel_keeps_text_as_text_and_numbers_as_numbers(session, specimens):
 
 
 def test_file_names_windows_accepts():
-    save = lambda title: permit_report.file_name(title, datetime(2026, 1, 2), ".csv")       # noqa: E731
+    save = lambda title: record_values.file_name(title, datetime(2026, 1, 2), ".csv")       # noqa: E731
     assert save("a/b: c. ") == "a b c 2026-01-02.csv"
     assert save("Short list") == "Short list 2026-01-02.csv"
     assert save("nul") == "_nul 2026-01-02.csv"
@@ -215,12 +215,12 @@ def test_what_is_named_besides_is_marked(session, specimens):
     ids, fields = [specimens["plain"], specimens["synonym"]], ["associatedTaxa", "previousIdentifications"]
 
     selection, rows = _table(session, ids, fields)
-    assert selection.confidential == 0 and permit_report.UNNAMED_HOST in rows[1]["associatedTaxa"]
+    assert selection.confidential == 0 and record_values.UNNAMED_HOST in rows[1]["associatedTaxa"]
     _, rows = _table(session, ids, fields, leave_out_taxa=False)
     assert [r["confidential"] for r in rows] == ["taxon", ""] and "armadillo" not in rows[1]["associatedTaxa"]
     _, rows = _table(session, ids, fields, leave_out_records=False)
     assert [r["confidential"] for r in rows] == ["", "associated field occurrence"]
-    assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == permit_report.UNNAMED
+    assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == record_values.UNNAMED
 
 
 def test_an_earlier_identification_keeps_the_name_it_used(session, specimens):
@@ -327,3 +327,13 @@ def test_the_records_of_a_permit(session, specimens):
     session.add(twin)
     session.flush()
     assert te.sources(session) == {key: "Project: Alps", f"permit:{twin.id}": "Project: Alps, 2026-01-01"}
+
+
+def test_every_column_of_specimen_and_event_can_be_exported():
+    """A field added to the database later must not be missing here unnoticed."""
+    from sqlalchemy import inspect
+    from app.models import CollectingEvent, CollectionObject
+    for model in (CollectionObject, CollectingEvent):
+        for column in inspect(model).columns:
+            term = column.name.removeprefix("dwc:")
+            assert term == column.name or term in te.FIELDS or term == "habitatEnriched", term

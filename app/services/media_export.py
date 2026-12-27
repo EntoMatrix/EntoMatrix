@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import get_config
 from app.models import BiologicalAssociation, CollectionObject, FieldOccurrence, MediaAttachment, \
     Person, Repository
-from app.services import biological, media as media_svc, permit_report, table_export, taxa
+from app.services import biological, media as media_svc, record_values, table_export, taxa
 from app.services.label_text import format_place
 
 NAMED_AFTER = {"number": "Catalog number", "taxon": "Taxon name", "both": "Taxon name and catalog number",
@@ -92,7 +92,7 @@ def _clean(text: str, between: str | None = None) -> str:
 def file_name(name: str) -> str:
     """A name a file came with, allowed on every system."""
     out = _clean(Path(name).stem) or "document"
-    return f"{'_' if permit_report.reserved_name(out) else ''}{out}{_clean(Path(name).suffix)and Path(name).suffix}"
+    return f"{'_' if record_values.reserved_name(out) else ''}{out}{_clean(Path(name).suffix)and Path(name).suffix}"
 
 
 def stem(naming: Naming, number: str | None, taxon: str) -> str | None:
@@ -107,7 +107,7 @@ def stem(naming: Naming, number: str | None, taxon: str) -> str | None:
         out = name
     else:
         out = f"{name}{naming.between}{number}" if naming.after == "both" else number
-    return f"_{out}" if permit_report.reserved_name(out) else out
+    return f"_{out}" if record_values.reserved_name(out) else out
 
 
 def number_files(stems: list[tuple[str, str]], between: str, taken: set[str] = frozenset(),
@@ -219,7 +219,7 @@ class Found:
     no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
-    to_check: int = 0                       # as in `table_export.Selection`
+    to_check: int = 0                       # as in `table_export.Selection`, but only those with files
     not_taken: int = 0
 
 
@@ -235,10 +235,10 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     """The files of the collection objects, their associated organisms and collecting events, and of the field
     occurrences ``observation_ids``; the main picture first. None: of all. Who is left out: as in
     the table (`table_export.select`)."""
-    to_check = not_taken = 0
+    unsure, not_taken = [], []
     if source is not None:
-        co_ids, chosen, to_check = table_export.source_ids(session, source)
-        not_taken = 0 if observation_ids is None else len(chosen)
+        co_ids, chosen, unsure = table_export.source_ids(session, source)
+        not_taken = [] if observation_ids is None else chosen
         observation_ids = chosen if observation_ids is None else ()
 
     def ids_of(query) -> set[int]:
@@ -318,7 +318,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             own, taxon = table_export.confidential_reasons(other, hidden_taxa) if other is not None else ([], [])
             if "collector" in own and table_export.without_name(leave_out_records):
                 own.remove("collector")
-            if permit_report.host_is_confidential(link):
+            if record_values.host_is_confidential(link):
                 own.append("associated field occurrence")
             if host is not None and host.id in hidden_taxa:
                 taxon = ["taxon"]
@@ -358,7 +358,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
     return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
-                 to_check, not_taken)
+                 len(objects & set(unsure)), len(seen & set(not_taken)))
 
 
 def _owner(values: dict, target: tuple[str, int]) -> tuple[str, int]:
@@ -442,7 +442,7 @@ def _plan_for_taxonworks(found: Found) -> Plan:
         why = ("left out: confidential" if i.confidential else NO_NUMBER if not number else
                "left out: this number stands in several collections" if len(has[number]) > 1 or number in found.repeated else
                "left out: this number cannot be a file name" if _clean(number) != number
-               or permit_report.reserved_name(number) else "")
+               or record_values.reserved_name(number) else "")
         if why:
             left.append((i, why))
         else:
@@ -496,7 +496,7 @@ def _list(p: Plan, missing: set[str], after: str = "") -> bytes:
     sheet = book.active
     sheet.title = "Media"
     for r in rows:
-        permit_report.append_row(sheet, r)
+        record_values.append_row(sheet, r)
     for c in range(len(rows[0])):
         sheet.cell(1, c + 1).font = Font(bold=True)
         sheet.column_dimensions[get_column_letter(c + 1)].width = min(

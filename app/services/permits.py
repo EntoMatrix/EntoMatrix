@@ -431,12 +431,12 @@ def view_of(session: Session, permit_id: int) -> PermitView:
     return view(conditions(permit), _decisions(session, permit_id), load_facts(session), TaxonTree(session))
 
 
-def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], int]:
-    """(collection objects, field occurrences) that belong to it, and how many objects are still to
-    check: not among them, but to be told."""
+def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], list[int]]:
+    """(collection objects, field occurrences) that belong to it, and the objects still to check: how many
+    is to be told."""
     v = view_of(session, permit_id)
     return ([e.facts.co_id for e in v.entries if e.group in (COVERED, ADDED)],
-            field_occurrence_ids(session, permit_id), len(v.group(CHECK)))
+            field_occurrence_ids(session, permit_id), [e.facts.co_id for e in v.group(CHECK)])
 
 
 def option_names(session: Session) -> dict[int, str]:

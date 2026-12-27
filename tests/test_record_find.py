@@ -1,11 +1,9 @@
 """The search behind "add" in permits, projects and loans; field occurrences in a permit."""
-from io import BytesIO
 
 import pytest
-from openpyxl import load_workbook
 
 from app.models import CollectionObject, PermitFieldOccurrence, Repository, Taxon, TaxonDetermination
-from app.services import biological, events, identifiers, field_occurrence, permit_report, permits, persons, record_find
+from app.services import biological, events, identifiers, field_occurrence, permits, persons, record_find
 from app.services.permits import MANUAL, PermitInput
 
 NOW = "2026-01-01T00:00:00"
@@ -102,17 +100,7 @@ def test_field_occurrences_of_a_permit(session, world):
     view = permits.views(session)[0]
     assert view.field_occurrences == [fo] and view.individuals(permits.ADDED) == 1      # counted apart
 
-    def sheets(**kw):
-        return load_workbook(BytesIO(permit_report.build(session, pid, **kw)))
-    rows = list(sheets()["Field occurrences"].iter_rows(values_only=True))
-    assert len(rows) == 2 and "Quercusa robur" in rows[1] and "dwc:catalogNumber" not in rows[0]
     from app.models import FieldOccurrence
-    session.get(FieldOccurrence, fo).confidential = 1
-    session.flush()
-    book = sheets()
-    assert "Field occurrences" not in book.sheetnames and permit_report.confidential_count(session, pid) == 1
-    assert any("field occurrences left out: 1" in str(r[1]) for r in book["Overview"].iter_rows(values_only=True))
-    assert "Field occurrences" in sheets(include_confidential=True).sheetnames
     session.delete(session.get(FieldOccurrence, fo))
     session.flush()
     assert session.query(PermitFieldOccurrence).count() == 0

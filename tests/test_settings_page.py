@@ -201,7 +201,9 @@ def test_saves_only_what_was_changed_here(world):
     _save(page)
     expect(page.locator("#log")).to_contain_text("saved identified_by_id")
     _tab(page, "Labels")
+    page.wait_for_timeout(600)              # as below: a click on what still moves may miss
     page.get_by_role("button", name="US Letter").click()
+    expect(page.get_by_role("button", name="US Letter")).to_have_attribute("aria-pressed", "true")
     _tab(page, "General")
     page.wait_for_timeout(600)              # the panel slides in; the field would lose the cursor
     page.get_by_label("Default recordedBy").fill("Ann Holder")

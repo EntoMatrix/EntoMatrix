@@ -21,7 +21,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
 | `docs/export.md` | Export page: fields, headings, templates, privacy |
 | `docs/releasing.md` | Installers for Windows and macOS, releases |
-| `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
+| `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files |
 | `docs/loans.md` | Loans (#186): outgoing and incoming, returns, digitizing the contents of a loan |
 | `docs/plant_names.md` | Plant-name lifecycle (local → TaxonWorks → WCVP), the offline WCVP index |
 | `docs/archive/` | Superseded documents; not maintained |

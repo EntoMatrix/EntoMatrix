@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 import app.config as config
 import app.services.taxa as taxa
 from app.models import CollectionObject, Taxon, TaxonDetermination
-from app.services import batch_ops, dwc_export, explore, permit_report
+from app.services import batch_ops, dwc_export, explore, table_export
 from tests.test_taxonomy_tab import NOW, _fill
 
 
@@ -94,7 +94,7 @@ def test_rows_reports_and_batch_tools_say_so(session, ids, co):
     session.expire_all()
     rows = {r.co_id: r for r in explore.query_specimens(session)}
     assert rows[co.id].confidential_taxon == "Curculio"
-    assert permit_report.is_confidential(co, taxa.confidential_taxa(session))
+    assert table_export.confidential_reasons(co, taxa.confidential_taxa(session)) == ([], ["taxon"])
     (match,) = batch_ops.fetch_by_ids(session, repository_id=co.repository_id, co_ids=[co.id])
     assert match.confidential == "taxon"
     assert taxa.specimens_under(session, ids["Curculio"]) == 2

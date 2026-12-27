@@ -558,7 +558,5 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
             ui.button(f"Show more ({more} left)", on_click=lambda: (
                 st.update(shown=st["shown"] + 4 * _PAGE), _draw_page())).props("flat no-caps dense")
 
-    # ── report ───────────────────────────────────────────────────────────────
-
     return {"on_shown": refresh,
             "has_content": lambda: st["form"] is not None and st["form"]["has_changes"]()}

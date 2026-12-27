@@ -1,7 +1,7 @@
 # Permits & projects (#180)
 
 A permit or project is a named set of specimens: "what did I collect under this permit, how
-full are its limits, and what do I report". Only the title is required. All of it is local:
+full are its limits". Only the title is required. All of it is local:
 nothing goes to TaxonWorks.
 
 | Part | Where |
@@ -9,7 +9,7 @@ nothing goes to TaxonWorks.
 | Rules: who belongs, limits, saving | `app/services/permits.py` |
 | Area: reading files and WKT, distance to the border | `app/services/permit_area.py` |
 | Area: regions by name, drawn polygons | `app/services/regions.py`, `app/ui/area_field.py` |
-| Excel report | `app/services/permit_report.py` |
+| Export of its records | the Export page, see `export.md` |
 | Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
 | Tables (`permit*`, migrations 0078, 0079, 0088) | `app/models/`, the migrations |
@@ -94,7 +94,7 @@ adds only what is certain: an exact catalog number (typed or scanned), or severa
 
 A permit or project also holds field occurrences (`permit_field_occurrence`, 0088), but only those
 the user adds. Its conditions do not look for them, and limits and totals do not count them: they are about
-what was taken. The page lists them in a group of their own, the report on a sheet of their own. A loan
+what was taken. The page lists them in a group of their own. A loan
 cannot hold any: nothing is there to be lent.
 
 ## Limits
@@ -135,17 +135,6 @@ that does not say its coordinate system is refused, and so is one with polygons 
 layers: a guess could move the area. The distance to the border is measured in a projection
 centred on the specimen, so it is right everywhere.
 
-## Report
-
-An Excel file, saved where the user says: overview, one row per specimen with Darwin Core
-column names, totals per species, limits, and the specimens to check with their reason.
-**Confidential** specimens (own flag, event, a collector, or taxon) are left out unless asked for,
-and confidential taxa are not named (conditions, limits, hosts, reasons to check),
-and the report says how many. Names are given as determined; the totals add up synonyms
-under the accepted name. A field added to specimen or event must be added to
-`permit_report.COLUMNS`; a test reminds of it. Needs `openpyxl`; without it only the report
-is missing and says how to install it.
-
 ## Decided against
 
-Limits per species, a project listing its permits, export to TaxonWorks.
+A report of its own (dropped 2026-12-27: an export is always the table of chosen columns), limits per species, a project listing its permits, export to TaxonWorks.

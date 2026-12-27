@@ -8,7 +8,7 @@ of the tab *Permits/Projects/Loans*, beside permits and projects (`docs/permits.
 | Rules, status, returns | `app/services/loans.py` (the only owner) |
 | Tables (`loan*`, migration 0080) | `app/models/`, the migrations |
 | Page, form, field in Digitize | `app/ui/loan_page.py`, `loan_form.py`, `loan_field.py` |
-| Excel list to go with the parcel | `app/services/loan_report.py`, saved where the user says; confidential records and host names as in the permit report |
+| List to go with the parcel | the Export page with the loan chosen, see `export.md` |
 
 ## Rules
 

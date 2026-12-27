@@ -14,7 +14,7 @@ from typing import Callable
 
 from nicegui import ui
 
-from app.services import export_templates as templates, permit_report, table_export as svc
+from app.services import export_templates as templates, record_values, table_export as svc
 from app.services.table_export import Column
 from app.ui import save_to, saved_rail
 from app.ui.dwc_help import explain, mark
@@ -450,7 +450,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         _check()
         path = None
         try:
-            path = await save_to.save_file(permit_report.file_name(name, datetime.now(), f".{suffix}"))
+            path = await save_to.save_file(record_values.file_name(name, datetime.now(), f".{suffix}"))
         finally:
             if path is None:
                 st["busy"] = False
