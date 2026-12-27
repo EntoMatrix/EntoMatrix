@@ -276,6 +276,8 @@ and the GeoPandas habitat enrichment are **not**.
 - **Colours only by name:** `var(--tp-…)` from `theme_tokens.py`, whose `THEMES` hold every value; never a fixed
   colour, a Tailwind colour or a `.dark` / `dark:` rule elsewhere (`tests/test_theme.py`; a new theme:
   `docs/design.md` "Themes and colours").
+- **Every card and form is built from the shared parts** (`card_heading`, `form_section`, `field_grid`,
+  `text_field`, `boxed_button`), never with a look of its own (`docs/design.md` "Form cards, headings and sections").
 - **Headings are never blue** (blue = can be clicked), sentence case; nothing that holds text is black or nearly
   black. Card icons keep their colours; the list of permits keeps its blue edge.
 - **Empty/blank option is always last** in every `ui.select`.
