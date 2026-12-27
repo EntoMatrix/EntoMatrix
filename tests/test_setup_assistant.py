@@ -213,3 +213,22 @@ def test_later_asks_again_only_after_a_new_start(opened):
     expect(page.get_by_text("not due")).to_be_visible()
     with sf() as s:
         assert first_setup.needed(s)
+
+
+def test_a_settings_file_that_cannot_be_written_stays_as_it_was(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import app.config as config
+    path = tmp_path / "config.json"
+    path.write_text('{"tw_token": "kept"}')
+    monkeypatch.setattr(config, "_CONFIG_PATH", path)
+    monkeypatch.setattr(config, "_instance", None)
+    cfg = config.reload_config()
+
+    def full(self, *args, **kwargs):
+        self.touch()
+        raise OSError("disk full")
+    monkeypatch.setattr(Path, "write_text", full)
+    with pytest.raises(OSError):
+        config.save_config(cfg)
+    assert path.read_text() == '{"tw_token": "kept"}' and [p.name for p in tmp_path.iterdir()] == ["config.json"]

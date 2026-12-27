@@ -5,6 +5,8 @@ Load once at startup via get_config().  Mutate and persist via save_config().
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -390,7 +392,15 @@ def save_config(cfg: AppConfig) -> None:
     _keep_unreadable()
     # encoding is explicit so config.json round-trips identically on every platform
     # (the Windows default is cp1252, which would choke on any non-ASCII value).
-    _CONFIG_PATH.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
+    # Beside it first, then swapped: a full disk must not leave half a file.
+    new = _CONFIG_PATH.with_name(_CONFIG_PATH.name + ".new")
+    try:
+        new.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
+        if _CONFIG_PATH.exists():
+            shutil.copymode(_CONFIG_PATH, new)
+        os.replace(new, _CONFIG_PATH)
+    finally:
+        new.unlink(missing_ok=True)
     load_problem = None         # only now: a failed write changes nothing
     _instance = cfg
 

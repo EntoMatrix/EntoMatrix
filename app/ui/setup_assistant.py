@@ -168,7 +168,10 @@ async def open_setup_assistant(session_factory) -> bool:
             _log.warning("Setup not saved", exc_info=True)
             say(f"Not saved: {exc}")
             if before is not None and get_config() != before:   # the database refused at the very end
-                save_config(before)
+                try:
+                    save_config(before)
+                except OSError as again:
+                    say(f"Not saved: {exc} The TaxonWorks settings could not be put back: {again}")
             return
         finally:
             go.props(remove="loading")
