@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 
 from app import config
 from app.models import BiologicalAssociation, BiologicalRelationship, CollectionObject, FieldOccurrence, Media, \
-    Person, Taxon, TaxonDetermination
+    Person, Repository, Taxon, TaxonDetermination
 from app.services import media as media_svc, media_export as mx
 from app.services.media_export import Item, Naming
 from tests.test_explore import _fixture
@@ -324,3 +324,56 @@ def test_confidential_ones_beside_the_object_stay_out(session, beside):
     session.flush()
     found = mx.gather(session, observation_ids=None)
     assert _of(found) == [] and mx.count(found.left_out, ["collecting_event"]) == 1
+
+
+def test_a_number_of_several_collections_never_goes_to_taxonworks(session, filled):
+    """Also where the other one has no picture, or is not chosen: TaxonWorks takes the first it finds."""
+    co = next(c for c in filled if mx.gather(session, [c.id]).items)
+    how = Naming(after="taxonworks")
+    assert mx.plan(mx.gather(session, [co.id]), how, ALL).files
+    other = Repository(collection_full_name="Another", created_at="x", updated_at="x")
+    session.add(other)
+    session.flush()
+    session.add(CollectionObject(catalog_number=co.catalog_number, repository_id=other.id, individual_count=1,
+                                 basis_of_record="PreservedSpecimen", created_at="x", updated_at="x"))
+    session.flush()
+    p = mx.plan(mx.gather(session, [co.id]), how, ALL)
+    assert not p.files and {why for _, why in p.left} == {"left out: this number stands in several collections"}
+
+
+def test_the_field_occurrence_gives_a_name_where_its_object_has_none():
+    record, both = ("field_occurrence", 9), ("association", "field_occurrence")
+    items = (_item(1, None, path="q.jpg", of="association", record=record, relationship="feeds on", words="Quercus"),
+             _item(None, None, taxon="Quercus robur", path="q.jpg", of="field_occurrence", record=record, date="2024-05"))
+    p = mx.plan(mx.Found(items), Naming(without_number="leave_out"), ALL, both)
+    assert [n for n, _ in p.files] == ["Quercus_robur_2024-05.jpg"] and not p.left
+
+
+def test_an_event_does_not_tell_of_its_confidential_objects(session, beside):
+    co, *_ = beside
+    co.confidential = 1
+    session.flush()
+    found = mx.gather(session, [co.id], leave_out_records=False)
+    event = next(i for i in found.items if i.of == "collecting_event")
+    assert (event.number, event.confidential) == (None, "")
+
+
+def test_a_confidential_object_as_the_associated_one(session, beside):
+    co, host, _ = beside
+    other = next(c for c in session.query(CollectionObject) if c.id != co.id)
+    link = next(a for a in co.subject_associations)
+    link.object_field_occurrence_id, link.object_collection_object_id = None, other.id
+    session.flush()
+    session.expire_all()
+    assert "association" in _of(mx.gather(session, [co.id]))
+    other.confidential = 1
+    session.flush()
+    assert "association" not in _of(mx.gather(session, [co.id]))
+    marked = [i.confidential for i in mx.gather(session, [co.id], leave_out_records=False).items if i.of == "association"]
+    assert marked and all("collection object" in why for why in marked)
+
+
+def test_a_long_name_in_another_script_is_still_a_file_name(tmp_path):
+    name = mx.event_stem(Naming(), "event", "2024-05-11/2024-05-12", "მცხეთა-მთიანეთი " * 12)
+    assert len(name.encode()) <= 120
+    (tmp_path / f"{'EXC-1_' * 5}{name}_and_12_more_01.jpg").touch()

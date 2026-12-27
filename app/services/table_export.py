@@ -164,7 +164,7 @@ class Selection:
         return sum(blank for _, _, blank in self.records)
 
 
-def _reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
+def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
     """(because of the specimen, event or collector; because of the taxon). The rules 1 to 3b of
     `dwc_export.export_decision`."""
     event, own = record.collecting_event, []
@@ -213,7 +213,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
     for model, ids in ((CollectionObject, co_ids), (FieldOccurrence, observation_ids)):
         records += _load(session, model, ids)
     for record in records:
-        own, taxon = _reasons(record, hidden)
+        own, taxon = confidential_reasons(record, hidden)
         if (own and leave_out_records) or (taxon and leave_out_taxa):
             out.hidden.append(record)
             continue
@@ -314,10 +314,7 @@ class _Values:
             row = permit_report.record_row(self.session, record, self.index, self.selection.unnamed,
                                            self.selection.hide_hosts)
         else:
-            row = {"basisOfRecord": record.basis_of_record, "individualCount": record.individual_count,
-                   "lifeStage": record.life_stage, "materialEntityRemarks": record.occurrence_remarks,
-                   **permit_report.identification_values(record.determinations, self.index),
-                   **permit_report.event_values(event)}
+            row = permit_report.field_occurrence_row(record, self.index)
         for ours, theirs in _REPORT_NAME.items():
             row[ours] = row.get(theirs)
         current = next((d for d in record.determinations if d.is_current), None)

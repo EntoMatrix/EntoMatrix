@@ -14,6 +14,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import get_config
@@ -162,8 +163,10 @@ def own_stem(naming: Naming, number: str | None, taxon: str) -> str:
 
 
 def event_stem(naming: Naming, *words: str | None) -> str:
-    """For what has no number: "event_2024-05-11_Mittenwald"."""
-    return naming.between.join(filter(None, (_clean(w or "", naming.between) for w in words)))[:120]
+    """For what has no number: "event_2024-05-11_Mittenwald". Cut by its bytes: Linux allows a name 255,
+    and a Georgian letter takes three."""
+    text = naming.between.join(filter(None, (_clean(w or "", naming.between) for w in words)))
+    return text.encode()[:120].decode(errors="ignore")
 
 
 def sheet_names(files: list[tuple[str, str]], own_kind: str, own: str, naming: Naming) -> list[str]:
@@ -215,6 +218,7 @@ class Found:
     left_out: frozenset = frozenset()       # confidential
     no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
+    repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
 
 
 def count(marked: frozenset, sources) -> int:
@@ -299,16 +303,16 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
             if not targets:
                 continue
             host, qualifier = biological.host_taxon(session, link)
-            why = reasons
+            other = link.object_collection_object
+            own, taxon = table_export.confidential_reasons(other, hidden_taxa) if other is not None else ([], [])
             if permit_report.host_is_confidential(link):
-                why = (*why, "associated field occurrence")
+                own.append("associated field occurrence")
             if host is not None and host.id in hidden_taxa:
-                why = (*why, "taxon")
-            if (leave_out_records and permit_report.host_is_confidential(link)) or (
-                    leave_out_taxa and host is not None and host.id in hidden_taxa):
+                taxon = ["taxon"]
+            if (leave_out_records and own) or (leave_out_taxa and taxon):
                 left_out.add(("association", ("collection_object", record.id)))
                 continue
-            other = link.object_collection_object
+            why = (*reasons, *own, *taxon)
             for target in targets:
                 add("association", target, event, blank_name, why, **values,
                     relationship=link.biological_relationship.name,
@@ -318,9 +322,11 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
                     (other.catalog_number or "") if other is not None else "")
     for event_id, records in at_events.items():
         event = records[0][0].collecting_event
-        numbers = [r.catalog_number for r, _, _ in records if isinstance(r, CollectionObject) and r.catalog_number]
-        # Of its records only those reasons that are the event's own.
-        why = tuple(x for x in records[0][1] if x in ("collecting event", "collector"))
+        # Of its records only those reasons that are the event's own; one with others is not told here.
+        of_event = {"collecting event", "collector"}
+        numbers = [r.catalog_number for r, reasons, _ in records
+                   if isinstance(r, CollectionObject) and r.catalog_number and not set(reasons) - of_event]
+        why = tuple(x for x in records[0][1] if x in of_event)
         add("collecting_event", ("collecting_event", event_id), event, records[0][2], why,
             co_id=None, number=" | ".join(sorted(numbers)) or None, collection="", taxon="", name="",
             words=event.locality or event.municipality or event.verbatim_locality or f"#{event_id}")
@@ -336,7 +342,9 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
                     ("biological_association", x.id) in files or
                     ("field_occurrence", x.object_field_occurrence_id) in files for x in r.subject_associations):
                 marked.add(("association", (kind, r.id)))
-    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed))
+    number = func.trim(CollectionObject.catalog_number)
+    repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
+    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated))
 
 
 def _owner(values: dict, target: tuple[str, int]) -> tuple[str, int]:
@@ -374,8 +382,9 @@ def plan(found: Found, how: Naming, kinds, sources=("collection_object",)) -> Pl
         files[i.path][i.of, i.owner, i.record] = i
     named, left, by_taxon = [], [], set()
     for group in files.values():
-        # The field occurrence of an associated organism is one record, also where both are ticked.
-        hosts = {i.record for i in group.values() if i.of == "association"}
+        # The field occurrence of an associated organism is one record, also where both are ticked;
+        # told as such only where that gives it a name.
+        hosts = {i.record for i in group.values() if i.of == "association" and _item_stem(i, how) is not None}
         items = [i for i in group.values() if not (i.of == "field_occurrence" and i.record in hosts)]
         first = next((i for i in items if _item_stem(i, how) is not None), None)
         if first is None:
@@ -417,7 +426,7 @@ def _plan_for_taxonworks(found: Found) -> Plan:
     for i in sorted(items, key=lambda i: ((i.number or "").casefold(), i.owner)):
         number = (i.number or "").strip()
         why = ("left out: confidential" if i.confidential else NO_NUMBER if not number else
-               "left out: this number stands in several collections" if len(has[number]) > 1 else
+               "left out: this number stands in several collections" if len(has[number]) > 1 or number in found.repeated else
                "left out: this number cannot be a file name" if _clean(number) != number
                or permit_report.reserved_name(number) else "")
         if why:
