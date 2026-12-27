@@ -151,7 +151,8 @@ def test_a_crashed_window_does_not_hold_the_server_for_good(serve, browser):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no signals")
-def test_after_sleep_the_app_goes_on(serve, browser):
+@pytest.mark.parametrize("seconds", [10, 45])
+def test_after_sleep_the_app_goes_on(serve, browser, seconds):
     """A stopped process sees what one on Windows sees after sleep: the clock went on, and every
     timer is over at once."""
     import signal
@@ -159,8 +160,11 @@ def test_after_sleep_the_app_goes_on(serve, browser):
     page = browser.new_page()
     _fill(page, url)
     page.evaluate("window.same = true")
+    page.get_by_label("locality").click()
+    page.keyboard.press("End")
     proc.send_signal(signal.SIGSTOP)        # NiceGUI's page reloads after 26 s of this
-    time.sleep(45)                              # the page notices, too
+    page.keyboard.type(" (Firenze)")        # the page notices after 6 s only: must arrive all the same
+    page.wait_for_timeout(seconds * 1000)
     proc.send_signal(signal.SIGCONT)
     page.wait_for_timeout(9000)
     assert proc.poll() is None
@@ -168,7 +172,7 @@ def test_after_sleep_the_app_goes_on(serve, browser):
     page.keyboard.press("End")
     page.keyboard.type("!")
     page.get_by_role("button", name="echo").click()
-    expect(page.get_by_text("server has: Barberino di Mugello!")).to_be_visible(timeout=15000)
+    expect(page.get_by_text("server has: Barberino di Mugello (Firenze)!")).to_be_visible(timeout=15000)
     assert page.evaluate("window.same"), "the page was loaded anew"
 
 
@@ -187,6 +191,24 @@ def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(ser
     ctx.close()
     proc.wait(timeout=20)
     assert "Last window closed" in log.read_text()
+
+
+def test_an_event_sent_twice_is_done_once(monkeypatch):
+    from types import SimpleNamespace
+
+    from nicegui import Client
+    from nicegui import nicegui as ng
+
+    from app.services import session_resume
+    done, client = [], SimpleNamespace(has_socket_connection=False)
+    monkeypatch.setitem(Client.instances, "c", client)
+    monkeypatch.setattr(ng, "_on_event", lambda sid, msg: done.append(msg))
+    send = lambda **k: session_resume._receive("s", {"client_id": "c", **k})     # noqa: E731
+    assert send(id=1, n=1) is False and not done            # before the handshake: not taken, not confirmed
+    client.has_socket_connection = True
+    assert send(id=1, n=1) and send(id=1, n=1) and send(id=2, n=2) and send(id=1, n=1) and send(id=3)
+    assert [m["id"] for m in done] == [1, 2, 3]
+    assert session_resume._receive("s", {"client_id": "gone", "n": 1}) is False
 
 
 def test_app_page_keeps_sessions():

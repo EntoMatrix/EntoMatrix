@@ -25,14 +25,19 @@ that with a version that spares sessions still inside their reconnect window.
 
 A server that answers late (a computer waking from hibernation) is waited for as well: NiceGUI's page
 reloads when a connection attempt times out, and the form was gone (server frozen for 45 s, 2026-12-27).
+Only a page that never was connected still does.
 
-**Input made while disconnected must not get lost.** The socket sends what it queued as soon
+**Input made while disconnected must not get lost**, or the field shows one text and Save stores
+another. The socket sends what it queued as soon
 as it reconnects, *before* the page's handshake, and the server drops events from a page
 without one (nicegui.py ``_on_event``): the field showed the new text, the server kept the
-old and would have saved it. So the page script holds every event at the one call they all go
-through, ``window.socket.emit`` (NiceGUI's own, the coordinate paste hook, the map pin), and
-releases them after the handshake **in the order they were made**: separate retry loops let a
-Save overtake the coordinates pasted just before it.
+old and would have saved it. And a page notices only after 6 s that the server is silent: what was
+typed until then went into a connection already lost (server frozen for 10 s, 2026-12-27). So the
+page script numbers every event at the one call they all go through, ``window.socket.emit``
+(NiceGUI's own, the coordinate paste hook, the map pin), and keeps it until the server has
+confirmed it (``_receive``). What is open is sent again after the handshake **in the order it was
+made** (separate retry loops let a Save overtake the coordinates pasted just before it), and the
+number keeps the server from doing anything twice.
 """
 from __future__ import annotations
 
@@ -41,7 +46,7 @@ import logging
 import time
 from typing import Callable
 
-from nicegui import Client, background_tasks, ui
+from nicegui import Client, background_tasks, core, ui
 
 _log = logging.getLogger(__name__)
 
@@ -53,20 +58,30 @@ _HEAD = f"""<script>
 window.addEventListener('pagehide', function(){{
   if (window.clientId) navigator.sendBeacon('{_CLOSED_ROUTE}/' + window.clientId);
 }});
-(function holdInputWhileDisconnected(){{
+(function sendInputUntilConfirmed(){{
   var s = window.socket;
-  if (!s) {{ setTimeout(holdInputWhileDisconnected, 20); return; }}
-  s.off('connect_error');       // NiceGUI's: reloads after 20 s without an answer; the socket tries again by itself
-  var send = s.emit.bind(s), away = false, held = [];
-  s.on('disconnect', function(){{ away = true; }});
+  if (!s) {{ setTimeout(sendInputUntilConfirmed, 20); return; }}
+  var send = s.emit.bind(s), away = !s.connected, open = [], count = 0;   // open: not confirmed yet, in order
+  function sendEvent(d){{
+    send('event', d, function(ok){{ if (ok) open = open.filter(function(o){{ return o !== d; }}); }});
+  }}
+  s.on('disconnect', function(){{
+    away = true;
+    if (window.did_handshake) s.off('connect_error');     // NiceGUI's: it reloads after 20 s without an answer
+  }});
   s.emit = function(name, data, ack){{
-    if (name === 'event' && away) {{ held.push(data); return s; }}
+    if (name === 'event') {{
+      var d = Object.assign({{}}, data, {{n: ++count}});
+      open.push(d);
+      if (!away) sendEvent(d);
+      return s;
+    }}
     if (name === 'handshake' && ack) {{
       return send(name, data, function(ok){{
         ack(ok);
         if (!ok) return;            // unknown session: the page reloads
         away = false;
-        held.splice(0).forEach(function(d){{ send('event', d); }});
+        open.slice().forEach(sendEvent);
       }});
     }}
     return send.apply(null, arguments);
@@ -117,8 +132,25 @@ async def _drop_closed(client_id: str) -> None:
         handler(client_id)
 
 
+def _receive(sid: str, msg: dict) -> bool:
+    """NiceGUI's event handler, once per numbered event. The answer confirms it to the page; False:
+    not taken, send it again after the handshake."""
+    from nicegui.nicegui import _on_event
+    client = Client.instances.get(msg["client_id"])
+    if client is None or not client.has_socket_connection:
+        return False
+    number = msg.pop("n", None)
+    if number is not None:
+        if number <= getattr(client, "_last_event", 0):
+            return True                         # done before; only the confirmation was lost
+        client._last_event = number
+    _on_event(sid, msg)
+    return True
+
+
 def install(app) -> None:
     """Wire this onto the NiceGUI *app*. Call before ``ui.run()``."""
+    core.sio.on("event", _receive)
     Client.prune_instances = classmethod(_prune_instances)
     ui.add_head_html(_HEAD, shared=True)
 
