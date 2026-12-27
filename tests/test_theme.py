@@ -78,3 +78,4 @@ def test_text_can_be_read_in_every_theme(selector):
     poor += [(fill, round(_contrast(t["on-fill"], t[fill]), 1))
              for fill in t if fill.startswith(("fill-", "mode-")) if _contrast(t["on-fill"], t[fill]) < 4.5]
     assert not poor
+    assert t["base-muted"] not in (t["section"], t["base-foreground"])      # bars and pills stand on both

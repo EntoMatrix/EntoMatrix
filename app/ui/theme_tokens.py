@@ -82,7 +82,7 @@ _LIGHT = {
 _DARK = _LIGHT | {
     "base-background": "rgb(23,23,23)",         # only the page: nothing that holds text is black
     "base-foreground": "rgb(38,38,38)",
-    "base-muted": "rgb(48,48,48)",
+    "base-muted": "rgb(64,64,64)",             # also seen on a section
     "base-border": "rgb(55,55,55)",
     "section": "rgb(48,48,48)",
     "section-border": "rgb(66,66,66)",
@@ -140,6 +140,18 @@ CSS = "\n" + "".join(_rule(*theme) for theme in THEMES.items()) + """
 }
 .text-negative { color: var(--tp-danger) !important; }
 .text-positive { color: var(--tp-success) !important; }
+.q-notification.text-dark { color: var(--tp-on-fill) !important; }     /* a warning at the bottom */
 .text-warning { color: var(--tp-warning) !important; }
 .text-grey, .text-grey-6, .text-grey-7 { color: var(--tp-base-soft) !important; }
 """
+
+# Puts the theme on <html> before anything is drawn: the one chosen in the header, else the system's.
+CHOOSE_JS = """<script>
+(function () {
+  var s = localStorage.getItem('tp-theme'), system = window.matchMedia('(prefers-color-scheme: dark)');
+  if (s === 'dark' || (s === null && system.matches)) document.documentElement.classList.add('dark');
+  system.addEventListener('change', function (e) {
+    if (!localStorage.getItem('tp-theme')) document.documentElement.classList.toggle('dark', e.matches);
+  });
+})();
+</script>"""

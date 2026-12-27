@@ -279,7 +279,7 @@ missing, and text that is hard to read on its surface. What must look the same i
 there with the reason: the label sheet (paper), pins and controls on map tiles, colours the user chose.
 
 - **Another theme:** a new entry in `THEMES` with a class of its own, and a way to choose it (today the
-  switch in the header knows light and dark: `main.py`, `boot_screen.py`, `data_folder_dialog.py`). A theme with
+  switch in the header knows light and dark: `main.py`, `theme_tokens.CHOOSE_JS`, `boot_screen.py`). A theme with
   dark surfaces also needs the class `dark`: Quasar's own dark rules and the map tiles go by it.
 - **Names say what a colour is for** (`heading`, `section`, `chosen`, `warning`), not how it looks. Text and
   icons use `danger` / `warning` / `success`; a surface with white text uses `fill-…`. A soft badge mixes

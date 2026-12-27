@@ -16,7 +16,9 @@ def needed(session: Session) -> bool:
 
 def save(session: Session, *, person: str, collection: str, code: str) -> None:
     """The user's name becomes every default name, their collection the default collection. Call
-    inside a transaction. The same again changes nothing: the settings file may have failed after it."""
+    inside a transaction."""
+    if not needed(session):
+        raise ValueError("This collection has been set up already, in another window. Load the page again.")
     person, collection, code = person.strip(), collection.strip(), code.strip()
     if not person:
         raise ValueError("Your name is missing.")

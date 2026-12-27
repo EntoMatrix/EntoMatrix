@@ -170,7 +170,7 @@ def _build_people_section(session_factory, on_changed) -> None:
 
 # ── Collections / institutions ───────────────────────────────────────────────
 
-async def _label_fit_ok(name: str | None, code: str | None) -> bool:
+async def label_fit_ok(name: str | None, code: str | None) -> bool:
     """True to go on saving a collection. A name its identifier labels cannot fit is
     allowed (the name is a record, not a label) but only after the user has seen that
     those labels will be refused until it is shortened (labels._id_layout)."""
@@ -266,7 +266,7 @@ def _build_repository_section(session_factory) -> None:
             repo_svc.update_repository(s, repo_id, **values)
 
     async def fits_the_label(values: dict) -> bool:
-        return await _label_fit_ok(values["collection_full_name"], values["collection_code"])
+        return await label_fit_ok(values["collection_full_name"], values["collection_code"])
 
     with ui.card().classes("w-full shadow-sm"):
         open_entry = build_entry_window(session_factory, "collection", build=form, save=save,

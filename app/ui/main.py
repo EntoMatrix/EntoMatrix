@@ -650,18 +650,7 @@ def index(raining: bool = False):
     </script>""")
 
     # ── flash-prevention (runs before CSS paint) ─────────────────────────
-    ui.add_head_html("""
-    <script>
-    (function(){
-      var s = localStorage.getItem('tp-theme');
-      var d = s === 'dark' || (s === null && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      if (d) document.documentElement.classList.add('dark');
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e){
-        if (!localStorage.getItem('tp-theme'))
-          document.documentElement.classList.toggle('dark', e.matches);
-      });
-    })();
-    </script>""")
+    ui.add_head_html(_theme_tokens.CHOOSE_JS)
 
     # ── loading screen while the browser sets up the page ("Entering Entomospace") ──
     # It rains the genera the file held when the splash was written, so both show the same

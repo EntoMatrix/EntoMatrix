@@ -290,3 +290,11 @@ def test_change_in_settings(tmp_path, data, open_page):
     _wait_for(tmp_path / "restarted")
     assert (tmp_path / "data_folder.txt").read_text(encoding="utf-8").strip() == str(tmp_path / "Sammlung" / "data")
     assert (tmp_path / "Sammlung" / "data" / "media" / "ab" / "abc.jpg").exists() and (data / "collection.db").exists()
+
+
+def test_first_start_can_be_read_on_a_dark_system(open_page):
+    page = open_page()
+    page.emulate_media(color_scheme="dark")
+    page.reload()
+    page.locator(".q-card").wait_for()
+    page.wait_for_function("getComputedStyle(document.querySelector('.q-card')).backgroundColor === 'rgb(38, 38, 38)'")

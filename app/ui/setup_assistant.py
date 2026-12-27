@@ -14,6 +14,7 @@ import app.services.taxonworks as tw_svc
 from app.config import get_config, reload_config, save_config
 from app.services import first_setup
 from app.ui import dialog_keys, step_keys
+from app.ui.controlled_vocab_tab import label_fit_ok
 from app.ui.form_section import text_field
 
 _log = logging.getLogger(__name__)
@@ -134,6 +135,8 @@ async def open_setup_assistant(session_factory) -> bool:
     async def forward() -> None:
         if text := missing():
             say(text)
+        elif at[0] == 1 and not await label_fit_ok(collection.value, code.value):
+            return
         elif at[0] < len(_STEPS) - 1:
             show(at[0] + 1)
         else:
@@ -153,12 +156,12 @@ async def open_setup_assistant(session_factory) -> bool:
                     say(str(exc))
                     untested.set_visibility(True)
                     return
-            with session_factory() as s, s.begin():
-                first_setup.save(s, person=person.value, collection=collection.value, code=code.value)
             wanted = {"tw_on": bool(use_tw.value)}
             if use_tw.value:
                 wanted |= {"tw_base": base.value.strip(), "tw_token": token.value.strip()}
-            save_config(replace(reload_config(), **wanted))
+            save_config(replace(reload_config(), **wanted))     # first: if it fails, nothing is set up yet
+            with session_factory() as s, s.begin():
+                first_setup.save(s, person=person.value, collection=collection.value, code=code.value)
         except Exception as exc:
             _log.warning("Setup not saved", exc_info=True)
             say(f"Not saved: {exc}")

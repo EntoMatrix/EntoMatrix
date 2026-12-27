@@ -23,13 +23,17 @@ def test_needed_until_there_is_a_default_collection(session):
     assert person_defaults.get_defaults(session) == ("Ann Example",) * 3
 
 
-def test_the_same_again_changes_nothing_another_collection_with_the_name_is_refused(session):
-    answers = {"person": "Ann Example", "collection": "Ann Example collection", "code": "AEC"}
-    first_setup.save(session, **answers)
-    first_setup.save(session, **answers)
+def test_a_second_window_cannot_set_it_up_differently(session):
+    first_setup.save(session, person="Ann Example", collection="Ann Example collection", code="AEC")
+    with pytest.raises(ValueError, match="another window"):
+        first_setup.save(session, person="Ann Example", collection="Another", code="XYZ")
     assert session.query(Repository).count() == 1
-    with pytest.raises(ValueError, match="already exists"):
-        first_setup.save(session, **answers | {"code": "XYZ"})
+
+
+def test_a_collection_entered_before_is_taken_over(session):
+    repositories.create_repository(session, collection_full_name="Ann Example collection", collection_code="AEC")
+    first_setup.save(session, person="Ann Example", collection="Ann Example collection", code="AEC")
+    assert session.query(Repository).one().is_default
 
 
 @pytest.mark.parametrize("empty", ["person", "collection", "code"])
@@ -143,6 +147,33 @@ def test_with_taxonworks_nothing_is_stored_before_the_connection_works(opened):
     expect(page.get_by_text("finished True")).to_be_visible()
     stored = json.loads(config.read_text())
     assert (stored["tw_on"], stored["tw_token"]) == (True, "good")
+
+
+def test_settings_that_cannot_be_written_leave_nothing_set_up(opened):
+    from playwright.sync_api import expect
+    page, sf, config = opened
+    _two_steps(page)
+    config.mkdir()
+    page.get_by_role("button", name="Finish").click()
+    expect(page.get_by_role("alert")).to_contain_text("Not saved")
+    with sf() as s:
+        assert first_setup.needed(s)
+    config.rmdir()
+    page.get_by_role("button", name="Finish").click()
+    expect(page.get_by_text("finished True")).to_be_visible()
+
+
+def test_a_name_too_long_for_the_label_is_said(opened):
+    from playwright.sync_api import expect
+    page, *_ = opened
+    page.get_by_label("Your name").fill("Ann Example")
+    page.get_by_role("button", name="Next").click()
+    page.get_by_label("Name of your collection").fill("Private collection of Ann Example, " * 5)
+    page.get_by_label("Abbreviation").fill("AEC")
+    page.get_by_role("button", name="Next").click()
+    expect(page.get_by_text("Too long for identifier labels")).to_be_visible()
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_label("Abbreviation")).to_be_visible()
 
 
 def test_later_asks_again_only_after_a_new_start(opened):

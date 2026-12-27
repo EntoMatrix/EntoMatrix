@@ -21,6 +21,7 @@ from app.services import file_manager, first_setup, launcher
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
 from app.ui import step_keys
+from app.ui.confirm_dialog import confirm
 from app.ui.data_folder_dialog import open_data_folder_dialog
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.live_select import set_options_if_changed
@@ -97,7 +98,12 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         header, body = form_section("Default collection", "museum")
 
         async def assistant() -> None:
-            if await open_setup_assistant(session_factory):
+            if not await open_setup_assistant(session_factory):
+                return
+            load()
+            if await confirm(title="Load the page again?", action_label="Reload now", action_color="secondary",
+                             body="Your answers are saved. The page has to be loaded again for them. Entries you "
+                                  "have not saved and a table loaded in Import & Assign are lost then."):
                 ui.navigate.reload()
 
         with header:

@@ -142,7 +142,7 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
     @ui.page("/")
     def page() -> None:
         ui.dark_mode(None)
-        ui.add_head_html(f"<style>{theme_tokens.CSS}body{{background:var(--tp-base-background)}}</style>")
+        ui.add_head_html(f"{theme_tokens.CHOOSE_JS}<style>{theme_tokens.CSS}body{{background:var(--tp-base-background)}}</style>")
         with ui.card().classes("w-full max-w-2xl mx-auto mt-8 gap-3"):
             ui.label("Where should your collection be kept?" if not problem
                      else "The data folder was not found").classes("text-xl font-medium")

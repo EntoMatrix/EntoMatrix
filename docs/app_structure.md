@@ -145,12 +145,13 @@ or with a guide to the project token). It comes after the question for the data 
 
 - **Only for an empty database:** no default collection and no specimen (`first_setup.needed`). So it never
   appears over an existing collection. "Later" puts it off until the next start; until then *Settings →
-  General → Default collection* has a button for it.
+  General → Default collection* has a button for it (there it asks before it loads the page again).
 - **Nothing is stored before Finish.** Then the name becomes all three default names, the collection the
   default collection (database), TaxonWorks goes into `config.json`, and the page is loaded again.
 - **The TaxonWorks connection is tried first;** if it fails, the reason is shown and one can correct it, save
   it all the same (no internet at the moment), or go without.
-- The abbreviation is asked for with the first catalog number it leads to: it is printed on every label.
+- The abbreviation is asked for with the first catalog number it leads to: it is printed on every label. A name
+  too long for the identifier label is pointed out, as in Controlled Vocabularies (`label_fit_ok`).
 
 ### Where the data folder is
 
