@@ -165,6 +165,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                 known = {i: what for i in ids if (what := "this list" if i in listed else inat.recorded_as(s, i))}
             asked = [i for i in ids if i not in known]
             look_up.props(add="loading")
+            links_in.disable()                  # what is typed now would be overwritten below
             try:
                 found, unknown = await inat.fetch(asked) if asked else ([], [])
             except inat.LookupFailed as exc:
@@ -173,6 +174,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
             finally:
                 if not look_up.is_deleted:
                     look_up.props(remove="loading")
+                    links_in.enable()
             if look_up.is_deleted:
                 return                          # closed meanwhile
             with session_factory() as s:
@@ -215,7 +217,19 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                 out.append(b("Nothing added yet"))
             return out
 
+        def _has_content() -> bool:
+            return bool(entries or (links_in.value or "").strip() or taxon["taxon_id"] or taxon["unpicked"]())
+
+        def _guard(on: bool) -> None:
+            """The warning before the page is closed or loaded anew."""
+            if on != guarded[0]:
+                guarded[0] = on
+                ui.run_javascript(f"window.tpSetScope && window.tpSetScope('Add field observations', {str(on).lower()})")
+
+        guarded = [False]
+
         def _check() -> None:
+            _guard(_has_content())
             for e in entries:
                 missing = _taxon_of(e) is None
                 e["row"].classes(add="ao-row--open") if missing else e["row"].classes(remove="ao-row--open")
@@ -250,14 +264,16 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                 return
             n = len(entries)
             ui.notify(f"{n} field observation{'s' * (n != 1)} saved.", type="positive")
+            _guard(False)
             dlg.close()
             on_saved()
 
         async def _cancel() -> None:
-            if (entries or (links_in.value or "").strip()) and not await confirm(
+            if _has_content() and not await confirm(
                     title="Discard these observations?", action_label="Discard",
                     body="What you added here is not saved yet."):
                 return
+            _guard(False)
             dlg.close()
 
         _check()

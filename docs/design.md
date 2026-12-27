@@ -1563,7 +1563,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
 ### Updated identification
 
 `app/ui/new_identification.py` (#189): one identification for many specimens at once, at most 500. Opened
-from the Overview (the valid name is filled in) and from Explore (the specimens of the search).
+from the Overview (the valid name is filled in) and from Batch tools (the set).
+Not from Explore: that page finds, it does not change (user, 2026-12-27).
 
 - Sections Name, Identified by, Specimens (all ticked; untick to leave out), What happens. The last says every
   step for what is chosen right now and is hidden while there is no name or no specimen.

@@ -4,11 +4,16 @@ One home for the same fact: the identification list, its renderers and Explore r
 identification, whoever its subject is. Refuses to run if a sex would be lost: an observation with
 one but without a current identification, or with a different one there.
 
+Hosts whose association was removed go too. Until now an observation could only be the host of a
+specimen, and removing the association left it behind, unseen; from here on it would be shown as
+something the user recorded. One that carries a link or a picture is kept.
+
 Native DROP COLUMN: STRICT, CHECKs and foreign keys of the table stay; nothing refers to the column.
 
 Revision ID: 0086
 Revises: 0085
 """
+import logging
 from typing import Union
 
 from alembic import op
@@ -20,7 +25,19 @@ branch_labels = None
 depends_on = None
 
 
+_CARRIES = ("external_identifier", "media_attachment")
+
+
 def upgrade() -> None:
+    unseen = ("SELECT id FROM field_occurrence fo WHERE NOT EXISTS (SELECT 1 FROM biological_association b "
+              "WHERE b.object_field_occurrence_id = fo.id)"
+              + "".join(f" AND NOT EXISTS (SELECT 1 FROM {t} x WHERE x.field_occurrence_id = fo.id)" for t in _CARRIES))
+    ids = op.get_bind().execute(text(unseen)).scalars().all()
+    if ids:
+        among = ",".join(map(str, ids))
+        op.execute(f"DELETE FROM taxon_determination WHERE field_occurrence_id IN ({among})")
+        op.execute(f"DELETE FROM field_occurrence WHERE id IN ({among})")
+        logging.getLogger("alembic").info("Removed %d host(s) whose association was removed before", len(ids))
     lost = op.get_bind().execute(text("""
         SELECT fo.id FROM field_occurrence fo
         LEFT JOIN taxon_determination td ON td.field_occurrence_id = fo.id AND td.is_current = 1

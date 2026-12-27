@@ -77,7 +77,7 @@ def explore_page(dark: bool = False):
         sf, on_open_specimen=lambda i: told.set_text(f'specimen {i}'),
         on_open_event=lambda i: told.set_text(f'event {i}'),
         on_open_observation=lambda i: told.set_text(f'observation {i}'),
-        on_send_to_batch=lambda ids: told.set_text(f'batch {sorted(ids)}'), refreshers={})
+        on_send_to_batch=lambda ids: told.set_text(f'batch {sorted(ids)}'))
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
 
@@ -182,6 +182,12 @@ def test_edit_an_observation_and_give_it_its_own_event(world):
     page.get_by_role("button", name="Edit", exact=True).click()
     expect(page.get_by_text("Event #1 — shared by 1 specimen and 1 observation")).to_be_visible()
     expect(page.get_by_text("typeStatus").filter(visible=True)).to_have_count(0)
+    expect(page.locator("#changed")).to_have_text("clean")
+    page.get_by_label("individualCount").fill("7")
+    expect(page.locator("#changed")).to_have_text("changed")
+    page.get_by_role("button", name="Detach & copy event").click()
+    expect(page.get_by_text("Save or drop your other changes first")).to_be_visible()
+    page.get_by_label("individualCount").fill("3")
     expect(page.locator("#changed")).to_have_text("clean")
     page.get_by_role("button", name="Detach & copy event").click()
     expect(page.get_by_text("Event #2", exact=True)).to_be_visible()

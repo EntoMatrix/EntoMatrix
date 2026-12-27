@@ -591,6 +591,13 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         return {"commit": commit,
                 "has_changes": lambda: _values() != baseline or ann[0]["has_changes"]()}
 
+    def _changes_first() -> bool:
+        """A detach shows the form anew, so what is changed in it must be saved before."""
+        if _dirty["fn"] and _dirty["fn"]():
+            ui.notify("Save or drop your other changes first, then detach the event.", type="warning")
+            return True
+        return False
+
     # ── Field observation ─────────────────────────────────────────────────────
     def _load_observation(fo_id: int, edit: bool = False) -> None:
         detail.clear()
@@ -641,6 +648,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             users, ev_snap = _users(s, ev_id), ev_svc.event_form_snapshot(s, ev_id)
 
         def _detach():
+            if _changes_first():
+                return
             try:
                 with session_factory() as s, s.begin():
                     new_id = ev_svc.copy_event_for_observation(s, fo_id)
@@ -754,6 +763,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             )
 
         def _detach():
+            if _changes_first():
+                return
             try:
                 with session_factory() as s:
                     with s.begin():

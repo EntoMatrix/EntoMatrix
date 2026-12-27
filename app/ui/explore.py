@@ -19,8 +19,6 @@ from nicegui import ui
 import app.ui.record_summary as rs
 from app.ui.batch_tab import SEND
 from app.ui.dwc_help import explain
-from app.ui.new_identification import ADD, add_button_help, open_new_identification
-from app.ui.refresh_all import build_refresh_all
 from app.ui.remembered import remember, remembered
 from app.ui.specimen_map import build_specimen_map
 from app.ui.annotation_chips import add_chip_css, chip_html
@@ -332,8 +330,7 @@ def count_text(view: str, c: dict) -> str:
 
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         on_open_observation=lambda fo_id: None,
-                        on_send_to_batch=lambda co_ids: None,
-                        refreshers: dict | None = None) -> dict:
+                        on_send_to_batch=lambda co_ids: None) -> dict:
     ui.add_head_html(_CSS)
     ui.add_head_html(rs.CSS)
     add_chip_css()                       # annotation facets render as coloured term chips
@@ -390,12 +387,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         .tooltip("The matching specimens on a map")
                     dashboard_btn = ui.button("Dashboard", icon="insights") \
                         .props("dense no-caps flat").tooltip("Charts for the filtered set")
-                    identify_btn = ui.button(ADD, icon="playlist_add_check") \
-                        .props("flat dense no-caps")
-                    add_button_help(identify_btn, "It takes the specimens of your search.")
                     batch_btn = ui.button(SEND, icon="checklist").props("flat dense no-caps")
                     explain(batch_btn, SEND, "Opens Batch tools with the specimens of your search. There you can "
-                            "set their disposition, mark them as confidential, move them to another collection, "
+                            "give them an updated identification, set their disposition, mark them as confidential, move them to another collection, "
                             "or add them to a permit, project or loan.",
                             "Nothing is changed by sending them. A set that is there already is replaced.")
                     csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
@@ -1096,15 +1090,6 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         rows = _ask(ex_svc.query_records)
         ui.download(ex_svc.to_csv(rows), filename="collection_export.csv", media_type="text/csv")
     csv_btn.on_click(_export)
-
-    refresh_all = build_refresh_all(refreshers if refreshers is not None else {"explore": lambda: _refresh()})
-
-    def _identify():
-        rows = _with(lambda s: ex_svc.query_specimens(s, state["groups"], id_scope=state["id_scope"]))
-
-        # Explore is one of the refreshers itself.
-        open_new_identification(session_factory, [r.co_id for r in rows], on_saved=refresh_all)
-    identify_btn.on_click(_identify)
 
     def _send_to_batch():
         if not _all_facets():

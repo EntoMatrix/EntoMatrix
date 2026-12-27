@@ -135,7 +135,7 @@ def _to(path, revision):
     upgrade(cfg, revision)
 
 
-def _old_database(path, *, det_sex=None, det=True):
+def _old_database(path, *, det_sex=None, det=True, link=True):
     _to(path, "0085")
     db = sqlite3.connect(path)
     db.execute("INSERT INTO collecting_event (id, created_at, updated_at) VALUES (1, 'x', 'x')")
@@ -146,6 +146,9 @@ def _old_database(path, *, det_sex=None, det=True):
     if det:
         db.execute("""INSERT INTO taxon_determination (field_occurrence_id, taxon_id, "dwc:sex", is_current,
                       created_at, updated_at) VALUES (1, 1, ?, 1, 'x', 'x')""", (det_sex,))
+    if link:
+        db.execute("""INSERT INTO external_identifier (field_occurrence_id, value, created_at, updated_at)
+                      VALUES (1, 'https://example.org', 'x', 'x')""")
     db.commit()
     return db
 
@@ -156,6 +159,13 @@ def test_the_sex_moves_to_the_identification(tmp_path):
     assert db.execute('SELECT "dwc:sex" FROM taxon_determination').fetchall() == [("male",)]
     assert "dwc:sex" not in [c[1] for c in db.execute("PRAGMA table_info(field_occurrence)")]
     assert db.execute("SELECT strict FROM pragma_table_list('field_occurrence')").fetchone() == (1,)
+
+
+def test_a_host_left_behind_by_its_association_does_not_turn_up_as_a_sighting(tmp_path):
+    db = _old_database(tmp_path / "a.db", link=False)
+    _to(tmp_path / "a.db", "0086")
+    assert db.execute("SELECT (SELECT count(*) FROM field_occurrence),"
+                      " (SELECT count(*) FROM taxon_determination)").fetchone() == (0, 0)
 
 
 @pytest.mark.parametrize("case", [{"det": False}, {"det_sex": "female"}])

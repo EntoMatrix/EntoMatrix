@@ -104,14 +104,14 @@ def parse(raw: dict) -> Observation:
 
 def local_taxon(session: Session, observation: Observation) -> Taxon | None:
     """The accepted name of the database that iNaturalist's name means beyond doubt; None if there
-    is none, or several, or if its code is unknown and could tell a homonym apart."""
-    if not observation.name:
+    is none, or several, or if its code is unknown (fungi-like groups, algae): the same name
+    may belong to an animal and a plant."""
+    if not observation.name or not observation.code:
         return None
     found = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None),
                                         Taxon.scientific_name == observation.name).all() \
         or taxa_svc.find_species_ignoring_subgenus(session, observation.name)
-    if observation.code:
-        found = [t for t in found if t.nomenclatural_code == observation.code]
+    found = [t for t in found if t.nomenclatural_code == observation.code]
     return found[0] if len(found) == 1 else None
 
 

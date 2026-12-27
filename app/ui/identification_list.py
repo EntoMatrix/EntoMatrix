@@ -159,6 +159,10 @@ def build_identification_list(
     _saved = co_id is not None or fo_id is not None
     _persist = _saved and not deferred
     _with_type: list[bool] = [fo_id is None]
+    # What was only seen is often a plant, so its names are offered for an observation. The
+    # search reads the list anew each time, see _show_type.
+    _SOURCES = ("local", "taxonworks", "datasets")
+    _sources = [*_SOURCES] if fo_id is None else [*_SOURCES, "plants"]
 
     def _default_idby() -> str | None:
         with session_factory() as s:
@@ -486,7 +490,7 @@ def build_identification_list(
                 # re-freezes it.
                 _e = build_identification_fields(
                     session_factory, default_idby=_default_idby, today_pin_always=True,
-                    title="Edit identification", with_type=_with_type[0],
+                    title="Edit identification", with_type=_with_type[0], sources=_sources,
                     placeholder="Correct the taxon…",
                     initial={
                         "taxon_id": d["taxon_id"], "taxon_label": d["taxon_label"],
@@ -599,11 +603,12 @@ def build_identification_list(
 
     # ── Add new identification ────────────────────────────────────────────────
     _add = build_identification_fields(session_factory, default_idby=_default_idby,
-                                       title="New identification", with_type=_with_type[0])
+                                       title="New identification", with_type=_with_type[0], sources=_sources)
 
     def _show_type(on: bool) -> None:
         """Digitize: the list is shared by specimens and observations. Call it when empty."""
         _with_type[0] = on
+        _sources[:] = _SOURCES if on else [*_SOURCES, "plants"]
         if not on:
             _add["type_status"]["set_value"](None)
         _add["show_type"](on)

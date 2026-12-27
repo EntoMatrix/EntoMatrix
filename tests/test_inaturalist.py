@@ -73,7 +73,7 @@ def test_a_name_is_only_taken_when_there_is_no_doubt(session):
     def of(name, code="ICZN"):
         return inat.local_taxon(session, inat.Observation(1, name, code))
     assert of("Otiorhynchus sulcatus") == f["sp1"]
-    assert of("Otiorhynchus sulcatus", None) == f["sp1"]
+    assert of("Otiorhynchus sulcatus", None) is None           # animal or plant? the user says
     assert of("Otiorhynchus sulcatus", "ICN") is None           # a plant of that name is not it
     assert of("Otiorhynchus") == f["gen"] and of("") is None and of("Aus bus") is None
     sub = _taxon(session, "Carabus (Eucarabus) arvensis", "species", parent=f["gen"])
