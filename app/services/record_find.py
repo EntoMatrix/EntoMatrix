@@ -17,6 +17,7 @@ from app.models import (AdministrativeRegion, BiologicalAssociation, CollectingE
 from app.services import explore
 
 LIMIT = 30
+MAX_WORDS = 12          # more is no description of a record, and every word is searched in all columns
 
 
 def _contains(column, word: str):
@@ -55,16 +56,34 @@ def _numbered(word: str):
                CollectionObject.id.in_(select(CollectionObject.id).join(Repository).where(_contains(shown, word))))
 
 
+def numbered(session: Session, text: str, *, repository_id: int | None = None) -> int | None:
+    """The one collection object with this number, as stored or as shown ("EXC-12"); None if not one."""
+    co = CollectionObject
+    text = (text or "").strip(" \t\r\n,;|")
+    for number in (co.catalog_number, Repository.collection_code + "-" + co.catalog_number):
+        wanted = select(co.id).join(Repository, co.repository_id == Repository.id).where(number == text)
+        if repository_id is not None:
+            wanted = wanted.where(co.repository_id == repository_id)
+        ids = list(session.scalars(wanted.limit(2)))
+        if ids:
+            return ids[0] if len(ids) == 1 else None
+    return None
+
+
+def words_of(text: str) -> list[str]:
+    return list(dict.fromkeys(w for w in re.split(r"[\s,;|]+", text or "") if w))
+
+
 def find(session: Session, text: str, *, repository_id: int | None = None, observations: bool = False,
-         limit: int = LIMIT) -> list[explore.SpecimenRow]:
-    """Rows as Explore shows them: the exact catalog number first, then what was changed last;
-    with ``observations`` also field occurrences, after the collection objects."""
-    words = re.split(r"[\s,;|]+", (text or "").strip(" \t\r\n,;|"))
-    if not words[0]:
+         first: int | None = None, limit: int = LIMIT) -> list[explore.SpecimenRow]:
+    """Rows as Explore shows them: the collection object ``first`` and exact catalog numbers, then
+    what was changed last;    with ``observations`` also field occurrences, after the collection objects."""
+    words = words_of(text)
+    if not words or len(words) > MAX_WORDS:
         return []
     co, fo, a, d = CollectionObject, FieldOccurrence, BiologicalAssociation, TaxonDetermination
     exact = co.catalog_number == text.strip()
-    wanted = select(co.id).where(or_(exact, and_(*(or_(
+    wanted = select(co.id).where(or_(exact, co.id == (first or 0), and_(*(or_(
         _numbered(w), co.collecting_event_id.in_(_event_ids(w)), co.id.in_(_identified(d.collection_object_id, w)),
         co.id.in_(select(a.subject_collection_object_id).where(or_(
             a.object_field_occurrence_id.in_(_identified(d.field_occurrence_id, w)),
@@ -72,7 +91,7 @@ def find(session: Session, text: str, *, repository_id: int | None = None, obser
         for w in words))))
     if repository_id is not None:
         wanted = wanted.where(co.repository_id == repository_id)
-    ids = list(session.scalars(wanted.order_by(exact.desc(), co.updated_at.desc(), co.id.desc()).limit(limit)))
+    ids = list(session.scalars(wanted.order_by((co.id == (first or 0)).desc(), exact.desc(), co.updated_at.desc(), co.id.desc()).limit(limit)))
     by_id = explore.specimen_rows_by_id(session, ids) if ids else {}
     rows = [by_id[i] for i in ids]
     if observations:

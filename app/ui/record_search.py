@@ -59,7 +59,10 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
         found, problems = _numbers(text)
         several = len(found) + len(problems) > 1 and bool(found)
         with session_factory() as s:
-            rows = record_find.find(s, text, repository_id=repository_id, observations=observations)
+            meant = found[0] if len(found) == 1 and not problems else \
+                record_find.numbered(s, text, repository_id=repository_id)
+            rows = [] if several and not problems else record_find.find(
+                s, text, repository_id=repository_id, observations=observations, first=meant)
         listing.clear()
         with listing:
             if several:                     # several numbers, not words of one record
@@ -75,14 +78,15 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
                 if some and observations:
                     ui.label(heading).classes("tw-section-label")
                 for r in some:
-                    exact = not is_fo and r.catalog == text and sum(x.catalog == text for x in rows) == 1
-                    with _row(sure=exact) as item:
+                    with _row(sure=not is_fo and r.co_id == meant) as item:
                         ui.html(rs.explore_row_html(r))
                     item.on("click", lambda _, r=r: _take(*(([], [r.fo_id]) if r.co_id is None else ([r.co_id], []))))
                 if len(some) >= record_find.LIMIT:
                     ui.label("There are more. Type another word.").classes("tw-dropdown-empty")
             if not rows and not several:
-                ui.label("Nothing found.").classes("tw-dropdown-empty")
+                ui.label("Nothing found." if len(record_find.words_of(text)) <= record_find.MAX_WORDS else
+                         "None of these is a catalog number, and they are too many words for a search.") \
+                    .classes("tw-dropdown-empty")
 
     def _not_taken() -> None:
         """Enter that chose nothing: the script swallows it otherwise."""
@@ -95,7 +99,7 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
         if st["task"]:
             st["task"].cancel()
         text = (e.value or "").strip()
-        if len(text) < 2:
+        if not text or (len(text) == 1 and not _numbers(text)[0]):      # "7" may be a number
             listing.style("display:none")
             listing.clear()
             mark_term(listing, text)
@@ -120,7 +124,7 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
 
     def _focus() -> None:
         st["left"] = False
-        if listing.default_slot.children and len((field.value or "").strip()) > 1:
+        if listing.default_slot.children and (field.value or "").strip():
             listing.style("display:block")
     field.on("blur", _blur)
     field.on("focus", _focus)

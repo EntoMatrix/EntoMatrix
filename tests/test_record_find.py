@@ -54,6 +54,7 @@ def _found(session, text, **kw):
 def test_every_word_is_found_somewhere(session, world):
     ids, fo, other, _ = world
     one, twelve, foreign = ids["RF-1", "Own"], ids["RF-12", "Own"], ids["RF-1", "Other"]
+    own = session.get(CollectionObject, one).repository_id
     assert set(_found(session, "RF-1")[:2]) == {one, foreign} and _found(session, "RF-1")[2] == twelve
     assert _found(session, "own-rf-1")[0] in (one, twelve)              # as it is shown
     assert _found(session, "armadillo österberg") == [one]
@@ -61,6 +62,11 @@ def test_every_word_is_found_somewhere(session, world):
     assert _found(session, "ada 2023") == [twelve]                      # the second collector
     assert set(_found(session, "rossi mill")) == {twelve, foreign}
     assert _found(session, "mill", repository_id=other) == [foreign]
+    assert record_find.numbered(session, "own-RF-1") is None            # typed by hand: as it is written
+    assert record_find.numbered(session, "OWN-RF-1") == record_find.numbered(session, "RF-1", repository_id=own) == one
+    assert record_find.numbered(session, "RF-1") is None                # in two collections: not guessed
+    assert record_find.numbered(session, "RF-12; ") == twelve == _found(session, "RF-1", first=twelve)[0]
+    assert _found(session, " ".join(f"RF-{n}" for n in range(300))) == []
     assert _found(session, "%") == _found(session, "  ") == []          # no wildcards
     assert _found(session, "robur") == [] and _found(session, "robur mill", observations=True) == [-fo]
 

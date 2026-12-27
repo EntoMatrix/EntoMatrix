@@ -1113,6 +1113,11 @@ def build_taxon_search(
                 if fill_col:
                     await fill_col
 
+                if not any(isinstance(el, (ui.label, ui.html)) for el in dropdown.descendants()):
+                    with dropdown:              # an empty box is no answer
+                        ui.label("Nothing found.").classes("tw-dropdown-empty")
+                    _show_dropdown()
+
             except asyncio.CancelledError:
                 pass
 

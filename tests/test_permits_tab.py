@@ -1,4 +1,5 @@
 """The tab Permits & Projects in a real browser, on a small database made for the test."""
+import re
 import json
 import socket
 import subprocess
@@ -303,6 +304,16 @@ def test_records_are_found_by_name_place_and_number(world):
     page.get_by_text("Add the one collection object").click()
     expect(page.locator(".q-notification").filter(has_text="TST-9 not found")).to_be_visible()
     _expect_decisions(engine, [(2, "added"), (4, "added")])
+    with Session(engine) as s, s.begin():
+        s.query(CollectionObject).filter_by(catalog_number="TST-5").one().catalog_number = "7"
+    search.fill("TST-1,")                               # as pasted out of a list
+    expect(rows.first).to_have_class(re.compile("dropdown-item--active"))
+    search.press("Enter")
+    _expect_decisions(engine, [(2, "added"), (4, "added"), (1, "added")])
+    search.fill("7")                                    # one character is a number too
+    expect(rows.first).to_have_class(re.compile("dropdown-item--active"))
+    search.press("Enter")
+    _expect_decisions(engine, [(2, "added"), (4, "added"), (1, "added"), (5, "added")])
     search.fill("no such thing")
     expect(page.get_by_text("Nothing found.")).to_be_visible()
     page.get_by_role("button", name="Field occurrences 1").click()

@@ -48,3 +48,10 @@ def test_a_person_too_and_a_click_beside_closes(open_page):  # noqa: F811
     expect(page.locator(".tw-dropdown-item:visible")).not_to_have_count(0)
     page.mouse.click(5, 500)
     expect(page.locator(".tw-dropdown-item:visible")).to_have_count(0)
+
+
+def test_a_name_that_is_nowhere_is_told(open_page):  # noqa: F811
+    page = open_page("normal")
+    page.get_by_placeholder("Enter genus").filter(visible=True).click()
+    page.keyboard.type("Zzyzx")
+    expect(page.locator(".tw-dropdown:visible")).to_have_text("Nothing found.")
