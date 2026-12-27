@@ -25,7 +25,7 @@ from app.services.type_status import type_status_text, typed_determinations
 from app.models import (
     CollectionObject, CollectingEvent, TaxonDetermination, Taxon, Person,
     Country, StateProvince, County, Island, AdministrativeRegion, Repository,
-    Annotation, AnnotationTerm, BiologicalAssociation, FieldOccurrence,
+    Annotation, AnnotationTerm, BiologicalAssociation, BiologicalRelationship, FieldOccurrence,
 )
 from app.services import dwc_export, repositories
 from app.services.taxa import (
@@ -677,10 +677,12 @@ def recent_observations(session: Session, *, limit: int, also: int | None = None
 
 
 def observations_signature(session: Session) -> tuple:
-    """Changes whenever a row of ``recent_observations`` may look different; cheap to ask."""
+    """Changes whenever a row of ``recent_observations`` may look different; cheap to ask. The
+    vocabularies are in it: merging two leaves the records that use them untouched."""
     return tuple(tuple(session.execute(select(func.count(), func.max(T.updated_at)).select_from(T)).one())
                  for T in (FieldOccurrence, TaxonDetermination, BiologicalAssociation, CollectingEvent,
-                           CollectionObject, Taxon, Person))
+                           CollectionObject, Taxon, Person, BiologicalRelationship, Country, StateProvince,
+                           County, Island, AdministrativeRegion))
 
 
 def _shared_fields(t: Taxon | None, td, ev, assoc_names: list[str]) -> dict:

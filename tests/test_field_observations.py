@@ -181,6 +181,14 @@ def test_nor_is_a_host_whose_identification_says_more(tmp_path, column, value):
     assert db.execute("SELECT count(*) FROM field_occurrence").fetchone() == (1,)
 
 
+def test_a_renamed_place_or_relationship_changes_the_signature(session, world):
+    for record in (world["de"].country_obj, world["ba"].biological_relationship):
+        before = ex.observations_signature(session)
+        record.name += " (new)"
+        session.flush()
+        assert ex.observations_signature(session) != before
+
+
 def test_many_hosts_do_not_push_the_sightings_out(session, world):
     host, seen = world["ba"].object_field_occurrence, world["seen"]
     older = fo_svc.create_field_occurrence(session, collecting_event_id=world["de"].id, taxon_id=world["sp1"].id)

@@ -376,6 +376,11 @@ def test_the_labels_look_as_they_print(world, open_page):
     box, state = paper.bounding_box(), row.locator(".plab-state").bounding_box()
     assert box["width"] > 2 * before["width"]
     assert box["y"] + box["height"] <= state["y"]           # what is said of the label stays readable
+    page.mouse.move(before["x"] + 20, before["y"] - 30, steps=8)            # up, over the large label
+    page.wait_for_timeout(500)
+    assert paper.bounding_box()["width"] == before["width"]
+    row.locator(".plab-paper").hover()
+    page.wait_for_timeout(400)
     # All of it can be seen: no panel cuts it off, and it lies on top.
     page.add_style_tag(content=".plab-paper > .single-label { pointer-events: auto !important }")
     for x, y in ((3, 3), (box["width"] - 3, 3), (box["width"] - 3, box["height"] - 3)):

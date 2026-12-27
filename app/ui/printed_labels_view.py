@@ -17,11 +17,12 @@ CSS = """<style>
 .plab       { display: flex; gap: 12px; align-items: center; width: 100%; padding: 7px 0;
               border-top: 1px solid var(--tp-base-border); }
 .plab-paper { flex: none; zoom: 1.75; }        /* the label as it prints, only larger */
-.plab-paper > .single-label { transform-origin: left bottom; transition: transform .12s ease-out .1s; }
-/* Under the mouse: enlarged above its line, so what the line says of it stays readable. It must
-   not catch the mouse there, or it would flicker. */
+/* Under the mouse: enlarged above its line, so what the line says of it stays readable. It never
+   catches the mouse itself, or it would flicker, also while it shrinks again. */
+.plab-paper > .single-label { transform-origin: left bottom; transition: transform .12s ease-out .1s;
+              pointer-events: none; }
 .plab-paper:hover > .single-label { transform: translateY(-103%) scale(2.4); position: relative;
-              z-index: 20; pointer-events: none; }
+              z-index: 20; }
 .plab-name  { font-size: .88rem; font-weight: 500; }
 .plab-state { display: flex; gap: 4px; align-items: center; font-size: .8rem; color: var(--tp-base-soft); }
 .plab-state .material-icons { font-size: 15px; }
