@@ -476,20 +476,8 @@ def find_events_at(session: Session, latitude: float | None, longitude: float | 
              "n_specimens": count_co_at_event(session, e.id)} for e in rows]
 
 
-def copy_and_relink_event(session: Session, co_id: int) -> int:
-    """Copy the collecting event linked to co_id, relink only this specimen, with the hosts
-    observed for it alone.
-
-    Returns the new event id. The original event is untouched.
-    """
+def _copy_event(session: Session, old_ev: CollectingEvent) -> CollectingEvent:
     from sqlalchemy import inspect as _inspect
-    from app.models import CollectionObject as _CO
-    co = session.get(_CO, co_id)
-    if co is None:
-        raise ValueError(f"CollectionObject {co_id} not found")
-    if co.collecting_event_id is None:
-        raise ValueError("Specimen has no collecting event to detach")
-    old_ev = co.collecting_event
     new_ev = CollectingEvent(created_at=_utcnow(), updated_at=_utcnow())
     skip = {"id", "created_at", "updated_at"}
     for col_attr in _inspect(CollectingEvent).mapper.column_attrs:
@@ -499,6 +487,23 @@ def copy_and_relink_event(session: Session, co_id: int) -> int:
     session.add(new_ev)
     session.flush()
     _set_further_collectors(session, new_ev, [c.person_id for c in old_ev.further_collectors])
+    return new_ev
+
+
+def copy_and_relink_event(session: Session, co_id: int) -> int:
+    """Copy the collecting event linked to co_id, relink only this specimen, with the hosts
+    observed for it alone.
+
+    Returns the new event id. The original event is untouched.
+    """
+    from app.models import CollectionObject as _CO
+    co = session.get(_CO, co_id)
+    if co is None:
+        raise ValueError(f"CollectionObject {co_id} not found")
+    if co.collecting_event_id is None:
+        raise ValueError("Specimen has no collecting event to detach")
+    old_ev = co.collecting_event
+    new_ev = _copy_event(session, old_ev)
     co.collecting_event_id = new_ev.id
     co.updated_at = _utcnow()
     for a in co.subject_associations:
@@ -509,6 +514,20 @@ def copy_and_relink_event(session: Session, co_id: int) -> int:
             host.updated_at = _utcnow()
     session.flush()
     return new_ev.id
+
+
+def copy_event_for_observation(session: Session, fo_id: int) -> int:
+    """The same for a field observation of its own; a host stays where its specimen is."""
+    from app.models import FieldOccurrence as _FO
+    fo = session.get(_FO, fo_id)
+    if fo is None:
+        raise ValueError(f"field_occurrence {fo_id} not found")
+    if fo.object_associations:
+        raise ValueError("The host of a specimen shares its event.")
+    fo.collecting_event_id = _copy_event(session, fo.collecting_event).id
+    fo.updated_at = _utcnow()
+    session.flush()
+    return fo.collecting_event_id
 
 
 def _reject_unknown_event_keys(fields: dict) -> None:

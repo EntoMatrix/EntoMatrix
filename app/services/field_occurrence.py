@@ -50,6 +50,26 @@ def create_field_occurrence(
     return fo
 
 
+def save_observation_entry(session: Session, *, event_id: int | None, event_fields: dict,
+                           observation_fields: dict, determinations: list[dict]) -> FieldOccurrence:
+    """The observation of Digitize: its event (``event_id``, or a new one of ``event_fields``),
+    itself and all its identifications. ``determinations``: arguments of
+    ``specimens.create_determination``, the current one marked ``is_current``."""
+    from app.services.events import create_collecting_event
+    from app.services.specimens import create_determination
+    current = [d for d in determinations if d["is_current"]]
+    if len(current) != 1:
+        raise ValueError("An observation needs one current identification.")
+    if event_id is None:
+        event_id = create_collecting_event(session, **event_fields).id
+    first = {k: v for k, v in current[0].items() if k != "is_current"}
+    fo = create_field_occurrence(session, collecting_event_id=event_id, **first, **observation_fields)
+    for d in determinations:
+        if d is not current[0]:
+            create_determination(session, field_occurrence_id=fo.id, **d)
+    return fo
+
+
 def _set_fields(fo: FieldOccurrence, fields: dict) -> None:
     unknown = set(fields) - set(FIELDS)
     if unknown:

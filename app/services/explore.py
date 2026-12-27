@@ -639,12 +639,13 @@ def query_records(session: Session, filters: list[dict] | None = None, *, observ
 
 
 def query_observations(session: Session, filters: list[dict] | None = None, *, combine: str = "and",
-                       id_scope=("current",), limit: int | None = None) -> list[SpecimenRow]:
+                       id_scope=("current",), limit: int | None = None, where=()) -> list[SpecimenRow]:
     """Field observations matching the filters, the hosts of specimens included; the one changed
-    last comes first."""
+    last comes first. ``where``: conditions on ``FieldOccurrence`` besides the filters."""
     from app.services.biological import specimen_name
     idx = _taxon_index(session)
-    q = _matching(session, FieldOccurrence, filters or [], idx, combine=combine, id_scope=id_scope)
+    q = _matching(session, FieldOccurrence, filters or [], idx, combine=combine, id_scope=id_scope) \
+        .filter(*where)
     hidden = confidential_taxa(session)
     rows = []
     for fo, td, ev in q.order_by(FieldOccurrence.updated_at.desc(), FieldOccurrence.id.desc()).limit(limit):

@@ -968,6 +968,7 @@ def index(raining: bool = False):
             ("standard", "Standard",                  icons.DIGITIZE, "var(--mode-standard)"),
             ("mounting", "Mounting Session",          "grid_view", "var(--mode-mounting)"),
             ("visiting", "Digitize other Collection", "museum",    "var(--mode-visiting)"),
+            ("observation", "Field observation",      "visibility", "var(--mode-observation)"),
         ]
         # has_content: aggregate "does the Digitize form hold unsaved data?",
         # set after the tab content is built (see _mode_state["has_content"] = …).

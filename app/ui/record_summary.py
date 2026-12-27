@@ -115,6 +115,19 @@ def _catalog_html(catalog: str | None) -> str:
         f'not be recognised there again.">{_html.escape(label)}</span>')
 
 
+def _observation_html(host_of) -> str:
+    """The catalog slot of a field observation, which has no number: the eye and what it is, a
+    sighting of its own or the host of a specimen."""
+    if not host_of:
+        return ('<span class="rs-cat"><span class="material-icons rs-eye" aria-hidden="true">visibility</span>'
+                'observation</span>')
+    relationship, name, rank, catalog = host_of[0]
+    more = f" +{len(host_of) - 1}" if len(host_of) > 1 else ""
+    return (f'<span class="rs-cat" title="{_html.escape(relationship)}">'
+            '<span class="material-icons rs-eye" aria-hidden="true">visibility</span>host of '
+            f'{_html.escape(catalog) if catalog else name_html(name, rank)}{more}</span>')
+
+
 def consent_badge_html(state: str = "") -> str:
     """The recordedBy person's export handling — `export_decision(...).recorded_by_state`,
     one of "" / "confidential" / "blocked" / "redacted". A `person_off` glyph, not another
@@ -222,6 +235,8 @@ def specimen_html(
     recorded_by_state: str = "",
     determination_reasons: tuple[str, ...] = (),
     undetermined_note: str = "— no identification —",
+    observation: bool = False,
+    host_of=(),
 ) -> str:
     """The two-line specimen row used by every browse surface.
 
@@ -236,7 +251,10 @@ def specimen_html(
     mark (rule 5, the determination's own certainty). #170: this replaced the TaxonWorks
     sync tab's "Why some are not eligible" list, which could get arbitrarily long — the same
     information now travels with the specimen everywhere it's browsed instead of living in
-    one dedicated, unbounded list."""
+    one dedicated, unbounded list.
+
+    ``observation``: a field observation, without a catalog number; ``host_of`` as in
+    ``explore.SpecimenRow``."""
     ident = name_html(name, rank, authorship, qualifier) if name else \
         f'<span class="rs-none">{_html.escape(undetermined_note)}</span>'
     # Meta line — plain-text bits are escaped; the host bit is trusted HTML (italic name).
@@ -249,12 +267,12 @@ def specimen_html(
     if event_date:
         meta.append(_html.escape(event_date))
     if recorded_by:
-        meta.append(_html.escape(f"leg. {people_text(recorded_by)}"))
+        meta.append(_html.escape(f"{'obs.' if observation else 'leg.'} {people_text(recorded_by)}"))
     sub = "  ·  ".join(meta)
     return (
         '<div class="rs-row">'
         '<div class="rs-top">'
-        f'{_catalog_html(catalog)}'
+        f'{_observation_html(host_of) if observation else _catalog_html(catalog)}'
         f'{ident}{_bits(sex, count)}{_det_html(identified_by, date_identified)}'
         f'<span class="rs-spacer"></span>'
         f'{lock_html(own=confidential, from_event=event_confidential, taxon=confidential_taxon)}'
@@ -273,7 +291,7 @@ def specimen_plain(
     qualifier: str | None = None, hosts=None,
     sex: str | None = None, count: int | None = None, locality: str = "",
     event_date: str | None = None, recorded_by: str | None = None,
-    identified_by: str | None = None, **_ignored,
+    identified_by: str | None = None, observation: bool = False, **_ignored,
 ) -> str:
     """The same content as PLAIN text — what a q-select filters against and echoes into its
     input once selected (it cannot hold markup). Carries every searchable datum, so the search
@@ -291,18 +309,19 @@ def specimen_plain(
         sex or "",
         host,
         locality, event_date or "",
-        f"leg. {people_text(recorded_by)}" if recorded_by else "",
+        f"{'obs.' if observation else 'leg.'} {people_text(recorded_by)}" if recorded_by else "",
         f"det. {identified_by}" if identified_by else "",
     ]
     return "  ".join(p for p in parts if p)
 
 
 def event_html(
-    *, summary: str, n_specimens: int | None = None, confidential: bool = False,
+    *, summary: str, n_specimens: int | None = None, n_observations: int | None = None,
+    confidential: bool = False,
 ) -> str:
-    """One collecting event: its locality line, its specimen count, and the padlock."""
-    count = (f'<span class="rs-badge">{n_specimens} spec.</span>'
-             if n_specimens else "")
+    """One collecting event: its locality line, its counts, and the padlock."""
+    count = "".join(f'<span class="rs-badge">{n} {what}</span>' for n, what in
+                    ((n_specimens, "spec."), (n_observations, "obs.")) if n)
     return (
         '<div class="rs-row">'
         '<div class="rs-top">'
@@ -319,6 +338,7 @@ CSS = f"""
 .rs-sub     {{ font-size:.74rem; color:var(--tp-base-soft); margin-top:1px; }}
 .rs-cat     {{ font-family:ui-monospace,monospace; font-size:.78rem; font-weight:600;
                color:var(--tp-secondary); flex-shrink:0; }}
+.rs-eye     {{ font-size:15px; vertical-align:-3px; margin-right:3px; }}
 .rs-ev      {{ font-size:.9rem; }}
 .rs-det     {{ font-size:.76rem; color:var(--tp-base-soft); white-space:nowrap; flex-shrink:0; }}
 .rs-host    {{ font-size:.82rem; color:var(--tp-base-soft); white-space:nowrap; }}
@@ -344,10 +364,9 @@ CSS = f"""
 """
 
 
-def explore_row_html(r) -> str:
-    """The full Explore specimen row (``explore.SpecimenRow``) as html — one mapping shared
-    by Explore's flat list and the TaxonWorks compare report."""
-    return specimen_html(
+def _row_fields(r) -> dict:
+    """An ``explore.SpecimenRow`` as the arguments of ``specimen_html`` and ``specimen_plain``."""
+    return dict(
         catalog=r.catalog,
         name=r.taxon_name or r.taxon_label,
         rank=r.taxon_rank,
@@ -363,7 +382,22 @@ def explore_row_html(r) -> str:
         date_identified=r.date_identified,
         confidential=r.confidential,
         event_confidential=r.event_confidential,
-                confidential_taxon=r.confidential_taxon,
+        confidential_taxon=r.confidential_taxon,
         recorded_by_state=r.recorded_by_state,
         determination_reasons=r.determination_reasons,
+        observation=r.fo_id is not None,
+        host_of=r.host_of,
     )
+
+
+def explore_row_html(r, **other) -> str:
+    """The full Explore specimen row (``explore.SpecimenRow``) as html — one mapping shared
+    by Explore's flat list, the TaxonWorks compare report and Records. ``other`` replaces some
+    of its fields, e.g. ``locality=""`` below its event."""
+    return specimen_html(**_row_fields(r) | other)
+
+
+def explore_row_plain(r) -> str:
+    """The same row as text, for a search box."""
+    host = " ".join(("host of", r.host_of[0][3] or r.host_of[0][1])) if r.host_of else ""
+    return "  ".join(filter(None, (specimen_plain(**_row_fields(r)), host)))
