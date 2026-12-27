@@ -5,8 +5,13 @@ and {"name", "data"} (new).
 """
 from __future__ import annotations
 
+import asyncio
+import html
+
 from nicegui import ui
 
+from app.services import media_export
+from app.ui import save_to
 from app.ui.form_section import boxed_button
 
 
@@ -71,9 +76,23 @@ def snapshot(documents: list[dict]) -> tuple:
 
 
 def document_links(docs: list[tuple[str, str]]) -> None:
-    """(name, path in the media store) as links that open in the browser."""
-    import html
+    """(name, path in the media store): a link that opens it in the browser, and a button that saves a copy."""
     for name, path in docs:
-        with ui.link(target=f"/media/{path}", new_tab=True).classes("boxed-btn pm-doc").tooltip(name):
-            ui.icon("description", size="18px")
-            ui.html(html.escape(name), tag="span")
+        with ui.row().classes("items-center gap-0 no-wrap min-w-0"):
+            with ui.link(target=f"/media/{path}", new_tab=True).classes("boxed-btn pm-doc").tooltip(name):
+                ui.icon("description", size="18px")
+                ui.html(html.escape(name), tag="span")
+            row_button("save_alt", f"Save a copy of {name}", lambda _, n=name, p=path: _save_copy(n, p))
+
+
+@save_to.on_page
+async def _save_copy(name: str, path: str) -> None:
+    try:
+        target = await save_to.save_file(media_export.file_name(name))
+        if target is None:
+            return
+        await asyncio.to_thread(media_export.save_copy, path, target)
+    except OSError as e:
+        ui.notify(f"Not saved: {e}", type="negative", timeout=8000)
+        return
+    await save_to.written(target)

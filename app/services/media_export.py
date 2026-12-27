@@ -88,6 +88,12 @@ def _clean(text: str, between: str | None = None) -> str:
     return " ".join(text.split()).strip(". ")[:120].rstrip(". ")
 
 
+def file_name(name: str) -> str:
+    """A name a file came with, allowed on every system."""
+    out = _clean(Path(name).stem) or "document"
+    return f"{'_' if permit_report.reserved_name(out) else ''}{out}{_clean(Path(name).suffix)and Path(name).suffix}"
+
+
 def stem(naming: Naming, number: str | None, taxon: str) -> str | None:
     """The name without its numbering and ending. None: left out, it has no catalog number."""
     number = _clean(number or "")
