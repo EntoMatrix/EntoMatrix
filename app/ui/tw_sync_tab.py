@@ -110,7 +110,9 @@ _REASON_TEXT = {
     "missing": "this name is not on TaxonWorks at all, so the stored "
                "id belongs to some other server",
     "rank_mismatch": "TaxonWorks has this spelling only at another rank",
-    "error": "the lookup failed, so nothing could be confirmed",
+    "error": "nothing could be confirmed",
+    "foreign": "on this server the id belongs to another name, or to none",
+    "match": "TaxonWorks has this name, but no OTU for it",
     "not checked": "not covered by this run",
 }
 _CONSENT_OPT_TEXT = {
@@ -588,14 +590,16 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             for row in state["unvouched"]:
                 with tw_export_view.warn(
                         taxa_svc.scientific_name_html(row.name, row.rank),
-                        f"OTU id {row.stored_otu_id} · {_REASON_TEXT.get(row.reason, row.reason)}"):
+                        f"OTU id {row.stored_otu_id} · {_REASON_TEXT.get(row.reason, row.reason)}"
+                        + (f" (lookup failed: {row.lookup_error})" if row.lookup_error else "")):
                     for cand in row.candidates:
                         # With the author: homonyms differ in nothing else.
                         caption = " ".join(x for x in (cand.cached, cand.authorship or "") if x)
                         boxed_button(f"Use {caption}", "check", lambda _e, t=row.taxon_id,
                                      n=cand.taxon_name_id, c=caption: _apply_manual_otu(t, n, c))
-                    boxed_button("Clear id", "close", lambda _e, t=row.taxon_id, c=row.name:
-                                 _apply_manual_otu(t, None, c))
+                    if not row.lookup_error:
+                        boxed_button("Clear id", "close", lambda _e, t=row.taxon_id, c=row.name:
+                                     _apply_manual_otu(t, None, c))
         explain(box, "OTU ids not confirmed", _HELP_UNVOUCHED)
 
     async def _reconcile_for(repo_id: int) -> None:
@@ -609,6 +613,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         never reach zero; see the service docstring.
         """
         data = state["compare"].get(repo_id)
+        state["unvouched"] = ()         # of the run before, perhaps on another server
         _set_status("Looking up the names…")
         try:
             with session_factory() as s:
@@ -649,11 +654,13 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             # Not a clean sweep: say which ids are still foreign, or the
             # count alone reads as "done" while the banner still says
             # untrusted (and it is right to).
+            failed = [r for r in res.unvouched_rows if r.lookup_error]
             ui.notify(
                 f"Re-pointed {res.changed} OTU id(s), but {res.unvouched} "
-                f"taxon(s) still hold an id that could not be vouched for "
-                f"on {host_after} — their names are not on this instance "
-                f"yet. The stored ids stay marked untrusted until they are.",
+                f"could not be confirmed on {host_after}"
+                + (f", {len(failed)} of them because the lookup failed: {failed[0].lookup_error}"
+                   if failed else ".")
+                + " The reasons are in the list below. The stored ids stay marked untrusted until then.",
                 type="warning", multi_line=True, timeout=8000)
         _render()
 
