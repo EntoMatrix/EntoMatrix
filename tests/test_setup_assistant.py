@@ -46,7 +46,7 @@ _SERVER = """
 import sys
 from pathlib import Path
 from nicegui import ui
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 import app.config as config
 config._CONFIG_PATH = Path(sys.argv[3])
@@ -55,7 +55,12 @@ async def check(base, token):
     if token != 'good':
         raise a.tw_svc.TaxonWorksUnreachable('The token was refused.')
 a.tw_svc.check_connection = check
-sf = sessionmaker(create_engine(sys.argv[2]))
+engine = create_engine(sys.argv[2])
+@event.listens_for(engine, 'commit')
+def full(_):
+    if Path(sys.argv[3]).with_name('full').exists():
+        raise OSError('disk full')
+sf = sessionmaker(engine)
 @ui.page('/')
 def page():
     ui.add_head_html(f'<style>{theme_tokens.CSS}</style>' + dialog_keys.HEAD_HTML + step_keys.HEAD_HTML)
@@ -172,6 +177,18 @@ def test_refused_because_of_another_window_the_settings_file_stays(opened):
     page.get_by_role("button", name="Finish").click()
     expect(page.get_by_role("alert")).to_contain_text("another window")
     assert not config.exists()
+
+
+def test_refused_by_the_database_at_the_end_the_settings_are_as_before(opened):
+    from playwright.sync_api import expect
+    page, sf, config = opened
+    _two_steps(page)
+    config.with_name("full").touch()
+    page.get_by_role("button", name="Finish").click()
+    expect(page.get_by_role("alert")).to_contain_text("disk full")
+    assert json.loads(config.read_text())["tw_on"] is True
+    with sf() as s:
+        assert first_setup.needed(s)
 
 
 def test_a_name_too_long_for_the_label_is_said(opened):

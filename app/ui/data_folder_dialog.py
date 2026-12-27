@@ -144,7 +144,9 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
         dark = ui.dark_mode(None)
 
         async def same_theme() -> None:     # Quasar's own colours, as main.py _init_theme
-            dark.set_value(await ui.run_javascript("document.documentElement.classList.contains('dark')"))
+            chosen = await ui.run_javascript("localStorage.getItem('tp-theme')")
+            if chosen:                      # else both follow the system
+                dark.set_value(chosen == "dark")
 
         ui.timer(0, same_theme, once=True)
         ui.add_head_html(f"{theme_tokens.CHOOSE_JS}<style>{theme_tokens.CSS}body{{background:var(--tp-base-background)}}</style>")

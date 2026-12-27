@@ -144,6 +144,7 @@ async def open_setup_assistant(session_factory) -> bool:
 
     async def finish(*, test: bool) -> None:
         say()
+        before = None
         go.props("loading")
         buttons = (later, back, go, untested)
         for b in buttons:
@@ -159,12 +160,15 @@ async def open_setup_assistant(session_factory) -> bool:
             wanted = {"tw_on": bool(use_tw.value)}
             if use_tw.value:
                 wanted |= {"tw_base": base.value.strip(), "tw_token": token.value.strip()}
+            before = reload_config()
             with session_factory() as s, s.begin():
                 first_setup.save(s, person=person.value, collection=collection.value, code=code.value)
-                save_config(replace(reload_config(), **wanted))     # both or, if one is refused, neither
+                save_config(replace(before, **wanted))     # both or, if one is refused, neither
         except Exception as exc:
             _log.warning("Setup not saved", exc_info=True)
             say(f"Not saved: {exc}")
+            if before is not None and get_config() != before:   # the database refused at the very end
+                save_config(before)
             return
         finally:
             go.props(remove="loading")

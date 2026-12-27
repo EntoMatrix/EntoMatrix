@@ -303,3 +303,7 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
     page.locator(".q-card").wait_for()
     page.wait_for_function("""([card, dark]) => getComputedStyle(document.querySelector('.q-card')).backgroundColor === card
         && document.body.classList.contains('body--dark') === dark""", arg=[card, card == "rgb(38, 38, 38)"])
+    if not chosen:                      # the system changes while the page is open
+        page.emulate_media(color_scheme="light")
+        page.wait_for_function("""!document.body.classList.contains('body--dark')
+            && !document.documentElement.classList.contains('dark')""")
