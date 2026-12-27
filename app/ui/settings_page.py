@@ -146,7 +146,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         with ui.element("div").classes("ce-grid ce-g32"):
             _, body = form_section("Opening the app", "open_in_browser")
             with body:
-                config_fields["launch_mode"] = build_launch_choice(quiet=lambda: loading[0])
+                config_fields["launch_mode"] = build_launch_choice()
                 config_fields["start_tab"] = ui.select({}, label="Page shown first").props("outlined dense")
                 hint("Both count from the next start on.")
             _, body = form_section("Map", "map")

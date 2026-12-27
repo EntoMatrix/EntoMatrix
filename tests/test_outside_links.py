@@ -72,6 +72,11 @@ def test_where_links_open(server, tmp_path, window):
         page.get_by_text("site").wait_for()
         assert page.evaluate("matchMedia('(display-mode: standalone)').matches") == (window == "app")
         if window == "app":
+            # Loaded again in full screen (played: no screen here), it still knows what it is.
+            page.add_init_script("""const real = matchMedia; window.matchMedia = q => q.includes('standalone')
+                ? Object.assign(new EventTarget(), {matches: false})
+                : q.includes('fullscreen') ? {matches: true} : real.call(window, q)""")
+            page.reload()
             page.wait_for_function("window.did_handshake !== false")
             for name in ("site", "file"):
                 page.get_by_text(name).click()

@@ -52,6 +52,7 @@ compare.fetch = fetch
     ui.button('break', on_click=lambda: broken.update(on=True))
     handle = build_overview_tab(factory, {'x': lambda: told.set_text(str(int(told.text) + 1))},
         on_open_specimen=lambda i: opened.set_text(f'specimen {i}'),
+        show=lambda: opened.set_text('brought to the front'),
         on_open_explore=lambda g, view: opened.set_text(  # the parts Explore's filter chip is made of
             f"explore {len(g[0]['facets'][0]['key'])} {view}" if g[0]['facets'][0]['tag'] and g[0]['facets'][0]['label'] else '?'))
     ui.timer(0.3, handle['remind'], once=True)""")
@@ -233,6 +234,7 @@ def test_the_reminder(world, request):
     page.evaluate("localStorage.clear()")
     page.reload()
     page.get_by_role("button", name="Compare now").click()
+    expect(page.get_by_text("brought to the front")).to_be_visible()
     expect(page.get_by_text("last compared today")).to_be_visible()
 
 

@@ -15,12 +15,21 @@ _log = logging.getLogger(__name__)
 ROUTE = "/open-in-browser"
 
 # display-mode: standalone is what an --app window says, a tab says "browser" (measured 2026-12-27,
-# Chromium). NiceGUI's ui.navigate.to(new_tab=True) calls window.open. If it fails, the old way.
+# Chromium). Full screen (F11) both say "fullscreen", so a window remembers that it was one. NiceGUI's ui.navigate.to(new_tab=True) calls window.open. If it fails, the old way.
 HEAD_HTML = """<script>(function(){
-  if (window._tpOutside || !matchMedia('(display-mode: standalone)').matches) return;
+  if (window._tpOutside) return;
   window._tpOutside = true;
+  var alone = matchMedia('(display-mode: standalone)');
+  function note(){ if (alone.matches) sessionStorage.setItem('tp-app-window', '1'); }
+  note();
+  alone.addEventListener('change', note);
+  function isWindow(){
+    return alone.matches || (matchMedia('(display-mode: fullscreen)').matches &&
+                             sessionStorage.getItem('tp-app-window') === '1');
+  }
   var open = window.open.bind(window);
   function outside(address){
+    if (!isWindow()) return false;
     try { var url = new URL(address, location.href); } catch (e) { return false; }
     if (!/^https?:$/.test(url.protocol)) return false;
     fetch('__ROUTE__', {method: 'POST', headers: {'Content-Type': 'application/json'},

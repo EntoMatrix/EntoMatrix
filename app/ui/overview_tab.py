@@ -129,8 +129,9 @@ def _n(n: int, one: str) -> str:
 
 def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: Callable[[int], None],
                        on_open_explore: Callable[[list, str], None],
-                       is_visible: Callable[[], bool] = lambda: True) -> dict:
-    """Returns ``{"on_shown", "remind"}``."""
+                       is_visible: Callable[[], bool] = lambda: True,
+                       show: Callable[[], None] = lambda: None) -> dict:
+    """Returns ``{"on_shown", "remind"}``. ``show()`` brings this tab to the front."""
     ui.add_head_html(CSS)
     use_tw = tw.is_configured()
     state: dict = {"tile": None, "busy": False, "stale": True}
@@ -592,6 +593,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
         now = await dialog
         dialog.delete()
         if now:
+            show()              # the app may have opened on another tab
             await run_compare()
         else:
             ui.run_javascript(f"localStorage.setItem('{_LATER}', '{today}')")

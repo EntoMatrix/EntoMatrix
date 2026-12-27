@@ -1090,7 +1090,8 @@ def index(raining: bool = False):
                 _overview_handle = build_overview_tab(
                     _sf, _refreshers, on_open_specimen=lambda i: _explore_open_spec(i),
                     on_open_explore=_open_groups_in_explore,
-                    is_visible=lambda: main_tabs.value == "overview")
+                    is_visible=lambda: main_tabs.value == "overview",
+                    show=lambda: main_tabs.set_value("overview"))
 
         # ================================================================
         # TAB: SPECIMEN DIGITIZATION

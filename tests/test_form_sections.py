@@ -19,7 +19,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import BiologicalRelationship, Taxon
-from app.ui import dwc_help
+from app.ui import main_tabs, dwc_help
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -316,7 +316,7 @@ def test_help_mode_lights_every_line_of_a_wrapped_value(page):
 
 def test_every_tab_and_mode_is_explained():
     source = (Path(dwc_help.__file__).parent / "main.py").read_text("utf-8")
-    tabs = re.findall(r'ui\.tab\("\w+",\s*label="([^"]+)"', source)
+    tabs = [label for label, _icon in main_tabs._TABS.values()]
     modes = re.findall(r'\("(?:standard|mounting|visiting|observation|assign|bulk|export)",\s*"([^"]+)"', source)
     assert len(modes) == 7 and set(tabs + modes) == set(dwc_help.TABS)
 
