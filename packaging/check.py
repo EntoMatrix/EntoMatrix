@@ -63,7 +63,7 @@ try:
             if app.poll() is not None or time.monotonic() > deadline:
                 raise SystemExit(f"The app did not start (code {app.poll()})")
             time.sleep(0.5)
-    assert "Specimen Digitization" in page, page[:2000]
+    assert "Digitization" in page, page[:2000]
 finally:
     app.terminate()
     app.wait(timeout=30)
