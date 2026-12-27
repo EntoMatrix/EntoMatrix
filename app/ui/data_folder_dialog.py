@@ -163,8 +163,15 @@ def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_windo
     ``before_serving``: frees the port."""
     from nicegui import app as ng_app
 
+    from fastapi.responses import HTMLResponse
+
     from app.services import launcher
-    from app.ui import theme_tokens
+    from app.ui import boot_screen, theme_tokens
+
+    @ng_app.get(boot_screen.START_PATH, include_in_schema=False)
+    def start_page() -> HTMLResponse:
+        """For a browser that asks only when the small server of run.py is gone."""
+        return HTMLResponse(boot_screen.start_document(), headers={"Cache-Control": "no-store"})
 
     @ui.page("/")
     def page() -> None:

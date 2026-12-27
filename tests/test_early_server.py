@@ -110,3 +110,24 @@ def test_a_browser_that_never_asks_does_not_stop_the_start(port):
     t0 = time.monotonic()
     early_server.stop(server)
     assert time.monotonic() - t0 < 2
+
+
+def test_without_a_browser_the_app_does_not_wait(port, monkeypatch):
+    from app.services import launcher
+    monkeypatch.setattr(launcher, "open_ui", lambda url, mode: False)
+    server = early_server.start(port, "/start", "x")
+    launcher.open_start_page(server, "http://127.0.0.1/start")
+    t0 = time.monotonic()
+    early_server.stop(server)
+    assert time.monotonic() - t0 < 2
+
+
+def test_the_app_goes_on_while_the_browser_is_opened(port, monkeypatch):
+    from app.services import launcher
+    monkeypatch.setattr(launcher, "open_ui", lambda url, mode: time.sleep(3) or True)
+    server = early_server.start(port, "/start", "x")
+    t0 = time.monotonic()
+    launcher.open_start_page(server, "http://127.0.0.1/start")
+    assert time.monotonic() - t0 < 1
+    _get(port, "/start")
+    early_server.stop(server)

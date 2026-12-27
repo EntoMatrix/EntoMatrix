@@ -26,6 +26,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from collections.abc import Callable
@@ -33,6 +34,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.paths import APP_NAME
+from app.services import early_server
 from app.services import notify as _notify
 from app.services import window_front as _window_front
 
@@ -194,8 +196,20 @@ def _address(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}/"
 
 
-def open_ui(url: str, mode: str = "tab") -> None:
-    """Open *url* in the browser per *mode* (``"tab"`` | ``"app"``). Never raises."""
+def open_start_page(server, url: str, mode: str = "tab") -> None:
+    """Open the page of `early_server` while the app goes on loading: some browsers keep the caller
+    waiting. Without a browser the app does not wait for one either."""
+    early_server.expect(server)
+
+    def run() -> None:
+        if not open_ui(url, mode):
+            server.splash_coming = None
+    threading.Thread(target=run, daemon=True, name="open-start-page").start()
+
+
+def open_ui(url: str, mode: str = "tab") -> bool:
+    """Open *url* in the browser per *mode* (``"tab"`` | ``"app"``). Never raises. False: nothing
+    was opened."""
     global app_mode_fallback
     if mode == "app":
         browser = _chromium_browser()
@@ -218,7 +232,7 @@ def open_ui(url: str, mode: str = "tab") -> None:
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     start_new_session=True)
                 _log.info("Opened app window via %s", Path(browser[0]).name)
-                return
+                return True
             except Exception as exc:  # launch failed → degrade to a normal tab, loudly
                 _log.warning("App-window launch failed (%s) — opening a browser tab.", exc)
                 _notify.notify(
@@ -240,9 +254,14 @@ def open_ui(url: str, mode: str = "tab") -> None:
                 "App-window mode needs a Chromium-based browser (Chrome, Chromium, Edge "
                 "or Brave); none is installed, so the app opened in a browser tab. Install "
                 "one, or switch to Browser-tab mode in Settings to silence this notice.")
+    show = _window_front.watch(APP_NAME, nothing_came=lambda: _notify.notify(
+        APP_NAME, f"{APP_NAME} is running. If you do not see it, open {_address(url)} in your browser."))
     try:
-        webbrowser.open(url)
-        _window_front.bring(APP_NAME, nothing_came=lambda: _notify.notify(
-            APP_NAME, f"{APP_NAME} is running. If you do not see it, open {_address(url)} in your browser."))
+        opened = webbrowser.open(url)
+        show()
+        if not opened:
+            _log.warning("No browser found. Open %s manually.", _address(url))
+        return opened
     except Exception as exc:  # headless / no browser at all — just tell the user
-        _log.warning("Could not open a browser (%s). Open %s manually.", exc, url)
+        _log.warning("Could not open a browser (%s). Open %s manually.", exc, _address(url))
+        return False

@@ -269,6 +269,12 @@ def test_first_start_shows_something_before_the_app_can(tmp_path, open_page):
     expect(page.get_by_text("EntoMatrix is starting …")).to_be_visible()
 
 
+def test_a_browser_that_came_late_gets_the_question_too(open_page):
+    from playwright.sync_api import expect
+    page = open_page("start")                                   # the small server of run.py is gone
+    expect(page.get_by_role("button", name="Start a new collection here")).to_be_enabled(timeout=20000)
+
+
 def test_first_start(tmp_path, open_page):
     from playwright.sync_api import expect
     page = open_page()

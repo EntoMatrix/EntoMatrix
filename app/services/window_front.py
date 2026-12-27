@@ -42,14 +42,15 @@ class _Windows:
         call(window, text, 256)
         return text.value
 
-    def find(self, name: str) -> list[int]:
-        """The windows of the app, the uppermost first."""
+    def find(self, name: str) -> list[tuple[int, str]]:
+        """(window, title) of those of the app, the uppermost first."""
         found = []
 
         def each(window, _) -> bool:
+            title = self._text(self.user.GetWindowTextW, window)
             if self.user.IsWindowVisible(window) and is_ours(
-                    self._text(self.user.GetWindowTextW, window), self._text(self.user.GetClassNameW, window), name):
-                found.append(window)
+                    title, self._text(self.user.GetClassNameW, window), name):
+                found.append((window, title))
             return True
         self.user.EnumWindows(self.Each(each), 0)
         return found
@@ -61,27 +62,38 @@ class _Windows:
             self.user.SetForegroundWindow(window)           # refused by Windows: the taskbar button blinks
 
 
-def look(windows, name: str, seconds: float) -> bool:
-    """Wait for the app's window and show it. False: none came."""
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        if found := windows.find(name):
-            windows.show(found[0])
+def look(windows, name: str, seconds: float, before=frozenset(), new_within: float = 8) -> bool:
+    """Wait for the app's window and show it. False: none came. ``before``: what `find` gave before
+    the browser was asked. Such a window may show something else of that name, e.g. a search for
+    it, so it only counts when nothing new came after `new_within` seconds: the title of a window
+    can stay the same when the app opens beside another tab of it."""
+    begin = time.monotonic()
+    while (waited := time.monotonic() - begin) < seconds:
+        found = windows.find(name)
+        if found := [w for w in found if w not in before] or (found if waited >= new_within else []):
+            windows.show(found[0][0])
             return True
         time.sleep(0.2)
     return False
 
 
-def bring(name: str, *, nothing_came: Callable[[], None], seconds: float = 25) -> None:
-    """After the browser was told to open the app. Not a daemon: a second start, which only opens
-    a window, must not end before. Does nothing elsewhere."""
+def watch(name: str, *, nothing_came: Callable[[], None], seconds: float = 25) -> Callable[[], None]:
+    """To call before the browser is told to open the app; the function it returns, afterwards.
+    Its thread is no daemon: a second start, which only opens a window, must not end before.
+    Does nothing elsewhere."""
     if sys.platform != "win32":
-        return
+        return lambda: None
+    try:
+        windows = _Windows()
+        before = frozenset(windows.find(name))
+    except Exception:
+        _log.warning("The window will not be brought to the front", exc_info=True)
+        return lambda: None
 
     def run() -> None:
         try:
-            if not look(_Windows(), name, seconds):
+            if not look(windows, name, seconds, before):
                 nothing_came()
         except Exception:
             _log.warning("The window could not be brought to the front", exc_info=True)
-    threading.Thread(target=run, name="window-front").start()
+    return lambda: threading.Thread(target=run, name="window-front").start()

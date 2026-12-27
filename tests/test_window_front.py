@@ -30,10 +30,20 @@ class Fake:
         self.shown.append(window)
 
 
+ONE, TWO, SEARCH = (7, "EntoMatrix - Edge"), (9, "EntoMatrix - Edge"), (5, "EntoMatrix - Search - Edge")
+
+
 def test_waits_for_the_window_and_shows_the_uppermost_once():
-    windows = Fake([], [], [7, 9])
+    windows = Fake([], [], [ONE, TWO])
     assert wf.look(windows, "EntoMatrix", 5) and windows.shown == [7]
     assert not wf.look(Fake(), "EntoMatrix", 0.3)
+
+
+def test_a_window_from_before_gives_way_to_a_new_one():
+    windows = Fake([SEARCH], [SEARCH], [SEARCH, ONE])
+    assert wf.look(windows, "EntoMatrix", 5, before={SEARCH}) and windows.shown == [7]
+    windows = Fake(*[[ONE]] * 20)                       # opened beside another tab of it: the same title
+    assert wf.look(windows, "EntoMatrix", 5, before={ONE}, new_within=0.5) and windows.shown == [7]
 
 
 def test_the_address_to_type():

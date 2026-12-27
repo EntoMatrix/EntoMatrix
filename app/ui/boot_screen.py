@@ -46,7 +46,7 @@ import statistics
 from pathlib import Path
 from typing import Sequence
 
-from app.paths import APP_NAME
+from app.paths import APP_NAME, is_installed, user_dir
 from app.ui import theme_tokens
 
 # The address the splash switches to, and the image it loads to see if the app is up.
@@ -170,11 +170,13 @@ window.tpBoot = (function () {
     <div class="tp-boot-title">Entering EntoMatrix</div>
     <div class="tp-boot-note">The app is still starting. The first start can take several
       minutes, because a component for printing labels is downloaded. Please leave this window
-      open. If nothing happens for ten minutes, close it and start the app from a terminal
-      (start.sh, or Start-Collection.bat on Windows) to see the error.</div>
+      open. If nothing happens for ten minutes, __HELP__</div>
   </div>
 </div>
-""".replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG)
+""".replace("__RAIN__", _RAIN_JS).replace("__BADGE__", _BADGE_SVG).replace(
+    "__HELP__", f"restart the computer and start the app again. The reason is in the file "
+                f"{html.escape(str(user_dir() / 'log.txt'))}." if is_installed() else
+    "close it and start the app from a terminal (start.sh, or Start-Collection.bat on Windows) to see the error.")
 
 # The animation, shared by both forms. `O` is filled in per form (see _script).
 _ENGINE = """

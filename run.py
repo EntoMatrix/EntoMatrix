@@ -82,8 +82,7 @@ except _paths.NoDataFolder as _exc:
         import app.ui.boot_screen as _boot_screen
         _early = _early_server.start(8080, _boot_screen.START_PATH, _boot_screen.start_document())
         if _early is not None:
-            _early_server.expect(_early)
-            _launcher.open_ui(_boot_screen.START_URL)
+            _launcher.open_start_page(_early, _boot_screen.START_URL)
     from app.ui.data_folder_dialog import run_first
     run_first(str(_exc), auto_shutdown=_cli.auto_shutdown, open_window=not _cli.no_browser and _early is None,
               before_serving=lambda: _early and _early_server.stop(_early))
@@ -153,8 +152,7 @@ if _splash_opened or (not _cli.no_browser and _launch_cfg.launch_mode == "tab"):
     _early = _early_server.start(8080, _boot_screen.START_PATH, _boot_screen.start_document(
         _boot_screen.read_names(_early_config.start_names_path())))
     if _early is not None and not _splash_opened:
-        _early_server.expect(_early)
-        _launcher.open_ui(_boot_screen.START_URL, _launch_cfg.launch_mode)
+        _launcher.open_start_page(_early, _boot_screen.START_URL, _launch_cfg.launch_mode)
         _splash_opened = True
 
 # Alias NiceGUI's `app`: a later `import app.ui.main` binds the name `app` to our
