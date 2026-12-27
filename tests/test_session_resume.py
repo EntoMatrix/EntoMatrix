@@ -158,8 +158,9 @@ def test_after_sleep_the_app_goes_on(serve, browser):
     proc, url, _ = serve(reconnect=RECONNECT_SECONDS)
     page = browser.new_page()
     _fill(page, url)
-    proc.send_signal(signal.SIGSTOP)
-    time.sleep(25)                              # the page notices, too
+    page.evaluate("window.same = true")
+    proc.send_signal(signal.SIGSTOP)        # NiceGUI's page reloads after 26 s of this
+    time.sleep(45)                              # the page notices, too
     proc.send_signal(signal.SIGCONT)
     page.wait_for_timeout(9000)
     assert proc.poll() is None
@@ -168,6 +169,7 @@ def test_after_sleep_the_app_goes_on(serve, browser):
     page.keyboard.type("!")
     page.get_by_role("button", name="echo").click()
     expect(page.get_by_text("server has: Barberino di Mugello!")).to_be_visible(timeout=15000)
+    assert page.evaluate("window.same"), "the page was loaded anew"
 
 
 def test_handshake_arriving_after_the_closed_report_does_not_keep_the_server(serve, browser):

@@ -23,6 +23,9 @@ NiceGUI 2.24.2 also deletes every disconnected session older than 60 s in a 10 s
 whatever the reconnect timeout is (client.py ``prune_instances``). ``install`` replaces
 that with a version that spares sessions still inside their reconnect window.
 
+A server that answers late (a computer waking from hibernation) is waited for as well: NiceGUI's page
+reloads when a connection attempt times out, and the form was gone (server frozen for 45 s, 2026-12-27).
+
 **Input made while disconnected must not get lost.** The socket sends what it queued as soon
 as it reconnects, *before* the page's handshake, and the server drops events from a page
 without one (nicegui.py ``_on_event``): the field showed the new text, the server kept the
@@ -53,6 +56,7 @@ window.addEventListener('pagehide', function(){{
 (function holdInputWhileDisconnected(){{
   var s = window.socket;
   if (!s) {{ setTimeout(holdInputWhileDisconnected, 20); return; }}
+  s.off('connect_error');       // NiceGUI's: reloads after 20 s without an answer; the socket tries again by itself
   var send = s.emit.bind(s), away = false, held = [];
   s.on('disconnect', function(){{ away = true; }});
   s.emit = function(name, data, ack){{
