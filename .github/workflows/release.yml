@@ -33,11 +33,12 @@ jobs:
           $env:CONDA_EXE = "$env:CONDA\Scripts\conda.exe"
           uv run --frozen python packaging/build_folder.py dist/app
           uv run --frozen python packaging/icons.py dist/app.ico
+          uv run --frozen python packaging/windows/pictures.py dist/pictures
           $version = (Get-Content dist/app/installed.txt).Trim()
           if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Tag and version $version differ" }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc /Q "/DVersion=$version" "/DSource=$pwd\dist\app" "/DIcon=$pwd\dist\app.ico" "/O$pwd\dist\out" packaging\windows\setup.iss
+          & $iscc /Q "/DVersion=$version" "/DSource=$pwd\dist\app" "/DIcon=$pwd\dist\app.ico" "/DPictures=$pwd\dist\pictures" "/O$pwd\dist\out" packaging\windows\setup.iss
       - name: Install, start, update, uninstall
         run: packaging/windows/check.ps1
       - uses: actions/upload-artifact@v5
