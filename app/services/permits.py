@@ -704,11 +704,11 @@ def find_catalog_numbers(session: Session, text: str, *,
     ``repository_id`` looks only in that collection. "EXC-12" is taken as shown, too."""
     from app.services import record_find
     known = record_find.numbers(session, repository_id=repository_id)
-    whole = (text or "").strip()
-    if len(known.get(whole, ())) == 1:
-        return list(known[whole]), []           # "2024,12" may be one number
+    whole = (text or "").strip()                # "2024,12" may be one number
+    pieces = [whole] if whole in known else [
+        " ".join(p.replace("|", " ").split()) for p in re.split(r"[,;\t\r\n]+", whole)]     # any kind of space
     found, problems = [], []
-    for piece in filter(None, (p.strip(" |") for p in re.split(r"[,;\t\r\n]+", whole))):
+    for piece in filter(None, pieces):
         # Whole first: "EXC 2024 12" is one number, and its "12" may be somebody else's.
         for number in [piece] if piece in known or " " not in piece else \
                 batch_ops.split_catalog_numbers(session, piece, repository_id):

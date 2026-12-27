@@ -79,7 +79,11 @@ def test_every_word_is_found_somewhere(session, world):
     assert permits.find_catalog_numbers(session, "OWN RF-1")[0] == []
     session.get(CollectionObject, foreign).catalog_number = "RF-12,RF-1"
     assert permits.find_catalog_numbers(session, " RF-12,RF-1 ") == ([foreign], [])
+    session.get(CollectionObject, twelve).catalog_number = "RF-12,RF-1"          # in two collections
+    assert permits.find_catalog_numbers(session, "RF-12,RF-1")[0] == []
+    session.get(CollectionObject, twelve).catalog_number = "RF-12"
     session.get(CollectionObject, foreign).catalog_number = "RF-1"
+    assert permits.find_catalog_numbers(session, "OWN\u00a0RF-1, RF-12\u00a0") == ([one, twelve], [])
     session.get(CollectionObject, twelve).catalog_number = "RF-12"
     assert _found(session, " ".join(f"RF-{n}" for n in range(300))) == []
     assert _found(session, "%") == _found(session, "  ") == []          # no wildcards
