@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from app.ui import save_to
+
 import app.services.bulk_import as bi
 from app.vocab import NOMENCLATURAL_CODES
 
@@ -32,13 +34,10 @@ def build_bulk_import_tab(session_factory, refreshers: dict | None = None) -> No
         with ui.row().classes("items-center w-full"):
             ui.label("Bulk import specimen records").classes("text-lg font-medium")
             ui.space()
-            ui.button("Download CSV template", icon="download") \
+            ui.button("Save a CSV template", icon="save_alt") \
                 .props("flat dense size=sm") \
-                .on_click(lambda: ui.download(
-                    bi.OCCURRENCE_TEMPLATE_CSV.encode("utf-8"),
-                    filename="bulk_import_template.csv",
-                    media_type="text/csv",
-                )) \
+                .on_click(lambda: save_to.save_bytes(
+                    "bulk_import_template.csv", bi.OCCURRENCE_TEMPLATE_CSV.encode("utf-8"))) \
                 .tooltip("A two-row example showing the columns bulk import reads")
         ui.label(
             "Stage a whole DwC/CSV of specimen records, review what will and won't "

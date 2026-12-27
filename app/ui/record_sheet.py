@@ -25,7 +25,6 @@ from app.ui.printed_labels_view import build_event_labels, build_specimen_labels
 from app.ui.permit_field import KINDS
 from app.ui.specimen_map import build_specimen_map
 
-from app.config import exports_dir
 from app.models import BiologicalAssociation, CollectionObject, CollectingEvent, FieldOccurrence
 import app.services.loans as loans_svc
 import app.services.permits as permits_svc
@@ -41,7 +40,8 @@ from app.ui.annotation_panel import build_annotation_button
 from app.ui.external_id_panel import build_external_id_button
 from app.ui.media_panel import build_media_button
 import app.services.print_queue as pq_svc
-from app.services import dwc_export, file_manager, media_export
+from app.services import dwc_export, media_export
+from app.ui import save_to
 import app.services.explore as explore_svc
 import app.services.field_occurrence as fo_svc
 import app.services.taxa as taxa_svc
@@ -886,21 +886,27 @@ def _media_text(m) -> str:
 
 
 async def _save_copies(media: list[dict], button) -> None:
-    """Into the folder of the exports, several into one of their own, then shown in the file manager."""
+    """One where the user says, several into a new folder there, then shown in the file manager."""
     files = [(m["rel"], m["file_name"]) for m in media]
     button.disable()
     try:
-        paths = await (asyncio.to_thread(media_export.save_copies, files, exports_dir()) if len(files) == 1 else
-                       asyncio.to_thread(media_export.save_together, files, exports_dir(), media[0]["folder"]))
+        if len(files) == 1:
+            path = await save_to.save_file(files[0][1])
+            if path is None:
+                return
+            await asyncio.to_thread(media_export.save_copy, files[0][0], path)
+        else:
+            parent = await save_to.save_folder("Folder for the files")
+            if parent is None:
+                return
+            path = (await asyncio.to_thread(media_export.save_together, files, parent, media[0]["folder"]))[0]
     except OSError as e:
         ui.notify(f"Not saved: {e}", type="negative", timeout=8000)
         return
     finally:
         if not button.is_deleted:
             button.enable()
-    ui.notify(f"Saved as {paths[0].name}" if len(paths) == 1 else f"{len(paths)} files saved in {paths[0].parent.name}",
-              type="positive")
-    await asyncio.to_thread(file_manager.reveal, paths[0])
+    await save_to.written(path, "" if len(files) == 1 else f"{len(files)} files saved in {path.parent}")
 
 
 def _media_panel(media) -> None:

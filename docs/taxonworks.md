@@ -385,17 +385,10 @@ Design: `docs/superpowers/specs/2026-10-23-tw-export-step-design.md`.
   name. The plan is built from exactly the specimens read when the names were collected; the OTU-provenance warning,
   Reconcile and the unvouched ids sit with them. A problem name used only by specimens
   already on TaxonWorks blocks nothing and is not shown.
-- **The file is written by the app,** never downloaded: `dwc_export.write_export_file` saves
-  the stored `ExportResult.tsv` byte for byte into `data/taxonworks_exports/`
-  (`taxonworks_export_YYYYMMDD_HHMM.tsv`, `_2`, `_3`… in the same minute; never overwritten).
-  One export per Check. **An earlier file blocks the export:** the Check reads the archived
-  files (`dwc_export.previously_exported`, matched on institutionCode + collectionCode +
-  catalogNumber, so another collection's same number never matches); a ready specimen
-  already in a file and still not on TaxonWorks blocks with "n specimen(s) already exported
-  in <file> (<time>) and not yet on TaxonWorks — upload that file". A file that cannot be
-  read blocks too (it may hold them). Only these blocks can be lifted, by "Export again
-  anyway" and a confirm dialog naming the files — uploading both files would create every
-  such specimen twice.
+- **The file is written by the app** to where the user says (`app/ui/save_to.py`), the stored `ExportResult.tsv` byte for
+  byte; suggested name `taxonworks_export_YYYYMMDD_HHMM.tsv`. One export per Check. **No copy is kept and earlier
+  files are not looked at:** not to upload the same specimens twice is up to the user (user, 2026-12-27; until 0.1 the
+  app kept a copy of every file and an earlier one blocked the export). What is on TaxonWorks already is left out as before.
 
 ### Verified API facts (probed 2026-07-25; do not re-derive)
 

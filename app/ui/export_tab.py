@@ -14,10 +14,9 @@ from typing import Callable
 
 from nicegui import ui
 
-from app.config import exports_dir
-from app.services import export_templates as templates, file_manager, permit_report, table_export as svc
+from app.services import export_templates as templates, permit_report, table_export as svc
 from app.services.table_export import Column
-from app.ui import saved_rail
+from app.ui import save_to, saved_rail
 from app.ui.dwc_help import explain, mark
 from app.ui.export_media import build_export_media
 from app.ui.form_section import boxed_button, form_section
@@ -432,33 +431,41 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     async def _export() -> None:
         columns, head, suffix, choice = list(st["columns"]), header.value, kind.value, _choice(explore_specimens())
         name, said = _template_name(), st["counted"]
+        st["busy"] = True
+        _check()
+        path = None
+        try:
+            path = await save_to.save_file(permit_report.file_name(name, datetime.now(), f".{suffix}"))
+        finally:
+            if path is None:
+                st["busy"] = False
+                _check()
+        if path is None:
+            return
 
         def write():
             with session_factory() as s:
                 selection = svc.select(s, **choice)
                 numbers = _numbers(selection)
                 if numbers != said or not selection.records or svc.still_there(s, columns)[1]:
-                    return numbers, None
+                    return numbers, False
                 data = svc.build(s, selection, columns, head, suffix)
-            return numbers, permit_report.write(data, name, folder=exports_dir(), now=datetime.now(),
-                                                suffix=f".{suffix}")
-        st["busy"] = True
-        _check()
+            save_to.write_file(path, data)
+            return numbers, True
         try:
-            numbers, path = await asyncio.to_thread(write)
+            numbers, done = await asyncio.to_thread(write)
         except Exception as e:
             ui.notify(f"Not exported: {e}", type="negative", timeout=8000)
             return
         finally:
             st["busy"] = False
             _check()
-        if path is None:
+        if not done:
             await _count()
             ui.notify("No specimen to export." if not numbers[0] else
                       "Something changed meanwhile. Look at the numbers and press Export again.", type="warning")
             return
-        ui.notify(f"{_n(numbers[0], 'row')} saved as {path.name}", type="positive", timeout=8000)
-        await asyncio.to_thread(file_manager.reveal, path)
+        await save_to.written(path, f"{_n(numbers[0], 'row')} saved as {path.name} in {path.parent}")
 
     def _template_name() -> str:
         if isinstance(st["template"], int):

@@ -179,17 +179,18 @@ def test_copies_saved_by_hand(tmp_path, monkeypatch):
     monkeypatch.setattr(media_svc, "media_dir", lambda: tmp_path / "media")
     a, b = (media_svc.store_bytes(x, "a.jpg")["relative_path"] for x in (b"one", b"two"))
     out = tmp_path / "out"
-    assert [p.name for p in mx.save_copies([(a, "A_1.jpg"), (b, "A_2.jpg")], out)] == ["A_1.jpg", "A_2.jpg"]
-    assert mx.save_copies([(a, "A_1.jpg")], out) == [out / "A_1.jpg"]                # there already
-    assert mx.save_copies([(b, "A_1.jpg")], out) == [out / "A_1 (2).jpg"]            # another one: both stay
-    assert (out / "A_1.jpg").read_bytes() == b"one"
+    out.mkdir()
+    mx.save_copy(a, out / "A.jpg")
+    mx.save_copy(b, out / "A.jpg")                      # the user has agreed to replace it
+    assert (out / "A.jpg").read_bytes() == b"two"
     # all of a sheet: a folder of its own each time, as two specimens may be called the same
     assert [p.parent.name for _ in range(2) for p in mx.save_together([(a, "A_1.jpg")], out, "A")] == ["A", "A (2)"]
     with pytest.raises(FileNotFoundError):
         mx.save_together([("zz/gone.jpg", "x.jpg")], out, "B")
     assert not (out / "B").exists()
     with pytest.raises(FileNotFoundError):
-        mx.save_copies([("zz/gone.jpg", "x.jpg")], out)
+        mx.save_copy("zz/gone.jpg", out / "A.jpg")
+    assert (out / "A.jpg").read_bytes() == b"two" and len(list(out.iterdir())) == 3
 
 
 def test_names_on_a_sheet():

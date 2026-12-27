@@ -58,9 +58,8 @@ regions.loaded_countries = lambda: list(loaded)
 regions.search_loaded = lambda query: [
     _region('Tirol', 'Level 1', 'geoBoundaries 2020', 'POLYGON ((10 46.8, 13 46.8, 13 47.6, 10 47.6, 10 46.8))')] if loaded else []
 media_svc.media_dir = lambda: tmp / 'media'
-permits_tab.permit_reports_dir = lambda: tmp / 'reports'
+__import__('os').environ['ENTOMATRIX_SAVE_TO'] = str(tmp / 'reports')
 from app.ui import loan_page
-loan_page.loan_lists_dir = lambda: tmp / 'reports'
 file_manager.reveal = lambda path: None
 async def _nothing(term):
     return []

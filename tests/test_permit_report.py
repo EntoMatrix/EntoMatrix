@@ -90,12 +90,8 @@ def test_every_column_of_specimen_and_event_is_in_the_report():
                 assert term in permit_report.COLUMNS or term in not_reported, term
 
 
-def test_the_file_name_is_safe_and_never_reused(tmp_path):
-    now = datetime(2026, 12, 25)
-    one = permit_report.write(b"x", "Alps: 2024/a", folder=tmp_path / "new", now=now)
-    two = permit_report.write(b"y", "Alps: 2024/a", folder=tmp_path / "new", now=now)
-    assert (one.name, two.name) == ("Alps 2024 a 2026-12-25.xlsx", "Alps 2024 a 2026-12-25 (2).xlsx")
-    assert one.read_bytes() == b"x"
+def test_the_file_name_is_safe():
+    assert permit_report.file_name("Alps: 2024/a", datetime(2026, 12, 25)) == "Alps 2024 a 2026-12-25.xlsx"
 
 
 def test_confidential_people_are_not_named(session, permit):

@@ -8,7 +8,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 
 from app.services.annotation_export import TermCheck
 from app.services.dwc_export import ExportResult
@@ -39,12 +38,6 @@ class ExportPreview:
     can_export: bool
     block_reasons: tuple[str, ...]
     unchecked_taxa: tuple[int, ...] = ()                     # plan taxa with no NameCheck
-    # Blocked only by earlier export files (or an unreadable one): the user may export
-    # anyway after confirming. Never True while any other reason blocks.
-    can_export_anyway: bool = False
-    exported_files: tuple[str, ...] = ()                     # earlier files, newest first
-    n_earlier: int = 0                                       # specimens in them
-    unreadable_files: tuple[tuple[str, str], ...] = ()       # (file name, error)
     waiting: Mapping[int, int] = field(default_factory=dict)  # taxon id -> specimens its name blocks
 
     @property
@@ -64,13 +57,9 @@ def build_export_preview(
     term_checks: Sequence[TermCheck] | None,
     terms_error: str | None,
     already_on_tw: int,
-    previously_exported: Mapping[str, tuple[str, datetime]] | None = None,
-    archive_errors: Sequence[tuple[str, str]] = (),
 ) -> ExportPreview:
     """`taxa_of`: catalog number -> the taxa its row names (`tw_sync.eligible_taxon_ids`).
-    `previously_exported`: catalog number -> (file name, time) of an earlier export file
-    holding that specimen (already matched on namespace by the caller); `archive_errors`:
-    earlier files that could not be read."""
+    Earlier files are not looked at: not to upload one twice is up to the user (2026-12-27)."""
     # Only names of this export's specimens count; a check for any other taxon is ignored.
     check_of = {c.taxon_id: c for c in name_checks}
     blocked_by: dict[str, list[int]] = {}
@@ -114,23 +103,6 @@ def build_export_preview(
     if not reasons and not ready:
         reasons.append("Nothing new to export")
 
-    # Earlier, not yet uploaded files: a second file would create a second record.
-    archive: list[str] = []
-    earlier = {cn: previously_exported[cn] for cn in ready
-               if previously_exported and cn in previously_exported}
-    files = sorted({f for f in earlier.values()}, key=lambda f: f[1], reverse=True)
-    if earlier:
-        newest, at = files[0]
-        more = len(files) - 1
-        archive.append(
-            _count(len(earlier), "1 specimen", "{n} specimens")
-            + f" already exported in {newest} ({at:%Y-%m-%d %H:%M}) and not yet on "
-            "TaxonWorks — upload that file"
-            + (f" (and {_count(more, '1 more file', '{n} more files')})" if more else ""))
-    for name, err in archive_errors:
-        archive.append(f"Could not read the earlier export {name}: {err} — it may "
-                       "already hold these specimens")
-
     return ExportPreview(
         ready=ready,
         name_blocked=name_blocked,
@@ -141,10 +113,7 @@ def build_export_preview(
         terms_error=terms_error,
         already_on_tw=already_on_tw,
         withheld=len(result.withheld),
-        can_export=not reasons and not archive,
-        block_reasons=tuple(reasons + archive),
+        can_export=not reasons,
+        block_reasons=tuple(reasons),
         unchecked_taxa=unchecked,
-        can_export_anyway=not reasons and bool(archive),
-        exported_files=tuple(f for f, _ in files),
-        n_earlier=len(earlier), unreadable_files=tuple(archive_errors),
     )

@@ -150,7 +150,8 @@ Schema is in production use (migrations through 0087). Rules that apply everywhe
   event); one form everywhere (`observation_form.py`); iNaturalist only proposes (`inaturalist_import.py`), into empty fields.
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
-- **Files leave the app** only as copies under readable names, all through `media_export.py` (`docs/export.md`).
+- **Nothing exported lands in the data folder by itself:** every export asks where, through `app/ui/save_to.py` (the
+  system's own dialog). Media leave the app only as copies under readable names, through `media_export.py` (`docs/export.md`).
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
   synonyms, computed by `taxa.confidential_taxa`) means **drop the record, never
   obscure it**; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.

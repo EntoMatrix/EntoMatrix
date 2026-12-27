@@ -37,6 +37,7 @@ import app.services.name_source as ns_svc
 import app.services.datasets as ds_svc
 from app.services.biological import get_relationship_options
 from app.config import get_config
+from app.ui import save_to
 from app.ui.live_select import set_options_if_changed
 from app.ui.date_input import attach_date_validation
 from app.ui.event_completeness import confirm_incomplete_event
@@ -1054,14 +1055,10 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             with ui.row().classes("items-center gap-3 mb-2"):
                 ui.label("Spreadsheet").classes("section-label")
                 ui.space()
-                ui.button("Download example CSV", icon="download") \
+                ui.button("Save an example CSV", icon="save_alt") \
                     .props("flat dense size=sm") \
-                    .on_click(lambda: ui.download(
-                        _EXAMPLE_CSV.encode("utf-8"),
-                        filename="dwc_example.csv",
-                        media_type="text/csv",
-                    )) \
-                    .tooltip("Download a two-row sample showing expected column names")
+                    .on_click(lambda: save_to.save_bytes("dwc_example.csv", _EXAMPLE_CSV.encode("utf-8"))) \
+                    .tooltip("A two-row sample showing expected column names")
 
             ui.label(
                 "Upload a Darwin Core CSV. Columns are matched by name "

@@ -53,7 +53,7 @@ mc.run_media_compare = lambda s, **k: nothing(mc.MediaCompareResult(1, 0, 0, (),
 ac.run_annotation_compare = lambda s, **k: nothing(ac.AnnotationCompareResult(1, (), ()))
 bc.run_association_compare = lambda s, **k: nothing(bc.AssociationCompareResult(1, 0, (), (), (), (), (), (), (), 0, 0, 0, ()))
 tab.save_config = lambda cfg: None
-tab.taxonworks_export_dir = lambda: pathlib.Path(sys.argv[3])
+__import__('os').environ['ENTOMATRIX_SAVE_TO'] = str(sys.argv[3])
 """).replace("    handle = build_taxonomy_tab(factory, refreshers={'x': lambda: told.set_text(str(int(told.text) + 1))})\n"
              "    ui.timer(0.2, handle['on_shown'], once=True)", """
     ui.add_head_html(dwc_help.HEAD_HTML)
@@ -149,10 +149,9 @@ def test_from_the_first_check_to_the_file(world):
     text = file.read_text()
     assert "OWN-1" in text and "OWN-2" not in text and "OWN-3" not in text
     expect(_box(page, "not_uploaded")).to_contain_text("1")          # a file is no upload
-    _press(page, "come back")                                       # checks again: now in a file
-    expect(page.locator(".tw-warn").first).to_contain_text("1 specimen is already in an earlier file")
-    _press(page, "Export anyway")
-    expect(page.locator(".q-dialog")).to_contain_text("creates every specimen twice")
+    _press(page, "come back")                                       # checks again: earlier files do not count
+    expect(page.get_by_text("1 specimen ready")).to_be_visible()
+    expect(page.get_by_role("button", name="Export", exact=True)).to_be_enabled()
 
 
 def test_each_box_shows_its_specimens(world):

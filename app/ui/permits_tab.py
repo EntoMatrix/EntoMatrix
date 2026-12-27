@@ -11,12 +11,11 @@ from datetime import datetime
 
 from nicegui import ui
 
-from app.config import permit_reports_dir
 from app.models import Permit
-from app.services import explore, file_manager, loans, permit_area, permit_report
+from app.services import explore, loans, permit_area, permit_report
 from app.services import permits as svc
 from app.services.taxa import format_scientific_name
-from app.ui import area_field, dialog_keys, loan_page
+from app.ui import area_field, dialog_keys, loan_page, save_to
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.document_box import document_links
@@ -547,26 +546,29 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen,
 
                 async def _export() -> None:
                     go.disable()
+                    options = dict(specimens=rows.value, totals=totals.value, to_check=check.value,
+                                   include_confidential=conf.value)
                     try:
-                        path = await asyncio.to_thread(_write_report, v.conditions, dict(
-                            specimens=rows.value, totals=totals.value, to_check=check.value,
-                            include_confidential=conf.value))
+                        path = await save_to.save_file(permit_report.file_name(v.conditions.title, datetime.now()))
+                        if path is None:
+                            go.enable()
+                            return
+                        await asyncio.to_thread(
+                            lambda: save_to.write_file(path, _report(v.conditions.id, options)))
                     except (RuntimeError, ValueError, OSError) as exc:
                         ui.notify(str(exc), type="negative", timeout=0, close_button=True)
                         go.enable()
                         return
-                    ui.notify(f"Saved as {path.name}", type="positive", timeout=8000)
+                    await save_to.written(path)
                     dlg.close()
-                    await asyncio.to_thread(file_manager.reveal, path)
                 go = ui.button("Export", on_click=_export).props("no-caps") \
                     .classes(f"btn-save {dialog_keys.ENTER}")
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
-    def _write_report(c: svc.Conditions, options: dict):
+    def _report(permit_id: int, options: dict) -> bytes:
         with session_factory() as s:
-            data = permit_report.build(s, c.id, **options)
-        return permit_report.write(data, c.title, folder=permit_reports_dir(), now=datetime.now())
+            return permit_report.build(s, permit_id, **options)
 
     return {"on_shown": refresh,
             "has_content": lambda: st["form"] is not None and st["form"]["has_changes"]()}

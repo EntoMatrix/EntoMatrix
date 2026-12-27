@@ -1,3 +1,6 @@
+import os
+import tempfile
+
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
@@ -5,6 +8,9 @@ from alembic.config import Config
 from alembic.command import upgrade
 
 import app.config as config
+
+# No test opens a dialog of the system, also not in a server it starts (app/services/save_dialog.py).
+os.environ["ENTOMATRIX_SAVE_TO"] = os.path.join(tempfile.gettempdir(), "entomatrix-tests")
 
 
 @pytest.fixture(scope="session")

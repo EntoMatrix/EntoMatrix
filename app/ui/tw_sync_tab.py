@@ -14,7 +14,7 @@ ids (`tw_sync`), what is there and what differs (`tw_compare` and its siblings,
 - **The page explains itself behind the "?"** (`dwc_help.explain`). On the page there is only what
   is the case and what to do.
 - Nothing is written to TaxonWorks. The only writes are OTU ids the user looks up again, and the
-  export file in ``data/taxonworks_exports/``.
+  export file where the user says.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ import app.services.taxonworks as tw_svc
 import app.services.tw_compare as tw_compare
 import app.services.tw_divergence as tw_divergence
 import app.services.tw_media_compare as tw_media_compare
-from app.config import get_config, save_config, taxonworks_export_dir
+from app.config import get_config, save_config
 from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
 from app.services import annotation_export, dwc_export, file_manager, taxa as taxa_svc, \
     tw_sync
@@ -44,7 +44,7 @@ from app.services.explore import specimen_rows_by_id
 from app.services.taxa import confidential_taxa
 from app.services.tw_export_preview import build_export_preview
 from app.services.batch_ops import descendant_taxon_ids
-from app.ui import tw_flow
+from app.ui import save_to, tw_flow
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button
 from app.ui.refresh_all import build_refresh_all
@@ -510,11 +510,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         def edit_taxon(tid) -> None:
             open_taxon_window(session_factory, taxon_id=tid, on_saved=lambda _i: refresh_all())
         again = (("Check again", "refresh", lambda _t: _check()),)
-        earlier = (("Upload in TaxonWorks", "open_in_new", lambda _t: _open_upload()),)
-        if preview.can_export_anyway:
-            earlier += (("Export anyway", "save", lambda _t: _confirm_export_anyway(preview)),)
         tw_export_view.render_fixes(fixes, {
-            "recheck": again, "earlier": earlier,
+            "recheck": again,
             "create": (("Create there", "open_in_new", lambda _t: ui.navigate.to(
                 f"{tw_svc.web_base()}/tasks/nomenclature/new_taxon_name", new_tab=True)),),
             "taxon": (("Edit here", "edit", edit_taxon),),
@@ -540,43 +537,26 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             tw_export_view.render_rows(ready, open_specimen)
         tw_export_view.render_details(result, advisory)
 
-    def _confirm_export_anyway(preview) -> None:
-        with ui.dialog() as dlg, ui.card().classes("max-w-lg"):
-            ui.label("Export again anyway?").classes("section-label")
-            ui.label(
-                "These specimens are already in an earlier export file that "
-                "is not uploaded yet. TaxonWorks' importer only creates "
-                "records: uploading both files creates every specimen twice, "
-                "and the duplicates cannot be deleted through the API."
-            ).classes("text-sm")
-            for f in preview.exported_files:
-                ui.label(f).classes("text-sm").style(_SOFT)
-            with ui.row().classes("w-full justify-end gap-2 mt-2"):
-                ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
-
-                async def _go() -> None:
-                    dlg.close()
-                    await _export_click(override=True)
-                ui.button("Export anyway", icon="save", on_click=_go).props("no-caps color=negative")
-        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-        dlg.open()
-
-    async def _export_click(override: bool = False) -> None:
-        # Read again at click time: the button may have been drawn before a newer Check started or
-        # failed. `override` comes only from the confirm dialog and lifts only the earlier file.
+    async def _export_click() -> None:
+        # Read again at click time: the button may have been drawn before a newer Check started or failed.
         entry = (state["compare"].get(state["repo_id"]) or {}).get("export")
         if entry is None or state["checking_repo"] is not None or state.get("exporting"):
             ui.notify("Check again first.", type="warning")
             return
         preview, result = entry["preview"], entry["result"]
-        if not (preview.can_export or (override and preview.can_export_anyway)) or entry["exported"]:
+        if not preview.can_export or entry["exported"]:
             ui.notify("This cannot be exported (again). Check again first.", type="warning")
             return
         at = datetime.now()
         state["exporting"] = True
         try:
-            path = await asyncio.to_thread(lambda: dwc_export.write_export_file(
-                result.tsv, folder=taxonworks_export_dir(), now=at))
+            path = await save_to.save_file(f"taxonworks_export_{at:%Y%m%d_%H%M}.tsv")
+            if path is None:
+                return
+            if (state["compare"].get(state["repo_id"]) or {}).get("export") is not entry:
+                ui.notify("There was a new check meanwhile. Look at it and export again.", type="warning")
+                return
+            await asyncio.to_thread(save_to.write_file, path, result.tsv.encode("utf-8"))
         except (OSError, ValueError) as exc:
             ui.notify(f"The file could not be written: {exc}", type="negative", multi_line=True, timeout=8000)
             return
@@ -834,24 +814,11 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             except tw_svc.TaxonWorksUnreachable as terms_exc:
                 terms_error = str(terms_exc)
 
-            # Earlier export files not yet uploaded: a specimen already in
-            # one must not go into a second file (CREATE-ONLY importer).
-            # Disk reads, so off the event loop.
-            keys = dwc_export.export_keys(export_result.tsv)
-            try:
-                found, archive_errors = await asyncio.to_thread(
-                    lambda: dwc_export.previously_exported(
-                        taxonworks_export_dir(), keys))
-            except OSError as arch_exc:
-                found, archive_errors = {}, (
-                    (str(arch_exc.filename or "Earlier export files"), str(arch_exc)),)
-
             export_preview = build_export_preview(
                 export_result, taxa_of=taxa_of, name_checks=checks,
                 term_checks=term_checks, terms_error=terms_error,
-                already_on_tw=already_on_tw,
-                previously_exported={keys[k]: v for k, v in found.items()},
-                archive_errors=archive_errors)
+                already_on_tw=already_on_tw)
+
 
             # #149 step 1.6 — media. Reuses the SAME `index` already pulled
             # above (no second `/identifiers` request) and runs in the same

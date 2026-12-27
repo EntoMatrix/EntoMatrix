@@ -105,6 +105,9 @@ class AppConfig:
     # The tab the app opens on (app/ui/main_tabs.py).
     start_tab: str = "overview"
 
+    # The folder an export was saved in last: where the dialog opens (app/ui/save_to.py).
+    export_folder: str = ""
+
     # Look for a newer version at GitHub once a day (app/services/updates.py); the switch is in Overview.
     update_check: bool = True
 
@@ -202,21 +205,6 @@ def printed_pdf_dir() -> Path:
     return path
 
 
-def permit_reports_dir() -> Path:
-    """Where the reports of permits and projects are saved."""
-    return _DATA_DIR / "permit_reports"
-
-
-def exports_dir() -> Path:
-    """Where the tables written by Import / Export → Export are saved."""
-    return _DATA_DIR / "exports"
-
-
-def loan_lists_dir() -> Path:
-    """Where the lists of loaned specimens are saved."""
-    return _DATA_DIR / "loan_lists"
-
-
 def start_lock_path() -> Path:
     """Held by the running launcher, so a second start waits for it (launcher.wait_for_turn)."""
     return _DATA_DIR / "start.lock"
@@ -245,13 +233,6 @@ def start_times_path() -> Path:
 def update_check_path() -> Path:
     """What the last look for a newer version found (app/services/updates.py)."""
     return _DATA_DIR / "update_check.json"
-
-
-def taxonworks_export_dir() -> Path:
-    """Fixed folder for TaxonWorks export files (created if missing; not configurable)."""
-    path = _DATA_DIR / "taxonworks_exports"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 def boundaries_dir() -> Path:

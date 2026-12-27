@@ -23,7 +23,7 @@ import app.ui.record_summary as rs
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, form_section
 from app.ui.remembered import remember, remembered
-from app.ui import saved_rail
+from app.ui import save_to, saved_rail
 from app.ui.saved_rail import Actions, build_saved_rail
 from app.ui.specimen_map import build_specimen_map, start_drawing
 from app.ui.theme_tokens import THEMES
@@ -385,7 +385,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                             .tooltip("The matching specimens on a map")
                         dashboard_btn = ui.button("Dashboard", icon="insights") \
                             .props("dense no-caps flat").tooltip("Charts for the filtered set")
-                        csv_btn = ui.button("CSV", icon="download").props("flat dense no-caps") \
+                        csv_btn = ui.button("CSV", icon="save_alt").props("flat dense no-caps") \
                             .tooltip("Export the filtered set as CSV")
 
         fav_rail = ui.column().classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1 order-last")
@@ -1110,9 +1110,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     dashboard_btn.on_click(lambda: _set_view("dashboard"))
     _open_view(remembered("explore_view", _view_btns))
 
-    def _export():
-        rows = _ask(ex_svc.query_records)
-        ui.download(ex_svc.to_csv(rows), filename="collection_export.csv", media_type="text/csv")
+    async def _export():
+        data = ex_svc.to_csv(_ask(ex_svc.query_records))
+        await save_to.save_bytes("collection_export.csv", data if isinstance(data, bytes) else data.encode("utf-8"))
     csv_btn.on_click(_export)
 
     def _is_filtered() -> bool:

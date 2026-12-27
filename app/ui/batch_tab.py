@@ -23,6 +23,7 @@ import app.services.loans as loans_svc
 import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services.vocabularies import disposition_vocab
+from app.ui import save_to
 from app.ui.confirm_dialog import confirm
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button
@@ -112,14 +113,14 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             ui.run_javascript(f"navigator.clipboard.writeText({text!r})")
             ui.notify(f"Copied {len(st['matched'])} catalog number(s).", type="positive")
 
-        def _download_csv() -> None:
+        async def _save_csv() -> None:
             import csv, io
             buf = io.StringIO()
             w = csv.writer(buf)
             w.writerow(["catalogNumber", "taxon", "disposition"])
             for m in st["matched"]:
                 w.writerow([m.catalog or "", m.taxon_label, m.disposition])
-            ui.download(buf.getvalue().encode(), "batch_selection.csv")
+            await save_to.save_bytes("batch_selection.csv", buf.getvalue().encode("utf-8"))
 
         def _render_results() -> None:
             results.clear()
@@ -157,8 +158,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                         .classes("text-sm font-medium")
                     ui.button("Copy catalog numbers", icon="content_copy",
                               on_click=_copy_catalogs).props("flat dense no-caps size=sm")
-                    ui.button("CSV", icon="download",
-                              on_click=_download_csv).props("flat dense no-caps size=sm")
+                    ui.button("CSV", icon="save_alt",
+                              on_click=_save_csv).props("flat dense no-caps size=sm")
 
                 ui.table(
                     columns=[

@@ -7,12 +7,12 @@ import asyncio
 import html
 from collections import Counter
 from datetime import datetime
-from typing import Callable
 
 from nicegui import ui
 
-from app.config import exports_dir, save_value
-from app.services import file_manager, media_export as svc
+from app.config import save_value
+from app.services import media_export as svc
+from app.ui import save_to
 from app.ui.form_section import boxed_button, form_section
 
 CSS = """<style>
@@ -172,12 +172,21 @@ def build_export_media(session_factory) -> dict:
         choice, told, p = st["choice"], st["found"], st["plan"]
         st.update(busy=True, done=0)
         go.disable()
+        parent = None
+        try:
+            parent = await save_to.save_folder("Folder for the pictures and files")
+        finally:
+            if parent is None:
+                st["busy"] = False
+                _show()
+        if parent is None:
+            return
 
         def write():
             now = _read(choice)
             if now != told:
                 return None
-            return svc.write(p, exports_dir(), now=datetime.now(), progress=lambda n: st.update(done=n))
+            return svc.write(p, parent, now=datetime.now(), progress=lambda n: st.update(done=n))
         telling = ui.timer(0.3, lambda: _say(f"Copying {st['done']:,} of {_n(len(p.files), 'file')} …"))
         try:
             done = await asyncio.to_thread(write)
@@ -194,11 +203,10 @@ def build_export_media(session_factory) -> dict:
             ui.notify("Something changed meanwhile. Look at the numbers and press Export again.", type="warning")
             return
         folder, missing = done
-        ui.notify(f"{_n(len(p.files) - missing, 'file')} saved in {folder.name}", type="positive", timeout=8000)
         if missing:
             ui.notify(f"{_n(missing, 'file')} could not be copied: missing in the media folder. "
                       f"See {svc.LIST_NAME}.", type="negative", timeout=10000)
-        await asyncio.to_thread(file_manager.reveal, folder / svc.LIST_NAME)
+        await save_to.written(folder / svc.LIST_NAME, f"{_n(len(p.files) - missing, 'file')} saved in {folder}")
 
     go.on_click(_export)
     _show()

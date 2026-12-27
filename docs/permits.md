@@ -125,7 +125,7 @@ centred on the specimen, so it is right everywhere.
 
 ## Report
 
-An Excel file in `data/permit_reports/`: overview, one row per specimen with Darwin Core
+An Excel file, saved where the user says: overview, one row per specimen with Darwin Core
 column names, totals per species, limits, and the specimens to check with their reason.
 **Confidential** specimens (own flag, event, a collector, or taxon) are left out unless asked for,
 and confidential taxa are not named (conditions, limits, hosts, reasons to check),

@@ -43,7 +43,7 @@ class Fix:
     """One thing in the way of the export. ``text`` is HTML (a name in italics)."""
     text: str
     sub: str = ""
-    action: str = "recheck"     # create | taxon | specimen(s) | collection | terms | earlier | recheck
+    action: str = "recheck"     # create | taxon | specimen(s) | collection | terms | recheck
     target: object = None       # taxon id, or catalog number(s)
 
 
@@ -87,12 +87,6 @@ def problems(preview: ExportPreview, result: ExportResult) -> list[Fix]:
             for name, why in (*result.annotation_blocked, *preview.term_problems)]
     if preview.terms_error:
         out.append(Fix("The tags and data attributes could not be checked", preview.terms_error))
-    if preview.n_earlier:
-        n = preview.n_earlier
-        out.append(Fix(f"{specimens(n)} {'is' if n == 1 else 'are'} already in an earlier file",
-                       "Upload it first, or they are created twice: " + ", ".join(preview.exported_files), "earlier"))
-    out += [Fix(f"The earlier file {html.escape(name)} cannot be read", f"It may hold these specimens already. {err}",
-                "earlier") for name, err in preview.unreadable_files]
     if not out and not preview.can_export:          # a reason this list does not know
         out = [Fix(html.escape(r)) for r in preview.block_reasons]
     return out

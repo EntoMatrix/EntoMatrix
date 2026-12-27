@@ -8,11 +8,10 @@ from datetime import date, datetime
 
 from nicegui import ui
 
-from app.config import loan_lists_dir
 from app.models import Loan
-from app.services import explore, file_manager, loan_report, permit_report
+from app.services import explore, loan_report, permit_report
 from app.services import loans as svc
-from app.ui import dialog_keys, icons
+from app.ui import dialog_keys, icons, save_to
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
@@ -259,9 +258,7 @@ def _export_dialog(session_factory, v: svc.LoanView) -> None:
 
     def _file(include: bool):
         with session_factory() as s:
-            data = loan_report.build(s, v.id, include_confidential=include)
-        return permit_report.write(data, f"Loan {v.title}", folder=loan_lists_dir(),
-                                   now=datetime.now())
+            return loan_report.build(s, v.id, include_confidential=include)
 
     with ui.dialog() as dlg, ui.card().style("width:480px; max-width:95vw"):
         ui.label("Export loan list").classes("section-label")
@@ -276,14 +273,17 @@ def _export_dialog(session_factory, v: svc.LoanView) -> None:
             async def _export() -> None:
                 go.disable()
                 try:
-                    path = await asyncio.to_thread(_file, conf.value)
+                    path = await save_to.save_file(permit_report.file_name(f"Loan {v.title}", datetime.now()))
+                    if path is None:
+                        go.enable()
+                        return
+                    await asyncio.to_thread(lambda: save_to.write_file(path, _file(conf.value)))
                 except (RuntimeError, ValueError, OSError) as exc:
                     ui.notify(str(exc), type="negative", timeout=0, close_button=True)
                     go.enable()
                     return
-                ui.notify(f"Saved as {path.name}", type="positive", timeout=8000)
+                await save_to.written(path)
                 dlg.close()
-                await asyncio.to_thread(file_manager.reveal, path)
             go = ui.button("Export", on_click=_export).props("no-caps") \
                 .classes(f"btn-save {dialog_keys.ENTER}")
     dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)

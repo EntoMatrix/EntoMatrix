@@ -49,12 +49,10 @@ def test_a_failed_lookup_is_never_called_missing():
 
 def test_every_other_reason_has_its_own_line():
     p = _preview(rejected=(("X-1", ("sex: whitespace",)),), term_problems=(("Habitat", "not verified"),),
-                 terms_error="no answer", unchecked_taxa=(7,), n_earlier=2, exported_files=("old.tsv",),
-                 unreadable_files=(("bad.tsv", "broken"),))
+                 terms_error="no answer", unchecked_taxa=(7,))
     fixes = _all(p, _result(annotation_blocked=(("Trap", "wrong server"),)))
-    assert [f.action for f in fixes] == ["recheck", "specimen", "terms", "terms", "recheck", "earlier", "earlier"]
+    assert [f.action for f in fixes] == ["recheck", "specimen", "terms", "terms", "recheck"]
     assert fixes[1].target == "X-1" and fixes[1].sub == "sex: whitespace"
-    assert "old.tsv" in fixes[5].sub and "bad.tsv" in fixes[6].text
 
 
 def test_a_problem_many_share_is_said_once():

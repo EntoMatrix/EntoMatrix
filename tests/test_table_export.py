@@ -156,11 +156,10 @@ def test_excel_keeps_text_as_text_and_numbers_as_numbers(session, specimens):
     assert sheet["A3"].data_type == "s" and sheet.freeze_panes == "A3"
 
 
-def test_file_names_windows_accepts(tmp_path):
-    save = lambda title: permit_report.write(b"", title, folder=tmp_path, now=datetime(2026, 1, 2),  # noqa: E731
-                                             suffix=".csv").name
+def test_file_names_windows_accepts():
+    save = lambda title: permit_report.file_name(title, datetime(2026, 1, 2), ".csv")       # noqa: E731
     assert save("a/b: c. ") == "a b c 2026-01-02.csv"
-    assert save("Short list") == "Short list 2026-01-02.csv" and save("Short list") == "Short list 2026-01-02 (2).csv"
+    assert save("Short list") == "Short list 2026-01-02.csv"
     assert save("nul") == "_nul 2026-01-02.csv"
 
 

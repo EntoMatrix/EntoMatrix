@@ -1,5 +1,6 @@
 """Import / Export → Export in the browser: the header of the table as the editor, templates, the file."""
 import csv
+import re
 import socket
 import subprocess
 import sys
@@ -29,10 +30,7 @@ config._CONFIG_PATH = Path(sys.argv[3]).parent / 'config.json'
 from app.services import media
 media.media_dir = lambda: Path(sys.argv[3]).parent / 'media'
 from app.ui import dialog_keys, dwc_help, export_media, export_tab, form_section, theme_tokens
-export_media.exports_dir = lambda: Path(sys.argv[3])
-export_tab.exports_dir = lambda: Path(sys.argv[3])
-shown = []
-export_tab.file_manager.reveal = shown.append               # opens no window
+__import__('os').environ['ENTOMATRIX_SAVE_TO'] = str(sys.argv[3])
 factory = sessionmaker(create_engine(sys.argv[2]))
 found = {'ids': None, 'slow': 0, 'broken': False}
 select = export_tab.svc.select
@@ -246,16 +244,17 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
     expect(page.get_by_text("1 row.")).to_be_visible()                         # and what Explore filtered
 
     # Another one is confidential since the page was opened: said before anything is written.
-    before = len(_files(out))
+    for file in out.glob("*"):
+        file.unlink()
     with Session(engine) as s, s.begin():
         s.query(Person).filter_by(full_name="Ann Example").one().consent_approved = 0
     try:
         _button(page, "Export").click()
         expect(page.get_by_text("Something changed meanwhile.")).to_be_visible()
         expect(page.get_by_text("1 without the collectors’ names")).to_be_visible()
-        assert len(_files(out)) == before
+        assert _files(out) == []
         _button(page, "Export").click()
-        path = _wait_for_file(page, out, before + 1)
+        path = _wait_for_file(page, out, 1)
         assert path.name.startswith("Short list ") and path.suffix == ".xlsx"
     finally:
         with Session(engine) as s, s.begin():
@@ -297,11 +296,13 @@ def test_working_while_it_counts(page, server):
         expect(_button(page, "Export")).to_be_enabled()
         expect(page.locator(".xa-f", has_text="attribute: elytra")).to_be_visible()
 
-        before = len(_files(out))                      # a count started while it writes does not stop it
+        for file in out.glob("*"):
+            file.unlink()
+        # a count started while it writes does not stop it
         _button(page, "Export").click()
         expect(_button(page, "Export")).to_be_disabled()
         page.get_by_text("Leave out confidential taxa").click()
-        _wait_for_file(page, out, before + 1)
+        _wait_for_file(page, out, 1)
         expect(page.get_by_text("Something changed meanwhile.")).to_have_count(0)
 
         _button(page, "Broken").click()
@@ -332,7 +333,7 @@ def test_pictures_and_files(page, server):
     expect(names).to_have_text(["Otiorhynchus-EXC-1.jpg", "media.xlsx"])
     before = _files(out)
     _button(page, "Export").filter(visible=True).click()
-    expect(page.get_by_text("2 files saved in Pictures and files")).to_be_visible()
+    expect(page.get_by_text(re.compile("2 files saved in .*Pictures and files"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.name not in before)
     assert _files(folder) == ["Otiorhynchus-EXC-1.jpg", "Otiorhynchus-EXC-2.jpg", "media.xlsx"]
     # remembered for the next time; the table is as it was

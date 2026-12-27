@@ -52,8 +52,10 @@ def _folders(folder: Path) -> list[Path]:
         return []
 
 
-def build_folder_picker(start: Path, *, on_change: Callable[[Path, svc.Folder], None]) -> Callable[[], Path]:
-    """A path to type or paste, with the folders in it to click through."""
+def build_folder_picker(start: Path, *, on_change: Callable[[Path, svc.Folder], None] | None = None) \
+        -> Callable[[], Path]:
+    """A path to type or paste, with the folders in it to click through. ``on_change`` gets what is said
+    about a folder for the data; without it nothing is said."""
     def shown() -> Path:
         """The folder whose content is listed: the nearest one that is there."""
         here = Path(field.value.strip() or "/")
@@ -63,9 +65,10 @@ def build_folder_picker(start: Path, *, on_change: Callable[[Path, svc.Folder], 
 
     def look() -> None:
         here = Path((field.value or "").strip())
-        seen = svc.look_at(here)
-        state.set_text(seen.text)
-        state.style(replace="color:var(--tp-warning)" if seen.kind in _STOPS else _SOFT)
+        if on_change:
+            seen = svc.look_at(here)
+            state.set_text(seen.text)
+            state.style(replace="color:var(--tp-warning)" if seen.kind in _STOPS else _SOFT)
         listed.clear()
         base = shown()
         with listed:
@@ -73,7 +76,8 @@ def build_folder_picker(start: Path, *, on_change: Callable[[Path, svc.Folder], 
                 _entry("..", "arrow_upward", base.parent)
             for p in _folders(base):
                 _entry(p.name, "folder", p)
-        on_change(here, seen)
+        if on_change:
+            on_change(here, seen)
 
     def _entry(name: str, icon: str, target: Path) -> None:
         with ui.item(on_click=lambda: field.set_value(str(target))).props("dense"):

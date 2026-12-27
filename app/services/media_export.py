@@ -305,36 +305,33 @@ def write(p: Plan, parent: Path, *, now: datetime, progress: Callable[[int], Non
     return folder, len(missing)
 
 
+def save_copy(path: str, target: Path) -> None:
+    """One file of the store to where the user said, who has agreed to replace a file of that name."""
+    source = _source(path)
+    new = target.with_name(f".{target.name}.new")
+    try:
+        shutil.copyfile(source, new)
+        new.replace(target)
+    finally:
+        new.unlink(missing_ok=True)
+
+
 def save_together(files: list[tuple[str, str]], parent: Path, title: str) -> list[Path]:
-    """Copy (path in the store, file name) into a new folder: two specimens may have the same name."""
-    _all_there(files)
-    return save_copies(files, new_folder(parent, title))
+    """Copy (path in the store, file name) into a new folder in ``parent``, whole or not at all."""
+    sources = [_source(path) for path, _ in files]
+    folder = new_folder(parent, title)
+    try:
+        return [Path(shutil.copyfile(source, folder / name)) for source, (_, name) in zip(sources, files)]
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)       # ours, made above
+        raise
 
 
-def _all_there(files: list[tuple[str, str]]) -> None:
-    gone = [name for path, name in files if not media_svc.abs_path(path).is_file()]
-    if gone:
-        raise FileNotFoundError(f"Missing in the media folder: {', '.join(gone)}")
-
-
-def save_copies(files: list[tuple[str, str]], folder: Path) -> list[Path]:
-    """Copy (path in the store, file name) into ``folder``. A copy that is there already is not made
-    again; another file of that name is kept, and this one is called "… (2)"."""
-    _all_there(files)
-    folder.mkdir(parents=True, exist_ok=True)
-    out = []
-    for path, name in files:
-        source, wanted, n = media_svc.abs_path(path), Path(name), 1
-        while True:
-            target = folder / (name if n == 1 else f"{wanted.stem} ({n}){wanted.suffix}")
-            if not target.exists():
-                shutil.copyfile(source, target)
-                break
-            if target.is_file() and target.read_bytes() == source.read_bytes():
-                break
-            n += 1
-        out.append(target)
-    return out
+def _source(path: str) -> Path:
+    source = media_svc.abs_path(path)
+    if not source.is_file():
+        raise FileNotFoundError("The file is missing in the media folder.")
+    return source
 
 
 def size_text(size: int) -> str:

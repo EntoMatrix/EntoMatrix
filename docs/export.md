@@ -25,8 +25,8 @@ move a whole collection copies the data folder.
    from `dwc_terms.json`, or from `export_tab._OWN_TEXT` for what is no Darwin Core term.
 4. **Header in the file:** *Alias* (the field name where there is none), *Field name and alias* (two rows), or *Field
    name (Darwin Core)*.
-5. **Export** as **Excel** (.xlsx, at first) or **CSV**: saved in `exports/` of the data folder under the template's name
-   and the date, never over another file, then shown in the file manager; the message gives the number of rows.
+5. **Export** as **Excel** (.xlsx, at first) or **CSV**: saved where the user says ("Where exports go"), suggested
+   under the template's name and the date, then shown in the file manager; the message gives the number of rows.
 
 **Refused, with the reason beside the button:** no column, or two with the same heading in the chosen kind of header
 (trimmed, without case). `confidential` is reserved for the column below.
@@ -97,7 +97,7 @@ Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
 
 - **Which:** the files of the chosen specimens themselves, not those of their events and hosts. The kinds that are there
   can be ticked off.
-- **Where:** a new folder "Pictures and files <date>" in `exports/`, never into one that exists. The files are copied as
+- **Where:** a new folder "Pictures and files <date>" where the user says, never into one that exists. The files are copied as
   they are. Whole or not at all: what fails takes its folder with it, and too little space is said before.
 - **Named after** the catalog number, the taxon, or both, with `_`, `-`, `.` or a space between the parts. One file has
   just that name, several get 1, 2 … (01, 02 … from ten on), the main picture first. After the taxon alone the
@@ -112,9 +112,26 @@ Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
   or photographer is confidential is left out with the first switch. A collector whose name the table leaves out for want of
   consent is not named as the photographer either; other photographers are, as their licences ask for it. Confidential ones are only counted, never listed.
 - The choice of names is remembered in `config.json` and used by **"Save a copy"** and "Save all" on the sheets in Records
-  (`media_export.sheet_names`): there also the files of the event ("EXC-1_event.jpg") and the hosts. One goes into
-  `exports/` (not again, if it is there with the same content), several always into a new folder of their own. There is
+  (`media_export.sheet_names`): there also the files of the event ("EXC-1_event.jpg") and the hosts. One goes where
+  the user says, several into a new folder of their own there. There is
   no "open in folder" for the media store: its files are named by checksum and must not be changed.
+
+## Where exports go
+
+Nothing exported lands in the data folder by itself (user, 2026-12-27); it is for the database, the media store, settings
+and backups. `app/ui/save_to.py` asks each time and is the only way for every export: table, pictures and files, reports of
+permits, lists of loans, the TaxonWorks file, CSV. One file: "Save as" with a name suggested; several: a folder,
+in which the app makes a new one. It opens where something was saved last (`export_folder` in `config.json`).
+
+- **The dialog is the system's** (`app/services/save_dialog.py`), opened by the app, not by the browser. Linux: `kdialog`
+  on KDE, else `zenity`; neither is needed. Where there is none, where it fails (also: ends at once, as nobody
+  cancels that fast), and when the user asks again while one is open (it hangs or is hidden: it gets closed),
+  the question comes in the page.
+- **Refused, and asked again:** the data folder and what is in it; the program's folder, which an update empties.
+- A file is written beside its place and then swapped in: whole or not at all. Cancel saves nothing.
+- Tests and scripts set `ENTOMATRIX_SAVE_TO=<folder>`: saved there without asking, and not shown.
+- Files saved by earlier versions in `data/exports`, `permit_reports`, `loan_lists` and `taxonworks_exports` stay there.
+- The PDFs of printed labels are no export: they stay in their folder (its own setting).
 
 ## Not planned
 

@@ -35,8 +35,7 @@ config._CONFIG_PATH = tmp / 'config.json'
 from app.services import inaturalist as inat, media as media_svc
 media_svc.media_dir = lambda: tmp / 'media'
 from app.ui import record_sheet
-record_sheet.exports_dir = lambda: tmp / 'exports'
-record_sheet.file_manager.reveal = lambda path: (tmp / 'shown').write_text(str(path))
+__import__('os').environ['ENTOMATRIX_SAVE_TO'] = str(tmp / 'exports')
 from app.ui import dialog_keys, explore, form_section, ready_button, records_tab, taxon_search, theme_tokens
 from app.ui.map_picker import add_map_assets
 async def _nothing(term):
@@ -394,7 +393,7 @@ def test_explore_with_and_without_observations(world):
 
 
 def test_a_copy_of_a_picture(world, tmp_path):
-    """Under a name one can read, in the folder of the exports."""
+    """Under a name one can read, where the user says."""
     go, engine = world
     from app.services import media
     with Session(engine) as s, s.begin():
@@ -411,8 +410,6 @@ def test_a_copy_of_a_picture(world, tmp_path):
     one = next(out.glob("*.jpg"))
     assert one.read_bytes() == b"one"
     panel.get_by_role("button", name="Save all (2)").click()
-    expect(page.get_by_text(re.compile("2 files saved in Aus_cus_seen"))).to_be_visible()
+    expect(page.get_by_text(re.compile("2 files saved in .*Aus_cus_seen"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.is_dir())
     assert sorted(p.read_bytes() for p in folder.iterdir()) == [b"one", b"two"]
-    page.wait_for_timeout(300)
-    assert (tmp_path / "shown").read_text().startswith(str(folder))
