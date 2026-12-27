@@ -30,6 +30,7 @@ def test_the_answer_is_read():
     o = inat.parse(RAW)
     assert (o.id, o.name, o.code, o.day, o.time, o.observer) \
         == (2, "Schoenoplectus californicus", "ICN", "2008-03-20", "12:00", "Ken-ichi Ueda")
+    assert (o.rank, o.rank_note) == ("species", "")
     assert (round(o.lat, 3), round(o.lon, 3), o.accuracy_m) == (37.873, -122.265, None)
     bare = inat.parse({"id": 3, "taxon": None, "user": None, "location": None})
     assert (bare.name, bare.code, bare.lat, bare.day) == ("", None, None, "")
@@ -70,12 +71,14 @@ def test_a_failure_says_why(monkeypatch, handler, says):
 def test_a_name_is_only_taken_when_there_is_no_doubt(session):
     f = _fixture(session)
 
-    def of(name, code="ICZN"):
-        return inat.local_taxon(session, inat.Observation(1, name, code))
+    def of(name, code="ICZN", rank="species"):
+        return inat.local_taxon(session, inat.Observation(1, name, code, rank=rank))
     assert of("Otiorhynchus sulcatus") == f["sp1"]
     assert of("Otiorhynchus sulcatus", None) is None           # animal or plant? the user says
     assert of("Otiorhynchus sulcatus", "ICN") is None           # a plant of that name is not it
-    assert of("Otiorhynchus") == f["gen"] and of("") is None and of("Aus bus") is None
+    assert of("Otiorhynchus sulcatus", rank="complex") is None  # spelled like the species, but wider
+    assert of("Otiorhynchus", rank="subgenus") is None
+    assert of("Otiorhynchus", rank="genus") == f["gen"] and of("") is None and of("Aus bus") is None
     sub = _taxon(session, "Carabus (Eucarabus) arvensis", "species", parent=f["gen"])
     assert of("Carabus arvensis") == sub
     _taxon(session, "Carabus (Aus) arvensis", "species", parent=f["gen"])

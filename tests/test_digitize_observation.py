@@ -142,7 +142,7 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     _look_up(page, 2)
     page.locator(".q-dialog").get_by_role("button", name="Start over").click()
     expect(said).to_contain_text("Coordinates left empty: the place is hidden on iNaturalist")
-    expect(said).to_contain_text("Choose the name for Novus novus")
+    expect(said).to_contain_text("Choose the name for Novus novus (complex)")
     expect(said).to_contain_text("Observed by Max Beispiel, who is not in your People yet")
     for label, value in (("latitude", ""), ("locality", ""), ("eventDate", "2026-05-18"),
                          ("iNaturalist link", "https://www.inaturalist.org/observations/2")):
@@ -196,3 +196,11 @@ def test_a_linked_event_is_not_changed(importing):
     expect(said).to_contain_text("filled in: name")
     expect(said).to_contain_text("The linked event stays as it is. The observation: the event has no coordinates")
     expect(_field(page, "eventDate")).to_have_value("")
+    # The wrong observation: with the name and the link gone, another one is taken without a question.
+    page.locator(".q-card", has_text="New identification").last.get_by_role("button", name="Clear").first.click()
+    _field(page, "iNaturalist link").fill("")
+    expect(said).to_have_text("")
+    expect(page.locator(".q-card", has_text="seen, not collected").locator(".q-badge", has_text="1")).to_be_hidden()
+    _look_up(page, 2)
+    expect(said).to_contain_text("The linked event stays as it is")
+    expect(page.locator(".ev-chip")).to_be_visible()

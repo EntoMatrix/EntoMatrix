@@ -191,7 +191,7 @@ window of a host (`field_occurrence_editor.py`) use it.
 - **iNaturalist** (`services/inaturalist.py`): `GET /v1/observations/<ids>` on a click, up to 200
   in one request, no login. It only proposes; nothing is stored before the user saves. At an
   existing event, distance and time are shown, orange when the distance is more than both uncertainties allow, or the day is not one of the
-  event's; they never stop a save. A name is taken over only when exactly one accepted name of
+  event's; they never stop a save. A name is taken over only when its rank agrees and exactly one accepted name of
   the database fits it, code included; otherwise the user picks one. An observation that is
   linked already is refused. Photos are not fetched: their licences are their owners'.
 

@@ -40,8 +40,8 @@ async def _nothing(term):
 taxon_search.tw_svc.search_taxon_names = _nothing        # no network
 async def _fetch(ids):
     known = {
-        1: inat.Observation(1, 'Aus bus', 'ICZN', '2024-06-15', '14:32', 47.4432, 11.264, 10, False, 'Jane Doe'),
-        2: inat.Observation(2, 'Cus dus', 'ICZN', '2024-06-18', '', 47.5, 11.264, 10, False, 'Jane Doe')}
+        1: inat.Observation(1, 'Aus bus', 'ICZN', '2024-06-15', '14:32', 47.4432, 11.264, 10, False, 'Jane Doe', 'species'),
+        2: inat.Observation(2, 'Cus dus', 'ICZN', '2024-06-18', '', 47.5, 11.264, 10, False, 'Jane Doe', 'species')}
     if 500 in ids:
         raise inat.LookupFailed('iNaturalist did not answer in time. Try again.')
     return [known[i] for i in ids if i in known], [i for i in ids if i not in known]

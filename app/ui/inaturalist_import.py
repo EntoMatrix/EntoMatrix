@@ -33,9 +33,9 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
 
     Returns ``blockers()``, ``has_content()``, ``reset()`` (this section only), ``settle()``: to
     call after another card was emptied, and ``forget()``: the whole form is emptied."""
-    # ``link``: the text that was looked up; ``url``: attached by it; ``id``: the import of which a
-    # card still holds something (`settle`).
-    done = {"link": "", "url": "", "id": None}
+    # ``link``: the text that was looked up; ``url``: attached by it; ``name``, ``event``: did it fill
+    # these cards? ``id``: the import of which the form still holds something (`settle`).
+    done = {"link": "", "url": "", "name": False, "event": False, "id": None}
     turn = [0]                              # tells an answer to a form that was emptied meanwhile
     ui.add_head_html(CSS)
     _, body = form_section("Or import from iNaturalist", "link")
@@ -52,6 +52,8 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             look_up = boxed_button("Look up", "travel_explore", lambda: _look_up())
         said = ui.html("").classes("inat-said")
     link_in.on("keydown.enter", lambda: _look_up())
+    # Emptied by hand after a look-up: the link is not wanted, so it is not saved either.
+    link_in.on_value_change(lambda e: _detach() if done["link"] and not (e.value or "").strip() else None)
 
     def _fill(o: inat.Observation) -> None:
         p, filled, notes = parts(), [], []
@@ -61,7 +63,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             linked = s.get(CollectingEvent, p["event_id"]) if p["event_id"] else None
             off = linked and inat.offset(o, linked)
             known = bool(o.observer) and s.query(Person).filter_by(full_name=o.observer).count() == 1
-        name = f"<i>{html.escape(o.name)}</i>"
+        name = f"<i>{html.escape(o.name)}</i>{html.escape(o.rank_note)}"
         # ── the name ──
         if not o.name:
             notes.append("Not identified on iNaturalist")
@@ -70,9 +72,11 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                 notes.append(f"Name there: {name}")
         elif taxon_id:
             p["dets"]["propose_taxon"](taxon_id)
+            done["name"] = True
             filled.append("name")
         else:
             p["dets"]["search_taxon"](o.name)
+            done["name"] = True
             notes.append(f"Choose the name for {name} under Identifications")
         # ── the event ──
         if off:
@@ -112,6 +116,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             elif o.observer and who != o.observer:
                 notes.append(f"Observer there: {observer}")
             p["event"]["fill"](put)
+            done["event"] = done["event"] or bool(put)
         # ── the link ──
         items = p["links"]["staged_items"]
         if not any(inat.read_links(x["value"])[0] == [o.id] for x in items):
@@ -182,19 +187,25 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
     def reset() -> None:
         """This section and the link it attached; the other cards have their own Clear."""
         turn[0] += 1
+        link_in.value = ""
+        _detach()
+
+    def _detach() -> None:
         links = parts()["links"]
         links["staged_items"][:] = [x for x in links["staged_items"] if x["value"] != done["url"]]
         links["refresh"]()
         done.update(link="", url="")
-        link_in.value = ""
         said.set_content("")
         settle()
 
     def settle() -> None:
-        """After a card was emptied: forget the import once nothing of it is left."""
+        """After a card was emptied: forget the import once nothing of it is left. An event that is
+        linked was not filled in by it."""
         p = parts()
-        if not (done["url"] or p["dets"]["has_name"]() or p["event"]["has_content"]() or p["event_id"]):
-            done.update(id=None)
+        done["name"] = done["name"] and p["dets"]["has_name"]()
+        done["event"] = done["event"] and not p["event_id"] and p["event"]["has_content"]()
+        if not (done["url"] or done["name"] or done["event"]):
+            done["id"] = None
 
     return {"blockers": blockers, "reset": reset, "settle": settle,
-            "forget": lambda: done.update(id=None), "has_content": lambda: bool((link_in.value or "").strip())}
+            "forget": lambda: done.update(id=None, name=False, event=False), "has_content": lambda: bool((link_in.value or "").strip())}

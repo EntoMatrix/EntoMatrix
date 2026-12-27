@@ -124,7 +124,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                              f'<span class="{"ao-off" if off.far else ""}">{html.escape(off.place)}</span>',
                              f'<span class="{"ao-off" if off.other_day else ""}">{html.escape(off.time)}</span>']
                     if not e["taxon_id"]:
-                        parts.append(f"there: <i>{html.escape(seen.name)}</i>" if seen.name
+                        parts.append(f"there: <i>{html.escape(seen.name)}</i>{html.escape(seen.rank_note)}" if seen.name
                                      else "not identified there")
                     if seen.observer:
                         parts.append(f"by {html.escape(seen.observer)}")

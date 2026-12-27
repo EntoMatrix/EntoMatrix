@@ -49,6 +49,12 @@ class Observation:
     accuracy_m: float | None = None
     obscured: bool = False          # the place is blurred by up to about 25 km
     observer: str = ""
+    rank: str = ""                  # iNaturalist's; the names of the ranks we have are the same
+
+    @property
+    def rank_note(self) -> str:
+        """" (complex)" behind a name that would be taken for a species; "" for a species."""
+        return f" ({self.rank})" if self.rank not in ("", "species") else ""
 
     @property
     def url(self) -> str:
@@ -99,19 +105,21 @@ def parse(raw: dict) -> Observation:
         id=int(raw["id"]), name=taxon.get("name") or "", code=_CODES.get(taxon.get("iconic_taxon_name")),
         day=raw.get("observed_on") or "", time=clock.group(1) if clock else "", lat=lat, lon=lon,
         accuracy_m=raw.get("public_positional_accuracy") or raw.get("positional_accuracy"),
-        obscured=bool(raw.get("obscured")), observer=user.get("name") or user.get("login") or "")
+        obscured=bool(raw.get("obscured")), observer=user.get("name") or user.get("login") or "",
+        rank=taxon.get("rank") or "")
 
 
 def local_taxon(session: Session, observation: Observation) -> Taxon | None:
     """The accepted name of the database that iNaturalist's name means beyond doubt; None if there
     is none, or several, or if its code is unknown (fungi-like groups, algae): the same name
-    may belong to an animal and a plant."""
+    may belong to an animal and a plant. The rank must agree: the complex "Bombus lucorum" and the
+    subgenus "Bombus" are spelled like the species and the genus."""
     if not observation.name or not observation.code:
         return None
     found = session.query(Taxon).filter(Taxon.accepted_name_usage_id.is_(None),
                                         Taxon.scientific_name == observation.name).all() \
         or taxa_svc.find_species_ignoring_subgenus(session, observation.name)
-    found = [t for t in found if t.nomenclatural_code == observation.code]
+    found = [t for t in found if t.nomenclatural_code == observation.code and t.taxon_rank == observation.rank]
     return found[0] if len(found) == 1 else None
 
 
