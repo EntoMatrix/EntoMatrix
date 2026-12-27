@@ -427,6 +427,7 @@ def build_taxon_search(
     label: str = "",
     ranks: Callable[[], list[str]] | None = None,
     on_clear: Callable[[], None] | None = None,
+    offer_kingdoms: bool = False,
 ) -> dict:
     """Build the taxon-search widget in the current NiceGUI context.
 
@@ -434,6 +435,8 @@ def build_taxon_search(
     taxon: the search field is hidden then).
 
     ``label``: small label above the chosen name, for a form with several such fields.
+    ``offer_kingdoms``: the empty field lists the kingdoms. For the parent of a name: in a new
+    collection there is nothing else, and nobody can guess what to type.
     ``ranks``: asked at every search, limits the names of the database to these ranks.
 
     Returns {'taxon_id': int|None, 'label': str, 'clear': callable}.
@@ -1061,9 +1064,14 @@ def build_taxon_search(
 
         state["_dismissed"] = False
         term = (e.value or "").strip()
+        if term and state.pop("_kingdoms", False):      # no answer to what is typed now
+            dropdown.clear()
+            _hide_dropdown()
         if len(term) < 2:
             _hide_dropdown()
             mark_term(dropdown, term)
+            if not term:
+                _offer_kingdoms()
             return
 
         async def _do():
@@ -1148,6 +1156,18 @@ def build_taxon_search(
 
     search_inp.on("blur", _on_blur)
 
+    def _offer_kingdoms() -> None:
+        if not offer_kingdoms or state["taxon_id"] is not None:
+            return
+        state["_kingdoms"] = True
+        mark_term(dropdown, "")
+        dropdown.clear()
+        with dropdown:
+            _build_local_section(_with_session(lambda s: svc_taxa.search_taxa_for_display(
+                s, "", nomenclatural_codes=nomenclatural_codes or None, ranks=["kingdom"])))
+            ui.label("Or type a name").classes("text-sm px-3 py-1").style("color:var(--tp-base-soft)")
+        _show_dropdown()
+
     def _on_focus(_):
         # Back in the field: show the list again, also one that was answered meanwhile.
         state["_dismissed"] = False
@@ -1156,6 +1176,8 @@ def build_taxon_search(
         if suggested and not term and state["taxon_id"] is None:
             _set_query(suggested)
             return
+        if not term:
+            _offer_kingdoms()
         if (state["taxon_id"] is None and len(term) >= 2 and dropdown.default_slot.children
                 and dropdown.props.get("data-term") == term):
             _show_dropdown()
