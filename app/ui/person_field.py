@@ -154,55 +154,41 @@ _CSS = """<style>
 .pf-dropdown {
     position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 9999;
     background: var(--tp-base-foreground); border: 1px solid var(--tp-base-border);
-    border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.10);
+    border-radius: 8px; box-shadow: 0 8px 24px var(--tp-shadow);
     max-height: 240px; overflow-y: auto;
-}
-.dark .pf-dropdown {
-    background: rgb(38,38,38); border-color: rgb(55,55,55);
-    box-shadow: 0 8px 24px rgba(0,0,0,.4);
 }
 .pf-item {
     padding: 8px 16px; cursor: pointer; font-size: .9rem;
-    border-bottom: 1px solid rgb(243,244,246);
+    border-bottom: 1px solid var(--tp-base-muted);
 }
-.dark .pf-item { border-color: rgb(48,48,48); }
 .pf-item:last-child { border-bottom: none; }
-.pf-item:hover { background: var(--tp-base-background); }
-.dark .pf-item:hover { background: rgb(48,48,48); }
-.pf-item.dropdown-item--active { background: rgb(219,234,254) !important; }
-.dark .pf-item.dropdown-item--active { background: rgb(30,41,59) !important; }
-.pf-item--new { background: rgba(3,105,161,.04); }
-.dark .pf-item--new { background: rgba(14,165,233,.06); }
-.pf-item--new:hover { background: rgba(3,105,161,.10) !important; }
-.dark .pf-item--new:hover { background: rgba(14,165,233,.13) !important; }
+.pf-item:hover { background: var(--tp-hover); }
+.pf-item.dropdown-item--active { background: var(--tp-chosen) !important; }
 .pf-new-badge {
     display: inline-flex; align-items: center; gap: 2px;
-    background: rgba(3,105,161,.12); color: rgb(3,105,161);
+    background: var(--tp-tint); color: var(--tp-secondary);
     border-radius: 4px; padding: 1px 6px; font-size: .72rem;
     font-weight: 600; margin-right: 6px; vertical-align: middle;
     letter-spacing: .02em;
 }
-.dark .pf-new-badge { background: rgba(14,165,233,.15); color: rgb(14,165,233); }
 .pf-selected-display {
     position: relative;
     align-items: center; gap: 8px;
-    border: 1px solid rgba(0,0,0,0.24); border-radius: 4px;
+    border: 1px solid var(--tp-field-border); border-radius: 4px;
     min-height: 40px; padding: 4px 8px 4px 12px;
     box-sizing: border-box; width: 100%; cursor: default;
 }
-.dark .pf-selected-display { border-color: rgba(255,255,255,0.24); }
-.pf-selected-display:hover { border-color: rgba(0,0,0,0.38); }
-.dark .pf-selected-display:hover { border-color: rgba(255,255,255,0.38); }
+.pf-selected-display:hover { border-color: var(--tp-field-border-hover); }
 .pf-selected-content { flex: 1; min-width: 0; font-size: .9rem; line-height: 18px; padding-top: 12px; }
 .pf-selected-label {
     position: absolute; top: 3px; left: 12px; right: 28px; font-size: 10px; line-height: 12px;
     opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pf-clear-btn {
-    cursor: pointer; color: rgb(156,163,175);
+    cursor: pointer; color: var(--tp-base-faint);
     padding: 2px 4px; flex-shrink: 0; line-height: 1;
 }
-.pf-clear-btn:hover { color: rgb(220,38,38); }
+.pf-clear-btn:hover { color: var(--tp-danger); }
 </style>"""
 
 

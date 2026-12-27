@@ -13,8 +13,8 @@ import html as _html
 CSS = """<style>
 .ann-chip  { display:inline-flex; align-items:center; gap:4px; font-size:.75rem;
              line-height:1.25; padding:1px 8px; border-radius:999px;
-             border:1px solid var(--tp-base-border,#e2e8f0);
-             background:rgba(148,163,184,.15); color:inherit; white-space:nowrap; }
+             border:1px solid var(--tp-base-border);
+             background:var(--tp-base-muted); color:inherit; white-space:nowrap; }
 .ann-local { font-size:.58rem; text-transform:uppercase; letter-spacing:.04em; opacity:.7; }
 .ann-da    { display:inline-flex; align-items:center; gap:4px; font-size:.82rem; }
 .ann-line  { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
@@ -56,9 +56,9 @@ def chip_html(name: str, css_color: str | None = None, *, local_only: bool = Fal
 def swatch_html(css_color: str | None) -> str:
     if not css_color:
         return ('<span class="ann-swatch" style="border:1px dashed '
-                'var(--tp-base-soft,#9ca3af)"></span>')
+                'var(--tp-base-soft)"></span>')
     return (f'<span class="ann-swatch" style="background:{css_color};'
-            f'border:1px solid rgba(0,0,0,.2)"></span>')
+            f'border:1px solid var(--tp-field-border)"></span>')
 
 
 def annotations_html(views) -> str:

@@ -19,11 +19,10 @@ WIDTH = _X[3] + W + 1
 # enough for white text in both themes.
 CSS = """<style>
 .fl-svg { display:block; width:100%; max-width:960px; font-family:inherit;
-          --ok:rgb(5,150,105); --up:rgb(15,118,110); --off:rgb(100,116,139); --c:var(--off); }
-.dark .fl-svg { --ok:rgb(52,211,153); --up:rgb(45,212,191); --off:rgb(148,163,184); }
+          --ok:var(--tp-success); --up:var(--tp-borrowed); --off:var(--tp-base-soft); --c:var(--off); }
 .fl-svg .fl-elig { --c:var(--tp-secondary); } .fl-svg .fl-up { --c:var(--up); }
-.fl-svg .fl-new { --c:var(--tp-secondary); --s:rgb(3,105,161); } .fl-svg .fl-ok { --c:var(--ok); --s:rgb(4,120,87); }
-.fl-svg .fl-todo { --c:var(--tp-warning); --s:rgb(180,83,9); } .fl-svg .fl-bad { --c:var(--tp-danger); --s:rgb(185,28,28); }
+.fl-svg .fl-new { --c:var(--tp-secondary); --s:var(--tp-fill-info); } .fl-svg .fl-ok { --c:var(--ok); --s:var(--tp-fill-success); }
+.fl-svg .fl-todo { --c:var(--tp-warning); --s:var(--tp-fill-warning); } .fl-svg .fl-bad { --c:var(--tp-danger); --s:var(--tp-fill-danger); }
 .fl-svg rect { fill:color-mix(in srgb, var(--c) 15%, var(--tp-base-foreground));
                stroke:color-mix(in srgb, var(--c) 60%, transparent); stroke-width:1; }
 .fl-svg path { fill:none; stroke:var(--c); stroke-width:2.5; opacity:.75; }
@@ -32,13 +31,13 @@ CSS = """<style>
 .fl-svg .fl-i { font-family:'Material Icons'; font-size:20px; font-feature-settings:'liga'; fill:var(--c); }
 .fl-svg [data-box=total] .fl-n { fill:var(--tp-base-content); }
 .fl-svg .fl-result rect { fill:var(--s); stroke:var(--s); }
-.fl-svg .fl-result text { fill:#fff; }
+.fl-svg .fl-result text { fill:var(--tp-on-fill); }
 .fl-svg [data-box] { cursor:pointer; outline:none; }
 .fl-svg [data-box]:hover rect, .fl-svg [data-box]:focus-visible rect { stroke:var(--tp-base-content); }
 .fl-svg .fl-on rect { stroke:var(--tp-base-content); stroke-width:2.5; }
-.fl-svg .fl-check rect { fill:var(--tp-secondary); stroke:none; filter:drop-shadow(0 1px 3px #0006); }
+.fl-svg .fl-check rect { fill:var(--tp-secondary); stroke:none; filter:drop-shadow(0 1px 3px var(--tp-shadow)); }
 .fl-svg .fl-check:hover rect { fill:var(--tp-secondary-hover); }
-.fl-svg .fl-check .fl-n { fill:#fff; }
+.fl-svg .fl-check .fl-n { fill:var(--tp-on-fill); }
 </style>"""
 
 LABEL = {"total": "specimens", "not_eligible": "Not eligible", "eligible": "Eligible",

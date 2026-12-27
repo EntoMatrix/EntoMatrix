@@ -15,12 +15,11 @@ from app.services.taxa import render_full_name_of
 
 CSS = """<style>
 .added-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.added { --added: #16a34a; display: flex; align-items: center; gap: 6px; width: 100%;
+.added { --added: var(--tp-success); display: flex; align-items: center; gap: 6px; width: 100%;
          padding: 5px 10px; min-height: 40px; border-radius: 24px; border: 1.5px solid var(--added);
          background: color-mix(in srgb, var(--added) 9%, transparent); }
-.dark .added { --added: #4ade80; }
-.added--current, .dark .added--current { --added: var(--tp-secondary); }
-.added--earlier, .dark .added--earlier { --added: var(--tp-base-soft); background: none; }
+.added--current { --added: var(--tp-secondary); }
+.added--earlier { --added: var(--tp-base-soft); background: none; }
 .added > .q-icon:first-child { color: var(--added); }
 .added-auto { color: var(--tp-base-soft); cursor: help; }
 .added > .q-btn { flex-shrink: 0; }

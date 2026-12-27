@@ -44,15 +44,14 @@ _CSS = """
                     max-height:calc(100vh - var(--tp-header-h, 0px) - 32px);
                     overflow-y:auto; }
   .tp-check       { width:100%; padding:14px 16px 16px !important;
-                    border-left:4px solid #f59e0b !important; }
+                    border-left:4px solid var(--tp-warning) !important; }
   .tp-check.tp-check-empty { visibility:hidden; }
   .tp-check-title { font-size:1rem; font-weight:600; }
-  .tp-check-group { font-size:.75rem; font-weight:700; letter-spacing:.08em;
-                    text-transform:uppercase; color:var(--tp-base-soft);
+  .tp-check-group { font-size:.84rem; font-weight:600; color:var(--tp-base-soft);
                     margin-top:12px; }
   .tp-check-row   { display:flex; align-items:flex-start; gap:8px; width:100%;
                     font-size:.86rem; line-height:1.35; margin-top:7px; }
-  .tp-check-row .q-icon { color:#f59e0b; margin-top:1px; }
+  .tp-check-row .q-icon { color:var(--tp-warning); margin-top:1px; }
   .tp-check-row .q-icon.tp-check-good { color:var(--tp-secondary); }
   .tp-check-text  { flex:1; min-width:0; overflow-wrap:anywhere; }
   .tp-check-link  { color:var(--tp-secondary); cursor:pointer; }

@@ -30,9 +30,9 @@ HEAD_HTML = """<style>
   .checklist-tree.ordering .tax-box { display:block; }
   .tax-box[aria-checked=true] { background:var(--tp-secondary); border-color:var(--tp-secondary); }
   .tax-box[aria-checked=true]::after { content:""; position:absolute; left:4px; top:0; width:3px; height:8px;
-             border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+             border:solid var(--tp-on-fill); border-width:0 2px 2px 0; transform:rotate(45deg); }
   .checklist-tree.ordering .q-tree__node-header:has(.tax-box[aria-checked=true]) {
-    background:rgba(14,165,233,.16); }
+    background:var(--tp-tint); }
 </style><script>
   window._tpTicked = new Set();
   window._tpTick = (key, box) => {

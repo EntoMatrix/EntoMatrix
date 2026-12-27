@@ -425,7 +425,7 @@ def build_media_button(
                                  on_click=lambda e=it: _make_primary(e)) \
                     .props("flat dense round size=sm").tooltip("Primary")
                 if it["is_primary"]:
-                    star.props("color=amber")
+                    star.props("color=warning")
                 ui.button(icon="delete", on_click=lambda e=it: _delete(e)) \
                     .props("flat dense round size=sm color=grey").tooltip("Remove")
 

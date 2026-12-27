@@ -21,7 +21,7 @@ HEAD_HTML = """<style>
   .checklist-tree.indented .tax-rank { order:9; margin-left:auto; margin-right:4px; width:auto; }
 </style>"""
 
-_COLOUR = "var(--mode-standard)"
+_COLOUR = "var(--tp-mode-standard)"
 _VIEWS = {"flat": ("Flat", "format_align_left"), "indented": ("Indented", "format_indent_increase")}
 
 

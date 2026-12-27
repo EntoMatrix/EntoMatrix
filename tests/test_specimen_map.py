@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 _SERVER = """
 import sys
 from nicegui import app as ng_app, ui
+from app.ui import theme_tokens
 from app.ui.map_picker import add_map_assets
 from app.ui.specimen_map import HEAD_HTML, build_specimen_map
 
@@ -23,7 +24,7 @@ SAME = [(i, 45.8, 16.0, 100.0) for i in range(10, 14)]
 @ui.page('/')
 def page():
     add_map_assets()
-    ui.add_head_html(HEAD_HTML)
+    ui.add_head_html(HEAD_HTML + f'<style>{theme_tokens.CSS}</style>')
     log = ui.label('').props('id=log')
     opened = ui.label('').props('id=opened')
     box = ui.column().classes('w-full')

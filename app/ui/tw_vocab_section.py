@@ -159,7 +159,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                 <q-td :props="props">
                   <span v-if="props.row.css_color" class="ann-swatch"
                         :style="{background: props.row.css_color,
-                                 border: '1px solid rgba(0,0,0,.2)'}"></span>
+                                 border: '1px solid var(--tp-field-border)'}"></span>
                 </q-td>""")
         if tw_on:
             table.add_slot("body-cell-chip", """
@@ -341,7 +341,7 @@ def _build_section(session_factory, *, terms: bool) -> None:
                                 el = ui.element("div").classes(
                                     "w-full flex items-center gap-2 px-3 py-2 rounded "
                                     + ("opacity-50" if holder else
-                                       "cursor-pointer hover:bg-[var(--tp-base-background)]"))
+                                       "cursor-pointer hover:bg-[var(--tp-hover)]"))
                                 with el:
                                     colour, _w = ann.tw_css_color(c.css_color)
                                     ui.html(chip_html(c.name, colour))

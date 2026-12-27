@@ -72,7 +72,7 @@ def build_bulk_import_tab(session_factory, refreshers: dict | None = None) -> No
                     counts = bi.progress(s, did)
             except Exception as exc:                       # noqa: BLE001
                 stage_status.set_text(f"Could not stage: {exc}")
-                stage_status.style("color:var(--tp-negative)")
+                stage_status.style("color:var(--tp-danger)")
                 return
             stage_status.set_text(
                 f"✓ staged {counts.get('total', 0)} rows — "

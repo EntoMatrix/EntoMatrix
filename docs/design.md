@@ -270,9 +270,37 @@ attach_date_validation(inp, allow_interval=True)   # eventDate (range allowed)
 
 ---
 
+### Themes and colours
+
+`theme_tokens.py` is the only place where a colour is written. `THEMES` holds one set of values per
+theme (light and dark), every name in every theme; the rest of the app uses `var(--tp-…)`.
+`tests/test_theme.py` refuses a colour anywhere else, a name that does not exist, a theme with a name
+missing, and text that is hard to read on its surface. What must look the same in every theme is listed
+there with the reason: the label sheet (paper), pins and controls on map tiles, colours the user chose.
+
+- **Another theme:** a new entry in `THEMES` with a class of its own, and a way to choose it (today the
+  switch in the header knows light and dark: `main.py`, `boot_screen.py`, `data_folder_dialog.py`). A theme with
+  dark surfaces also needs the class `dark`: Quasar's own dark rules and the map tiles go by it.
+- **Names say what a colour is for** (`heading`, `section`, `chosen`, `warning`), not how it looks. Text and
+  icons use `danger` / `warning` / `success`; a surface with white text uses `fill-…`. A soft badge mixes
+  the text colour into the card: `color-mix(in srgb, var(--tp-success) 14%, var(--tp-base-foreground))`.
+- Quasar's names (`color=secondary`, `positive`, `negative`, `warning`, `text-grey`) are tied to ours at the end
+  of the file, so `.props("color=secondary")` is fine. Tailwind's colours (`text-red-600`) and `dark:` are not.
+- Charts are drawn by a script, not CSS: it reads `chart-1` … `chart-8` and the axis colours from the theme.
+
+**Headings are never blue** (as in TaxonPages): `--tp-heading`, sentence case, no capitals. Blue is for what can
+be clicked or is chosen. An icon in a card's heading keeps its colour: the green leaf, the blue pin.
+
+**Nothing that holds text is black or nearly black.** In dark mode the page is darkest, a card lighter
+(38), a section in it lighter again (48). `--tp-base-background` is only the page itself.
+
+**Variation is wanted where it helps.** The list of permits, projects and loans keeps a frame with a blue
+left edge for the entry that is open: it is a choice, not a heading. The check panel keeps its orange
+edge. Catalogue-style lists keep their capitals for families and orders.
+
 ### Two greys: read or recede
 
-The palette is TaxonPages' (`theme_tokens.py`; source: `src/assets/css/vars.css` in
+The base palette is TaxonPages' (source: `src/assets/css/vars.css` in
 SpeciesFileGroup/taxonpages). Grey text uses one of two tokens, by purpose:
 
 | Token | Light | For |
@@ -284,7 +312,7 @@ A note that tells the user what to do or what will happen is `soft`, even beside
 list. In dark mode both are the same grey. Never hard-code a grey for text.
 
 **Light mode has no black and no white.** Text is `--tp-base-content` (dark grey, about 10:1), cards
-and fields are `--tp-base-foreground` (nearly white), page and sections `--tp-base-background`.
+and fields are `--tp-base-foreground` (nearly white), sections in them `--tp-section`.
 Quasar's own black and white (fields, tables, menus, tab areas) are overridden in `main.py`. White
 stays only as text on a filled colour, on maps, and on the label sheet, which shows paper.
 
@@ -453,8 +481,7 @@ label is used for this purpose.
 ✚ add
 ```
 
-- Background: `rgba(3,105,161,.12)`, text: `rgb(3,105,161)` (light mode)
-- Background: `rgba(14,165,233,.15)`, text: `rgb(14,165,233)` (dark mode)
+- Background: `var(--tp-tint)`, text: `var(--tp-secondary)`
 - Border-radius: 4px; padding: 1px 6px; font-size: .72rem; font-weight: 600
 
 All widgets that need this badge inject their own CSS class with these rules via
@@ -485,8 +512,8 @@ is what these render; this table is only the visual vocabulary.
 
 | glyph | source field | states + colour |
 |---|---|---|
-| `lock` | `confidential` / `event_confidential` | amber `#b45309` — this record's own flag (rules 1–2) |
-| `person_off` | `ExportDecision.recorded_by_state` | `confidential` **red `#dc2626`**; `blocked` amber; `redacted` `var(--tp-base-faint)` (rules 3–4) |
+| `lock` | `confidential` / `event_confidential` | amber `var(--tp-warning)` — this record's own flag (rules 1–2) |
+| `person_off` | `ExportDecision.recorded_by_state` | `confidential` **red `var(--tp-danger)`**; `blocked` amber; `redacted` `var(--tp-base-faint)` (rules 3–4) |
 | `question_mark` | `ExportDecision.determination_reasons` | amber — the determination's own certainty (rule 5) |
 
 Three rules govern the set, and they are what keep it from growing into a row of icons:
@@ -598,7 +625,7 @@ modifier key, and not behind an open dialog or map.
 
 A warning-edged card to the right of the Digitize form, in **every** Digitize mode and both
 layouts, after TaxonWorks' "Soft Validation" box but in this app's tokens (left border
-`--tp-warning`, group headings in the section-label style, a small solid `Add` / `Use`
+`--tp-warning`, small grey group headings, a small solid `Add` / `Use`
 button where TW has "Fix"). It never blocks; it shows *before* Save what the Save-time
 dialogs would otherwise be the first to say.
 
@@ -638,8 +665,8 @@ dialogs would otherwise be the first to say.
 
 ### Collecting event form (`collecting_event_form.py`) and starting from an existing record
 
-**Four framed sections** (`form_section(title, icon)`: accent bar, icon, title, own actions top
-right). *Place* spans the width: coordinates, then country … municipality, then locality |
+**Four framed sections** (`form_section(title, icon)`: icon, title, own actions top
+right, a thin line below). *Place* spans the width: coordinates, then country … municipality, then locality |
 verbatimLocality | island; Map / Clear / Detect location sit in its header. Clear empties
 the whole section (every `PLACE_FIELDS` field and the marker), and nothing outside it. Below it, three
 equal columns: *Date*, *Ecology* (habitat, samplingProtocol), *Recorded by* (recordedBy,
@@ -1130,8 +1157,7 @@ client-side JS event-delegation handler defined in `person_field._NAV_SCRIPT`.
 4. Add the active-highlight CSS to your widget's `_CSS` block:
 
    ```css
-   .pf-item.dropdown-item--active { background: rgb(219,234,254) !important; }
-   .dark .pf-item.dropdown-item--active { background: rgb(30,41,59) !important; }
+   .pf-item.dropdown-item--active { background: var(--tp-chosen) !important; }
    ```
 
 **Enter waits for the list.** Every fill calls `mark_term(dropdown, term)`; while the list still
@@ -1373,7 +1399,7 @@ biological associations are shared with normal mode (same widgets, same DOM). Th
 toggle swaps visibility between:
 
 - **Standard mode**: taxon/sex/count/etc. fields + "Save specimen" button.
-- **Mounting Session**: "Specimens to be labeled" card + "Save Specimens and Print labels"
+- **Mounting Session**: "Specimens to be labeled" card + "Save specimens and print labels"
   button (`mounting_session.py`).
 
 Toggling wipes all unsaved fields (both modes) for consistency.
@@ -1522,7 +1548,7 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   Event = `place` blue, Biological Associations = `eco` green. The leaf means associations
   only; Ecology is `forest`.
 - **Framed sections** — `form_section(title, icon)` (`form_section.py`) returns
-  `(header, body)`: accent bar, icon, title, the section's own actions top right, fields in a
+  `(header, body)`: icon, title, the section's own actions top right, a thin line, fields in a
   `field_grid`. Related fields share a section. 8 px between fields and between sections.
 - **One field look** — outlined and dense: `text_field`, `.props("outlined dense")` on selects
   and numbers, like the custom dropdowns.
@@ -1811,9 +1837,6 @@ comes first, what is fine is one line. Top to bottom:
 
 When no specimen in scope is on TaxonWorks, it says "No specimens in scope are on TaxonWorks yet —
 nothing was compared.": an empty compare must not read as "no differences" (#166).
-
-**Red text** is `text-red-600 dark:text-red-400` — the tab's own red, lifted on the dark
-surface where 600 falls under ~3:1.
 
 The report has no Names block: names block the export, not the compare, so they live in the
 Export step (below). Not yet uploaded, orphans, moved specimens and namespace mismatches are

@@ -192,20 +192,16 @@ _TW_CSS = """
 /* ── result text ───────────────────────────────────────────────────── */
 .tw-result               { font-size:.9rem; line-height:1.5; }
 .tw-result i             { font-style:italic; }
-.tw-result mark          { background:#fde68a; border-radius:2px; padding:0 1px; }
-.dark .tw-result mark    { background:#854d0e; color:#fff; }
+.tw-result mark          { background:var(--tp-mark); color:var(--tp-mark-content); border-radius:2px; padding:0 1px; }
 .feedback                { display:inline-block; font-size:.67rem; font-weight:600;
                            padding:1px 5px; border-radius:3px; margin-left:4px;
                            vertical-align:middle; line-height:1.6; }
 .feedback-thin           { padding:0 4px; font-size:.62rem; }
-.feedback-info           { background:#dbeafe; color:#1e40af; }
-.feedback-secondary      { background:#f3f4f6; color:#6b7280; }
-.feedback-notice         { background:#dcfce7; color:#166534; }
-.feedback-warning        { background:#fef9c3; color:#854d0e; }
-.feedback-danger         { background:#fee2e2; color:#991b1b; }
-.dark .feedback-info     { background:#1e3a5f; color:#93c5fd; }
-.dark .feedback-secondary{ background:#303030; color:#9ca3af; }
-.dark .feedback-notice   { background:#14432a; color:#86efac; }
+.feedback-info           { background:color-mix(in srgb, var(--tp-secondary) 14%, var(--tp-base-foreground)); color:var(--tp-secondary); }
+.feedback-secondary      { background:var(--tp-base-muted); color:var(--tp-base-soft); }
+.feedback-notice         { background:color-mix(in srgb, var(--tp-success) 14%, var(--tp-base-foreground)); color:var(--tp-success); }
+.feedback-warning        { background:color-mix(in srgb, var(--tp-warning) 14%, var(--tp-base-foreground)); color:var(--tp-warning); }
+.feedback-danger         { background:color-mix(in srgb, var(--tp-danger) 14%, var(--tp-base-foreground)); color:var(--tp-danger); }
 
 /* ── selected display (replaces the input in Selected state) ───────── */
 .tw-selected-display {
@@ -213,7 +209,7 @@ _TW_CSS = """
   display: none;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(0,0,0,0.24);
+  border: 1px solid var(--tp-field-border);
   border-radius: 4px;
   min-height: 40px;
   padding: 4px 8px 4px 12px;
@@ -222,97 +218,69 @@ _TW_CSS = """
   width: 100%;
   cursor: default;
 }
-.dark .tw-selected-display {
-  background: rgb(35,35,35);
-  border-color: rgba(255,255,255,0.24);
-}
-.tw-selected-display:hover { border-color: rgba(0,0,0,0.38); }
-.dark .tw-selected-display:hover { border-color: rgba(255,255,255,0.38); }
+.tw-selected-display:hover { border-color: var(--tp-field-border-hover); }
 .tw-selected-content     { flex: 1; min-width: 0; }
 .tw-selected-label       { position:absolute; top:3px; left:12px; right:28px; font-size:10px;
                            line-height:12px; opacity:.6; white-space:nowrap; overflow:hidden; }
 .tw-selected-label + .tw-selected-content { font-size:.9rem; line-height:18px; padding-top:12px; }
-.tw-clear-btn            { cursor:pointer; color:rgb(156,163,175); font-size:.85rem;
+.tw-clear-btn            { cursor:pointer; color:var(--tp-base-faint); font-size:.85rem;
                            padding:2px 4px; border-radius:2px; flex-shrink:0;
                            line-height:1; }
-.tw-clear-btn:hover      { color:rgb(220,38,38); }
+.tw-clear-btn:hover      { color:var(--tp-danger); }
 
 /* ── dropdown ──────────────────────────────────────────────────────── */
 .tw-dropdown             { position:absolute; left:0; right:0; top:calc(100% + 2px); z-index:9999;
                            background:var(--tp-base-foreground); border:1px solid var(--tp-base-border);
-                           border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.10);
+                           border-radius:8px; box-shadow:0 8px 24px var(--tp-shadow);
                            max-height:340px; overflow-y:auto; display:none; }
-.dark .tw-dropdown       { background:rgb(38,38,38); border-color:rgb(55,55,55);
-                           box-shadow:0 8px 24px rgba(0,0,0,.4); }
 .tw-dropdown-item        { padding:10px 16px; cursor:pointer;
-                           border-bottom:1px solid rgb(243,244,246); transition:background .1s; }
-.dark .tw-dropdown-item  { border-color:rgb(48,48,48); }
-.tw-dropdown-item:hover  { background:var(--tp-base-background); }
-.dark .tw-dropdown-item:hover { background:rgb(48,48,48); }
-.tw-dropdown-empty       { padding:12px 16px; color:rgb(156,163,175);
+                           border-bottom:1px solid var(--tp-base-muted); transition:background .1s; }
+.tw-dropdown-item:hover  { background:var(--tp-hover); }
+.tw-dropdown-empty       { padding:12px 16px; color:var(--tp-base-faint);
                            font-size:.85rem; font-style:italic; }
 .tw-section-label        { padding:4px 16px 2px; font-size:.72rem; font-weight:700;
                            letter-spacing:.08em; text-transform:uppercase;
-                           color:rgb(156,163,175); border-bottom:1px solid rgb(243,244,246); }
-.dark .tw-section-label  { border-color:rgb(48,48,48); }
-.tw-action-row           { padding:8px 16px; font-size:.82rem; color:rgb(3,105,161);
+                           color:var(--tp-base-faint); border-bottom:1px solid var(--tp-base-muted); }
+.tw-action-row           { padding:8px 16px; font-size:.82rem; color:var(--tp-secondary);
                            cursor:pointer; border-bottom:none; display:flex;
                            align-items:center; gap:6px; }
-.dark .tw-action-row     { color:rgb(14,165,233); }
-.tw-action-row:hover     { background:rgb(240,249,255); }
-.dark .tw-action-row:hover { background:rgba(14,165,233,.08); }
+.tw-action-row:hover     { background:var(--tp-hover); }
 
 /* TaxonWorks import items */
-.tw-dropdown-item--import            { background:rgba(3,105,161,.04); }
-.dark .tw-dropdown-item--import      { background:rgba(14,165,233,.06); }
-.tw-dropdown-item--import:hover      { background:rgba(3,105,161,.10) !important; }
-.dark .tw-dropdown-item--import:hover{ background:rgba(14,165,233,.13) !important; }
 .tw-import-badge { display:inline-flex; align-items:center; gap:2px;
-                   background:rgba(3,105,161,.12); color:rgb(3,105,161);
+                   background:var(--tp-tint); color:var(--tp-secondary);
                    border-radius:4px; padding:1px 6px; font-size:.72rem;
                    font-weight:600; margin-right:7px; vertical-align:middle;
                    letter-spacing:.02em; cursor:help; }
-.dark .tw-import-badge { background:rgba(14,165,233,.15); color:rgb(14,165,233); }
 
 /* WCVP import items */
-.tw-dropdown-item--wcvp            { background:rgba(16,185,129,.04); }
-.dark .tw-dropdown-item--wcvp      { background:rgba(52,211,153,.06); }
-.tw-dropdown-item--wcvp:hover      { background:rgba(16,185,129,.10) !important; }
-.dark .tw-dropdown-item--wcvp:hover{ background:rgba(52,211,153,.13) !important; }
 .wcvp-section-label  { padding:4px 16px 2px; font-size:.72rem; font-weight:700;
                        letter-spacing:.08em; text-transform:uppercase;
-                       color:rgb(16,185,129); border-bottom:1px solid rgb(243,244,246); }
-.dark .wcvp-section-label { border-color:rgb(48,48,48); color:rgb(52,211,153); }
+                       color:var(--tp-success); border-bottom:1px solid var(--tp-base-muted); }
 .wcvp-import-badge   { display:inline-flex; align-items:center; gap:2px;
-                       background:rgba(16,185,129,.12); color:rgb(5,150,105);
+                       background:color-mix(in srgb, var(--tp-success) 14%, var(--tp-base-foreground)); color:var(--tp-success);
                        border-radius:4px; padding:1px 6px; font-size:.72rem;
                        font-weight:600; margin-right:7px; vertical-align:middle;
                        cursor:help; }
-.dark .wcvp-import-badge { background:rgba(52,211,153,.15); color:rgb(52,211,153); }
 
 /* Refused names: shown so the user learns the name exists rather than inventing it by
    hand, but never importable. Muted, no ✚ add badge, not clickable. */
 .tw-dropdown-item--blocked         { background:transparent; opacity:.62;
                                      cursor:not-allowed; }
-.tw-dropdown-item--blocked:hover   { background:rgba(0,0,0,.03) !important; }
-.dark .tw-dropdown-item--blocked:hover { background:rgba(255,255,255,.04) !important; }
+.tw-dropdown-item--blocked:hover   { background:var(--tp-base-muted) !important; }
 .wcvp-blocked-badge  { display:inline-flex; align-items:center; gap:2px;
-                       background:rgba(120,113,108,.14); color:rgb(87,83,78);
+                       background:var(--tp-base-muted); color:var(--tp-base-soft);
                        border-radius:4px; padding:1px 6px; font-size:.7rem;
                        font-weight:600; margin-left:7px; vertical-align:middle;
                        letter-spacing:.02em; }
-.dark .wcvp-blocked-badge { background:rgba(214,211,209,.14); color:rgb(214,211,209); }
 .wcvp-blocked-reason { font-size:.74rem; color:var(--tp-base-soft);
                        margin-top:1px; font-style:normal; }
 .wcvp-hint           { padding:8px 16px; font-size:.78rem; color:var(--tp-base-soft); }
 
 /* ── focus ring on input ───────────────────────────────────────────── */
 .tw-search-wrap .q-field--focused .q-field__control {
-  border-color:var(--tp-secondary, rgb(3,105,161)) !important;
-  box-shadow:0 0 0 2px rgba(3,105,161,.15) !important;
-}
-.dark .tw-search-wrap .q-field--focused .q-field__control {
-  box-shadow:0 0 0 2px rgba(14,165,233,.2) !important;
+  border-color:var(--tp-secondary) !important;
+  box-shadow:0 0 0 2px var(--tp-tint) !important;
 }
 
 /* ── import preview dialog ─────────────────────────────────────────── */
@@ -329,12 +297,9 @@ _TW_CSS = """
                       color:var(--tp-base-content);white-space:nowrap; }
 .imp-field          { color:var(--tp-base-soft);font-size:.75rem;font-family:monospace; }
 .imp-null           { color:var(--tp-base-faint); }
-.imp-cell-new       { background:rgba(16,185,129,.10); }
-.dark .imp-cell-new { background:rgba(52,211,153,.12); }
-.imp-cell-upd       { background:rgba(251,191,36,.15); }
-.dark .imp-cell-upd { background:rgba(251,191,36,.10); }
-.tw-dropdown-item.dropdown-item--active { background: rgb(219,234,254) !important; }
-.dark .tw-dropdown-item.dropdown-item--active { background: rgb(30,41,59) !important; }
+.imp-cell-new       { background:color-mix(in srgb, var(--tp-success) 14%, var(--tp-base-foreground)); }
+.imp-cell-upd       { background:color-mix(in srgb, var(--tp-warning) 14%, var(--tp-base-foreground)); }
+.tw-dropdown-item.dropdown-item--active { background: var(--tp-chosen) !important; }
 </style>
 """
 

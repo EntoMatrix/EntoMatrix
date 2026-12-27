@@ -164,12 +164,12 @@ def add_map_assets() -> None:
         background: none; border: none; border-radius: 4px;
         cursor: pointer; padding: 4px 8px;
         font-size: .75rem; font-weight: 500; letter-spacing: .04em;
-        color: var(--tp-secondary, #0369a1);
+        color: var(--tp-secondary);
       }
       /* the active zoom button, filled like the active view in Explore; on every map */
       [data-zoom][aria-pressed="true"] { background: var(--q-primary) !important;
                                          color: #fff !important; }
-      ._mp-btn:hover { background: rgba(3,105,161,.08); }
+      ._mp-btn:hover { background: var(--tp-hover); }
     </style>
     """)
 
@@ -224,30 +224,29 @@ def build_map_picker(
       width:92vw; max-width:1500px; height:84vh;
       border-radius:8px; overflow:hidden;
       display:flex; flex-direction:column;
-      background:var(--tp-base-foreground,#fff);
+      background:var(--tp-base-foreground);
       box-shadow:0 24px 80px rgba(0,0,0,.4);">
     <!-- header -->
     <div style="
         display:flex; align-items:center; flex-shrink:0; flex-wrap:wrap;
         padding:6px 16px; gap:8px;
-        border-bottom:1px solid var(--tp-base-border,#e2e8f0);">
+        border-bottom:1px solid var(--tp-base-border);">
       <span id="{uid}title" style="
-          font-size:.8rem; font-weight:600; letter-spacing:.06em;
-          text-transform:uppercase; color:var(--tp-base-content,#000);">
+          font-size:.95rem; font-weight:600; color:var(--tp-heading);">
         Pick location
       </span>
       <!-- coordinate display (hidden until marker placed) -->
       <span id="{uid}coord" style="
-          font-size:.82rem; color:var(--tp-base-soft,#9ca3af);">
+          font-size:.82rem; color:var(--tp-base-soft);">
         Click the map to set a point
       </span>
       <!-- editable uncertainty (hidden until marker placed) -->
       <span id="{uid}uncrow" style="
           display:none; align-items:center; gap:6px; flex:1; min-width:0;
-          font-size:.82rem; color:var(--tp-base-soft,#9ca3af);">
+          font-size:.82rem; color:var(--tp-base-soft);">
         <span>&#xB1;</span>
         <!-- read-only: the radius as plain text (no input/slider) -->
-        <span id="{uid}unctext" style="display:none; color:var(--tp-base-content,#111);">&#x2014;</span>
+        <span id="{uid}unctext" style="display:none; color:var(--tp-base-content);">&#x2014;</span>
         <input id="{uid}uncinput" type="number" min="1" step="1"
           style="
             width:70px; font-size:.82rem; flex-shrink:0;
@@ -258,7 +257,7 @@ def build_map_picker(
           title="Uncertainty radius in metres">
         <span style="flex-shrink:0;">m</span>
         <input id="{uid}uncslider" type="range" min="0" max="{len(UNCERTAINTY_STEPS) - 1}" value="0" step="1"
-          style="flex:1; min-width:0; accent-color:var(--tp-secondary,#0369a1); cursor:pointer;"
+          style="flex:1; min-width:0; accent-color:var(--tp-secondary); cursor:pointer;"
           title="Uncertainty radius in round steps (type an exact value in the field)">
       </span>
       <!-- Copy sits right after the coordinates so it is clear WHAT it copies. -->
@@ -278,12 +277,12 @@ def build_map_picker(
       <button onclick="document.getElementById('{uid}ov').style.display='none'"
         style="background:none;border:none;cursor:pointer;
                font-size:20px;line-height:1;padding:4px 8px;
-               color:var(--tp-base-faint,#9ca3af);">&#x2715;</button>
+               color:var(--tp-base-faint);">&#x2715;</button>
     </div>
     <!-- shown by _watch when the map has not started -->
     <div id="{uid}err" role="alert" style="
         display:none; flex-shrink:0; padding:12px 16px; font-size:.9rem;
-        color:var(--tp-base-content,#000);">
+        color:var(--tp-base-content);">
       The map could not start. Save your work, then reload the page (F5).
     </div>
     <!-- map -->
@@ -292,11 +291,11 @@ def build_map_picker(
     <div style="
         display:flex; align-items:center; flex-shrink:0;
         padding:8px 16px; gap:12px;
-        border-top:1px solid var(--tp-base-border,#e2e8f0);">
+        border-top:1px solid var(--tp-base-border);">
       <span style="flex:1;"></span>
       <button class="{dialog_keys.ENTER} {dialog_keys.ESC}"
         onclick="document.getElementById('{uid}ov').style.display='none'"
-        style="background:var(--tp-secondary,#0369a1);color:#fff;
+        style="background:var(--tp-secondary);color:#fff;
                border:none;cursor:pointer;font-size:.85rem;
                padding:6px 18px;border-radius:6px;">
         Done

@@ -6,12 +6,12 @@ from nicegui import ui
 # title → (icon, colour). Leaf and green as for a host in Import & Assign.
 _KINDS = {
     "Collecting Event":        ("place", "var(--tp-secondary)"),
-    "Biological Associations": ("eco", "rgb(22,163,74)"),
-    "Specimen":                ("bug_report", "var(--tp-base-content)"),
-    "Field observation":       ("visibility", "var(--mode-observation)"),
-    "Identifications":         ("label", "var(--tp-base-content)"),
-    "Set identification":      ("label", "var(--tp-base-content)"),
-    "Specimens to be labeled": ("bug_report", "var(--tp-base-content)"),
+    "Biological Associations": ("eco", "var(--tp-leaf)"),
+    "Specimen":                ("bug_report", "var(--tp-heading)"),
+    "Field observation":       ("visibility", "var(--tp-mode-observation)"),
+    "Identifications":         ("label", "var(--tp-heading)"),
+    "Set identification":      ("label", "var(--tp-heading)"),
+    "Specimens to be labeled": ("bug_report", "var(--tp-heading)"),
 }
 
 

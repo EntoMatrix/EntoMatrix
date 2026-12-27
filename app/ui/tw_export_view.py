@@ -26,7 +26,7 @@ from app.ui.form_section import boxed_button
 
 SHOWN = 25
 _SOFT = "color:var(--tp-base-soft)"
-_RED_TEXT = "text-red-600 dark:text-red-400"
+_RED_TEXT = "text-negative"
 
 CSS = """<style>
 .tw-warn { display:grid; grid-template-columns:24px minmax(0,1fr) auto; gap:2px 12px; align-items:center;

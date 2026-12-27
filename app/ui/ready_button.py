@@ -13,7 +13,7 @@ from typing import Callable
 from nicegui import ui
 
 CSS = """<style>
-.btn-save       { background: var(--tp-secondary) !important; color: #fff !important; }
+.btn-save       { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important; }
 .btn-save:hover { background: var(--tp-secondary-hover) !important; }
 .btn-save.btn-required, .btn-save.btn-recommended {
     background: transparent !important; box-shadow: inset 0 0 0 1.5px currentColor; }

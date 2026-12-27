@@ -205,15 +205,15 @@ def index(raining: bool = False):
       }
       .tp-step-chip:hover { border-color:var(--tp-secondary);
                             color:var(--tp-base-content); }
-      .tp-step-chip.active { background:var(--tp-secondary); color:#fff;
+      .tp-step-chip.active { background:var(--tp-secondary); color:var(--tp-on-fill);
                              border-color:var(--tp-secondary); }
       .tp-step-num {
         display:inline-flex; align-items:center; justify-content:center;
         min-width:18px; height:18px; padding:0 2px; border-radius:50%;
-        font-size:.72rem; background:rgba(0,0,0,.10);
+        font-size:.72rem; background:var(--tp-field-border);
       }
-      .tp-step-chip.active .tp-step-num { background:rgba(255,255,255,.25); }
-      .tp-step-chip.step-ok .tp-step-num { background:rgb(22,163,74); color:#fff; }
+      .tp-step-chip.active .tp-step-num { background:color-mix(in srgb, var(--tp-on-fill) 25%, transparent); }
+      .tp-step-chip.step-ok .tp-step-num { background:var(--tp-fill-success); color:var(--tp-on-fill); }
       .tp-step-chip.step-recommended .tp-step-num { box-shadow:0 0 0 2px var(--tp-warning); }
       .tp-step-chip.step-required .tp-step-num { box-shadow:0 0 0 2px var(--tp-danger); }
       .tp-step-sep { color:var(--tp-base-faint); opacity:.45; padding:0 2px; }
@@ -224,7 +224,8 @@ def index(raining: bool = False):
          panel's own overflow is lifted only for Digitize (:has), so no other tab
          changes behaviour. Measured on a bare NiceGUI page: without these two rules
          a sticky element scrolls away, with them it holds. */
-      .tp-main-panels { overflow:clip !important; }
+      .tp-main-panels { overflow:clip !important;
+                        min-height:calc(100vh - var(--tp-header-h, 110px) - 32px); }   /* one colour down to the bottom */
       /* One distance from the header to the first card, on every page. */
       .tp-main-panels > .q-panel > .q-tab-panel, .tp-sub-panel { padding-top:0 !important; }
       .tp-main-panels > .q-panel.scroll:has(.tp-dig-root) { overflow:visible !important; }
@@ -278,10 +279,9 @@ def index(raining: bool = False):
          layout paint, so labels lay out once at true physical size (wrapping == print)
          and lines never re-break. */
       .pq-sheet-wrap  { width:100%; overflow:auto; max-height:80vh; padding:12px;
-                        background:#e9e9ec; border:1px solid var(--tp-base-border);
+                        background:var(--tp-desk); border:1px solid var(--tp-base-border);
                         border-radius:8px; cursor:grab; }
       .pq-sheet-wrap:active { cursor:grabbing; }
-      .dark .pq-sheet-wrap { background:#3a3a3f; }   /* neutral desk; page is white */
       .pq-sheet-scale { transform-origin: top left; transform: scale(var(--pq-zoom, 1.5));
                         width: max-content; }
       /* editable label affordances on the real .pq-edit boxes */
@@ -294,17 +294,17 @@ def index(raining: bool = False):
       /* floating hover toolbar (edit / open-in-Records / remove), positioned by JS */
       .pq-tools   { position:fixed; z-index:9999; display:none; gap:1px;
                     background:var(--tp-base-foreground); border:1px solid var(--tp-base-border);
-                    border-radius:6px; padding:2px; box-shadow:0 2px 10px rgba(0,0,0,.2); }
+                    border-radius:6px; padding:2px; box-shadow:0 2px 10px var(--tp-shadow); }
       .pq-tools button { border:none; background:none; cursor:pointer; font-size:14px;
-                    line-height:1; padding:3px 6px; border-radius:4px; color:var(--tp-base); }
+                    line-height:1; padding:3px 6px; border-radius:4px; color:var(--tp-base-content); }
       .pq-tools button:hover { background:var(--tp-base-border); }
       /* remove-choice menu off the ✕ (this label vs. every label for the specimen) */
       .pq-remove-menu { position:fixed; z-index:10000; display:none; flex-direction:column;
                     background:var(--tp-base-foreground); border:1px solid var(--tp-base-border);
-                    border-radius:6px; padding:3px; box-shadow:0 2px 10px rgba(0,0,0,.2); }
+                    border-radius:6px; padding:3px; box-shadow:0 2px 10px var(--tp-shadow); }
       .pq-remove-menu button { border:none; background:none; cursor:pointer; font-size:12px;
                     text-align:left; white-space:nowrap; padding:5px 9px; border-radius:4px;
-                    color:var(--tp-base); }
+                    color:var(--tp-base-content); }
       .pq-remove-menu button:hover { background:var(--tp-base-border); }
       .pq-zoombar { display:flex; align-items:center; gap:6px; }
       /* larger label editor dialog: a readable WYSIWYG area + raw-HTML source */
@@ -511,9 +511,9 @@ def index(raining: bool = False):
       #tp-unsaved-banner {
         display:none; position:fixed; bottom:60px; left:50%;
         transform:translateX(-50%); z-index:6000;
-        background:#b45309; color:#fff; padding:7px 18px; border-radius:9px;
+        background:var(--tp-fill-warning); color:var(--tp-on-fill); padding:7px 18px; border-radius:9px;
         font-size:.82rem; font-weight:600; letter-spacing:.01em;
-        box-shadow:0 2px 10px rgba(0,0,0,.28);
+        box-shadow:0 2px 10px var(--tp-shadow);
         transition:bottom .2s ease;
       }
     </style>
@@ -698,9 +698,8 @@ def index(raining: bool = False):
       .app-header       { background:var(--tp-base-foreground) !important;
                           color:var(--tp-base-content) !important; }
       .app-header-row   { padding:.35rem 1.5rem;
-                          background:rgb(82,82,91); color:var(--tp-primary-content); }
-      .dark .app-header-row { background:var(--tp-primary); }
-      body .app-header-row { --q-primary:#5898d4; }         /* on the dark bar: the light blue */
+                          background:var(--tp-header); color:var(--tp-header-content); }
+      body .app-header-row { --q-primary:var(--tp-header-link); }         /* on the dark bar: the light blue */
       .app-mode-row     { padding:.45rem 1.5rem;
                           background:var(--tp-base-foreground);
                           border-bottom:1px solid var(--tp-base-border); }
@@ -708,7 +707,7 @@ def index(raining: bool = False):
       .seg-toggle       { display:inline-flex; align-items:stretch;
                           border:1px solid var(--tp-base-border);
                           border-radius:9px; overflow:hidden;
-                          background:var(--tp-base-background); }
+                          background:var(--tp-section); }
       .seg-btn          { display:inline-flex; align-items:center; gap:6px;
                           padding:5px 14px; font-size:.85rem; font-weight:500;
                           color:var(--tp-base-soft); cursor:pointer;
@@ -719,8 +718,8 @@ def index(raining: bool = False):
       .seg-btn:hover      { background:var(--tp-base-muted);
                             color:var(--tp-base-content); }
       .seg-btn .seg-ico   { font-size:1.15rem; }
-      .seg-btn.active     { color:#fff; background:var(--seg-color); }
-      .seg-btn.active:hover { color:#fff; background:var(--seg-color);
+      .seg-btn.active     { color:var(--tp-on-fill); background:var(--seg-color); }
+      .seg-btn.active:hover { color:var(--tp-on-fill); background:var(--seg-color);
                               filter:brightness(1.05); }
       /* the active segment's left border should match its fill, not the grey */
       .seg-btn.active + .seg-btn { border-left:none; }
@@ -739,8 +738,8 @@ def index(raining: bool = False):
         .app-tabs .q-tab__label { font-size:.7rem; line-height:1.15; white-space:normal; text-align:center; }
         .app-tabs .q-tab__icon { font-size:20px; width:20px; height:20px; }
       }
-      .section-label    { font-size:.75rem; font-weight:700; letter-spacing:.1em;
-                          text-transform:uppercase; color:var(--tp-base-soft); }
+      .section-label    { font-size:1.05rem; font-weight:600; line-height:1.35; color:var(--tp-heading); }
+      .q-btn, .q-tab    { text-transform:none; }     /* sentence case everywhere */
       /* Quasar dense input / select — make field text and labels readable */
       .q-field__native,
       .q-field__input   { font-size:15px !important; }
@@ -752,7 +751,7 @@ def index(raining: bool = False):
       .q-table thead tr th       { color:var(--tp-base-lighter); font-size:.8rem; }
       .q-table tbody tr td       { border-bottom:1px solid var(--tp-base-muted);
                                    color:var(--tp-base-content); }
-      .q-table tbody tr:hover td { background:var(--tp-base-background) !important; }
+      .q-table tbody tr:hover td { background:var(--tp-hover) !important; }
       .q-table__bottom           { color:var(--tp-base-soft); }
       .q-expansion-item__toggle-icon { color:var(--tp-secondary) !important; }
       /* Quasar's own black and white */
@@ -760,12 +759,11 @@ def index(raining: bool = False):
       .q-item:not(.q-item--active), .q-checkbox__label, .q-table__card, .q-tree__node-header-content { color:var(--tp-base-content); }
       .q-menu, .q-table__card, .q-date, .q-uploader { background:var(--tp-base-foreground) !important; }
       .q-tab-panels             { background:var(--tp-base-foreground); }
-      /* dark: Quasar input / select */
-      .dark .q-field__control   { background:var(--tp-base-foreground) !important; }
+      .q-field__label           { color:var(--tp-base-soft); }
+      .dark .q-field__control   { background:var(--tp-base-foreground) !important; }  /* Quasar's dark rule is as specific */
       .dark .q-field__label     { color:var(--tp-base-soft) !important; }
       .dark input[type=number]  { color-scheme:dark; }     /* the up / down arrows */
-      .dark .q-separator        { background:var(--tp-base-border); }
-      /* dark: tab panel background */
+      .q-separator, .dark .q-separator { background:var(--tp-base-border); }
       .dark .q-tab-panels        { background:var(--tp-base-background) !important; }
       .dark .q-tab-panel         { background:var(--tp-base-background) !important; }
       /* ── taxonomy checklist ────────────────────────────────────────── */
@@ -838,10 +836,8 @@ def index(raining: bool = False):
       .checklist-tree .tax-stat-chip:focus-visible { opacity:1; }
       button.tax-stat-chip { border:0; font-family:inherit; cursor:pointer; }
       button.tax-stat-chip:hover { color:var(--tp-secondary); text-decoration:underline; }
-      .tax-stat-spp   { background:rgba(3,105,161,.1);  color:var(--tp-secondary); }
+      .tax-stat-spp   { background:var(--tp-tint);  color:var(--tp-secondary); }
       .tax-stat-spec  { background:var(--tp-base-muted); color:var(--tp-base-lighter); }
-      .dark .tax-stat-spp  { background:rgba(14,165,233,.15); }
-      .dark .tax-stat-spec { background:var(--tp-base-muted); color:var(--tp-base-soft); }
       /* tighten tree row spacing for dense checklist feel */
       .q-tree > .q-tree__node { padding-top:0; padding-bottom:0; }
       .q-tree .q-tree__node-header { padding:2px 4px; min-height:0; }
@@ -911,26 +907,26 @@ def index(raining: bool = False):
             (
                 ui.button(icon="help_outline")
                 .props("flat round dense").classes("dwc-help-btn")
-                .style("color:rgb(156,163,175)")
+                .style("color:var(--tp-header-soft)")
                 .tooltip("Explain this page: tabs, panels and Darwin Core fields (Alt+Shift+/)")
                 .on("click", js_handler="() => window.dwcHelp.toggle()")
             )
             (
                 ui.button(icon="settings", on_click=_toggle_settings)
                 .props("flat round dense")
-                .style("color:rgb(156,163,175)")
+                .style("color:var(--tp-header-soft)")
                 .tooltip("Settings")
             )
             (
                 ui.button(icon="restart_alt", on_click=restart)
                 .props("flat round dense")
-                .style("color:rgb(156,163,175)")
+                .style("color:var(--tp-header-soft)")
                 .tooltip("Restart server")
             )
             theme_btn = (
                 ui.button(icon="dark_mode", on_click=_toggle_theme)
                 .props("flat round dense")
-                .style("color:rgb(156,163,175)")
+                .style("color:var(--tp-header-soft)")
                 .tooltip("Toggle dark / light mode")
             )
         # Row 2: tab bar (light background, always visible via q-header fixed)
@@ -961,10 +957,10 @@ def index(raining: bool = False):
                     ui.tab("vocab",    label="Controlled Vocabularies", icon="manage_accounts")
         # Row 3: the ways of working of the open tab (Digitize, Import).
         _mode_defs = [
-            ("standard", "Standard",                  icons.DIGITIZE, "var(--mode-standard)"),
-            ("mounting", "Mounting Session",          "grid_view", "var(--mode-mounting)"),
-            ("visiting", "Digitize other Collection", "museum",    "var(--mode-visiting)"),
-            ("observation", "Field observation",      "visibility", "var(--mode-observation)"),
+            ("standard", "Standard",                  icons.DIGITIZE, "var(--tp-mode-standard)"),
+            ("mounting", "Mounting Session",          "grid_view", "var(--tp-mode-mounting)"),
+            ("visiting", "Digitize other Collection", "museum",    "var(--tp-mode-visiting)"),
+            ("observation", "Field observation",      "visibility", "var(--tp-mode-observation)"),
         ]
         # has_content: aggregate "does the Digitize form hold unsaved data?",
         # set after the tab content is built (see _mode_state["has_content"] = …).
@@ -999,8 +995,8 @@ def index(raining: bool = False):
         _mode_row, _mark_mode = build_mode_row(_mode_defs, "standard", _request_mode)
         _mode_row.bind_visibility_from(main_tabs, "value", lambda v: v == "digitize")
         _import_row, _mark_import = build_mode_row([
-            ("assign", "Import & Assign", "upload_file", "var(--mode-standard)"),
-            ("bulk",   "Bulk import",     "library_add", "var(--mode-visiting)"),
+            ("assign", "Import & Assign", "upload_file", "var(--tp-mode-standard)"),
+            ("bulk",   "Bulk import",     "library_add", "var(--tp-mode-visiting)"),
         ], "assign", lambda v: _import_sub.set_value(v))
         _import_row.bind_visibility_from(main_tabs, "value", lambda v: v == "import")
 
@@ -1009,9 +1005,9 @@ def index(raining: bool = False):
             _taxonomy_handle["show_code"](code)
 
         _code_row, _mark_code = build_mode_row([
-            ("ICZN", "ICZN",      "pest_control", "var(--mode-standard)"),
-            ("ICN",  "🌿 ICN",    "",             "var(--mode-visiting)"),
-            ("ALL",  "All codes", "account_tree", "var(--mode-standard)"),
+            ("ICZN", "ICZN",      "pest_control", "var(--tp-mode-standard)"),
+            ("ICN",  "🌿 ICN",    "",             "var(--tp-mode-visiting)"),
+            ("ALL",  "All codes", "account_tree", "var(--tp-mode-standard)"),
         ], "ICZN", _pick_code)
         _code_row.bind_visibility_from(main_tabs, "value", lambda v: v == "taxonomy")
 
@@ -1024,7 +1020,7 @@ def index(raining: bool = False):
     _dbsafe = db_safety.LAST_RESULT
     if not _dbsafe.ok:
         with ui.element("div").classes("w-full").style(
-            "background:#7f1d1d; color:#fff; padding:.6rem 1.5rem;"
+            "background:var(--tp-fill-danger); color:var(--tp-on-fill); padding:.6rem 1.5rem;"
         ):
             with ui.row().classes("items-center gap-3 w-full max-w-5xl mx-auto"):
                 ui.icon("error", size="sm")

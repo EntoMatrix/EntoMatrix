@@ -404,7 +404,7 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                         with ui.column().classes("gap-0 items-start"):
                             _batch_stat_labels[label] = ui.label(str(value)).style(
                                 "font-size:1.3rem; font-weight:300; "
-                                "line-height:1.2; color:var(--tp-secondary);"
+                                "line-height:1.2; color:var(--tp-heading);"
                             )
                             ui.label(label).classes("section-label")
 

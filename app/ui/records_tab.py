@@ -329,7 +329,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 for record_id, html in rows:
                     with ui.row().classes(
                         "tp-recent-row w-full items-start gap-2 px-2 py-1 rounded "
-                        "cursor-pointer hover:bg-[var(--tp-base-background)]"
+                        "cursor-pointer hover:bg-[var(--tp-hover)]"
                     ).on("click", lambda record_id=record_id: open_record(record_id)):
                         ui.html(html).classes("flex-1")
 
@@ -541,7 +541,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 if ev_id:
                     ui.label(f"Event #{ev_id}" + (f" — shared by {used_by}" if n > 1 else "")) \
                         .classes("text-sm").style(
-                            "color:var(--tp-warning, #f59e0b)" if shared
+                            "color:var(--tp-warning)" if shared
                             else "color:var(--tp-base-soft)")
             ui.separator()
             if ev_id is None:

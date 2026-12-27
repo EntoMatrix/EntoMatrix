@@ -86,9 +86,9 @@ _REUSE_CSS = """<style>
 .ev-chip .q-icon { font-size: 14px; }
 .ev-chip:hover { background: color-mix(in srgb, var(--tp-secondary) 26%, transparent); }
 .ev-chip:focus-visible { outline: 2px solid var(--tp-secondary); outline-offset: 2px; }
-.ev-chip--link { background: var(--mode-standard); color: #fff; }
+.ev-chip--link { background: var(--tp-mode-standard); color: var(--tp-on-fill); }
 .ev-chip--link:hover {
-    background: color-mix(in srgb, var(--mode-standard) 85%, #000);
+    background: color-mix(in srgb, var(--tp-mode-standard) 85%, #000);
 }
 .ev-summary { font-size: 13px; color: var(--tp-base-soft); }
 </style>"""

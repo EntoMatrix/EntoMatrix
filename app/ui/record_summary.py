@@ -39,13 +39,13 @@ import app.services.taxonworks as tw_svc
 
 # Amber, not red: a confidential record is restricted, not wrong. Red reads as an error, and the
 # flag is a normal curatorial state. Amber is also how closed-access padlocks are rendered.
-_LOCK_AMBER = "#b45309"
-_CONSENT_GREEN = "#15803d"
+_LOCK_AMBER = "var(--tp-warning)"
+_CONSENT_GREEN = "var(--tp-success)"
 # Red is reserved for the ONE state that is unconditional and has no setting — a confidential
 # collector is never exported, in any form (CLAUDE.md §5c rule 3). Every other withholding
 # reason in this file is amber ("restricted, not wrong"); this is the one exception, because
 # unlike the rest it cannot be resolved by a policy choice, only by the person's own flag.
-_PERSON_RED = "#dc2626"
+_PERSON_RED = "var(--tp-danger)"
 
 
 def confidential_reason(*, own: bool, from_event: bool, taxon: str = "") -> str:
@@ -346,7 +346,6 @@ CSS = f"""
 .rs-more    {{ font-size:.7rem; opacity:.75; }}
 .rs-badge   {{ font-size:.7rem; padding:0 5px; border-radius:8px; flex-shrink:0;
                background:var(--tp-base-border); color:var(--tp-base-lighter); }}
-.dark .rs-badge {{ color:var(--tp-base-soft); }}
 .rs-none    {{ font-style:italic; color:var(--tp-base-faint); }}
 /* the padlock sits at the END of the line — absence of a lock means "not withheld" */
 .rs-spacer  {{ flex:1 1 auto; }}

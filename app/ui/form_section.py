@@ -1,7 +1,7 @@
 """The framed section every data-entry form is built from, and its field look.
 
-A form card is a ``ce-form`` grid of sections: accent bar, icon, title, the section's own
-actions top right, below it a grid of outlined fields. See docs/design.md "Form sections".
+A form card is a ``ce-form`` grid of sections: icon, title and the section's own actions top
+right above a thin line, below it a grid of outlined fields. See docs/design.md "Form sections".
 """
 from __future__ import annotations
 
@@ -14,21 +14,23 @@ CSS = """<style>
 .ce-form { display: grid; gap: 8px; width: 100%; }
 .ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-section {
-    border: 1px solid var(--tp-base-border); border-left: 3px solid var(--tp-secondary);
-    border-radius: 8px; background: var(--tp-base-background);
+    border: 1px solid var(--tp-section-border); border-radius: 8px; background: var(--tp-section);
     padding: 6px 12px 12px; min-width: 0; width: 100%;
 }
-.ce-section--closed { padding-bottom: 6px; }
+/* The heading: over the whole width of the section, with a line below it. */
+.ce-head {
+    margin: -6px -12px 10px; padding: 3px 12px; width: calc(100% + 24px); min-height: 37px;
+    border-bottom: 1px solid var(--tp-section-border); color: var(--tp-heading);
+}
+.ce-section--closed { padding-bottom: 0; }
+.ce-section--closed > .ce-head { border-bottom: 0; margin-bottom: 0; }
 .ce-section--actions-last { display: flex; flex-direction: column-reverse; }
 .ce-section .q-field__control, .ce-section .pf-selected-display {
     background: var(--tp-base-foreground);
 }
 /* Quasar only fades a disabled button, which leaves it blue like the clickable ones. */
 .ce-section .q-btn.disabled { color: var(--tp-base-soft) !important; opacity: .55 !important; }
-.ce-title {
-    font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-    color: var(--tp-secondary); white-space: nowrap;
-}
+.ce-title { font-size: .9rem; font-weight: 500; white-space: nowrap; }
 .ce-grid { display: grid; gap: 8px; }
 .ce-grid > * { min-width: 0; }
 .ce-g1 { grid-template-columns: minmax(0, 1fr); }
@@ -64,19 +66,21 @@ CSS = """<style>
 .count-in > .count-btn { position: absolute; right: 4px; top: 4px; height: 32px; min-width: 36px;
     color: var(--tp-secondary) !important; font-weight: 700; }
 .count-in:has(> .count-btn:not(.hidden)) .q-field__native { padding-right: 36px; }
-.count-on > .count-btn { background: var(--tp-secondary) !important; color: #fff !important;
+.count-on > .count-btn { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important;
     right: 0; top: 0; height: 40px; min-width: 48px; font-size: 1rem; border-radius: 0 4px 4px 0; }
 .count-tab { display: none; position: absolute; right: -2px; top: -15px; z-index: 1;
-    background: var(--tp-secondary); color: #fff; font-size: 11px; line-height: 15px;
+    background: var(--tp-secondary); color: var(--tp-on-fill); font-size: 11px; line-height: 15px;
     font-weight: 700; padding: 0 8px; border-radius: 6px 6px 0 0; }
 .count-on .count-tab { display: block; }
 .count-taken .q-field.q-field--outlined .q-field__control { box-shadow: 0 0 0 2px var(--tp-danger) !important; }
 .count-taken-note { color: var(--tp-danger); font-size: .8rem; font-weight: 500; padding-top: 4px; }
-.count-chip { background: var(--tp-secondary) !important; color: #fff !important;
+.count-chip { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important;
     font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
-.boxed-btn { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 0 6px; }
+.boxed-btn { flex-shrink: 0; }
+.boxed-btn .q-btn__content { flex-wrap: nowrap; }
+.boxed-btn { border: 1px solid var(--tp-control-border); border-radius: 8px; padding: 0 6px; }
 .boxed-btn.boxed-recommended { border-color: var(--tp-warning); color: var(--tp-warning) !important; }
-.boxed-btn.active { background: var(--tp-secondary) !important; color: #fff !important; }
+.boxed-btn.active { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important; }
 </style>"""
 
 
@@ -95,9 +99,8 @@ def form_section(title: str, icon: str, *, actions_last: bool = False) -> tuple:
 
 def _build(title: str, icon: str) -> tuple:
     with ui.element("div").classes("ce-section") as frame:
-        with ui.row().classes("w-full items-center gap-2 no-wrap") \
-                .style("min-height:30px; margin-bottom:4px"):
-            ui.icon(icon, size="18px").style("color:var(--tp-secondary)")
+        with ui.row().classes("ce-head items-center gap-2 no-wrap"):
+            ui.icon(icon, size="18px")
             ui.label(title).classes("ce-title")
             ui.space()
             header = ui.row().classes("items-center gap-1 no-wrap min-w-0")

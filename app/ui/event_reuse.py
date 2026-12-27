@@ -23,8 +23,8 @@ def build_event_share_banner(*, message: str, actions=()):
     its own button (e.g. an "Edit all" unlock that should only fire once).
     """
     with ui.row().classes("items-center gap-3 mb-3 w-full") as row:
-        ui.icon("warning", size="sm").style("color:var(--tp-warning, #f59e0b)")
-        ui.label(message).classes("text-sm").style("color:var(--tp-warning, #f59e0b)")
+        ui.icon("warning", size="sm").style("color:var(--tp-warning)")
+        ui.label(message).classes("text-sm").style("color:var(--tp-warning)")
         ui.space()
         for a in actions:
             btn = ui.button(a["label"], icon=a.get("icon", "fork_right"),

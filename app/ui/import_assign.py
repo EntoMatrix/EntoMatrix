@@ -225,7 +225,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                 with host_area:
                     ui.separator().classes("my-1")
                     with ui.row().classes("w-full items-center gap-2"):
-                        ui.icon("eco").classes("text-green-600")
+                        ui.icon("eco").style("color:var(--tp-leaf)")
                         ui.label("Host / association").classes("section-label")
                     host_rel_sel = ui.select(
                         options={r.id: r.name for r in _rel_opts},
@@ -458,12 +458,12 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                     return
                 with taxon_status:
                     with ui.row().classes("items-start gap-2 mb-1"):
-                        ui.icon("warning", size="sm").style("color:#d97706; margin-top:2px")
+                        ui.icon("warning", size="sm").style("color:var(--tp-warning); margin-top:2px")
                         ui.label(
                             f'"{cand_name}" is in the database with authorship {local_author!r}, '
                             f'but this row says {author!r}. Same name, different author — '
                             "confirm which taxon this specimen is."
-                        ).classes("text-sm").style("color:#d97706")
+                        ).classes("text-sm").style("color:var(--tp-warning)")
                     ui.button(f"Use the local {cand_name} ({local_author})", icon="check") \
                       .props("flat dense size=sm") \
                       .on_click(lambda: _set_taxon(local_id, "confirmed by hand"))
@@ -495,7 +495,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             if len(subg) > 1:
                 with taxon_status:
                     with ui.row().classes("items-start gap-2 mb-1"):
-                        ui.icon("info", size="sm").style("color:#2563eb; margin-top:2px")
+                        ui.icon("info", size="sm").style("color:var(--tp-secondary); margin-top:2px")
                         ui.label(
                             f'"{name}" matches several names that differ only by subgenus — '
                             "pick the intended one (they may be duplicates to merge later):"
@@ -547,7 +547,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             else:
                 with taxon_status:
                     with ui.row().classes("items-center gap-2 mb-2"):
-                        ui.icon("warning", size="sm").style("color:#d97706")
+                        ui.icon("warning", size="sm").style("color:var(--tp-warning)")
                         ui.label(
                             f'"{name}" not found in '
                             + ("TaxonWorks or " if tw_svc.is_configured() else "")
@@ -637,7 +637,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             pointing at, because that is the candidate they almost certainly want.
             """
             if taxa_svc.authorship_matches(row_author, candidate_author):
-                ui.html('<span style="background:rgba(16,185,129,.14); color:#047857; '
+                ui.html('<span style="background:color-mix(in srgb, var(--tp-success) 14%, var(--tp-base-foreground)); color:var(--tp-success); '
                         'border-radius:4px; padding:1px 6px; font-size:.72rem; '
                         'font-weight:600; margin-left:6px;">author ✓</span>')
 
@@ -770,7 +770,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             taxon_status.clear()
             with taxon_status:
                 with ui.row().classes("items-center gap-2 flex-wrap"):
-                    ui.icon("check_circle", size="sm").style("color:#16a34a")
+                    ui.icon("check_circle", size="sm").style("color:var(--tp-success)")
                     ui.label(label).classes("text-sm italic")
                     ui.label(caption).classes("text-xs").style("color:var(--tp-base-soft)")
                     # A selected taxon must be undoable (#import-assign UX) — Change
@@ -1091,7 +1091,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                             ui.label("Ignored — no field reads these:") \
                                 .classes("text-xs font-medium mt-1")
                             ui.label(", ".join(ignored)).classes("text-xs") \
-                                .style("color:var(--tp-warning,#b45309)")
+                                .style("color:var(--tp-warning)")
                         ui.label("Understood:").classes("text-xs font-medium mt-2")
                         ui.label(", ".join(
                             term if header == term else f"{header} → {term}"

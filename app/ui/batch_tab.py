@@ -114,14 +114,14 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 # What is left out first — loud, never silently dropped.
                 if st["gone"]:
                     ui.label(f"⚠ {_n(st['gone'])} of the set no longer exist{'s' * (st['gone'] == 1)}.") \
-                        .classes("text-sm text-amber-700")
+                        .classes("text-sm text-warning")
                 if st["repo_id"] is None:
                     ui.label("⚠ No default collection is set. Choose one in Settings, or work on one "
-                             "of these.").classes("text-sm text-amber-700")
+                             "of these.").classes("text-sm text-warning")
                 for repo_id, name, n in st["others"]:
                     with ui.row().classes("items-center gap-2"):
                         ui.label(f"⚠ {_n(n)} in {name}: left out. Only one collection is changed at a time.") \
-                            .classes("text-sm text-amber-700")
+                            .classes("text-sm text-warning")
                         ui.button("Work on these instead", icon="swap_horiz",
                                   on_click=lambda _, r=repo_id: (_load(r), _render_results())) \
                             .props("flat dense no-caps size=sm")

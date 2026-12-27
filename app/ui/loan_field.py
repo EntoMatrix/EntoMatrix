@@ -28,8 +28,7 @@ CSS = KIND_CSS + """<style>
 .loan-io .material-icons { font-size: 20px; }
 .loan-io--big { width: 44px; height: 44px; border-radius: 10px; }
 .loan-io--big .material-icons { font-size: 29px; }
-.loan-io--out { --io: #7c3aed; } .loan-io--in { --io: #0f766e; }
-.dark .loan-io--out { --io: #c4b5fd; } .dark .loan-io--in { --io: #5eead4; }
+.loan-io--out { --io: var(--tp-lent); } .loan-io--in { --io: var(--tp-borrowed); }
 .loan-bar { display: block; height: 6px; border-radius: 3px; overflow: hidden;
             background: var(--tp-base-muted); }
 .loan-bar i { display: block; height: 100%; background: var(--tp-secondary); }

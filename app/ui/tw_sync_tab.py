@@ -66,7 +66,7 @@ CSS = """<style>
     color:inherit; font-family:inherit; }
 .tw-pick:hover, .tw-pick:focus-visible { border-color:var(--tp-secondary); outline:none; }
 .tw-dot { width:8px; height:8px; border-radius:50%; background:var(--tp-base-border); flex:none; }
-.tw-dot.ok { background:rgb(16,185,129); } .tw-dot.old { background:var(--tp-warning); }
+.tw-dot.ok { background:var(--tp-success); } .tw-dot.old { background:var(--tp-warning); }
 .tw-dot.bad { background:var(--tp-danger); }
 </style>"""
 
@@ -486,7 +486,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         if entry["exported"] is not None:
             path, at, n = entry["exported"]
             right, under = _headline(tw_export_view.exported_line(at, n), icon="check_circle",
-                                     look="rgb(16,185,129)")
+                                     look="var(--tp-success)")
             with under:
                 ui.label(path.name).classes("text-sm cursor-pointer").style("color:var(--tp-secondary)") \
                     .tooltip("Show in the file manager") \

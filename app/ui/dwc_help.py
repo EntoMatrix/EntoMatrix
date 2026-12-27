@@ -142,17 +142,17 @@ TERMS = json.loads(
 
 HEAD_HTML = """<style>
 #dwc-shade { position: fixed; inset: 0; z-index: 9400; background: #222; opacity: .6; }
-.dwc-help .dwc-help-btn { background: var(--tp-secondary) !important; color: #fff !important; }
+.dwc-help .dwc-help-btn { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important; }
 .dwc-bubble { position: fixed; z-index: 9410; width: 16px; height: 16px; border-radius: 50%;
               font: 700 11px/16px sans-serif; text-align: center; cursor: help;
-              background: var(--tp-secondary); color: #fff; transition: opacity .1s; }
+              background: var(--tp-secondary); color: var(--tp-on-fill); transition: opacity .1s; }
 .dwc-pop-open .dwc-bubble:not(.dwc-bubble-on) { opacity: 0; }
 .dwc-pop-open .q-tooltip { display: none; }
 #dwc-pop { position: fixed; z-index: 9500; display: none; width: 340px; padding: 10px 14px;
            border-radius: 8px; border: 1px solid var(--tp-base-border);
            border-left: 3px solid var(--tp-secondary); background: var(--tp-base-foreground);
            color: var(--tp-base-content); font-size: 13px; line-height: 1.45;
-           box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+           box-shadow: 0 6px 24px var(--tp-shadow); }
 #dwc-pop b { font-size: 14px; }
 #dwc-pop p { margin: 4px 0; }
 #dwc-pop .ex { color: var(--tp-base-soft); overflow-wrap: anywhere; }

@@ -103,7 +103,7 @@ _STYLE = """
     position: fixed; inset: 0; z-index: 99999; overflow: hidden;
     background: var(--tp-base-background);
     /* The rain's greens; the badge's glow follows them. */
-    --tp-boot-rain: #15803d; --tp-boot-bright: #14532d;
+    --tp-boot-rain: var(--tp-rain); --tp-boot-bright: var(--tp-rain-bright);
     /* System fonts only: a web font would draw late and make the title blink at the
        switch from the splash. */
     font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial,
@@ -115,7 +115,6 @@ _STYLE = """
     box-sizing: border-box;
     transition: opacity .45s ease;
   }
-  .dark #tp-boot { --tp-boot-rain: #22c55e; --tp-boot-bright: #dcfce7; }
   #tp-boot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #tp-boot .tp-boot-badge { position: relative; }
   #tp-boot .tp-boot-card {
@@ -128,11 +127,11 @@ _STYLE = """
     box-shadow: 0 10px 40px color-mix(in srgb, var(--tp-boot-rain) 35%, transparent);
   }
   #tp-boot .tp-boot-badge svg { width: 104px; height: 104px; display: block; }
-  #tp-boot .tp-boot-rim { fill: #000; stroke: #14532d; stroke-width: 14; }
+  #tp-boot .tp-boot-rim { fill: var(--tp-badge); stroke: var(--tp-badge-rim); stroke-width: 14; }
   /* --tp-boot-p: how much of the ring is closed, 0 to 1. */
-  #tp-boot .tp-boot-ring { fill: none; stroke: #22c55e; stroke-width: 14;
+  #tp-boot .tp-boot-ring { fill: none; stroke: var(--tp-rain-ring); stroke-width: 14;
     stroke-dasharray: 100px; stroke-dashoffset: calc((1 - var(--tp-boot-p, 0)) * 100px); }
-  #tp-boot .tp-boot-weevil { fill: #fff; }
+  #tp-boot .tp-boot-weevil { fill: var(--tp-on-fill); }
   #tp-boot .tp-boot-title { font-size: 25.6px; font-weight: 600; letter-spacing: .02em; }
   #tp-boot .tp-boot-note {
     display: none; max-width: 480px; margin-top: 6px; font-size: 15px; line-height: 1.45;

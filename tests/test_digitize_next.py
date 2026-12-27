@@ -772,7 +772,7 @@ def test_mounting_saves_an_unidentified_specimen_after_asking(open_page, server)
             "(SELECT count(*) FROM taxon_determination WHERE collection_object_id IS NOT NULL)"
     objects, dets = _rows(server, count)[0]
     last = _rows(server, "SELECT coalesce(max(id), 0) FROM print_queue")[0][0]
-    save = page.get_by_role("button", name="Save Specimens and Print labels")
+    save = page.get_by_role("button", name="Save specimens and print labels")
     save.click()
     question = page.locator(".q-dialog").get_by_text("Row 1 has no identification", exact=True)
     expect(question).to_be_visible()
@@ -803,7 +803,7 @@ _EVENT_MEDIA = """SELECT e."dwc:locality" FROM media_attachment a JOIN media m O
 
 
 @pytest.mark.parametrize("button, saved", [
-    ("Save Specimens and Print labels", "Saved 1 specimen"),
+    ("Save specimens and print labels", "Saved 1 specimen"),
     ("Save event only", "Saved collecting event")])
 def test_mounting_saves_the_events_media(open_page, server, button, saved):
     """#177: it was dropped, and stayed in the button."""
@@ -872,7 +872,7 @@ def test_media_for_a_reused_event_is_asked_about(open_page, server, answer, atta
     page.get_by_label("Search events to reuse").fill("Reused place")
     page.locator(".q-menu .q-item").first.click()
     expect(page.get_by_label("locality", exact=True)).to_have_value("Reused place")
-    page.get_by_role("button", name="Save Specimens and Print labels").click()
+    page.get_by_role("button", name="Save specimens and print labels").click()
     window = page.locator(".q-dialog", has_text="Add media to an existing event?")
     window.get_by_role("button", name=answer).click()
     expect(window).to_have_count(0)
@@ -1063,7 +1063,7 @@ def test_permits_in_a_mounting_session(open_page, server):
         page.get_by_role("button", name="To mounting").click()
         page.get_by_role("button", name="Add row").click()
         _choose_permit(page, "Trip")
-        page.get_by_role("button", name="Save Specimens and Print labels").click()
+        page.get_by_role("button", name="Save specimens and print labels").click()
         page.get_by_role("button", name="Save anyway").click()
         expect(page.get_by_text("labels queued for printing")).to_be_visible()
         assert _rows(server, "SELECT count(*) FROM permit_specimen WHERE permit_id = :p",

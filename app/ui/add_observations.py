@@ -31,11 +31,10 @@ CSS = """<style>
 .ao-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .ao-row { border: 1px solid var(--tp-base-border); border-radius: 8px; padding: 8px 10px; width: 100%;
           display: grid; grid-template-columns: minmax(0,1fr) 88px 128px 36px; gap: 4px 10px; align-items: center; }
-.ao-row--open { border-color: #c62828; }
+.ao-row--open { border-color: var(--tp-danger); }
 .ao-name { font-size: 1rem; }
 .ao-from { grid-column: 1 / -1; font-size: .82rem; color: var(--tp-base-soft); }
-.ao-off { color: rgb(172,78,8); font-weight: 600; }
-.dark .ao-off { color: var(--tp-warning); }
+.ao-off { color: var(--tp-warning); font-weight: 600; }
 @media (max-width: 640px) { .ao-row { grid-template-columns: minmax(0,1fr) 36px; } }
 </style>"""
 

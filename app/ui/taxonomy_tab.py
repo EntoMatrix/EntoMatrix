@@ -98,12 +98,12 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                         with dlg, ui.card().classes("min-w-[560px] max-w-[720px] gap-2"):
                             ui.label("Merge duplicate names").classes("section-label")
                             with ui.element("div").classes("w-full").style(
-                                    "background:rgba(217,119,6,.10); "
-                                    "border:1px solid rgba(217,119,6,.35); "
+                                    "background:color-mix(in srgb, var(--tp-warning) 10%, transparent); "
+                                    "border:1px solid color-mix(in srgb, var(--tp-warning) 35%, transparent); "
                                     "border-radius:6px; padding:8px 10px;"):
                                 with ui.row().classes("items-start gap-2 no-wrap"):
                                     ui.icon("warning").style(
-                                        "color:#d97706; margin-top:2px")
+                                        "color:var(--tp-warning); margin-top:2px")
                                     ui.label(
                                         "Merge is for the SAME name written two ways — a "
                                         "typo, or an exact / subgenus duplicate. It is NOT "
@@ -111,7 +111,7 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                                         "moves its specimens, associations and children onto "
                                         "the other. If one name is a synonym of the other, "
                                         "cancel and record that with the pencil beside the name instead."
-                                    ).classes("text-xs").style("color:#b45309")
+                                    ).classes("text-xs").style("color:var(--tp-warning)")
 
                             ui.label("Keep this name").classes(
                                 "text-xs font-medium mt-1")
@@ -148,7 +148,7 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                             with preview_box:
                                 if prev.blocker:
                                     ui.label(f"⚠ {prev.blocker}").classes("text-sm") \
-                                      .style("color:#d97706")
+                                      .style("color:var(--tp-warning)")
                                     return
                                 ui.label(
                                     f"Move to “{prev.keep_label}”: "
@@ -216,7 +216,7 @@ def build_taxonomy_tab(session_factory, *, refreshers, on_open_explore=lambda gr
                           <span v-if="props.node.auth"
                                 style="font-style:normal; font-size:.78rem;
                                        color:var(--tp-base-soft);">{{ props.node.auth }}</span>
-                          <q-icon v-if="props.node.lock" name="lock" size="14px" style="color:#b45309">
+                          <q-icon v-if="props.node.lock" name="lock" size="14px" style="color:var(--tp-warning)">
                             <q-tooltip>{{ props.node.lock }}</q-tooltip>
                           </q-icon>
                           <span v-if="props.node.spp_count > 0"

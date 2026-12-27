@@ -41,9 +41,7 @@ _SOFT = "color:var(--tp-base-soft)"
 # #166 — nothing on TaxonWorks is not the same as "nothing differs"; the two must never
 # share one message, or an empty compare reads as a positive result.
 EMPTY_TEXT = "No specimens in scope are on TaxonWorks yet — nothing was compared."
-# Red text: the tab's own `text-red-600`, lifted to red-400 on the dark surface where 600
-# falls under ~3:1 contrast (the app's `dark:` variant pattern).
-_RED_TEXT = "text-red-600 dark:text-red-400"
+_RED_TEXT = "text-negative"
 
 CSS = """<style>
 .dv-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; align-items:center;

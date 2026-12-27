@@ -51,11 +51,10 @@ _CAT_ICON = {"Image": "image", "Sound": "volume_up", "Video": "movie",
 
 CSS = """<style>
 .rsheet-hero  { font-size: 1.5rem; line-height: 1.2; }
-.rsheet-hd    { font-size: .66rem; font-weight: 700; text-transform: uppercase;
-                letter-spacing: .06em; color: var(--tp-base-soft, #9ca3af); margin: 2px 0 6px; }
+.rsheet-hd    { font-size: .95rem; font-weight: 600; color: var(--tp-heading); margin: 2px 0 6px; }
 .rsheet-grid  { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px;
                 font-size: .86rem; }
-.rsheet-grid dt { color: var(--tp-base-soft, #9ca3af); }
+.rsheet-grid dt { color: var(--tp-base-soft); }
 .rsheet-grid dd { margin: 0; }
 .rsheet-cols  { display: grid; gap: 16px; width: 100%; align-items: start;
                 grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr); }
@@ -77,14 +76,14 @@ CSS = """<style>
 .rsheet-owner { font-size: .9rem; }
 .rsheet-of    { margin: 4px 0 10px; padding-left: 12px; border-left: 1px solid var(--tp-base-border); }
 .rsheet-file   { display: inline-flex; align-items: center; gap: 6px; font-size: .82rem;
-                 padding: 5px 10px; border-radius: 8px; border: 1px solid var(--tp-base-border,#e2e8f0);
+                 padding: 5px 10px; border-radius: 8px; border: 1px solid var(--tp-base-border);
                  text-decoration: none; color: inherit; }
-.rsheet-file:hover { background: rgba(3,105,161,.07); }
-.rsheet-type   { font-size: .68rem; font-weight: 800; letter-spacing: .05em; color: #fff;
-                 background: #b91c1c; border-radius: 4px; padding: 1px 7px; text-transform: uppercase; }
-.rsheet-det    { border-bottom: 1px solid var(--tp-base-border,#eef2f6); padding: 5px 0; font-size: .88rem; }
+.rsheet-file:hover { background: var(--tp-hover); }
+.rsheet-type   { font-size: .68rem; font-weight: 800; letter-spacing: .05em; color: var(--tp-on-fill);
+                 background: var(--tp-fill-danger); border-radius: 4px; padding: 1px 7px; text-transform: uppercase; }
+.rsheet-det    { border-bottom: 1px solid var(--tp-base-border); padding: 5px 0; font-size: .88rem; }
 .rsheet-det:last-child { border-bottom: none; }
-.rsheet-muted  { color: var(--tp-base-soft, #9ca3af); font-size: .8rem; }
+.rsheet-muted  { color: var(--tp-base-soft); font-size: .8rem; }
 </style>"""
 
 

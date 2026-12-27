@@ -567,7 +567,7 @@ def build_mounting_session_section(
                      "its locality labels from the Labels tab")
         )
         (
-            ui.button("Save Specimens and Print labels", icon="print", on_click=_do_save)
+            ui.button("Save specimens and print labels", icon="print", on_click=_do_save)
             .classes("btn-save")
         )
 

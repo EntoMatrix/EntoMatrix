@@ -28,7 +28,7 @@ HEAD_HTML = """<style>
                                          hue-rotate(200deg) saturate(.3) brightness(.7); }
 /* Blue like everything clickable (and the location picker); the ring keeps a dot visible on
    water and on the satellite image. */
-.sp-dot { background: var(--tp-secondary); border: 1.5px solid #fff; border-radius: 50%;
+.sp-dot { background: var(--tp-secondary); border: 1.5px solid var(--tp-on-fill); border-radius: 50%;
           box-shadow: 0 0 2px rgba(0,0,0,.6); }
 .sp-dot:hover { transform-origin: center; filter: brightness(1.25); }
 /* No `position` on .sp-dot / .sp-group: Leaflet places them absolutely. */
@@ -36,7 +36,7 @@ HEAD_HTML = """<style>
 .sp-group i:nth-child(1) { inset: 0; opacity: .5; }
 .sp-group i:nth-child(2) { inset: 2px; }
 .sp-group b { position: absolute; inset: 0; display: flex; align-items: center;
-              justify-content: center; color: #fff; font-size: 10px; font-weight: 600; line-height: 1; }
+              justify-content: center; color: var(--tp-on-fill); font-size: 10px; font-weight: 600; line-height: 1; }
 .sp-map .leaflet-popup-content-wrapper, .sp-map .leaflet-popup-tip {
   background: var(--tp-base-foreground); color: var(--tp-base-content); }
 .sp-map .leaflet-popup-content { margin: 12px 16px; font: inherit; }
@@ -44,19 +44,19 @@ HEAD_HTML = """<style>
 .sp-map .leaflet-popup-content .rs-spacer { display: none; }
 /* Permits: dots by group (the class comes with the point), and the area. */
 .sp-dot--check { background: var(--tp-warning); }
-.sp-dot--added { background: #7c5cd6; }
-.sp-dot--excluded { background: #8a8a8a; }
+.sp-dot--added { background: var(--tp-map-added); }
+.sp-dot--excluded { background: var(--tp-map-excluded); }
 /* A group whose dots all have one colour has it too; a mixed one is blue. */
 .sp-group--check i { background: var(--tp-warning); }
-.sp-group--added i { background: #7c5cd6; }
-.sp-group--excluded i { background: #8a8a8a; }
+.sp-group--added i { background: var(--tp-map-added); }
+.sp-group--excluded i { background: var(--tp-map-excluded); }
 .sp-area { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .1; }
 /* Drawing: a click on a dot is a corner like any other. */
 .sp-drawing, .sp-drawing .leaflet-interactive { cursor: crosshair; }
 .sp-drawing .leaflet-marker-pane { pointer-events: none; }
 .sp-draw { stroke: var(--tp-secondary); stroke-width: 2.5; fill: none; }
 .sp-draw--next { stroke-dasharray: 5 5; opacity: .7; }
-.sp-corner { stroke: var(--tp-secondary); stroke-width: 2; fill: #fff; fill-opacity: 1; }
+.sp-corner { stroke: var(--tp-secondary); stroke-width: 2; fill: var(--tp-on-fill); fill-opacity: 1; }
 .sp-radius { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .12; }
 .sp-open { margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer;
            color: var(--q-primary); font-weight: 500; font-size: .8rem; }

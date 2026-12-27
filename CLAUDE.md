@@ -273,6 +273,11 @@ and the GeoPandas habitat enrichment are **not**.
 
 ### UI conventions (build detail → `docs/design.md`)
 
+- **Colours only by name:** `var(--tp-…)` from `theme_tokens.py`, whose `THEMES` hold every value; never a fixed
+  colour, a Tailwind colour or a `.dark` / `dark:` rule elsewhere (`tests/test_theme.py`; a new theme:
+  `docs/design.md` "Themes and colours").
+- **Headings are never blue** (blue = can be clicked), sentence case; nothing that holds text is black or nearly
+  black. Card icons keep their colours; the list of permits keeps its blue edge.
 - **Empty/blank option is always last** in every `ui.select`.
 - **Tab-to-complete** on all selects (global JS listener in `main.py`).
 - **Keyboard:** in every dialog Enter presses the marked main button and Esc closes

@@ -10,6 +10,8 @@ so nothing about editing is rebuilt. A CSV export dumps the current filtered set
 """
 from __future__ import annotations
 
+import json
+
 import calendar as _calendar
 import html as _html
 
@@ -21,6 +23,7 @@ from app.ui.batch_tab import SEND
 from app.ui.dwc_help import explain
 from app.ui.remembered import remember, remembered
 from app.ui.specimen_map import build_specimen_map
+from app.ui.theme_tokens import THEMES
 from app.ui.annotation_chips import add_chip_css, chip_html
 
 
@@ -93,45 +96,42 @@ _CSS = """<style>
 .ex-bar { position: relative; }
 .ex-drop {
     position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 9999;
-    background: var(--tp-base-foreground, #fff); border: 1px solid var(--tp-base-border, #cbd5e1);
-    border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); max-height: 320px; overflow-y: auto;
+    background: var(--tp-base-foreground); border: 1px solid var(--tp-base-border);
+    border-radius: 8px; box-shadow: 0 8px 24px var(--tp-shadow); max-height: 320px; overflow-y: auto;
 }
 .ex-item { padding: 7px 14px; cursor: pointer; font-size: .9rem; display: flex; align-items: center; gap: 8px;
-           border-bottom: 1px solid var(--tp-base-border, #eee); }
+           border-bottom: 1px solid var(--tp-base-border); }
 .ex-item:last-child { border-bottom: none; }
-.ex-item:hover { background: rgba(3,105,161,.08); }
+.ex-item:hover { background: var(--tp-hover); }
 .ex-tag { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-          color: var(--tp-secondary, #0369a1); background: rgba(3,105,161,.10);
+          color: var(--tp-secondary); background: var(--tp-tint);
           border-radius: 4px; padding: 1px 6px; flex-shrink: 0; }
-.ex-chip { display: inline-flex; align-items: center; gap: 6px; background: rgba(3,105,161,.10);
-           border: 1px solid var(--tp-base-border, #cbd5e1); border-radius: 14px;
+.ex-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--tp-tint);
+           border: 1px solid var(--tp-base-border); border-radius: 14px;
            padding: 2px 6px 2px 10px; font-size: .82rem; }
-.ex-chip .ex-x { cursor: pointer; color: #9ca3af; font-weight: 700; }
-.ex-chip .ex-x:hover { color: #dc2626; }
+.ex-chip .ex-x { cursor: pointer; color: var(--tp-base-faint); font-weight: 700; }
+.ex-chip .ex-x:hover { color: var(--tp-danger); }
 /* favorites rail (#137): quick-buttons for saved searches, in the left margin */
 .ex-fav-rail { position: sticky; top: 8px; }
-.ex-fav-hd { font-size: .66rem; font-weight: 700; text-transform: uppercase;
-             letter-spacing: .06em; color: var(--tp-base-soft, #9ca3af); padding: 2px 4px; }
+.ex-fav-hd { font-size: .95rem; font-weight: 600; color: var(--tp-heading); padding: 2px 4px; }
 .ex-fav { display: flex; align-items: center; gap: 4px; width: 100%; border-radius: 8px;
           padding: 5px 6px 5px 9px; cursor: pointer; font-size: .86rem; line-height: 1.2;
           border: 1px solid transparent; }
-.ex-fav:hover { background: rgba(3,105,161,.08); border-color: var(--tp-base-border,#e2e8f0); }
-.dark .ex-fav:hover { background: rgba(56,189,248,.12); }
+.ex-fav:hover { background: var(--tp-hover); border-color: var(--tp-base-border); }
 .ex-fav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-fav-star { color: #f59e0b; flex-shrink: 0; font-size: 1rem; }
-.ex-fav-empty { font-size: .78rem; color: var(--tp-base-faint, #9ca3af); padding: 2px 6px; line-height: 1.4; }
+.ex-fav-star { color: var(--tp-warning); flex-shrink: 0; font-size: 1rem; }
+.ex-fav-empty { font-size: .78rem; color: var(--tp-base-faint); padding: 2px 6px; line-height: 1.4; }
 /* flat specimen list — the same two-line record-summary row as the Records picker,
    given the picker's clickable/hover/separator chrome */
 .ex-spec-row { padding: 6px 10px; border-radius: 6px; cursor: pointer;
-               border-bottom: 1px solid var(--tp-base-border, #eef2f6); }
+               border-bottom: 1px solid var(--tp-base-border); }
 .ex-spec-row:last-child { border-bottom: none; }
-.ex-spec-row:hover { background: rgba(3,105,161,.07); }
-.dark .ex-spec-row:hover { background: rgba(56,189,248,.10); }
+.ex-spec-row:hover { background: var(--tp-hover); }
 /* stacked search groups (#135): each group is a bordered block; groups joined by AND */
-.ex-group { border: 1px solid var(--tp-base-border, #e2e8f0); border-radius: 10px;
-            padding: 10px 12px; background: var(--tp-base-foreground, #fff); }
+.ex-group { border: 1px solid var(--tp-base-border); border-radius: 10px;
+            padding: 10px 12px; background: var(--tp-base-foreground); }
 .ex-and { align-self: center; font-size: .66rem; font-weight: 700; letter-spacing: .08em;
-          color: var(--tp-base-soft, #9ca3af); padding: 4px 0; }
+          color: var(--tp-base-soft); padding: 4px 0; }
 /* checklist — published-catalogue look: flush-left ranked headers distinguished by
    SIZE (higher taxa bigger), not deep indentation; subgenus is its own header. */
 .ex-hdr   { display: flex; align-items: baseline; gap: 8px; line-height: 1.25; }
@@ -139,7 +139,7 @@ _CSS = """<style>
    regardless of the rank word's length (Superfamily vs Family) */
 .ex-rank  { display: inline-block; width: 5.6rem; text-align: right; flex-shrink: 0;
             align-self: center; font-size: .58rem; font-weight: 600;
-            text-transform: uppercase; letter-spacing: .07em; color: var(--tp-base-faint, #9ca3af); }
+            text-transform: uppercase; letter-spacing: .07em; color: var(--tp-base-faint); }
 .ex-name  { line-height: 1.2; }
 .ex-h-superfamily { margin-top: 20px; }
 .ex-h-superfamily .ex-name { font-size: 1.45rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
@@ -154,19 +154,19 @@ _CSS = """<style>
 .ex-h-genus .ex-name { font-size: 1.08rem; font-weight: 700; font-style: italic; }
 .ex-h-subgenus { margin-top: 3px; }
 .ex-h-subgenus .ex-name { font-size: .9rem; font-weight: 600; font-style: italic; }
-.ex-auth { font-weight: 400; font-style: normal; color: var(--tp-base-soft, #888); font-size: .78em; }
+.ex-auth { font-weight: 400; font-style: normal; color: var(--tp-base-soft); font-size: .78em; }
 .ex-sp-row { display: flex; align-items: center; gap: 8px; }
 .ex-sp   { font-style: italic; font-size: .9rem; }
-.ex-count { font-size: .72rem; color: var(--tp-base-soft, #888); }
+.ex-count { font-size: .72rem; color: var(--tp-base-soft); }
 /* specimen-count pill — distinct from the (italic) name */
 .ex-pill { display: inline-block; font-size: .68rem; font-weight: 700; line-height: 1.45;
            padding: 0 7px; border-radius: 10px; margin-left: 6px; font-style: normal;
-           background: rgba(3,105,161,.12); color: var(--tp-secondary, #0369a1); }
-.ex-warn { color: #d97706; }
+           background: var(--tp-tint); color: var(--tp-secondary); }
+.ex-warn { color: var(--tp-warning); }
 .ex-lot  { padding: 3px 0 3px 4px; font-size: .82rem; cursor: pointer; border-radius: 4px;
            overflow-wrap: anywhere; }
-.ex-lot:hover { background: rgba(3,105,161,.07); }
-.ex-cat  { font-family: monospace; color: var(--tp-base-soft, #888); font-size: .76rem; }
+.ex-lot:hover { background: var(--tp-hover); }
+.ex-cat  { font-family: monospace; color: var(--tp-base-soft); font-size: .76rem; }
 /* species line up under the (sub)genus NAME column (past the rank column), so the
    whole list shares one left edge for names instead of the epithets outdenting */
 .ex-species-block { padding-left: calc(5.6rem + 8px); }
@@ -190,8 +190,9 @@ def _name_auth(name: str, auth: str) -> str:
 # themer swaps each to the index-aligned brighter shade in dark mode (_ECHART_DARK
 # below must stay in the same order). A dark-blue line is fine on white but too dark
 # on near-black, so the palette itself has to follow the theme, not just the text.
-_SERIES_COLORS = ("#0369a1", "#ea7317", "#059669", "#be185d", "#6d28d9",
-                  "#b45309", "#0e7490", "#4d7c0f")
+# by theme; a chart is drawn in the first one and recoloured in the browser (_ECHART_THEME_JS)
+_PALETTES = [[theme[f"chart-{i}"] for i in range(1, 9)] for theme in THEMES.values()]
+_SERIES_COLORS = tuple(_PALETTES[0])
 
 # Re-theme ECharts (canvas → can't read the app's `.dark` CSS) from the current theme,
 # and again whenever the theme toggles. `_tpThemeECharts` is also called by the server
@@ -201,30 +202,27 @@ _SERIES_COLORS = ("#0369a1", "#ea7317", "#059669", "#be185d", "#6d28d9",
 _ECHART_THEME_JS = """
 <script>
 (function () {
-  // Index-aligned with Python _SERIES_COLORS (light) — brighter shades for dark bg.
-  var LP = ["#0369a1","#ea7317","#059669","#be185d","#6d28d9","#b45309","#0e7490","#4d7c0f"];
-  var DP = ["#38bdf8","#fb923c","#34d399","#f472b6","#a78bfa","#fbbf24","#22d3ee","#a3e635"];
-  function swap(c, dark) {              // map a palette colour to the current theme
-    if (!c) return null;
-    var i = LP.indexOf(c);
-    if (i < 0) i = DP.indexOf(c);       // already swapped on an earlier pass → re-map
-    if (i < 0) return null;             // not one of ours (e.g. gridline) → leave it
-    return dark ? DP[i] : LP[i];
+  var PALETTES = __PALETTES__;          // of every theme, in the same order
+  function token(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue('--tp-chart-' + name).trim();
+  }
+  function swap(c) {                    // a palette colour, of any theme → the current theme's
+    for (var p = 0; p < PALETTES.length; p++) {
+      var i = PALETTES[p].indexOf(c);
+      if (i >= 0) return token(i + 1);
+    }
+    return null;                        // not one of ours (e.g. gridline) → leave it
   }
   function themeOne(el) {
     var inst = window.echarts && window.echarts.getInstanceByDom(el);
     if (!inst) return false;
-    var dark = document.documentElement.classList.contains('dark');
-    var text = dark ? '#cbd5e1' : '#334155';
-    var axis = dark ? '#94a3b8' : '#475569';
-    var line = dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.15)';
-    var split = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
-    // Series colours: swap each between the light/dark palette by index; only
+    var text = token('text'), axis = token('axis'), line = token('line'), split = token('grid');
+    // Series colours: swap each between the themes' palettes by index; only
     // itemStyle.color is touched, so the solid/dashed lineStyle survives the merge.
     var series = [];
     (inst.getOption().series || []).forEach(function (s) {
       var cur = (s.itemStyle && s.itemStyle.color) || s.color;
-      var mapped = swap(cur, dark);
+      var mapped = swap(cur);
       series.push(mapped ? { itemStyle: { color: mapped } } : {});
     });
     inst.setOption({
@@ -271,7 +269,7 @@ _ECHART_THEME_JS = """
   else document.addEventListener('DOMContentLoaded', _observeBody);
 })();
 </script>
-"""
+""".replace("__PALETTES__", json.dumps(_PALETTES))
 
 
 def _line_chart(categories: list[str], series: list[dict], *, show_legend: bool = True) -> dict:

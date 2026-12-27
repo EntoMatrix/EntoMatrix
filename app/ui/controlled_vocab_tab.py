@@ -91,9 +91,9 @@ _EXPORT_HINT = {
 }
 _EXPORT_CELL = """
     <q-td :props="props" class="text-center">
-      <q-icon v-if="props.value === 'consent'" name="lock_open" size="18px" style="color:#15803d">
+      <q-icon v-if="props.value === 'consent'" name="lock_open" size="18px" style="color:var(--tp-success)">
         <q-tooltip>Agreed to be named: exported with the name</q-tooltip></q-icon>
-      <q-icon v-else-if="props.value === 'conf'" name="lock" size="18px" style="color:#b45309">
+      <q-icon v-else-if="props.value === 'conf'" name="lock" size="18px" style="color:var(--tp-warning)">
         <q-tooltip>Confidential: no specimen this person collected is exported</q-tooltip></q-icon>
     </q-td>"""
 

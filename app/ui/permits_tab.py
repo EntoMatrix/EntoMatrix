@@ -31,7 +31,7 @@ SCOPE = "Permits/Projects/Loans"           # its name in the unsaved-changes ban
 _PAGE = 50                             # specimen rows shown at once
 
 CSS = """<style>
-.pm-wrap { display: grid; grid-template-columns: 285px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pm-wrap { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 16px; align-items: start; }
 .pm-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .pm-top { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; margin: 14px 0; }
 .pm-top > * { min-width: 0; }
@@ -44,9 +44,9 @@ CSS = """<style>
            border: 1px solid transparent; border-left-width: 3px; border-radius: 8px; cursor: pointer;
            color: inherit; background: none; font-size: .82rem; line-height: 1.45; }
 .pm-item b { display: block; font-size: .95rem; font-weight: 600; }
-.pm-item:hover { background: color-mix(in srgb, var(--tp-secondary) 9%, transparent); }
+.pm-item:hover { background: var(--tp-hover); }
 .pm-item--on { border-color: var(--tp-base-border); border-left-color: var(--tp-secondary);
-               background: var(--tp-base-background); }
+               background: var(--tp-section); }
 .pm-group { margin: 16px 0 2px; } .pm-group > :last-child { margin-left: auto; font-weight: 500;
            letter-spacing: 0; color: var(--tp-base-soft); }
 .pm-head { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
@@ -58,7 +58,7 @@ CSS = """<style>
 .pm-choice--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pm-choice button { display: flex; gap: 14px; align-items: flex-start; text-align: left;
            padding: 14px 16px; border: 1.5px solid var(--tp-base-border); border-radius: 10px;
-           background: var(--tp-base-background); color: inherit; cursor: pointer; }
+           background: var(--tp-section); color: inherit; cursor: pointer; }
 .pm-choice button:hover, .pm-choice button:focus-visible { border-color: var(--tp-secondary); }
 .pm-choice .material-icons { font-size: 30px; color: var(--tp-secondary); }
 .pm-choice b { display: block; font-size: 1rem; font-weight: 600; }
@@ -81,7 +81,7 @@ CSS = """<style>
 .pm-seg { border: 1px solid var(--tp-base-border); border-radius: 20px; padding: 5px 14px;
           font-size: .875rem; font-weight: 500; color: inherit; background: none; cursor: pointer; }
 .pm-seg--warn { color: var(--tp-warning); border-color: var(--tp-warning); }
-.pm-seg--on { background: var(--tp-secondary); color: #fff; border-color: transparent; }
+.pm-seg--on { background: var(--tp-secondary); color: var(--tp-on-fill); border-color: transparent; }
 .pm-row { display: flex; gap: 10px; align-items: center; padding: 8px 4px;
           border-top: 1px solid var(--tp-base-border); }
 .pm-row .ex-spec-row { flex: 1; min-width: 0; border: 0; cursor: pointer; }
@@ -94,7 +94,7 @@ CSS = """<style>
 .pm-doc span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-mode { display: flex; gap: 10px; align-items: flex-start; padding: 5px 6px; cursor: pointer;
            border-radius: 6px; }
-.pm-mode:hover { background: color-mix(in srgb, var(--tp-secondary) 9%, transparent); }
+.pm-mode:hover { background: var(--tp-hover); }
 .pm-mode--on .pm-radio { color: var(--tp-secondary); }
 .pm-taxon { display: grid; grid-template-columns: minmax(0, 1fr) 190px 32px; gap: 8px; align-items: center; }
 .pm-form--project .pm-g4 { grid-template-columns: minmax(0, 1fr); }
@@ -112,7 +112,7 @@ CSS = """<style>
 
 _SOFT, _WARN, _BAD = "pm-soft", "pm-warn", "pm-bad"
 _COLOURS = {svc.COVERED: "var(--tp-secondary)", svc.CHECK: "var(--tp-warning)",
-            svc.ADDED: "#7c5cd6", svc.EXCLUDED: "#8a8a8a"}
+            svc.ADDED: "var(--tp-map-added)", svc.EXCLUDED: "var(--tp-map-excluded)"}
 _GROUPS = {svc.COVERED: "Covered", svc.CHECK: "To check", svc.ADDED: "Added by you",
            svc.EXCLUDED: "Excluded by you"}
 

@@ -53,7 +53,7 @@ def build_merge_target_list(on_pick) -> dict:
                 row = ui.element("div").classes(
                     "w-full flex items-center gap-2 px-3 py-2 rounded cursor-pointer "
                     + ("outline outline-1 outline-secondary bg-secondary/5" if selected
-                       else "hover:bg-[var(--tp-base-background)]")
+                       else "hover:bg-[var(--tp-hover)]")
                 )
                 with row:
                     ui.icon("radio_button_checked" if selected

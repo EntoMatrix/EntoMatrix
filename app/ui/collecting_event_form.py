@@ -208,13 +208,13 @@ def build_collecting_event_form(
                                placeholder=placeholder).classes("flex-1 min-w-0")
             with (
                 ui.button(icon="warning_amber")
-                .props("flat dense round size=xs color=orange")
+                .props("flat dense round size=xs color=warning")
                 .classes("hidden")
             ) as btn:
                 tip = ui.tooltip("")
                 with ui.menu():
                     ui.label("Centre-point value — click to choose:") \
-                        .classes("text-xs text-grey-7 q-px-sm q-pt-xs")
+                        .classes("text-xs text-grey q-px-sm q-pt-xs")
                     ui.separator()
                     items_col = ui.column().classes("q-pa-xs")
             ok_icon = (
@@ -499,7 +499,7 @@ def build_collecting_event_form(
             _w.on_value_change(_refresh_lookup_btn)
         _refresh_lookup_btn()
         _lookup_status = (
-            ui.label("").classes("hidden text-xs text-grey-6 italic")
+            ui.label("").classes("hidden text-xs text-grey italic")
         )
 
     # ── Place: administrative levels, then the locality ─────────────────────

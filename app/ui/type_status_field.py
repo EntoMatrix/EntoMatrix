@@ -28,12 +28,11 @@ PREDEFINED = [
 _CSS = """<style>
 .ts-custom-badge {
     display: inline-flex; align-items: center; gap: 2px;
-    background: rgba(161,98,7,.10); color: rgb(161,98,7);
+    background: color-mix(in srgb, var(--tp-warning) 14%, var(--tp-base-foreground)); color: var(--tp-warning);
     border-radius: 4px; padding: 1px 6px; font-size: .72rem;
     font-weight: 600; margin-right: 6px; vertical-align: middle;
     letter-spacing: .02em;
 }
-.dark .ts-custom-badge { background: rgba(251,191,36,.12); color: rgb(251,191,36); }
 </style>"""
 
 

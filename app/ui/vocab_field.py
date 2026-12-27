@@ -30,10 +30,9 @@ _CODE_CSS = """
 .pf-code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: .70rem; letter-spacing: .03em;
-    color: rgba(0,0,0,.45); background: rgba(0,0,0,.05);
+    color: var(--tp-base-soft); background: var(--tp-base-muted);
     border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: middle;
 }
-.dark .pf-code { color: rgba(255,255,255,.55); background: rgba(255,255,255,.08); }
 </style>
 """
 

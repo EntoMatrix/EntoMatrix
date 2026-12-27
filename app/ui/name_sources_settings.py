@@ -187,7 +187,7 @@ def _build_wcvp() -> None:
                 f"Installed {report.meta.label} — {report.rows:,} names. "
                 "Plant search is ready."
             )
-            _wcvp_remote.style("color:var(--tp-base)")
+            _wcvp_remote.style("color:var(--tp-base-content)")
             ui.notify(
                 f"WCVP installed ({report.rows:,} names). Plant search is ready.",
                 type="positive", timeout=0, close_button="Got it",
@@ -529,5 +529,5 @@ def _build_datasets(session_factory, refreshers: dict) -> None:
 
     with header:
         ui.label("EXPERIMENTAL").classes("text-xs px-1 rounded").style(
-            "background:#fef9c3; color:#854d0e; font-weight:700;")
+            "background:color-mix(in srgb, var(--tp-warning) 14%, var(--tp-base-foreground)); color:var(--tp-warning); font-weight:700;")
         boxed_button("Add dataset…", "add", _ds_add_dialog)

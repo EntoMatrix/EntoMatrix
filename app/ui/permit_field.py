@@ -38,11 +38,10 @@ CSS = """<style>
              border-radius: 20px; font-size: .74rem; font-weight: 600; line-height: 1;
              white-space: nowrap; color: var(--tp-base-soft); background: var(--tp-base-muted); }
 .pm-status .material-icons { font-size: 14px; }
-.pm-status--active { color: #15803d; background: color-mix(in srgb, #22c55e 16%, transparent); }
-.dark .pm-status--active { color: #4ade80; }
+.pm-status--active { color: var(--tp-success); background: color-mix(in srgb, var(--tp-success) 16%, transparent); }
 .pm-kind { display: flex; align-items: center; gap: 7px; font-size: .72rem; font-weight: 700;
-           letter-spacing: .08em; text-transform: uppercase; color: var(--tp-secondary); }
-.pm-kind .material-icons { font-size: 17px; }
+           letter-spacing: .08em; text-transform: uppercase; color: var(--tp-heading); }
+.pm-kind .material-icons { font-size: 17px; color: var(--tp-secondary); }
 .pm-opt .pm-kind { display: none; padding: 10px 14px 3px; }
 .pm-opt--permit:not(.pm-opt--permit ~ *) > .pm-kind,
 .pm-opt--project:not(.pm-opt--project ~ *) > .pm-kind,

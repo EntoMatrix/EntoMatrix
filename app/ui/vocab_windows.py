@@ -15,7 +15,7 @@ from app.ui.merge_target_list import build_merge_target_list
 from app.ui.ready_button import field_outlines, focus_field
 
 _PAGE = 50          # rows shown at once; the filter searches all of them
-_ORANGE = "#f97316"
+_ORANGE = "var(--tp-fill-warning)"
 
 
 # Only what can be read in the table: a column with ``"search": False`` shows a symbol.
@@ -69,7 +69,7 @@ def vocab_list(title: str, help_text: str, add_label: str, *, columns: list[dict
 
 ROW_EDIT = """<q-btn flat dense round icon="edit" size="xs" aria-label="Edit"
     @click="$parent.$emit('edit', props.row)"><q-tooltip>Edit</q-tooltip></q-btn>"""
-ROW_MERGE = f"""<q-btn flat dense round icon="merge_type" size="sm" style="color:{_ORANGE}" aria-label="Merge"
+ROW_MERGE = f"""<q-btn flat dense round icon="merge_type" size="sm" style="color:var(--tp-warning)" aria-label="Merge"
     @click="$parent.$emit('merge', props.row)"><q-tooltip>Merge with another entry</q-tooltip></q-btn>"""
 ROW_DELETE = """<q-btn flat dense round icon="delete" size="xs" color="negative" aria-label="Delete"
     @click="$parent.$emit('delete', props.row)"><q-tooltip>Delete</q-tooltip></q-btn>"""
@@ -165,7 +165,7 @@ def build_merge_window(session_factory, noun: str, *, sides: Callable, preview: 
             ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
             merge_btn = ui.button("Merge", icon="merge_type", on_click=lambda: commit()) \
                 .props("no-caps unelevated") \
-                .style(f"background:{_ORANGE} !important; color:white !important")
+                .style(f"background:{_ORANGE} !important; color:var(--tp-on-fill) !important")
 
     def pick(keep_id: int) -> None:
         ctx["keep"] = keep_id
