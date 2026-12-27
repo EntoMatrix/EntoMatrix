@@ -120,6 +120,10 @@ def new_log(folder: Path) -> Path:
     must not wipe out the reason, however often the icon is clicked. Each stays for 30 days."""
     logs = folder / "logs"
     logs.mkdir(parents=True, exist_ok=True)
+    try:
+        (folder / "log.txt").unlink(missing_ok=True)      # of 0.1.0, which could hold the token
+    except OSError:
+        pass
     now = datetime.now()
     for old in logs.glob("*.txt"):
         try:
@@ -135,7 +139,7 @@ class _Log(io.TextIOWrapper):
     and a log is sent to whoever is asked for help."""
 
     def write(self, text: str) -> int:
-        super().write(re.sub(r"(\w*token=)[^&\s'\"]+", r"\1…", text, flags=re.I))
+        super().write(re.sub(r"""(token['"]?\s*[=:]\s*['"]?)[^&\s'",)}]+""", r"\1…", text, flags=re.I))
         return len(text)
 
 

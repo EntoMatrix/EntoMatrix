@@ -9,6 +9,7 @@ every call so changes made in the settings dialog take effect without a restart.
 from __future__ import annotations
 
 import asyncio
+import functools
 from urllib.parse import urlsplit
 
 import httpx
@@ -105,6 +106,18 @@ def explain_tw_error(exc: Exception, host: str | None = None) -> TaxonWorksUnrea
     if isinstance(exc, httpx.TimeoutException):
         return TaxonWorksUnreachable(f"{host} did not answer in time.")
     return TaxonWorksUnreachable(f"Cannot reach {host} ({type(exc).__name__}).")
+
+
+def _explained(fetch):
+    """Errors of the connection named as by `explain_tw_error`. httpx's own name the whole address,
+    with the token, and callers show what they catch on the screen."""
+    @functools.wraps(fetch)
+    async def call(*args, **kwargs):
+        try:
+            return await fetch(*args, **kwargs)
+        except httpx.HTTPError as exc:
+            raise explain_tw_error(exc) from exc
+    return call
 
 
 class PaginationTracker:
@@ -301,6 +314,7 @@ async def search_taxon_names(term: str, limit: int = 20) -> list[dict]:
         raise explain_tw_error(exc) from exc
 
 
+@_explained
 async def fetch_taxon_name(tw_id: int) -> dict | None:
     """Full taxon_name record: name, rank, cached, cached_author_year, parent_id, …"""
     require_configured()
@@ -334,6 +348,7 @@ _ANCESTOR_RANKS: dict[str, str] = {
 _STOP_RANKS = {"order", "class", "phylum", "division", "kingdom", "subphylum", "superorder"}
 
 
+@_explained
 async def fetch_full_classification(tw_id: int, _depth: int = 0) -> dict | None:
     """Return the target taxon_name record augmented with ancestor classification
     fields (family, subfamily, tribe, subtribe, genus, subgenus, taxon_order).
@@ -474,6 +489,7 @@ async def fetch_taxon_names_by_otu(otu_id: int, per: int = 50) -> list[dict]:
         raise explain_tw_error(exc) from exc
 
 
+@_explained
 async def fetch_otu_id_for_taxon_name(taxon_name_id: int) -> int | None:
     """Return the OTU id associated with a taxon_name_id, or None if not found.
     Used to build TaxonPages deep-link URLs."""

@@ -369,7 +369,9 @@ def test_first_page_has_one_theme(open_page, system, chosen, card):
 
 
 def test_every_start_has_a_log_of_its_own(tmp_path):
+    (tmp_path / "log.txt").write_text("from 0.1.0")
     hung = paths.new_log(tmp_path)
+    assert not (tmp_path / "log.txt").exists()
     hung.write_text("the reason")
     for i in range(20):                                # clicked again and again
         (hung.parent / f"2026-01-01 1200{i:02} 7.txt").write_text("")
@@ -388,7 +390,7 @@ def test_the_log_holds_no_token(tmp_path):
         raise ValueError("503 for url 'https://x.org/api/v1/otus?id=1&project_token=SeCrEt&per=5' — é")
     except ValueError:
         handler.emit(logging.LogRecord("a", logging.ERROR, "", 0, "failed", (), sys.exc_info()))
-    print("Token token=abc123", file=log)
+    print("""Token token=abc123 {'project_token': 'abc123'} "tw_token": "abc123" AppConfig(tw_token='abc123')""", file=log)
     text = (tmp_path / "x.txt").read_text(encoding="utf-8")            # there at once, not only at the end
     assert "SeCrEt" not in text and "abc123" not in text
     assert "project_token=…&per=5' — é" in text
