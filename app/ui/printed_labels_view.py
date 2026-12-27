@@ -16,7 +16,9 @@ from app.ui.event_locality_labels import open_event_locality_dialog
 CSS = """<style>
 .plab       { display: flex; gap: 12px; align-items: center; width: 100%; padding: 7px 0;
               border-top: 1px solid var(--tp-base-border); }
-.plab-paper { flex: none; zoom: 1.75; }        /* the label as it prints, only larger */
+.plab-paper { flex: none; zoom: 1.75;          /* the label as it prints, only larger */
+              transform-origin: left center; transition: transform .12s ease-out .1s; }
+.plab-paper:hover { transform: scale(2.4); position: relative; z-index: 20; }     /* nothing moves aside */
 .plab-name  { font-size: .88rem; font-weight: 500; }
 .plab-state { display: flex; gap: 4px; align-items: center; font-size: .8rem; color: var(--tp-base-soft); }
 .plab-state .material-icons { font-size: 15px; }

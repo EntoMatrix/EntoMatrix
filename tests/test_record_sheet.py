@@ -39,6 +39,8 @@ from app.services import media as media_svc
 media_svc.media_dir = lambda: tmp / 'media'
 from app.ui import record_sheet, theme_tokens
 ng_app.add_static_files('/static', 'app/static')
+(tmp / 'media').mkdir(exist_ok=True)
+ng_app.add_media_files('/media', tmp / 'media')      # or a picture vanishes with a 404
 sf = sessionmaker(create_engine(sys.argv[2]))
 
 @ui.page('/{kind}/{record}')
@@ -366,3 +368,13 @@ def test_the_labels_look_as_they_print(world, open_page):
     size = paper.evaluate("e => [e.offsetWidth, e.offsetHeight, e.querySelector('.id-text').scrollWidth"
                           " - e.querySelector('.id-text').clientWidth]")
     assert abs(size[0] / size[1] - 18 / 7) < 0.06 and size[2] <= 0
+    before = paper.bounding_box()["width"]
+    paper.hover()
+    page = paper.page
+    page.wait_for_timeout(400)
+    box = paper.bounding_box()
+    assert box["width"] > 2 * before
+    # All of it can be seen: no panel cuts it off, and it lies on top.
+    for x, y in ((3, 3), (box["width"] - 3, 3), (box["width"] - 3, box["height"] - 3)):
+        assert paper.evaluate("(e, [x, y]) => e.contains(document.elementFromPoint(x, y))",
+                              [box["x"] + x, box["y"] + y])
