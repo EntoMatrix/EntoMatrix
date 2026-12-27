@@ -1,4 +1,4 @@
-"""Start-up splash ("Entering Entomospace"): one source for the splash file and the overlay.
+"""Start-up splash ("Entering EntoMatrix"): one source for the splash file and the overlay.
 
 The launcher opens the splash as a local file before the server has loaded, so it must
 be self-contained (theme written in, images by file path) and must switch to the app by
@@ -127,7 +127,7 @@ def test_the_collections_own_genera_rain():
     assert boot_screen.rain_names([]) == list(boot_screen.BUILT_IN_GENERA)   # first start
     assert '"Genusa"' in boot_screen.splash_document("dark", own)
     assert "<title>EntoMatrix</title>" in boot_screen.splash_document("dark", own)
-    assert "Entering Entomospace" in boot_screen.overlay_html(own)
+    assert "Entering EntoMatrix" in boot_screen.overlay_html(own)
 
 
 def test_a_name_cannot_end_the_script(monkeypatch):

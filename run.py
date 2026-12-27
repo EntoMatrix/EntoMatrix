@@ -86,7 +86,7 @@ def _already_serving() -> bool:
     return app_is_serving(8080)
 
 # Open the window FIRST, before anything slow loads (NiceGUI alone takes ~0.5 s to
-# import, the service layer and start-up checks more): the "Entering Entomospace"
+# import, the service layer and start-up checks more): the "Entering EntoMatrix"
 # splash is a local file, so it shows at once and switches to the app by itself once
 # the server answers (app/ui/boot_screen.py). Only light modules are imported here.
 # Every launcher-opened window starts on the splash, even when the server is already

@@ -61,7 +61,7 @@ at module level, so the engine and DB are always ready when config is first acce
 Config is persisted to `data/config.json` (flat JSON, one key per field).
 It survives DB resets, which is intentional.
 
-**Loading screen ("Entering Entomospace", `boot_screen.py`)** comes in three forms
+**Loading screen ("Entering EntoMatrix", `boot_screen.py`)** comes in three forms
 built from one source:
 
 - **Splash** — `run.py` writes `data/splash.html` and opens it as a local file *first*,

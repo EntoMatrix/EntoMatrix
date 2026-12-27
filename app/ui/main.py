@@ -652,7 +652,7 @@ def index(raining: bool = False):
     # ── flash-prevention (runs before CSS paint) ─────────────────────────
     ui.add_head_html(_theme_tokens.CHOOSE_JS)
 
-    # ── loading screen while the browser sets up the page ("Entering Entomospace") ──
+    # ── loading screen while the browser sets up the page ("Entering EntoMatrix") ──
     # It rains the genera the file held when the splash was written, so both show the same
     # rain; what is in the collection now is kept for the next start.
     if not raining:

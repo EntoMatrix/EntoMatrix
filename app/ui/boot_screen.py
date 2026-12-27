@@ -1,4 +1,4 @@
-"""Start-up screen ("Entering Entomospace"), in three forms built from one source.
+"""Start-up screen ("Entering EntoMatrix"), in three forms built from one source.
 
 1. **The splash** (`splash_document`): a stand-alone HTML file the launcher writes to
    `data/splash.html` and opens *before* the server is even importing NiceGUI, so a window
@@ -162,11 +162,11 @@ window.tpBoot = (function () {
   return b;
 })();
 </script>
-<div id="tp-boot" role="status" aria-label="Entering Entomospace">
+<div id="tp-boot" role="status" aria-label="Entering EntoMatrix">
   <canvas></canvas>
   <div class="tp-boot-card">
     <div class="tp-boot-badge">__BADGE__</div>
-    <div class="tp-boot-title">Entering Entomospace</div>
+    <div class="tp-boot-title">Entering EntoMatrix</div>
     <div class="tp-boot-note">The app is still starting. The first start can take several
       minutes, because a component for printing labels is downloaded. Please leave this window
       open. If nothing happens for ten minutes, close it and start the app from a terminal
