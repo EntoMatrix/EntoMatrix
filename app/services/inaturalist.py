@@ -10,7 +10,9 @@ and days. In Digitize: also the date, the place and the observer of the new even
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from urllib.parse import urlsplit
 from datetime import date
 
 import httpx
@@ -37,6 +39,31 @@ class LookupFailed(Exception):
     """No usable answer; the message says why, for the user."""
 
 
+# iNaturalist's licence codes as `vocab.LICENSE_OPTIONS` spells them. No code: all rights reserved.
+_LICENCES = {"cc0": "CC0", "cc-by": "CC BY", "cc-by-sa": "CC BY-SA", "cc-by-nc": "CC BY-NC",
+             "cc-by-nc-sa": "CC BY-NC-SA", "cc-by-nd": "CC BY-ND", "cc-by-nc-nd": "CC BY-NC-ND",
+             "pd": "Public domain"}
+_FILE_HOSTS = re.compile(r"(?:[\w-]+\.)*inaturalist\.org|inaturalist-open-data\.s3\.amazonaws\.com", re.I)
+MAX_FILE = 60_000_000
+
+
+@dataclass(frozen=True)
+class File:
+    """A photo or a sound of an observation."""
+    kind: str                       # "Image" | "Sound", as in media.category
+    url: str                        # the largest there is
+    preview: str                    # a small picture, "" for a sound
+    photographer: str
+    licence: str
+    page: str                       # where it is shown
+    name: str                       # with the right ending
+
+    @property
+    def open(self) -> bool:
+        """May be copied under its licence; otherwise only by its owner or with permission."""
+        return self.licence in _LICENCES.values()
+
+
 @dataclass(frozen=True)
 class Observation:
     id: int
@@ -50,6 +77,7 @@ class Observation:
     obscured: bool = False          # the place is blurred by up to about 25 km
     observer: str = ""
     rank: str = ""                  # iNaturalist's; the names of the ranks we have are the same
+    files: tuple[File, ...] = field(default=(), compare=False)
 
     @property
     def rank_note(self) -> str:
@@ -106,7 +134,52 @@ def parse(raw: dict) -> Observation:
         day=raw.get("observed_on") or "", time=clock.group(1) if clock else "", lat=lat, lon=lon,
         accuracy_m=raw.get("public_positional_accuracy") or raw.get("positional_accuracy"),
         obscured=bool(raw.get("obscured")), observer=user.get("name") or user.get("login") or "",
-        rank=taxon.get("rank") or "")
+        rank=taxon.get("rank") or "", files=_files(raw, user.get("name") or user.get("login") or ""))
+
+
+def _files(raw: dict, observer: str) -> tuple[File, ...]:
+    out = []
+    for kind, one in [("Image", p) for p in raw.get("photos") or ()] + [("Sound", x) for x in raw.get("sounds") or ()]:
+        url = one.get("url" if kind == "Image" else "file_url") or ""
+        parts = urlsplit(url)
+        if one.get("hidden") or parts.scheme != "https" or not _FILE_HOSTS.fullmatch(parts.hostname or ""):
+            continue
+        # "(c) Ann Example, some rights reserved (CC BY)"; in other languages the observer stands for it.
+        by = re.match(r"(?:\(.\)\s*)?(.+?), (?:some|no|all) rights", one.get("attribution") or "")
+        code = one.get("license_code")
+        ending = PurePosixPath(parts.path).suffix.lower()
+        out.append(File(
+            kind, url.replace("/square.", "/original.") if kind == "Image" else url,
+            url.replace("/square.", "/small.") if kind == "Image" else "", by.group(1) if by else observer,
+            _LICENCES.get(code.lower(), code) if code else "All rights reserved",
+            f"https://www.inaturalist.org/photos/{one['id']}" if kind == "Image"
+            else f"https://www.inaturalist.org/observations/{raw['id']}",
+            f"iNaturalist {one['id']}{ending or ('.jpg' if kind == 'Image' else '')}"))
+    return tuple(out)
+
+
+async def download(file: File) -> bytes:
+    """The photo or sound itself."""
+    wanted = "image/" if file.kind == "Image" else ("audio/", "video/", "application/ogg", "application/octet-stream",
+                                                    "binary/octet-stream")
+    try:
+        async with httpx.AsyncClient(timeout=60, headers=USER_AGENT) as client:
+            async with client.stream("GET", file.url) as answer:
+                answer.raise_for_status()
+                if not answer.headers.get("content-type", "").lower().startswith(wanted):
+                    raise LookupFailed("iNaturalist did not send the file")
+                data = bytearray()
+                async for piece in answer.aiter_bytes():
+                    data += piece
+                    if len(data) > MAX_FILE:
+                        raise LookupFailed(f"The file is larger than {MAX_FILE // 10**6} MB")
+    except httpx.HTTPStatusError as exc:
+        raise LookupFailed(f"iNaturalist answered with an error ({exc.response.status_code})") from None
+    except httpx.HTTPError:
+        raise LookupFailed("iNaturalist did not send the file") from None
+    if not data:
+        raise LookupFailed("iNaturalist sent an empty file")
+    return bytes(data)
 
 
 def local_taxon(session: Session, observation: Observation) -> Taxon | None:

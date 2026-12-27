@@ -380,10 +380,14 @@ def append_row(sheet, values: list) -> None:
 _DEVICES = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
 
 
+def reserved_name(stem: str) -> bool:
+    return bool(_DEVICES.fullmatch(stem))
+
+
 def write(data: bytes, title: str, *, folder: Path, now: datetime, suffix: str = ".xlsx") -> Path:
     """Save the file as "<title> 2026-12-25.xlsx"; an existing one is never overwritten."""
     stem = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title).split()).strip(". ")[:80].rstrip(". ") or "report"
-    if _DEVICES.fullmatch(stem):
+    if reserved_name(stem):
         stem = f"_{stem}"
     folder.mkdir(parents=True, exist_ok=True)
     n = 1

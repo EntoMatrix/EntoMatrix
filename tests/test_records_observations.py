@@ -1,5 +1,6 @@
 """Field observations in Records and the window that adds several to an event, in a real
 browser (#193)."""
+import re
 import socket
 import subprocess
 import sys
@@ -33,6 +34,9 @@ tmp = Path(sys.argv[3])
 config._CONFIG_PATH = tmp / 'config.json'
 from app.services import inaturalist as inat, media as media_svc
 media_svc.media_dir = lambda: tmp / 'media'
+from app.ui import record_sheet
+record_sheet.exports_dir = lambda: tmp / 'exports'
+record_sheet.file_manager.reveal = lambda path: (tmp / 'shown').write_text(str(path))
 from app.ui import dialog_keys, explore, form_section, ready_button, records_tab, taxon_search, theme_tokens
 from app.ui.map_picker import add_map_assets
 async def _nothing(term):
@@ -387,3 +391,28 @@ def test_explore_with_and_without_observations(world):
     expect(switch).to_be_checked()
     switch.click()
     expect(page.get_by_text("Specimens over time")).to_be_visible()
+
+
+def test_a_copy_of_a_picture(world, tmp_path):
+    """Under a name one can read, in the folder of the exports."""
+    go, engine = world
+    from app.services import media
+    with Session(engine) as s, s.begin():
+        real, media.media_dir = media.media_dir, lambda: tmp_path / "media"
+        try:
+            for data in (b"one", b"two"):
+                media.add_attachment(s, target_kind="field_occurrence", target_id=2, data=data, filename="IMG.JPG")
+        finally:
+            media.media_dir = real
+    page, out = go("?observation=2"), tmp_path / "exports"
+    panel = _panel(page, "Media")
+    panel.get_by_role("button", name="Save a copy").filter(visible=True).click()
+    expect(page.get_by_text(re.compile("Saved as Aus_cus_seen.*_1.jpg"))).to_be_visible()
+    one = next(out.glob("*.jpg"))
+    assert one.read_bytes() == b"one"
+    panel.get_by_role("button", name="Save all (2)").click()
+    expect(page.get_by_text(re.compile("2 files saved in Aus_cus_seen"))).to_be_visible()
+    folder = next(p for p in out.iterdir() if p.is_dir())
+    assert sorted(p.read_bytes() for p in folder.iterdir()) == [b"one", b"two"]
+    page.wait_for_timeout(300)
+    assert (tmp_path / "shown").read_text().startswith(str(folder))

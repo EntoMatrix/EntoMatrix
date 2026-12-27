@@ -1,7 +1,7 @@
 """Digitize → Field observation: "Or import from iNaturalist" (#193).
 
 One link, looked up on a click, proposes the name, the date, the coordinates and the observer, and
-is attached to the observation. Only empty fields are filled; what differs from an entered value is
+is attached to the observation with its photos and sounds (`inat_files`). Only empty fields are filled; what differs from an entered value is
 said below the link. Nothing is saved here. Several at once: `add_observations`.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ from app.models import CollectingEvent, Person
 from app.ui.confirm_dialog import confirm
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, form_section, text_field
+from app.ui.inat_files import build_inat_files
 
 FIELD = "iNaturalist link"
 CSS = """<style>
@@ -36,12 +37,14 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
     event, which is never changed, or None), ``links`` (`external_id_panel`, staged) and
     ``start_over()``, which empties the whole form.
 
-    Returns ``blockers()``, ``has_content()``, ``reset()`` (this section only), ``settle()``: to
+    Returns ``commit(session, fo_id)`` (the photos and sounds), ``blockers()``, ``has_content()``, ``reset()`` (this section only), ``settle()``: to
     call after another card was emptied, and ``forget()``: the whole form is emptied."""
     # ``link``: the text that was looked up; ``url``: attached by it; ``name``, ``event``: did it fill
     # these cards? ``id``: the import of which the form still holds something (`settle`).
     # ``emptied``: the link that was emptied by hand, which Cancel brings back.
-    done = {"link": "", "url": "", "name": False, "event": False, "id": None, "emptied": None}
+    done = {"link": "", "url": "", "name": False, "event": False, "id": None, "emptied": None,
+            "seen": None}
+    files: dict = {}                        # `inat_files` of the observation that was looked up
     turn = [0]                              # tells an answer to a form that was emptied meanwhile
     ui.add_head_html(CSS)
     _, body = form_section("Or import from iNaturalist", "link")
@@ -50,16 +53,30 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             link_in = text_field(FIELD).classes("flex-1 min-w-0")
             explain(link_in, "Import from iNaturalist",
                     "Paste the link of one observation and press \"Look up\". It proposes the name, the date, "
-                    "the coordinates and the observer, and the link is attached. Fields you have filled in "
+                    "the coordinates and the observer, and the link and the photos are attached. Fields you have filled in "
                     "stay as they are, and nothing is saved before you save the observation.",
-                    "Only public data are read. The coordinates stay empty if the place is hidden on "
-                    "iNaturalist, and photos are not copied.",
+                    "Photos under an open licence are ticked, with their photographer and licence. Those with all "
+                    "rights reserved are ticked only if you are the observer: the person set in Settings as "
+                    "default recordedBy.",
+                    "Only public data are read. The coordinates stay empty if the place is hidden on iNaturalist.",
                     "Several observations of one event: Records → Events → Add field observations.")
             look_up = boxed_button("Look up", "travel_explore", lambda: _look_up())
         said = ui.html("").classes("inat-said")
+        pictures = ui.column().classes("w-full gap-2")
     link_in.on("keydown.enter", lambda: _look_up())
     # Emptied by hand after a look-up: the link is not wanted, so it is not saved either.
     link_in.on_value_change(lambda e: _emptied() if done["link"] and not (e.value or "").strip() else None)
+
+    def _show_files(o: inat.Observation | None) -> None:
+        if files:
+            files["close"]()
+            files.clear()
+        done["seen"] = o
+        pictures.clear()
+        pictures.set_visibility(bool(o and o.files))
+        if o:
+            with pictures:
+                files.update(build_inat_files(session_factory, o))
 
     def _fill(o: inat.Observation) -> None:
         p, filled, notes = parts(), [], []
@@ -132,6 +149,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         first = f'<a href="{o.url}" target="_blank" rel="noopener">iNaturalist {o.id}</a>' \
             + (f" · filled in: {', '.join(filled)}" if filled else " · link attached")
         said.set_content("<br>".join([first, *notes]))
+        _show_files(o)
 
     async def _look_up() -> None:
         ids, wrong = inat.read_links(link_in.value or "")
@@ -188,7 +206,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
     def blockers() -> list[dict]:
         text = (link_in.value or "").strip()
         return [{"what": FIELD, "field": FIELD, "text": "The iNaturalist link is not looked up yet"}] \
-            if text and text != done["link"] else []
+            if text and text != done["link"] else files["blockers"]() if files else []
 
     def reset() -> None:
         """This section and the link it attached; the other cards have their own Clear."""
@@ -198,7 +216,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         done["emptied"] = None
 
     def _emptied() -> None:
-        was = {"link": done["link"], "url": done["url"], "said": said.content}
+        was = {"link": done["link"], "url": done["url"], "said": said.content, "seen": done["seen"]}
         _detach()
         done["emptied"] = was if done["id"] else None
 
@@ -212,6 +230,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                 links["refresh"]()
             done.update(link=was["link"], url=was["url"])
             said.set_content(was["said"])
+            _show_files(was["seen"])
         link_in.value = done["link"]
 
     def _detach() -> None:
@@ -220,6 +239,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         links["refresh"]()
         done.update(link="", url="")
         said.set_content("")
+        _show_files(None)
         settle()
 
     def settle() -> None:
@@ -231,6 +251,8 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         if not (done["url"] or done["name"] or done["event"]):
             done.update(id=None, emptied=None)
 
-    return {"blockers": blockers, "reset": reset, "settle": settle,
+    pictures.set_visibility(False)
+    return {"commit": lambda session, fo_id: files["commit"](session, fo_id) if files else None,
+            "blockers": blockers, "reset": reset, "settle": settle,
             "forget": lambda: done.update(id=None, name=False, event=False, emptied=None),
             "has_content": lambda: bool((link_in.value or "").strip())}

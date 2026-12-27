@@ -3,7 +3,10 @@
 Since version 0.2.0. Page: `app/ui/export_tab.py`; what is written: `app/services/table_export.py`; templates:
 `app/services/export_templates.py`.
 
-**Export** is the third page of **Import / Export**: a table of specimens, one row each, with
+Pictures and files: `app/ui/export_media.py`, `app/services/media_export.py`.
+
+**Export** is the third page of **Import / Export**. It has two sides, "Table" and "Pictures and files" (below), with
+the choice of specimens and the privacy switches in common. The table: specimens, one row each, with
 the fields the user chooses. Nothing in the database is changed. It is not the TaxonWorks export (`taxonworks.md`
 §5c), and bulk import is not promised to read the file back: today it would lose or change things. Whoever wants to
 move a whole collection copies the data folder.
@@ -87,6 +90,30 @@ Decided by the user, 2026-12-27.
 - Table `export_template`, built like `saved_search`. In the database, because it refers to data attributes: by id
   **and** name, as SQLite may give a deleted id to the next new term. What no longer fits is dropped when the template is
   used, and this is said.
+
+## Pictures and files
+
+Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
+
+- **Which:** the files of the chosen specimens themselves, not those of their events and hosts. The kinds that are there
+  can be ticked off.
+- **Where:** a new folder "Pictures and files <date>" in `exports/`, never into one that exists. The files are copied as
+  they are. Whole or not at all: what fails takes its folder with it, and too little space is said before.
+- **Named after** the catalog number, the taxon, or both, with `_`, `-`, `.` or a space between the parts. One file has
+  just that name, several get 1, 2 … (01, 02 … from ten on), the main picture first. After the taxon alone the
+  numbers go on over all its specimens. The taxon is the name as determined now, without author and subgenus, but
+  with its doubt ("cf_Polydrusus_formosus"): a file must not say more than the identification. The examples on the page
+  are the user's own files.
+- **Without a catalog number:** named after the taxon (at first), or left out and named in the list. No two files ever get one name,
+  also where capitals make no difference (Windows, macOS).
+- **`media.xlsx`** in the folder tells of every file: number, collection, name, kind, caption, photographer, licence, source.
+  Also those left out for want of a number, and those missing in the media folder.
+- **Privacy** as for the table: the same two switches and the same setting for consent. A file whose rights holder is
+  confidential is left out with the first switch. Confidential ones are only counted, never listed.
+- The choice of names is remembered in `config.json` and used by **"Save a copy"** and "Save all" on the sheets in Records
+  (`media_export.sheet_names`): there also the files of the event ("EXC-1_event.jpg") and the hosts. One goes into
+  `exports/`, several into a folder of their own; what is there already with the same content is not copied again. There is
+  no "open in folder" for the media store: its files are named by checksum and must not be changed.
 
 ## Not planned
 

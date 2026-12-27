@@ -37,10 +37,24 @@ async def _observations(ids):
     known = {
         1: inat.Observation(1, 'Otiorhynchus', 'ICZN', '2026-05-17', '', 47.46213, 11.25087, 12, False, 'Ann Example', 'genus'),
         2: inat.Observation(2, 'Novus novus', 'ICZN', '2026-05-18', '', 47.5, 11.3, 25000, True, 'Max Beispiel', 'complex')}
+    def photo(n, by, licence):
+        return inat.File('Image', f'https://static.inaturalist.org/{n}', '/static/beetle_white.png', by, licence,
+                         f'https://www.inaturalist.org/photos/{n}', f'iNaturalist {n}.png')
+    known[5] = inat.Observation(5, 'Otiorhynchus', 'ICZN', '2026-05-17', '', 47.46213, 11.25087, 12, False, 'Ann Example', 'genus',
+        files=(photo(51, 'Max Beispiel', 'CC BY-NC'), photo(52, 'Ann Example', 'CC BY'),
+               photo(53, 'Max Beispiel', 'All rights reserved'), photo(54, 'Broken', 'CC0')))
+    known[6] = __import__('dataclasses').replace(known[5], id=6)
     if 500 in ids:
         raise inat.LookupFailed('iNaturalist did not answer in time. Try again.')
     return [known[i] for i in ids if i in known], [i for i in ids if i not in known]
 inat.fetch = _observations
+async def _photo(file):
+    import asyncio
+    await asyncio.sleep(0.5)
+    if file.photographer == 'Broken':
+        raise inat.LookupFailed('iNaturalist did not send the file')
+    return b'photo ' + file.name.encode()
+inat.download = _photo
 
 # TaxonWorks without a network: it knows "Quercus robur" (already here as Quercus once
 # imported) and "Quercus nova" (new here), and takes a while to send either.

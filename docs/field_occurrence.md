@@ -193,7 +193,13 @@ window of a host (`field_occurrence_editor.py`) use it.
   existing event, distance and time are shown, orange when the distance is more than both uncertainties allow, or the day is not one of the
   event's; they never stop a save. A name is taken over only when its rank agrees and exactly one accepted name of
   the database fits it, code included; otherwise the user picks one. An observation that is
-  linked already is refused. Photos are not fetched: their licences are their owners'.
+  linked already is refused.
+- **Its photos and sounds** (`inat_files.py`; user, 2026-12-27) are shown with tick boxes and attached to the
+  observation. Ticked at first: what has an open licence, and everything of the user's own (the photographer is the
+  default recordedBy). "All rights reserved" of others stays unticked, and it says why. Photographer (`media.creator`),
+  licence and the photo's page (`media.source`) are kept; nobody is added to People, only a person who is there already
+  with just that name becomes the rightsHolder. What is ticked is fetched at once into a temporary folder,
+  so Save waits for it but needs no internet itself, and what is not saved leaves nothing behind.
 
 ## 7. Open questions
 

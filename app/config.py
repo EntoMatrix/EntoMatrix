@@ -106,6 +106,11 @@ class AppConfig:
     # The tab the app opens on (app/ui/main_tabs.py).
     start_tab: str = "overview"
 
+    # How pictures and files are named when they leave the app (media_export.Naming), as chosen last.
+    media_named_after: str = "number"
+    media_between: str = "_"
+    media_without_number: str = "taxon"
+
     # Light/dark theme: "auto" (follow the system), "dark" or "light". The browser keeps
     # the live choice (localStorage 'tp-theme', so the page paints in the right theme
     # before it connects); the app copies it here on every load and toggle, because the

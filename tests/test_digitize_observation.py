@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import expect
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, ExternalIdentifier, FieldOccurrence
+from app.models import CollectionObject, ExternalIdentifier, FieldOccurrence, MediaAttachment, Person
 from app.services import persons
 from tests.test_digitize_next import _button, _pick_taxon, open_page, server  # noqa: F401
 
@@ -225,3 +225,44 @@ def test_a_linked_event_is_not_changed(importing):
     _look_up(page, 2)
     expect(said).to_contain_text("The linked event stays as it is")
     expect(page.locator(".ev-chip")).to_be_visible()
+
+
+def test_photos_come_with_the_observation(importing):
+    page, engine, said = importing
+    _look_up(page, 5)
+    photos = page.locator(".if-file:visible")
+    expect(photos).to_have_count(4)
+    expect(page.get_by_text("3 of 4 photos are attached when you save · fetching")).to_be_visible()
+    # one that cannot be fetched is ticked off, and why is said; it stops nothing
+    told = page.locator(".if-said").first
+    expect(told).to_contain_text("2 of 4 photos are attached when you save")
+    expect(told).to_contain_text("iNaturalist did not send the file. Tick it to try again.")
+    assert [p.get_attribute("aria-checked") for p in photos.all()] == ["true", "true", "false", "false"]
+    expect(page.get_by_text("All rights reserved: tick it only if")).to_be_visible()
+    photos.nth(1).click()                                       # not this one
+    photos.nth(2).focus()
+    page.keyboard.press("Space")                                # allowed by the photographer
+    expect(told).to_contain_text("2 of 4 photos are attached when you save · fetching 1")
+    _button(page, "Save observation").click()                   # Save waits for it
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    expect(told).not_to_contain_text("fetching")
+    _button(page, "Save observation").click()
+    page.locator(".q-dialog .q-btn").last.click()
+    expect(page.get_by_text("Saved — field observation")).to_be_visible()
+    expect(photos).to_have_count(0)
+    s, fo = _last(engine)
+    with s:
+        files = s.query(MediaAttachment).filter_by(field_occurrence_id=fo.id).order_by(MediaAttachment.id).all()
+        assert [(a.media.original_filename, a.media.creator, a.media.license, a.media.source, a.media.category)
+                for a in files] == [
+            ("iNaturalist 51.png", "Max Beispiel", "CC BY-NC", "https://www.inaturalist.org/photos/51", "Image"),
+            ("iNaturalist 53.png", "Max Beispiel", "All rights reserved", "https://www.inaturalist.org/photos/53", "Image")]
+        assert s.query(Person).filter_by(full_name="Max Beispiel").count() == 0         # nobody is added to People
+
+
+def test_photos_go_with_their_link(importing):
+    page, engine, said = importing
+    _look_up(page, 6)
+    expect(page.locator(".if-file:visible")).to_have_count(4)
+    _field(page, "iNaturalist link").fill("")
+    expect(page.locator(".if-file:visible")).to_have_count(0)

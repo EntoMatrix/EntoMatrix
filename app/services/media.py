@@ -259,12 +259,14 @@ def attach_stored(
     license: Optional[str] = None,
     rights_holder_id: Optional[int] = None,
     is_primary: int = 0,
+    creator: Optional[str] = None,
+    source: Optional[str] = None,
 ) -> MediaAttachment:
     """Attach a file that is **already in the store** (its bytes were written earlier,
     e.g. staged during Digitize before the record existed). ``meta`` is the dict returned
     by store_bytes/store_file. Creates the media row if absent.
 
-    **Metadata is applied only when the media row is created (#63).** `license`,
+    **Metadata is applied only when the media row is created (#63).** `license`, `creator`, `source`,
     `rights_holder_id` and `category` describe the *photograph*, not the record it is
     attached to: a photo licensed CC-BY 4.0 keeps that licence whether it illustrates one
     event or three. The store is content-addressed, so re-attaching byte-identical content
@@ -284,6 +286,7 @@ def attach_stored(
             media.license = license
         if rights_holder_id is not None:
             media.rights_holder_id = rights_holder_id
+        media.creator, media.source = creator or None, source or None
     att = MediaAttachment(media_id=media.id, caption=caption, is_primary=is_primary)
     setattr(att, TARGET_FK[target_kind], target_id)
     session.add(att)

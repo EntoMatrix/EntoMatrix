@@ -1094,6 +1094,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                         # association's to its freshly-created row.
                         for x in _staged():
                             x["commit"](session, record.id)
+                        if _active_spec[0] is obs:
+                            obs_import["commit"](session, record.id)    # photos from iNaturalist
                         if record.collecting_event_id:
                             event_media["commit"](session, record.collecting_event_id)
                             event_ann["commit"](session, record.collecting_event_id)

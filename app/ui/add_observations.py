@@ -22,6 +22,7 @@ from app.ui.choice_field import build_choice_field
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import append_today_pin, attach_date_validation
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
+from app.ui.inat_files import build_inat_files
 from app.ui.person_field import build_person_field
 from app.ui.taxon_search import build_taxon_search
 from app.vocab import IDENTIFICATION_QUALIFIER_OPTIONS, LIFE_STAGE_OPTIONS, SEX_OPTIONS
@@ -34,6 +35,7 @@ CSS = """<style>
 .ao-row--open { border-color: var(--tp-danger); }
 .ao-name { font-size: 1rem; }
 .ao-from { grid-column: 1 / -1; font-size: .82rem; color: var(--tp-base-soft); }
+.ao-files { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
 .ao-off { color: var(--tp-warning); font-weight: 600; }
 @media (max-width: 640px) { .ao-row { grid-template-columns: minmax(0,1fr) 36px; } }
 </style>"""
@@ -129,9 +131,14 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                     if seen.observer:
                         parts.append(f"by {html.escape(seen.observer)}")
                     ui.html(" · ".join(parts)).classes("ao-from")
+                    if seen.files:
+                        with ui.element("div").classes("ao-files"):
+                            e["files"] = build_inat_files(session_factory, seen, small=True)
 
         def _remove(e: dict) -> None:
             entries.remove(e)
+            if e["files"]:
+                e["files"]["close"]()
             if e["search"]:
                 e["search"]["clear"]()          # no search answers into a deleted row
             with dlg:
@@ -139,7 +146,8 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                 _check()
 
         def _add(taxon_id: int | None, qualifier_: str | None = None, seen=None, offset=None) -> None:
-            entries.append(e := {"taxon_id": taxon_id, "qualifier": qualifier_, "seen": seen, "offset": offset})
+            entries.append(e := {"taxon_id": taxon_id, "qualifier": qualifier_, "seen": seen, "offset": offset,
+                                 "files": None})
             _show(e)
             _check()
 
@@ -208,6 +216,7 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                 out.append(b("A count is missing"))
             if (links_in.value or "").strip():
                 out.append(b("Links that are not looked up yet"))
+            out += next((found for e in entries if e["files"] and (found := e["files"]["blockers"]())), [])
             if taxon["taxon_id"] == -1:
                 out.append(b("The taxon is still importing"))
             elif taxon["unpicked"]() or (qualifier["get_value"]() and _picked(taxon) is None):
@@ -258,6 +267,8 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
                         if e["seen"]:
                             ext_svc.add_identifier(s, target_kind="field_occurrence", target_id=fo.id,
                                                    value=e["seen"].url)
+                        if e["files"]:
+                            e["files"]["commit"](s, fo.id)
             except Exception as exc:
                 ui.notify(f"Not saved: {exc}", type="negative")
                 return
@@ -278,5 +289,10 @@ def open_add_observations(session_factory, event_id: int, *, on_saved: Callable)
         _check()
         ui.timer(0.5, _check)                   # goes with the window
 
-    dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+    def _closed() -> None:
+        for e in entries:
+            if e["files"]:
+                e["files"]["close"]()
+        dlg.delete()
+    dlg.on_value_change(lambda e: _closed() if not e.value else None)
     dlg.open()

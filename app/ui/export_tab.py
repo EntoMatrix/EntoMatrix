@@ -1,4 +1,5 @@
-"""Import / Export → Export: a table of specimens with the columns the user chose (docs/export.md).
+"""Import / Export → Export: a table of specimens with the columns the user chose, or their pictures
+and files (`export_media`; docs/export.md).
 
 The header of the table is the editor: one cell per column with the field's name, its alias and an
 example. Fields are added from the list below it. The service is `table_export`.
@@ -18,6 +19,7 @@ from app.services import export_templates as templates, file_manager, permit_rep
 from app.services.table_export import Column
 from app.ui import saved_rail
 from app.ui.dwc_help import explain, mark
+from app.ui.export_media import build_export_media
 from app.ui.form_section import boxed_button, form_section
 from app.ui.saved_rail import Actions, build_saved_rail, read_as
 
@@ -83,6 +85,10 @@ _OWN_TEXT = {
     "tags": "All tags of the specimen and of its collecting event.",
 }
 KINDS = {"xlsx": "Excel", "csv": "CSV"}
+WHAT = {"table": "Writes specimens into a table, one row each, with the columns you choose. "
+                 "Nothing in the database is changed.",
+        "files": "Copies the pictures and other files of the specimens into a folder and gives them readable names. "
+                 "Nothing in the database is changed."}
 
 
 def _n(n: int, one: str, many: str | None = None) -> str:
@@ -113,8 +119,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                                    "items-start pt-2 pb-16"):
         with ui.card().classes("flex-1 min-w-0 w-full shadow-sm"):
             ui.label("Export").classes("text-lg font-semibold")
-            ui.label("Writes specimens into a table, one row each, with the columns you choose. "
-                     "Nothing in the database is changed.").classes("text-sm").style("color:var(--tp-base-soft)")
+            intro = ui.label(WHAT["table"]).classes("text-sm").style("color:var(--tp-base-soft)")
+            what = ui.toggle({"table": "Table", "files": "Pictures and files"}, value="table") \
+                .props("no-caps dense unelevated padding='6px 14px'")
             with ui.element("div").classes("ce-form"):
                 _, body = form_section("Specimens", "filter_alt")
                 with body:
@@ -127,33 +134,38 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                             .props("dense")
                         hidden_taxa = ui.checkbox("Leave out confidential taxa", value=True).props("dense")
                         observations = ui.checkbox("Also the field observations").props("dense")
-                head, body = form_section("Table", "table_rows")
-                explain(head, "Table", "The header of the file. Drag a column by its name to move it, or press "
-                                       "Alt+← or Alt+→ in its alias. The last line is an example.",
-                        "* is no Darwin Core term.")
-                with head:
-                    ui.button("Clear", icon="backspace", on_click=lambda: _use([], None)) \
-                        .props("flat dense no-caps size=sm")
-                with body:
-                    table = ui.element("div").classes("w-full")
-                head, body = form_section("Add a field", "add")
-                with head:
-                    search = ui.input(placeholder="Find a field").props(
-                        'dense borderless clearable aria-label="Find a field"').classes("xt-find").style("width:150px")
-                with body:
-                    pick = ui.column().classes("w-full gap-2")
-            with ui.row().classes("items-center gap-3"):
-                note = ui.label().classes("text-sm").style("color:var(--tp-warning)")
-                again = boxed_button("Count again", "refresh", lambda: _count())
-                again.set_visibility(False)
-            with ui.row().classes("w-full items-center justify-end gap-3"):
-                wrong = ui.label().classes("text-sm").style("color:var(--tp-danger)")
-                ui.label("Header").classes("text-sm")
-                header = ui.toggle(svc.HEADERS, value="alias").props("no-caps dense unelevated padding='6px 10px'")
-                kind = ui.toggle(KINDS, value="xlsx").props("no-caps dense unelevated padding='6px 14px'")
-                explain(kind, "Excel or CSV", "CSV is for other programs: columns split by commas, decimal points. "
-                                              "A German Excel does not split it by itself; choose Excel for that.")
-                go = ui.button("Export", icon="save_alt").props("no-caps").classes("btn-save")
+            with ui.column().classes("w-full gap-4") as as_table:
+                with ui.element("div").classes("ce-form"):
+                    head, body = form_section("Table", "table_rows")
+                    explain(head, "Table", "The header of the file. Drag a column by its name to move it, or press "
+                                           "Alt+← or Alt+→ in its alias. The last line is an example.",
+                            "* is no Darwin Core term.")
+                    with head:
+                        ui.button("Clear", icon="backspace", on_click=lambda: _use([], None)) \
+                            .props("flat dense no-caps size=sm")
+                    with body:
+                        table = ui.element("div").classes("w-full")
+                    head, body = form_section("Add a field", "add")
+                    with head:
+                        search = ui.input(placeholder="Find a field").props(
+                            'dense borderless clearable aria-label="Find a field"').classes("xt-find").style("width:150px")
+                    with body:
+                        pick = ui.column().classes("w-full gap-2")
+                with ui.row().classes("items-center gap-3"):
+                    note = ui.label().classes("text-sm").style("color:var(--tp-warning)")
+                    again = boxed_button("Count again", "refresh", lambda: _count())
+                    again.set_visibility(False)
+                with ui.row().classes("w-full items-center justify-end gap-3"):
+                    wrong = ui.label().classes("text-sm").style("color:var(--tp-danger)")
+                    ui.label("Header").classes("text-sm")
+                    header = ui.toggle(svc.HEADERS, value="alias").props("no-caps dense unelevated padding='6px 10px'")
+                    kind = ui.toggle(KINDS, value="xlsx").props("no-caps dense unelevated padding='6px 14px'")
+                    explain(kind, "Excel or CSV", "CSV is for other programs: columns split by commas, decimal points. "
+                                                  "A German Excel does not split it by itself; choose Excel for that.")
+                    go = ui.button("Export", icon="save_alt").props("no-caps").classes("btn-save")
+            with ui.column().classes("w-full gap-4") as as_files:
+                media = build_export_media(session_factory)
+            as_files.set_visibility(False)
         rail = ui.column().classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1")
 
     # ── the specimens ─────────────────────────────────────────────────────────
@@ -198,6 +210,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         which._props["options"][0]["disable"] = found is None        # nothing is filtered there
         ui.element.update(which)            # not its own, which writes the options anew
         choice = _choice(found)
+        if what.value == "files":           # those of the specimens; an observation has no number
+            await media["count"]({k: v for k, v in choice.items() if k != "observation_ids"})
+            return
         go.disable()
         again.set_visibility(False)
         note.set_text("Counting …")
@@ -465,7 +480,16 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                 _use(_with(lambda s: svc.ready_made(s, "Short list")), "Short list")
         await _count(found, asked=True)
 
+    async def _show_what() -> None:
+        table_ = what.value == "table"
+        intro.set_text(WHAT[what.value])
+        for x in (as_table, rail, observations):
+            x.set_visibility(table_)
+        as_files.set_visibility(not table_)
+        await _count()
+
     go.on_click(_export)
+    what.on("update:model-value", lambda _: _show_what())
     for control in (which, records, hidden_taxa, observations):
         control.on("update:model-value", lambda _: _count())
     search.on_value_change(lambda _: _draw_pick())

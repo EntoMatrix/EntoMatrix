@@ -11,8 +11,10 @@ lazy-load touches a detached instance after the session closes.
 """
 from __future__ import annotations
 
+import asyncio
 import html as _html
 import json
+from pathlib import Path
 
 from nicegui import ui
 
@@ -23,6 +25,7 @@ from app.ui.printed_labels_view import build_event_labels, build_specimen_labels
 from app.ui.permit_field import KINDS
 from app.ui.specimen_map import build_specimen_map
 
+from app.config import exports_dir
 from app.models import BiologicalAssociation, CollectionObject, CollectingEvent, FieldOccurrence
 import app.services.loans as loans_svc
 import app.services.permits as permits_svc
@@ -38,7 +41,7 @@ from app.ui.annotation_panel import build_annotation_button
 from app.ui.external_id_panel import build_external_id_button
 from app.ui.media_panel import build_media_button
 import app.services.print_queue as pq_svc
-from app.services import dwc_export
+from app.services import dwc_export, file_manager, media_export
 import app.services.explore as explore_svc
 import app.services.field_occurrence as fo_svc
 import app.services.taxa as taxa_svc
@@ -92,6 +95,8 @@ CSS = """<style>
                  background: var(--tp-fill-danger); border-radius: 4px; padding: 1px 7px; text-transform: uppercase; }
 .rsheet-det    { border-bottom: 1px solid var(--tp-base-border); padding: 5px 0; font-size: .88rem; }
 .rsheet-det:last-child { border-bottom: none; }
+.rsheet-mline  { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.rsheet-mline > .q-btn { flex: none; }
 .rsheet-muted  { color: var(--tp-base-soft); font-size: .8rem; }
 </style>"""
 
@@ -105,6 +110,8 @@ def _media_items(session, kind: str, target_id: int, source: str) -> list[dict]:
         dims = f"{m.width}×{m.height}" if (m.width and m.height) else None
         out.append({
             "url": f"/media/{m.relative_path}",
+            "rel": m.relative_path,
+            "kind": kind,
             "category": m.category,
             "name": m.original_filename or m.relative_path.rsplit("/", 1)[-1],
             "caption": a.caption or "",
@@ -120,6 +127,14 @@ def _media_items(session, kind: str, target_id: int, source: str) -> list[dict]:
             "dims": dims,
         })
     return out
+
+
+def _name_files(media: list[dict], own_kind: str, own: str) -> None:
+    """What each file is called when it is saved from the sheet (`media_export`)."""
+    names = media_export.sheet_names([(m["kind"], Path(m["rel"]).suffix) for m in media], own_kind, own,
+                                     media_export.naming())
+    for m, name in zip(media, names):
+        m.update(file_name=name, folder=own)
 
 
 def _links(session, *targets: tuple[str, int]) -> list[dict]:
@@ -223,6 +238,8 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
             assoc, its_media = _association(s, row)
             assocs.append(assoc)
             media += its_media
+        _name_files(media, "collection_object", media_export.own_stem(
+            media_export.naming(), co.catalog_number, media_export.taxon_words(cur)))
         life_stages = [{"stage": r.life_stage, "basis": r.basis_of_record, "date": r.event_date,
                         "remarks": r.remarks} for r in ls_svc.list_life_stages(s, co_id)]
         links = _links(s, ("collection_object", co_id))
@@ -416,6 +433,8 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_op
             "Georeference remarks": ev.georeference_remarks,
         }
         media = _media_items(s, "collecting_event", ev_id, "Collecting event")
+        _name_files(media, "collecting_event", media_export.event_stem(
+            media_export.naming(), "event", ev.event_date, ev.locality or f"#{ev_id}"))
         specimens = [_co_summary(s, co) for co in ev.collection_objects]
         observations = explore_svc.query_observations(
             s, where=[FieldOccurrence.collecting_event_id == ev_id])
@@ -494,8 +513,7 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
             labels()
         with ui.element("div").classes("rsheet-col"):
             if media:
-                with _panel("Media")[1]:
-                    _media_block(media)
+                _media_panel(media)
             if annotations:
                 with _panel("Tags & attributes")[1]:
                     ui.html(annotations)
@@ -569,8 +587,7 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
     with ui.element("div").classes("rsheet-cols"):
         with ui.element("div").classes("rsheet-col"):
             if media:
-                with _panel("Media")[1]:
-                    _media_block(media)
+                _media_panel(media)
             if det_hist:
                 with _panel("Identifications")[1].classes(remove="gap-2", add="gap-0"):
                     _det_block(det_hist)
@@ -645,6 +662,9 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
             if a.subject_collection_object is not None:
                 hosted.append((a.biological_relationship.name, _co_summary(s, a.subject_collection_object)))
         media += _media_items(s, "collecting_event", fo.collecting_event_id, "Collecting event")
+        _name_files(media, "field_occurrence", media_export.event_stem(
+            media_export.naming(), media_export.taxon_words(next((d for d in fo.determinations if d.is_current), None)),
+            "seen", fo.collecting_event.event_date))
         links = _links(s, *targets)
         facts = {"Individuals": fo.individual_count, "Life stage": fo.life_stage,
                  "Basis of record": fo.basis_of_record, "Occurrence remarks": fo.occurrence_remarks}
@@ -673,8 +693,7 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
     with ui.element("div").classes("rsheet-cols"):
         with ui.element("div").classes("rsheet-col"):
             if media:
-                with _panel("Media")[1]:
-                    _media_block(media)
+                _media_panel(media)
             if dets:
                 with _panel("Identifications")[1].classes(remove="gap-2", add="gap-0"):
                     _det_block(dets)
@@ -866,6 +885,42 @@ def _media_text(m) -> str:
         f'<div class="rsheet-muted">{meta}</div>'
 
 
+async def _save_copies(media: list[dict], button) -> None:
+    """Into the folder of the exports, several into one of their own, then shown in the file manager."""
+    folder = exports_dir() / media[0]["folder"] if len(media) > 1 else exports_dir()
+    button.disable()
+    try:
+        paths = await asyncio.to_thread(media_export.save_copies, [(m["rel"], m["file_name"]) for m in media], folder)
+    except OSError as e:
+        ui.notify(f"Not saved: {e}", type="negative", timeout=8000)
+        return
+    finally:
+        if not button.is_deleted:
+            button.enable()
+    ui.notify(f"Saved as {paths[0].name}" if len(paths) == 1 else f"{len(paths)} files saved in {folder.name}",
+              type="positive")
+    await asyncio.to_thread(file_manager.reveal, paths[0])
+
+
+def _media_panel(media) -> None:
+    head, body = _panel("Media")
+    if len(media) > 1:
+        with head:
+            every = ui.button(f"Save all ({len(media)})", icon="save_alt").props("flat dense no-caps size=sm")
+            every.on_click(lambda: _save_copies(media, every))
+    with body:
+        _media_block(media)
+
+
+def _media_line(m: dict) -> None:
+    """What stands under a file, and "Save a copy" beside it."""
+    with ui.element("div").classes("rsheet-mline"):
+        ui.html(_media_text(m)).classes("min-w-0")
+        one = ui.button("Save a copy", icon="save_alt").props("flat dense no-caps size=sm") \
+            .tooltip(f"File name: {m['file_name']}")
+        one.on_click(lambda: _save_copies([m], one))
+
+
 def _media_block(media) -> None:
     """One picture large, all of them small below, each named after what it shows; other files
     as links."""
@@ -880,10 +935,11 @@ def _media_block(media) -> None:
 
     for m in pictures:
         url = _html.escape(m["url"])
-        pages.append(ui.html(
-            f'<a href="{url}" target="_blank" rel="noopener"><img class="rsheet-pic" src="{url}" '
-            f'loading="lazy" alt="{_html.escape(m["caption"] or m["name"])}"></a>{_media_text(m)}')
-            .classes("w-full"))
+        with ui.element("div").classes("w-full") as page:
+            ui.html(f'<a href="{url}" target="_blank" rel="noopener"><img class="rsheet-pic" src="{url}" '
+                    f'loading="lazy" alt="{_html.escape(m["caption"] or m["name"])}"></a>')
+            _media_line(m)
+        pages.append(page)
     if len(pictures) > 1:
         with ui.element("div").classes("rsheet-thumbs"):
             for i, m in enumerate(pictures):
@@ -899,4 +955,5 @@ def _media_block(media) -> None:
             icon = _CAT_ICON.get(m["category"], "insert_drive_file")
             ui.html(f'<a class="rsheet-file" href="{_html.escape(m["url"])}" target="_blank" '
                     f'rel="noopener"><span class="material-icons" style="font-size:18px">{icon}</span>'
-                    f'{_html.escape(m["name"])}</a>{_media_text(m)}')
+                    f'{_html.escape(m["name"])}</a>')
+            _media_line(m)

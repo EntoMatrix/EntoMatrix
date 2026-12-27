@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import AnnotationTerm, CollectionObject, Person, Repository, Taxon, TaxonDetermination
-from app.services import events, persons
+from app.services import events, media, persons
 
 REPO = Path(__file__).parents[1]
 _SERVER = """
@@ -24,7 +24,12 @@ from pathlib import Path
 from nicegui import ui, app as ng_app
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.ui import dialog_keys, dwc_help, export_tab, form_section, theme_tokens
+from app import config
+config._CONFIG_PATH = Path(sys.argv[3]).parent / 'config.json'
+from app.services import media
+media.media_dir = lambda: Path(sys.argv[3]).parent / 'media'
+from app.ui import dialog_keys, dwc_help, export_media, export_tab, form_section, theme_tokens
+export_media.exports_dir = lambda: Path(sys.argv[3])
 export_tab.exports_dir = lambda: Path(sys.argv[3])
 shown = []
 export_tab.file_manager.reveal = shown.append               # opens no window
@@ -66,6 +71,7 @@ def server(tmp_path_factory):
     cfg.set_main_option("sqlalchemy.url", db_url)
     upgrade(cfg, "head")
     engine = create_engine(db_url)
+    real_store, media.media_dir = media.media_dir, lambda: tmp / "media"
     now = "2026-01-01T00:00:00"
     with Session(engine) as s, s.begin():
         persons.get_or_create_person(s, full_name="Ann Example").consent_approved = 1
@@ -87,6 +93,11 @@ def server(tmp_path_factory):
             s.flush()
             s.add(TaxonDetermination(collection_object_id=co.id, taxon_id=taxon.id, is_current=1,
                                      created_at=now, updated_at=now))
+            for n in range(3 - i if i < 3 else 1):
+                name = "x.wav" if (i, n) == (1, 1) else "x.jpg"
+                media.add_attachment(s, target_kind="collection_object", target_id=co.id, data=f"{i}{n}".encode(),
+                                     filename=name)
+    media.media_dir = real_store
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -302,3 +313,35 @@ def test_working_while_it_counts(page, server):
         expect(_button(page, "Count again")).to_have_count(0)
     finally:
         _button(page, "Well again").click()
+
+
+def test_pictures_and_files(page, server):
+    _, engine, out = server
+    _button(page, "Show all").click()
+    _button(page, "Pictures and files").click()
+    expect(page.locator(".xt")).to_be_hidden()
+    expect(page.get_by_text("Also the field observations")).to_be_hidden()
+    expect(page.get_by_text("3 files of 2 specimens, 1 kB. 1 confidential left out.")).to_be_visible()
+    names = page.locator(".xm-ex b")
+    expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "media.xlsx"])
+    _button(page, "Taxon name and catalog number").click()
+    page.get_by_role("group", name="Between the parts").or_(page.locator("[aria-label='Between the parts']")) \
+        .get_by_role("button", name="-", exact=True).click()
+    expect(names.first).to_have_text("Otiorhynchus-EXC-2.jpg")
+    page.get_by_text("Sounds (1)").click()
+    expect(names).to_have_text(["Otiorhynchus-EXC-1.jpg", "media.xlsx"])
+    before = _files(out)
+    _button(page, "Export").filter(visible=True).click()
+    expect(page.get_by_text("2 files saved in Pictures and files")).to_be_visible()
+    folder = next(p for p in out.iterdir() if p.name not in before)
+    assert _files(folder) == ["Otiorhynchus-EXC-1.jpg", "Otiorhynchus-EXC-2.jpg", "media.xlsx"]
+    # remembered for the next time; the table is as it was
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    _button(page, "Show all").click()
+    expect(page.locator(".xt")).to_be_visible()
+    _button(page, "Pictures and files").click()
+    expect(names.nth(1)).to_have_text("Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav")
+    _button(page, "Catalog number").click()
+    _button(page, "Show one").click()
+    expect(page.get_by_text("2 files of 1 specimen, 1 kB.")).to_be_visible()

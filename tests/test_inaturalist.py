@@ -115,3 +115,45 @@ def test_how_far_off(seen, event, expected):
                              "coordinate_uncertainty_in_meters": 100, "event_date": "2024-06-15"} | event))
     got = inat.offset(o, ev)
     assert (got.place, got.time, got.far, got.other_day) == expected
+
+
+def _photo(i, **more):
+    return {"id": i, "license_code": "cc-by-nc", "hidden": False, "attribution": "(c) Ann Example, some rights reserved (CC BY-NC)",
+            "url": f"https://inaturalist-open-data.s3.amazonaws.com/photos/{i}/square.jpg"} | more
+
+
+def test_photos_and_sounds_are_read():
+    o = inat.parse(RAW | {"photos": [
+        _photo(1), _photo(2, license_code=None, attribution="(c) Bea Sample, all rights reserved",
+                          url="https://static.inaturalist.org/photos/2/square.jpeg?1"),
+        _photo(3, license_code="cc0", attribution="sin derechos reservados"), _photo(4, hidden=True),
+        _photo(5, url="https://example.org/photos/5/square.jpg"), _photo(6, url="http://static.inaturalist.org/6/square.jpg")],
+        "sounds": [{"id": 7, "license_code": "cc-by", "attribution": "x", "file_url": "https://static.inaturalist.org/sounds/7.wav?9"}]})
+    assert [(f.kind, f.name, f.photographer, f.licence, f.open) for f in o.files] == [
+        ("Image", "iNaturalist 1.jpg", "Ann Example", "CC BY-NC", True),
+        ("Image", "iNaturalist 2.jpeg", "Bea Sample", "All rights reserved", False),
+        ("Image", "iNaturalist 3.jpg", "Ken-ichi Ueda", "CC0", True),
+        ("Sound", "iNaturalist 7.wav", "Ken-ichi Ueda", "CC BY", True)]
+    assert o.files[0].url.endswith("/1/original.jpg") and o.files[0].preview.endswith("/1/small.jpg")
+    assert o.files[0].page == "https://www.inaturalist.org/photos/1"
+    assert inat.parse(RAW).files == ()
+
+
+def test_the_licences_are_those_of_the_forms():
+    from app.vocab import LICENSE_OPTIONS
+    assert set(inat._LICENCES.values()) <= set(LICENSE_OPTIONS)
+
+
+@pytest.mark.parametrize("answer, says", [
+    (httpx.Response(200, content=b"\xff\xd8", headers={"content-type": "image/jpeg"}), None),
+    (httpx.Response(200, text="<html>", headers={"content-type": "text/html"}), "did not send"),
+    (httpx.Response(200, content=b"", headers={"content-type": "image/jpeg"}), "empty"),
+    (httpx.Response(403), "403")])
+def test_a_photo_is_fetched(monkeypatch, answer, says):
+    _answer(monkeypatch, lambda request: answer)
+    file = inat.parse(RAW | {"photos": [_photo(1)]}).files[0]
+    if says is None:
+        assert asyncio.run(inat.download(file)) == b"\xff\xd8"
+    else:
+        with pytest.raises(inat.LookupFailed, match=says):
+            asyncio.run(inat.download(file))
