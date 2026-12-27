@@ -150,7 +150,7 @@ event match relies on.
 - **Read `event.collectors` / `event.recorded_by`**, never `recorded_by_person` alone; filter
   with `events.collected_by(…)`. Write through `events.py` with the two keys of
   `persons.recorded_by_ids(session, "A | B")`.
-- The text form everywhere (forms, import, export, Explore's CSV) is Darwin Core's `A | B`.
+- The text form everywhere (forms, import, export) is Darwin Core's `A | B`.
   TaxonWorks splits on `|` too (`parse_people`, `occurrence.rb` @ `897f385`, `DwcAgent`). For reading and
   on labels it is "A, B & C" (`label_text.people_text`).
 - An existing person whose name contains a `|` stays one person: splitting it would leave its
@@ -253,7 +253,7 @@ history and keeps the type status; a new one never copies it. (The sex is copied
 
 Whoever tells the type status of a **specimen** asks `type_status.type_status_text`, never
 `determination.type_status` of the current one: "Holotype" if it is the type of its present name, otherwise
-"Holotype of <name>", several joined with " | ". Used by the Explore CSV, the permit report, the specimen
+"Holotype of <name>", several joined with " | ". Used by the permit report, the specimen
 sheet and the TaxonWorks export. An identification *label* prints only its own identification's.
 
 The export writes the name **without the author**. TaxonWorks attaches the type to the name after "of"

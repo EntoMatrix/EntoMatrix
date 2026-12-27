@@ -12,8 +12,6 @@ the chosen facets become AND-combined filters consumed by every query here.
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -728,7 +726,7 @@ def _shared_fields(t: Taxon | None, td, ev, assoc_names: list[str]) -> dict:
 
 def query_specimens(session: Session, filters: list[dict] | None = None,
                     *, combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
-    """Specimens matching the facet filters, with display fields for list/map/CSV.
+    """Specimens matching the facet filters, with display fields for list and map.
     ``combine`` ("and"/"or") is how facets of different kinds combine (#135); ``id_scope``
     is which determinations the taxon filter searches (current / past / verbatim, #137).
     The DISPLAYED determination is always the current one regardless of scope."""
@@ -999,23 +997,6 @@ def events(session: Session, filters: list[dict] | None = None,
         ))
     out.sort(key=lambda g: g.summary)
     return out
-
-
-# ── CSV export ────────────────────────────────────────────────────────────────
-
-def to_csv(rows: list[SpecimenRow]) -> bytes:
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["id", "catalogNumber", "collectionCode", "scientificName", "sex",
-                "individualCount", "typeStatus", "locality", "eventDate",
-                "recordedBy", "decimalLatitude", "decimalLongitude", "basisOfRecord",
-                "occurrenceID"])
-    for r in rows:
-        w.writerow([r.co_id or r.fo_id, r.catalog or "", r.collection_code or "", r.taxon_label, r.sex or "",
-                    r.count, r.type_status or "", r.locality, r.event_date or "",
-                    r.recorded_by or "", r.lat if r.lat is not None else "",
-                    r.lon if r.lon is not None else "", r.basis_of_record, r.occurrence_id])
-    return buf.getvalue().encode("utf-8")
 
 
 # A "species-group name" (zoology) is a species or subspecies. The headline taxon count is

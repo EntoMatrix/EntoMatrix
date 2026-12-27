@@ -69,7 +69,6 @@ def test_a_type_stays_a_type_of_its_old_name_everywhere(world):
     full = "Holotype of Curculio armadillo Rossi, 1792"
     row, other = [explore.specimen_rows_by_id(s, cos)[i] for i in cos]
     assert (row.type_status, other.type_status) == (full, None)
-    assert full.encode() in explore.to_csv([row])
     index = {t: s.get(type(co.determinations[0].taxon), t) for t in ids.values()}
     assert permit_report.record_row(s, co, index, frozenset())["typeStatus"] == full
     out = dwc_export.occurrence_row(s, co)

@@ -165,6 +165,7 @@ converted values (user, 2026-12-27: feature creep).
 
 "Also the field occurrences" adds them as rows, off at first; `basisOfRecord` tells them apart.
 
-## Open, for the user
+## No export button in Explore
 
-- Does the CSV button in Explore go? Proposed: yes, as "Send to Batch tools" did.
+Its CSV button is gone (user, 2026-12-27), as "Send to Batch tools" was before: the Export page takes the
+collection objects filtered in Explore, and leaves out what is confidential, which that button did not.

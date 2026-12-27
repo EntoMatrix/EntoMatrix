@@ -1,4 +1,4 @@
-"""Explore service — faceted search, drawer-order checklist, filtering, CSV (#40)."""
+"""Explore service — faceted search, drawer-order checklist, filtering (#40)."""
 from app.models import (Taxon, CollectingEvent, CollectionObject, TaxonDetermination, Person,
                         BiologicalAssociation, BiologicalRelationship)
 from app.models.base import _utcnow
@@ -556,13 +556,6 @@ def test_identical_event_and_assoc_lots_collapse(session):
     sulc = next(s for g in groups for s in g.species if "sulcatus" in s.label)
     assert sulc.count == 3                       # 3 specimens total
     assert len(sulc.lot_groups) == 2             # but two distinct (event+assoc) lots
-
-
-def test_csv_has_header_and_rows(session):
-    _fixture(session)
-    text = ex.to_csv(ex.query_specimens(session)).decode()
-    assert text.splitlines()[0].startswith("id,catalogNumber")
-    assert len(text.strip().splitlines()) == 1 + 3   # header + 3 specimens
 
 
 def test_taxon_filter_reaches_across_a_synonym_link(session):
