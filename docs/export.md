@@ -59,13 +59,19 @@ point, UTF-8 with a mark); a German Excel does not split it by itself, which its
 
 ## Privacy
 
-- "Leave out confidential records" is on at every opening, and no template stores it. The number left out is always said.
-- What is confidential: rules 1 to 3b of `dwc_export.export_decision` (specimen, event, collector, taxon), taken out
-  into a function of their own that both use. Its `privacy_reasons` will not do: with "do not export" as the TaxonWorks
-  setting they also hold people who were merely not asked yet. Such collectors are named in the file.
-- A confidential host in `associatedTaxa` is written as "(a confidential taxon, not named)", as in the reports on
-  permits and loans (`permit_report._associated`).
-- Switched off, the file gets a last column `confidential` with the reason, as nobody may pass it on unawares.
+Decided by the user, 2026-12-27.
+
+- What is confidential: rules 1 to 3b of `dwc_export.export_decision` (specimen, event, collector, taxon), one is
+  enough; taken out into a function of their own that both exports use.
+- **Two switches,** both on at every opening and stored in no template: "Leave out confidential specimens, events and
+  collectors" and "Leave out confidential taxa" (own switch, e.g. for a list of protected species to an authority). A
+  specimen confidential on both grounds is in the file only with both off. The number left out is always said.
+- **Collectors not asked for consent:** the choice in Settings (`tw_export_nonconsent`) holds for **every** export, here
+  too: the whole `recordedBy` stays empty, or the specimen is left out. No switch on the page; how many it concerns is
+  said beside Export. The name and the text of the setting are then no longer about TaxonWorks alone.
+- While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
+  confidential taxon, not named)", as in the reports on permits and loans (`permit_report._associated`).
+- With a switch off, the file gets a last column `confidential` with the reason, as nobody may pass it on unawares.
 
 ## Templates
 
