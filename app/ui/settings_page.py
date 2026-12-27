@@ -21,6 +21,7 @@ from app.services import file_manager, launcher
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
 from app.ui import step_keys
+from app.ui.data_folder_dialog import open_data_folder_dialog
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.live_select import set_options_if_changed
 from app.ui.media_panel import _license_options
@@ -134,8 +135,10 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         header, body = form_section("Data folder", "folder_open")
         database = config_file._DATA_DIR / "collection.db"
         with header:
-            boxed_button("Open data folder", "folder_open",
+            boxed_button("Open", "folder_open",
                          lambda: asyncio.to_thread(file_manager.reveal, database))
+            boxed_button("Change", "drive_file_move", lambda: open_data_folder_dialog(
+                database.parent, unsaved=lambda: ui.run_javascript("!!window._tpDirty")))
         with body:
             hint(f"Everything you enter is on this computer, in {database.parent}")
             hint("collection.db is the database, “snapshots” holds its last ten backups. To look into the "

@@ -253,7 +253,7 @@ def test_says_which_part_was_saved(world):
 
 def test_the_data_folder_opens_with_the_database_selected(world):
     page, _, config = world
-    page.get_by_role("button", name="Open data folder").click()
+    page.get_by_role("button", name="Open", exact=True).click()
     revealed = config.parent / "revealed"
     for _ in range(50):
         if revealed.exists():

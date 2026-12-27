@@ -1,10 +1,9 @@
-from pathlib import Path
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker, Session
 
-_DATA_DIR = Path(__file__).parent.parent / "data"
-_DATA_DIR.mkdir(exist_ok=True)
-_DEFAULT_DB_URL = f"sqlite:///{_DATA_DIR / 'collection.db'}"
+from app.paths import DB_NAME, data_dir
+
+_DEFAULT_DB_URL = f"sqlite:///{data_dir() / DB_NAME}"
 
 _engines: dict[str, object] = {}
 

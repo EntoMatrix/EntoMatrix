@@ -23,8 +23,9 @@ if config.config_file_name is not None and not logging.getLogger().handlers:
 # (e.g. conftest.py in tests) may have already replaced it with their own URL.
 _current_url = config.get_main_option("sqlalchemy.url") or ""
 if "data/collection.db" in _current_url:
-    _db_path = _project_root / "data" / "collection.db"
-    config.set_main_option("sqlalchemy.url", f"sqlite:///{_db_path}")
+    from app.paths import DB_NAME, data_dir
+    _url = f"sqlite:///{data_dir() / DB_NAME}"
+    config.set_main_option("sqlalchemy.url", _url.replace("%", "%%"))   # % is special in an ini
 
 # Import models so metadata is populated for autogenerate
 from app.models import Base  # noqa: E402

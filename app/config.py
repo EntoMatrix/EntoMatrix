@@ -1,4 +1,4 @@
-"""Application configuration — persisted to data/config.json.
+"""Application configuration — persisted to config.json in the data folder (app/paths.py).
 
 Load once at startup via get_config().  Mutate and persist via save_config().
 """
@@ -9,8 +9,9 @@ import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-_DATA_DIR = Path(__file__).parent.parent / "data"
-_DATA_DIR.mkdir(exist_ok=True)
+from app.paths import data_dir
+
+_DATA_DIR = data_dir()
 _CONFIG_PATH = _DATA_DIR / "config.json"
 
 

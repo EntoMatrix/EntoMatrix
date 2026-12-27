@@ -38,3 +38,5 @@ __pycache__/
 !app/static/collection_icon.png
 !app/static/collection_icon_green_rim.png
 !app/static/vendor/**/*.png
+data_folder.txt
+installed.txt

@@ -45,6 +45,24 @@ _cli = _args.parse_args()
 # and warns about on every measurement — harmless noise, so quiet it to errors.
 logging.getLogger("weasyprint").setLevel(logging.ERROR)
 
+# No data folder: ask for one instead of starting with an empty collection.
+from app import paths as _paths
+
+try:
+    _paths.data_dir()
+except _paths.NoDataFolder as _exc:
+    from app.services.early_server import app_is_serving as _serving
+    if _cli.no_browser and not _cli.auto_shutdown and _paths.chosen() is None:
+        raise SystemExit("No data folder is chosen. Start the app without --no-browser to choose one.")
+    if _serving(8080):          # it was gone only after that one had started
+        import app.services.launcher as _launcher
+        _launcher.open_ui("http://127.0.0.1:8080/")
+        raise SystemExit(0)
+    logging.getLogger(__name__).warning("Data folder: %s", _exc or "none chosen yet")
+    from app.ui.data_folder_dialog import run_first
+    run_first(str(_exc), auto_shutdown=_cli.auto_shutdown)
+    raise SystemExit(0)
+
 import app.ui.boot_screen as _boot_screen
 
 _APP_URL = _boot_screen.APP_URL

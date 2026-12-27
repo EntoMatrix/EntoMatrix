@@ -29,6 +29,7 @@ from app.services.session_resume import RECONNECT_SECONDS
 app.add_media_files("/media", media_dir())
 import app.services.db_safety as db_safety
 import app.services.launcher as launcher
+from app.services.restart import restart
 from app.ui.import_assign import build_import_assign_tab
 from app.ui.controlled_vocab_tab import build_controlled_vocab_tab
 from app.ui.batch_tab import build_batch_tab
@@ -919,14 +920,7 @@ def index(raining: bool = False):
                 .tooltip("Settings")
             )
             (
-                # Re-exec the same process. Force --no-browser so the restart does NOT
-                # open a second window in app mode — the current window reconnects to
-                # the new server on its own once it is back up.
-                ui.button(icon="restart_alt", on_click=lambda: os.execv(
-                    sys.executable,
-                    [sys.executable, *sys.argv]
-                    + ([] if "--no-browser" in sys.argv else ["--no-browser"]),
-                ))
+                ui.button(icon="restart_alt", on_click=restart)
                 .props("flat round dense")
                 .style("color:rgb(156,163,175)")
                 .tooltip("Restart server")
@@ -1033,7 +1027,7 @@ def index(raining: bool = False):
             with ui.row().classes("items-center gap-3 w-full max-w-5xl mx-auto"):
                 ui.icon("error", size="sm")
                 _snap = (
-                    f" A snapshot from before this launch is in data/snapshots/"
+                    f" A snapshot from before this launch is in {_dbsafe.snapshot_path.parent}"
                     f" ({_dbsafe.snapshot_path.name})." if _dbsafe.snapshot_path else ""
                 )
                 ui.label(
@@ -1047,7 +1041,7 @@ def index(raining: bool = False):
     # ── Unreadable settings file ─────────────────────────────────────────
     if app_config.load_problem:
         ui.timer(0.6, lambda m=app_config.load_problem: ui.notify(
-            f"data/config.json cannot be read, so the default settings are in use: {m}. "
+            f"{app_config._CONFIG_PATH} cannot be read, so the default settings are in use: {m}. "
             "Correct the file and restart the app. Saving in Settings writes a new file; "
             "the old one is kept beside it.",
             type="negative", multi_line=True, timeout=0, close_button="OK"), once=True)
@@ -1215,7 +1209,6 @@ def index(raining: bool = False):
                     on_open_event=_explore_open_event,
                     on_send_to_batch=lambda ids: (_batch_handle["set_specimens"](ids),
                                                   main_tabs.set_value("batch")),
-                    refreshers=_refreshers,
                 )
                 _refreshers["explore"] = _explore_handle["refresh"]
 

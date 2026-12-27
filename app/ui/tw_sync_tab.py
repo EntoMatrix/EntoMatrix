@@ -844,7 +844,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                         taxonworks_export_dir(), keys))
             except OSError as arch_exc:
                 found, archive_errors = {}, (
-                    ("data/taxonworks_exports/", str(arch_exc)),)
+                    (str(arch_exc.filename or "Earlier export files"), str(arch_exc)),)
 
             export_preview = build_export_preview(
                 export_result, taxa_of=taxa_of, name_checks=checks,

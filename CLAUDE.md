@@ -222,6 +222,8 @@ cited ones.
   and refuse a half-filled one. `digitize_tab._blockers` is the single list behind the buttons'
   colour (red = required, orange = recommended), the check panel and Save's refusal.
   Sticky positioning in a tab needs the `.tp-main-panels` overflow rules.
+- **Data folder:** only `app/paths.py` says where it is; the user can choose it (Settings). A chosen folder
+  that is gone stops the start, never a new empty collection. Nothing moves or deletes a data folder.
 - **Data safety (#41):** committed data is durable, in-progress edits are not. Startup runs
   checkpoint → snapshot (keep 10) → integrity check, and blocks the UI on failure.
   Unsaved-changes detection is **value-based** (`has_content()` polled by a `ui.timer`), never

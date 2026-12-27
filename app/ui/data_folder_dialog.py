@@ -1,0 +1,175 @@
+"""Choose the data folder: in Settings, and at a start without one (`run_first`, called by run.py
+before anything reads a database)."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from nicegui import run, ui
+
+from app import paths
+from app.services import data_folder as svc
+from app.services.restart import restart
+from app.ui import dialog_keys
+
+_SOFT = "color:var(--tp-base-soft)"
+_STOPS = {svc.OTHER, svc.REFUSED}
+
+
+def _folders(folder: Path) -> list[Path]:
+    try:
+        return sorted((p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")),
+                      key=lambda p: p.name.casefold())
+    except OSError:
+        return []
+
+
+def build_folder_picker(start: Path, *, on_change: Callable[[Path, svc.Folder], None]) -> Callable[[], Path]:
+    """A path to type or paste, with the folders in it to click through."""
+    def shown() -> Path:
+        """The folder whose content is listed: the nearest one that is there."""
+        here = Path(field.value.strip() or "/")
+        if not here.is_absolute():
+            return Path.home()
+        return next((p for p in (here, *here.parents) if p.is_dir()), Path.home())
+
+    def look() -> None:
+        here = Path((field.value or "").strip())
+        seen = svc.look_at(here)
+        state.set_text(seen.text)
+        state.style(replace="color:var(--tp-warning)" if seen.kind in _STOPS else _SOFT)
+        listed.clear()
+        base = shown()
+        with listed:
+            if base.parent != base:
+                _entry("..", "arrow_upward", base.parent)
+            for p in _folders(base):
+                _entry(p.name, "folder", p)
+        on_change(here, seen)
+
+    def _entry(name: str, icon: str, target: Path) -> None:
+        with ui.item(on_click=lambda: field.set_value(str(target))).props("dense"):
+            with ui.item_section().props("avatar").classes("min-w-0 pr-2"):
+                ui.icon(icon, size="xs").style(_SOFT)
+            with ui.item_section():
+                ui.item_label(name)
+
+    field = ui.input("Folder", value=str(start), on_change=look).classes("w-full") \
+        .props("outlined dense debounce=300 spellcheck=false")
+    state = ui.label().classes("text-sm")
+    listed = ui.list().classes("w-full overflow-auto").style(
+        "max-height:38vh; border:1px solid var(--tp-base-border); border-radius:6px")
+    look()
+    return lambda: Path(field.value.strip())
+
+
+async def open_data_folder_dialog(current: Path, *, unsaved: Callable[[], object]) -> None:
+    """Settings: copy the data to another folder, or use a collection that lies there."""
+    if await unsaved():
+        ui.notify("Save or clear what you have entered first: the app is started anew.", type="warning")
+        return
+    with ui.dialog().props("persistent") as dlg, ui.card().classes("w-full max-w-2xl gap-3"):
+        ui.label("Data folder").classes("text-lg font-medium")
+        ui.label(f"In use: {current}").classes("text-sm").style(_SOFT)
+        note = ui.label().classes("text-sm")
+        bar = ui.linear_progress(0, show_value=False).props("instant-feedback")
+        bar.set_visibility(False)
+        done = {"part": 0.0}
+        timer = ui.timer(0.2, lambda: bar.set_value(done["part"]), active=False)
+
+        def changed(folder: Path, seen: svc.Folder) -> None:
+            picked["kind"] = seen.kind
+            go.set_enabled(seen.kind in (svc.EMPTY, svc.COLLECTION) and folder != current)
+            go.set_text("Use this collection" if seen.kind == svc.COLLECTION else "Copy my data here")
+            note.set_text({
+                svc.EMPTY: "Everything is copied there and compared, then the app starts anew with the "
+                           f"copy. {current} stays as it is; delete it yourself once you are content.",
+                svc.COLLECTION: "The app starts anew with the collection in that folder. "
+                                f"Your data in {current} stays there and is not copied."}.get(seen.kind, ""))
+
+        async def use() -> None:
+            folder = get_folder()
+            for x in (go, cancel, box):
+                x.set_visibility(False)
+            try:
+                if picked["kind"] == svc.EMPTY:
+                    note.set_text("Copying … please do not use the app in another window meanwhile.")
+                    bar.set_visibility(True)
+                    timer.activate()
+                    await run.io_bound(svc.copy_data, current, folder, lambda p: done.update(part=p))
+                paths.choose(folder)
+            except (OSError, ValueError) as exc:
+                timer.deactivate()
+                bar.set_visibility(False)
+                note.set_text(f"Nothing was changed. {exc}")
+                for x in (go, cancel, box):
+                    x.set_visibility(True)
+                return
+            note.set_text("The app is starting anew …")
+            ui.timer(0.5, restart, once=True)
+
+        picked: dict = {}
+        with ui.row().classes("w-full justify-end gap-2").style("order:9"):
+            cancel = ui.button("Cancel", on_click=dlg.close).props("flat no-caps")
+            go = ui.button("Copy my data here", on_click=use).props("no-caps").classes(dialog_keys.ENTER)
+        box = ui.column().classes("w-full gap-2")
+        with box:
+            get_folder = build_folder_picker(current.parent, on_change=changed)
+    dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+    dlg.open()
+
+
+def run_first(problem: str, *, auto_shutdown: bool, port: int = 8080, open_window: bool = True) -> None:
+    """Ask for the folder before the app starts: at the first start of an installed app, or when
+    the chosen folder is gone. Serves one page and does not come back: a choice starts the app."""
+    from nicegui import app as ng_app
+
+    from app.services import launcher
+    from app.ui import theme_tokens
+
+    @ui.page("/")
+    def page() -> None:
+        ui.dark_mode(None)
+        ui.add_head_html(f"<style>{theme_tokens.CSS}body{{background:var(--tp-base-background)}}</style>")
+        with ui.card().classes("w-full max-w-2xl mx-auto mt-8 gap-3"):
+            ui.label("Where should your collection be kept?" if not problem
+                     else "The data folder was not found").classes("text-xl font-medium")
+            ui.label(problem or "The database, pictures and settings go into this folder. It is yours: updating "
+                                "or removing the app never touches it. Better not a folder that is "
+                                "synchronised with the cloud, or a network drive.").classes("text-sm")
+            if problem:
+                ui.button("Try again", icon="refresh", on_click=restart).props("no-caps")
+                ui.label("Or choose another folder:").classes("text-sm mt-2")
+
+            def changed(_folder: Path, seen: svc.Folder) -> None:
+                picked["kind"] = seen.kind
+                go.set_enabled(seen.kind in (svc.EMPTY, svc.COLLECTION))
+                go.set_text("Open this collection" if seen.kind == svc.COLLECTION
+                            else "Start a new collection here")
+
+            def use() -> None:
+                folder = get_folder()
+                try:
+                    if picked["kind"] == svc.EMPTY:
+                        svc.start_empty(folder)
+                    paths.choose(folder)
+                except (OSError, ValueError) as exc:
+                    ui.notify(str(exc), type="negative")
+                    return
+                go.disable()
+                go.set_text("Starting …")
+                ui.timer(0.5, restart, once=True)
+
+            picked: dict = {}
+            with ui.row().classes("w-full justify-end").style("order:9"):
+                go = ui.button("Start", on_click=use).props("no-caps")
+            get_folder = build_folder_picker(paths.suggested(), on_change=changed)
+
+    if auto_shutdown:
+        import app.services.auto_shutdown as quitter
+        quitter.register(ng_app)
+    if open_window:
+        import threading
+        ng_app.on_startup(lambda: threading.Timer(
+            1.0, lambda: launcher.open_ui(f"http://127.0.0.1:{port}/")).start())
+    ui.run(host="127.0.0.1", port=port, title=paths.APP_NAME, reload=False, show=False)
