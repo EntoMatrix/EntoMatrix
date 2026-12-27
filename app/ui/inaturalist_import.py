@@ -35,7 +35,8 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
     call after another card was emptied, and ``forget()``: the whole form is emptied."""
     # ``link``: the text that was looked up; ``url``: attached by it; ``name``, ``event``: did it fill
     # these cards? ``id``: the import of which the form still holds something (`settle`).
-    done = {"link": "", "url": "", "name": False, "event": False, "id": None}
+    # ``emptied``: the link that was emptied by hand, which Cancel brings back.
+    done = {"link": "", "url": "", "name": False, "event": False, "id": None, "emptied": None}
     turn = [0]                              # tells an answer to a form that was emptied meanwhile
     ui.add_head_html(CSS)
     _, body = form_section("Or import from iNaturalist", "link")
@@ -53,7 +54,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         said = ui.html("").classes("inat-said")
     link_in.on("keydown.enter", lambda: _look_up())
     # Emptied by hand after a look-up: the link is not wanted, so it is not saved either.
-    link_in.on_value_change(lambda e: _detach() if done["link"] and not (e.value or "").strip() else None)
+    link_in.on_value_change(lambda e: _emptied() if done["link"] and not (e.value or "").strip() else None)
 
     def _fill(o: inat.Observation) -> None:
         p, filled, notes = parts(), [], []
@@ -170,14 +171,14 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                     body=f"The form was filled in from iNaturalist {done['id']}. All its cards are emptied, "
                          f"also what you entered yourself, and filled in from iNaturalist {ids[0]}."):
                 if turn[0] == mine:
-                    link_in.value = done["link"]
+                    _keep()
                 return
             if turn[0] != mine:
                 return
             p["start_over"]()
             link_in.value = text
         _fill(found[0])
-        done.update(link=text, id=ids[0])
+        done.update(link=text, id=ids[0], emptied=None)
 
     def blockers() -> list[dict]:
         text = (link_in.value or "").strip()
@@ -189,6 +190,24 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         turn[0] += 1
         link_in.value = ""
         _detach()
+        done["emptied"] = None
+
+    def _emptied() -> None:
+        was = {"link": done["link"], "url": done["url"], "said": said.content}
+        _detach()
+        done["emptied"] = was if done["id"] else None
+
+    def _keep() -> None:
+        """Not started over: the first link is there again, also if it was emptied before."""
+        was, done["emptied"] = done["emptied"], None
+        if was:
+            links = parts()["links"]
+            if was["url"]:
+                links["staged_items"].append({"value": was["url"]})
+                links["refresh"]()
+            done.update(link=was["link"], url=was["url"])
+            said.set_content(was["said"])
+        link_in.value = done["link"]
 
     def _detach() -> None:
         links = parts()["links"]
@@ -205,7 +224,8 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         done["name"] = done["name"] and p["dets"]["has_name"]()
         done["event"] = done["event"] and not p["event_id"] and p["event"]["has_content"]()
         if not (done["url"] or done["name"] or done["event"]):
-            done["id"] = None
+            done.update(id=None, emptied=None)
 
     return {"blockers": blockers, "reset": reset, "settle": settle,
-            "forget": lambda: done.update(id=None, name=False, event=False), "has_content": lambda: bool((link_in.value or "").strip())}
+            "forget": lambda: done.update(id=None, name=False, event=False, emptied=None),
+            "has_content": lambda: bool((link_in.value or "").strip())}
