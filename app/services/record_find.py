@@ -6,6 +6,8 @@ which holds the 1000 changed last.
 """
 from __future__ import annotations
 
+import re
+
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -57,8 +59,8 @@ def find(session: Session, text: str, *, repository_id: int | None = None, obser
          limit: int = LIMIT) -> list[explore.SpecimenRow]:
     """Rows as Explore shows them: the exact catalog number first, then what was changed last;
     with ``observations`` also field occurrences, after the collection objects."""
-    words = (text or "").split()
-    if not words:
+    words = re.split(r"[\s,;|]+", (text or "").strip(" \t\r\n,;|"))
+    if not words[0]:
         return []
     co, fo, a, d = CollectionObject, FieldOccurrence, BiologicalAssociation, TaxonDetermination
     exact = co.catalog_number == text.strip()

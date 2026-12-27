@@ -152,7 +152,10 @@ def index(raining: bool = False):
         var qSelect = active.closest('.q-select');
         if (!qSelect) return;
         // q-menu is position:fixed so offsetParent is always null — use computed style
-        var menus = document.querySelectorAll('.q-menu');
+        // Only the list of this field: another one, or its own from before, may still be fading out.
+        var mine = '[id^="' + CSS.escape(qSelect.getAttribute('for') || '-') + '_"]';
+        var menus = Array.from(document.querySelectorAll('.q-menu')).filter(function(m) {
+            return m.querySelector(mine); }).reverse();
         var openMenu = null;
         for (var i = 0; i < menus.length; i++) {
             var ms = window.getComputedStyle(menus[i]);

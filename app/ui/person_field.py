@@ -128,7 +128,7 @@ _NAV_SCRIPT = """<script>
       items[pv].scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       var toClick = items.find(function (i) { return i.classList.contains(ACTIVE); })
-                    || (items.length === 1 ? items[0] : null);
+                    || (items.length === 1 && !items[0].hasAttribute('data-unsure') ? items[0] : null);
       if (!toClick) return;
       e.preventDefault(); e.stopImmediatePropagation();
       toClick.click();

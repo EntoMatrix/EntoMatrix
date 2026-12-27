@@ -43,36 +43,53 @@ def build_record_search(session_factory, on_pick, *, repository_id: int | None =
         with session_factory() as s:
             return permits_svc.find_catalog_numbers(s, text, repository_id=repository_id)
 
-    def _take(co_ids: list[int], observation_ids: list[int]) -> bool:
+    def _take(co_ids: list[int], observation_ids: list[int], problems: list[str] = ()) -> bool:
+        for text in problems:
+            ui.notify(text, type="warning", timeout=8000)
         listing.style("display:none")
-        field.set_value("")                 # first: `on_pick` may draw the page anew
+        field.set_value("")                 # before `on_pick`, which may draw the page anew
         return on_pick(co_ids, observation_ids) is not False
 
+    def _row(sure: bool):
+        """Enter takes the lit row, and never one that is only like what was typed (`_NAV_SCRIPT`)."""
+        return ui.element("div").classes("tw-dropdown-item" + (f" {_LIT}" if sure else "")) \
+            .props("" if sure else "data-unsure")
+
     def _show(text: str) -> None:
-        found, problems = _numbers(text) if len(text.split()) > 1 or "," in text or ";" in text else ([], [])
+        found, problems = _numbers(text)
+        several = len(found) + len(problems) > 1 and bool(found)
         with session_factory() as s:
             rows = record_find.find(s, text, repository_id=repository_id, observations=observations)
         listing.clear()
         with listing:
-            if len(found) > 1:              # several numbers, not words of one record
-                with ui.element("div").classes(f"tw-dropdown-item {_LIT}") as item:
-                    ui.label(f"Add these {len(found)} collection objects")
-                item.on("click", lambda: _take(found, []))
+            if several:                     # several numbers, not words of one record
+                # One hit beside others that are none may be a word like any other: "Mittenwald 2024 12".
+                with _row(sure=len(found) > 1 or not problems) as item:
+                    ui.label(f"Add these {len(found)} collection objects" if len(found) > 1 else
+                             "Add the one collection object with such a number")
+                item.on("click", lambda: _take(found, [], problems))
                 for problem in problems:
                     ui.label(problem).classes("tw-dropdown-empty")
-            kind = None
-            for r in rows:
-                if observations and kind != (is_fo := r.co_id is None):
-                    kind = is_fo
-                    ui.label("Field occurrences" if is_fo else "Collection objects").classes("tw-section-label")
-                exact = r.co_id is not None and r.catalog == text and sum(x.catalog == text for x in rows) == 1
-                with ui.element("div").classes("tw-dropdown-item" + (f" {_LIT}" if exact else "")) as item:
-                    ui.html(rs.explore_row_html(r))
-                item.on("click", lambda _, r=r: _take(*(([], [r.fo_id]) if r.co_id is None else ([r.co_id], []))))
-            if len([r for r in rows if r.co_id is not None]) >= record_find.LIMIT:
-                ui.label("There are more. Type another word.").classes("tw-dropdown-empty")
-            if not rows and len(found) < 2:
+            for is_fo, heading in ((False, "Collection objects"), (True, "Field occurrences")):
+                some = [r for r in rows if (r.co_id is None) == is_fo]
+                if some and observations:
+                    ui.label(heading).classes("tw-section-label")
+                for r in some:
+                    exact = not is_fo and r.catalog == text and sum(x.catalog == text for x in rows) == 1
+                    with _row(sure=exact) as item:
+                        ui.html(rs.explore_row_html(r))
+                    item.on("click", lambda _, r=r: _take(*(([], [r.fo_id]) if r.co_id is None else ([r.co_id], []))))
+                if len(some) >= record_find.LIMIT:
+                    ui.label("There are more. Type another word.").classes("tw-dropdown-empty")
+            if not rows and not several:
                 ui.label("Nothing found.").classes("tw-dropdown-empty")
+
+    def _not_taken() -> None:
+        """Enter that chose nothing: the script swallows it otherwise."""
+        if text := (field.value or "").strip():
+            ui.notify(f"“{text}” is no catalog number of one collection object. Choose a row from the list.",
+                      type="warning", timeout=8000)
+    field.on("keydown.enter", _not_taken)
 
     async def _search(e) -> None:
         if st["task"]:

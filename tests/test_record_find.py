@@ -57,6 +57,7 @@ def test_every_word_is_found_somewhere(session, world):
     assert set(_found(session, "RF-1")[:2]) == {one, foreign} and _found(session, "RF-1")[2] == twelve
     assert _found(session, "own-rf-1")[0] in (one, twelve)              # as it is shown
     assert _found(session, "armadillo österberg") == [one]
+    assert _found(session, "Österberg, 2024; ") == [one]
     assert _found(session, "ada 2023") == [twelve]                      # the second collector
     assert set(_found(session, "rossi mill")) == {twelve, foreign}
     assert _found(session, "mill", repository_id=other) == [foreign]
