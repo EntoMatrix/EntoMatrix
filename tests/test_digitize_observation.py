@@ -150,13 +150,27 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     expect(page.get_by_placeholder("Enter genus").filter(visible=True)).to_have_value("Novus novus")
     card = page.locator(".q-card", has_text="seen, not collected")
     expect(card.locator(".q-badge", has_text="1")).to_have_count(1)
-    # Cleared, the other cards still hold it: the next link asks as well.
+    # The same link again fills what is empty.
+    _field(page, "eventDate").fill("")
+    _button(page, "Look up").click()
+    expect(_field(page, "eventDate")).to_have_value("2026-05-18")
+    expect(card.locator(".q-badge", has_text="1")).to_have_count(1)
+    # Cleared, the other cards still hold it: another link asks as well.
     card.get_by_role("button", name="Clear").click()
     expect(link).to_have_value("")
     expect(_field(page, "eventDate")).to_have_value("2026-05-18")
     _look_up(page, 1)
     page.locator(".q-dialog").get_by_role("button", name="Start over").click()
     expect(said).to_have_text("iNaturalist 1 · filled in: name, date, coordinates, observer")
+    # With all three cards cleared nothing of it is left, and nothing is asked.
+    for title in ("seen, not collected", "New identification", "Reuse existing event"):
+        page.locator(".q-card", has_text=title).last.get_by_role("button", name="Clear").first.click()
+    expect(_field(page, "latitude")).to_have_value("")
+    _field(page, "locality").fill("Meadow")
+    _look_up(page, 2)
+    expect(said).to_contain_text("filled in: date")
+    expect(_field(page, "locality")).to_have_value("Meadow")
+    expect(card.locator(".q-badge", has_text="1")).to_have_count(1)
 
 
 def test_a_link_that_cannot_be_used_is_said(importing):

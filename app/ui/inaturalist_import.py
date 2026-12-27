@@ -31,10 +31,10 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
     event, which is never changed, or None), ``links`` (`external_id_panel`, staged) and
     ``start_over()``, which empties the whole form.
 
-    Returns ``blockers()``, ``has_content()``, ``reset()`` (this section only) and ``forget()``: the
-    whole form is emptied, so no card holds the last import any more."""
-    # ``link``: the text that was looked up; ``url``: attached by it; ``id``: the import that the other
-    # cards may still hold, also after this one was cleared.
+    Returns ``blockers()``, ``has_content()``, ``reset()`` (this section only), ``settle()``: to
+    call after another card was emptied, and ``forget()``: the whole form is emptied."""
+    # ``link``: the text that was looked up; ``url``: attached by it; ``id``: the import of which a
+    # card still holds something (`settle`).
     done = {"link": "", "url": "", "id": None}
     turn = [0]                              # tells an answer to a form that was emptied meanwhile
     ui.add_head_html(CSS)
@@ -132,10 +132,6 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             ui.notify("One link at a time. Several observations of one event: Records → Events → "
                       "Add field observations.", type="negative", multi_line=True)
             return
-        if done["link"] and ids[0] == done["id"]:
-            link_in.value = done["link"]
-            ui.notify(f"iNaturalist {ids[0]} is filled in already.", type="info")
-            return
         with session_factory() as s:
             what = inat.recorded_as(s, ids[0])
         if what:
@@ -161,7 +157,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             ui.notify(f"iNaturalist has no public observation {ids[0]}.", type="negative")
             return
         text, p = (link_in.value or "").strip(), parts()
-        if done["id"] and (p["dets"]["has_name"]() or p["event"]["has_content"]() or p["event_id"]):
+        if done["id"] not in (None, ids[0]):
             # Two observations must not be mixed: taking back single fields would miss what was
             # derived from them, e.g. the country found from the coordinates.
             if not await confirm(
@@ -192,5 +188,13 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
         done.update(link="", url="")
         link_in.value = ""
         said.set_content("")
+        settle()
 
-    return {"blockers": blockers, "reset": reset, "forget": lambda: done.update(id=None), "has_content": lambda: bool((link_in.value or "").strip())}
+    def settle() -> None:
+        """After a card was emptied: forget the import once nothing of it is left."""
+        p = parts()
+        if not (done["url"] or p["dets"]["has_name"]() or p["event"]["has_content"]() or p["event_id"]):
+            done.update(id=None)
+
+    return {"blockers": blockers, "reset": reset, "settle": settle,
+            "forget": lambda: done.update(id=None), "has_content": lambda: bool((link_in.value or "").strip())}

@@ -301,7 +301,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     card_heading("Identifications")
                     ui.space()
                     ui.button("Clear", icon="clear",
-                              on_click=lambda: det_state["clear"]()) \
+                              on_click=lambda: (det_state["clear"](), obs_import["settle"]())) \
                         .props("flat dense no-caps size=sm") \
                         .tooltip("Clear unsaved identifications")
                 ui.separator()
@@ -327,7 +327,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 event_chip = ui.row().classes("items-center")
                 ui.space()
                 ui.button("Clear", icon="clear",
-                          on_click=lambda: _clear_event_card()) \
+                          on_click=lambda: (_clear_event_card(), obs_import["settle"]())) \
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Clear the event selection and fields")
             event_summary = ui.html("").classes("ev-summary")
