@@ -10,7 +10,7 @@ from nicegui import ui
 from app.models import Loan
 from app.services import explore
 from app.services import loans as svc
-from app.ui import dialog_keys, export_report, icons
+from app.ui import dialog_keys, icons
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
@@ -129,10 +129,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
         ui.space()
         document_links(docs)
         boxed_button("Edit", "edit", on_edit).classes("shrink-0")
-        boxed_button("Export", "save_alt", lambda: on_export(
-            f"Loan {v.title}", lambda s: ([r[0] for r in svc.specimens(s, v.id)], []),
-            None if incoming else
-            ("Loan list", lambda: export_report.loan(session_factory, v.id, f"Loan {v.title}")))) \
+        boxed_button("Export", "save_alt", lambda: on_export(f"loan:{v.id}")) \
             .classes("shrink-0").set_enabled(bool(rows))
         main = "btn-save shrink-0"
         if done:

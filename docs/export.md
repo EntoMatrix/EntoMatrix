@@ -172,13 +172,13 @@ converted values (user, 2026-12-27: feature creep).
 "Also the field occurrences" adds them as rows, off at first; `basisOfRecord` tells them apart, and `occurrenceID`
 is their number (empty for collection objects, which have a catalog number).
 
-## From a permit, project or loan
+## Where the records come from
 
-"Export" on its page opens Export with its records as a choice of their own beside "Filtered in Explore"
-(`export_tab.take`): for a permit or project what belongs to it (`permits.record_ids`; not what is still to check), for a
-loan all it holds. They are read again each time Export is shown. A new filter in Explore ends the choice. The report
-of a permit and the list to go with a loan have a form of their own and stand beside "Table" and "Pictures and files"
-(`app/ui/export_report.py`), only when the page was opened from there: exporting has one place (user, 2026-12-27).
+An export is always the table of chosen columns and aliases (or the files); only the source differs (user, 2026-12-27):
+what is filtered in Explore, a **permit, project or loan** (`table_export.sources`), or all. "Export" on the page of a permit,
+project or loan opens Export with it chosen (`export_tab.take`). Of a permit or project what belongs to it
+(`permits.record_ids`; not what is still to check), of a loan all it holds, returned ones too. They are read in the same step
+as they are counted or written. The choice stays until another is made; the file has the name of the permit or loan.
 
 ## No export button in Explore and Batch tools
 

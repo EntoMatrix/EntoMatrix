@@ -87,14 +87,14 @@ _EXPORT = {"": "Not asked", "consent": "Agreed to be named", "conf": "Confidenti
 _EXPORT_HINT = {
     "": "Nobody has asked this person yet.",
     "consent": "Asked, and agreed to be published with their name.",
-    "conf": "No collection object this person collected is ever exported.",
+    "conf": "What this person collected is not exported, or without the name: see Settings, Privacy.",
 }
 _EXPORT_CELL = """
     <q-td :props="props" class="text-center">
       <q-icon v-if="props.value === 'consent'" name="lock_open" size="18px" style="color:var(--tp-success)">
         <q-tooltip>Agreed to be named: exported with the name</q-tooltip></q-icon>
       <q-icon v-else-if="props.value === 'conf'" name="lock" size="18px" style="color:var(--tp-warning)">
-        <q-tooltip>Confidential: no collection object this person collected is exported</q-tooltip></q-icon>
+        <q-tooltip>Confidential: what this person collected is not exported, or without the name</q-tooltip></q-icon>
     </q-td>"""
 
 

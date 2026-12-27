@@ -295,3 +295,19 @@ def test_a_confidential_collector_without_the_name(session, specimens, consent):
     session.expire_all()
     steps = te.privacy_steps(session)
     assert steps["collector"] == 0 and steps["taxon"] == te.select(session, None).left_out
+
+
+def test_the_records_of_a_permit(session, specimens):
+    from app.models import Permit
+    from app.services import permits
+    permit = Permit(title="Alps", kind=permits.PROJECT, mode=permits.MANUAL, created_at="x", updated_at="x")
+    session.add(permit)
+    session.flush()
+    permits.decide(session, permit.id, [specimens["plain"], specimens["person"]], permits.ADDED)
+    session.flush()
+    key = f"permit:{permit.id}"
+    assert te.sources(session) == {key: "Project: Alps"}
+    selection = te.select(session, source=key)
+    assert ([r.id for r, _, _ in selection.records], selection.left_out) == ([specimens["plain"]], 1)
+    with pytest.raises(ValueError, match="no longer exists"):
+        te.select(session, source="loan:99")

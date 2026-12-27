@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import AnnotationTerm, CollectionObject, Person, Repository, Taxon, TaxonDetermination
-from app.services import events, media, persons
+from app.services import events, loans, media, persons
 
 REPO = Path(__file__).parents[1]
 _SERVER = """
@@ -54,15 +54,10 @@ def page():
         return handle['on_shown']()
     ui.button('Show all', on_click=lambda: show(None))
     ui.button('Show one', on_click=lambda: show([1]))
-    def loan(ids):
-        def read(s):
-            if ids is None:
-                raise ValueError('This loan no longer exists.')
-            return ids, []
-        handle['take']('Loan to Graz', read, ('Loan list', lambda: ui.label('the list')))
+    def take(key):
+        handle['take'](key)
         return handle['on_shown']()
-    ui.button('From a loan', on_click=lambda: loan([2, 3]))
-    ui.button('From a lost loan', on_click=lambda: loan(None))
+    ui.button('From the loan', on_click=lambda: take('loan:1'))
     ui.button('Again', on_click=lambda: handle['on_shown']())
     ui.button('Slow', on_click=lambda: found.update(slow=1.5))
     ui.button('Broken', on_click=lambda: found.update(broken=True))
@@ -108,6 +103,9 @@ def server(tmp_path_factory):
                                      filename=name)
             if i == 2:
                 media.add_attachment(s, target_kind="collecting_event", target_id=event.id, data=b"place", filename="p.jpg")
+        loan = loans.save_loan(s, None, loans.LoanInput(loans.OUT, reference_number="7", person_id=persons.get_or_create_person(
+            s, full_name="Bea Borrower").id))
+        assert loan.id == 1 and loans.add_specimens(s, loan.id, [2, 3])[0] == 2
     media.media_dir = real_store
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -389,25 +387,25 @@ def test_the_records_of_a_loan(page, server):
     out, before = server[2], len(_files(server[2]))
     _button(page, "Show all").click()
     expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
-    _button(page, "From a loan").click()
-    expect(page.get_by_role("button", name="Loan to Graz (2)")).to_have_attribute("aria-pressed", "true")
+    source = page.get_by_label("Permit, project or loan")
+    expect(source).to_be_hidden()
+    _button(page, "Permit, project or loan").click()                           # chosen here …
+    expect(page.get_by_text("0 rows.")).to_be_visible()
+    source.click()
+    page.locator(".q-menu .q-item").filter(has_text="Loan: Bea Borrower, 7").click()
     expect(page.get_by_text("1 row. 1 confidential left out.")).to_be_visible()
-    _button(page, "Loan list").click()
-    expect(page.get_by_text("the list")).to_be_visible()
-    expect(page.get_by_text("Leave out confidential taxa")).to_be_hidden()
-    _button(page, "Table").click()
     _button(page, "CSV").click()
     _button(page, "Export").click()
-    with _wait_for_file(page, out, before + 1).open(encoding="utf-8-sig", newline="") as f:
+    path = _wait_for_file(page, out, before + 1)
+    assert path.name.startswith("Bea Borrower, 7")
+    with path.open(encoding="utf-8-sig", newline="") as f:
         assert [r[0] for r in csv.reader(f)][1:] == ["EXC-2"]
-    _button(page, "All collection objects").click()                            # another choice is possible
+    _button(page, "All collection objects").click()
     expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
-    _button(page, "Again").click()
+    _button(page, "From the loan").click()                                     # … or on its page
+    expect(source).to_have_value("Loan: Bea Borrower, 7")
     expect(page.get_by_text("1 row. 1 confidential left out.")).to_be_visible()
-    _button(page, "Show one").click()                                          # filtered in Explore since
-    expect(page.get_by_role("button", name="Loan to Graz")).to_have_count(0)
-    expect(_button(page, "Loan list")).to_have_count(0)
-    expect(page.get_by_text("1 row.", exact=True)).to_be_visible()
-    _button(page, "From a lost loan").click()
-    expect(page.get_by_text("This loan no longer exists.")).to_be_visible()
-    expect(page.get_by_role("button", name="Filtered in Explore (1)")).to_have_attribute("aria-pressed", "true")
+    _button(page, "Again").click()                                             # stays
+    expect(source).to_have_value("Loan: Bea Borrower, 7")
+    _button(page, "Pictures and files").click()
+    expect(page.get_by_text("1 file, ", exact=False).first).to_be_visible()

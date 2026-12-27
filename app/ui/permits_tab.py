@@ -13,7 +13,7 @@ from app.models import FieldOccurrence, Permit
 from app.services import explore, loans, permit_area
 from app.services import permits as svc
 from app.services.taxa import format_scientific_name
-from app.ui import area_field, export_report, loan_page
+from app.ui import area_field, loan_page
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.document_box import document_links
@@ -178,7 +178,7 @@ def _bar(lim: svc.LimitState) -> str:
 
 def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on_open_observation,
                       on_digitize_loan, on_export) -> dict:
-    """``on_export(title, read, report)``: open the Export page with these records (`export_tab.take`).
+    """``on_export(source)``: open the Export page with its records (`export_tab.take`).
     Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
     ui.add_head_html(area_field.CSS)
@@ -358,10 +358,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 ui.space()
                 document_links(docs)
                 boxed_button("Edit", "edit", lambda: _open_form(c.id)).classes("shrink-0")
-                ui.button("Export", icon="save_alt", on_click=lambda: on_export(
-                    c.title, lambda s: svc.record_ids(s, c.id),
-                    ("Report", lambda: export_report.permit(session_factory, c.id, c.title)))) \
-                    .tooltip("Its report, a table with the columns you choose, or pictures and files") \
+                ui.button("Export", icon="save_alt", on_click=lambda: on_export(f"permit:{c.id}")) \
+                    .tooltip("Its records as a table, or their pictures and files. Not what is still to check.") \
                     .props("no-caps").classes("btn-save shrink-0")
 
             with ui.element("div").classes("pm-top w-full"):

@@ -225,11 +225,15 @@ def count(marked: frozenset, sources) -> int:
     return len({record for of, record in marked if of in sources})
 
 
-def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_records: bool = True,
+def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None, leave_out_records: bool = True,
            leave_out_taxa: bool = True) -> Found:
     """The files of the collection objects, their associated organisms and collecting events, and of the field
     occurrences ``observation_ids``; the main picture first. None: of all. Who is left out: as in
     the table (`table_export.select`)."""
+    if source is not None:
+        co_ids, chosen = table_export.source_ids(session, source)
+        observation_ids = chosen if observation_ids is None else ()
+
     def ids_of(query) -> set[int]:
         return {i for (i,) in query.distinct() if i is not None}
     a, m = BiologicalAssociation, MediaAttachment
@@ -305,6 +309,8 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), leave_out_recor
             host, qualifier = biological.host_taxon(session, link)
             other = link.object_collection_object
             own, taxon = table_export.confidential_reasons(other, hidden_taxa) if other is not None else ([], [])
+            if "collector" in own and table_export.without_name(leave_out_records):
+                own.remove("collector")
             if permit_report.host_is_confidential(link):
                 own.append("associated field occurrence")
             if host is not None and host.id in hidden_taxa:

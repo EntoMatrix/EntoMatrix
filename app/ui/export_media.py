@@ -180,7 +180,7 @@ def build_export_media(session_factory) -> dict:
             calm = False
         if n := svc.count(found.unnamed, of):
             parts.append(f"{n:,} without the photographer’s name in {svc.LIST_NAME} "
-                         "(a collector without consent, see Settings).")
+                         "(a collector who is not to be named, see Settings).")
             calm = False
         if n := svc.count(found.no_consent, of):
             parts.append(f"{n:,} left out: a collector has not consented (see Settings).")

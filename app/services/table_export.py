@@ -21,7 +21,7 @@ from app.models import (
     FieldOccurrence, Taxon,
 )
 from app.models.life_stage import LifeStageRecord
-from app.services import biological, permit_report, taxa
+from app.services import biological, loans, permit_report, permits, taxa
 from app.services.permit_report import UNNAMED
 from app.services.type_status import told_taxon_ids
 
@@ -164,6 +164,11 @@ class Selection:
         return sum(blank for _, _, blank in self.records)
 
 
+def without_name(leave_out_records: bool) -> bool:
+    """Whether the records of a confidential collector are exported, with an empty recordedBy (Settings)."""
+    return leave_out_records and get_config().export_confidential_collector == "name_removed"
+
+
 def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
     """(because of the specimen, event or collector; because of the taxon). The rules 1 to 3b of
     `dwc_export.export_decision`."""
@@ -187,12 +192,11 @@ def privacy_steps(session: Session) -> dict[str, int]:
     """For the overview in Settings: every collection object once, at the step that decides about it
     (`confidential_reasons`, consent, `_named_besides`); "full" is the rest."""
     hidden, cfg = taxa.confidential_taxa(session), get_config()
-    without_name = cfg.export_confidential_collector == "name_removed"
     only_consented = (cfg.tw_export_nonconsent or "name_removed") != "name_removed"
     out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "besides", "full"), 0)
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
-        if own == ["collector"] and without_name and (taxon or (only_consented and _unasked(record))):
+        if own == ["collector"] and without_name(True) and (taxon or (only_consented and _unasked(record))):
             own = []                                    # a later step keeps it out all the same
         first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
         out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
@@ -224,20 +228,36 @@ def _load(session: Session, model, ids):
     return [r for i in range(0, len(ids), 500) for r in query.filter(model.id.in_(ids[i:i + 500]))]
 
 
-def select(session: Session, co_ids=None, *, observation_ids=(), leave_out_records: bool = True,
-           leave_out_taxa: bool = True) -> Selection:
-    """``co_ids`` None: every specimen. ``observation_ids`` None: every field observation."""
+def sources(session: Session) -> dict[str, str]:
+    """The permits, projects and loans whose records can be exported: key → name, for a choice field."""
+    kinds = {permits.PERMIT: "Permit", permits.PROJECT: "Project", None: "Permit or project"}
+    names = {f"permit:{p.id}": f"{kinds[p.kind]}: {p.title}" for p in permits.list_permits(session)}
+    return names | {f"loan:{i}": f"Loan: {name}" for i, name in loans.option_names(loans.views(session)).items()}
+
+
+def source_ids(session: Session, source: str) -> tuple[list[int], list[int]]:
+    """(collection objects, field occurrences) of one of `sources`, as they are now."""
+    kind, _, key = source.partition(":")
+    return {"permit": permits, "loan": loans}[kind].record_ids(session, int(key))
+
+
+def select(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
+           leave_out_records: bool = True, leave_out_taxa: bool = True) -> Selection:
+    """``co_ids`` None: every specimen. ``observation_ids`` None: every field observation.
+    ``source``: only those of a permit, project or loan (`source_ids`)."""
+    if source is not None:
+        co_ids, seen = source_ids(session, source)
+        observation_ids = seen if observation_ids is None else ()
     hidden = taxa.confidential_taxa(session)
     out = Selection(unnamed=frozenset(hidden) if leave_out_taxa else frozenset(),
                     hide_hosts=leave_out_records)
     only_consented = (get_config().tw_export_nonconsent or "name_removed") != "name_removed"
-    without_name = leave_out_records and get_config().export_confidential_collector == "name_removed"
     records: list = []
     for model, ids in ((CollectionObject, co_ids), (FieldOccurrence, observation_ids)):
         records += _load(session, model, ids)
     for record in records:
         own, taxon = confidential_reasons(record, hidden)
-        secret = without_name and "collector" in own
+        secret = "collector" in own and without_name(leave_out_records)
         if secret:
             own.remove("collector")
         if (own and leave_out_records) or (taxon and leave_out_taxa):

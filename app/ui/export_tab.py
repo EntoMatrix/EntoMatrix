@@ -19,6 +19,7 @@ from app.services.table_export import Column
 from app.ui import save_to, saved_rail
 from app.ui.dwc_help import explain, mark
 from app.ui.export_media import build_export_media
+from app.ui.live_select import set_options_if_changed
 from app.ui.form_section import boxed_button, form_section
 from app.ui.saved_rail import Actions, build_saved_rail, read_as
 
@@ -98,15 +99,14 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                      explore_specimens: Callable[[], list[int] | None],
                      explore_observations: Callable[[], list[int] | None]) -> dict:
     """``explore_specimens()``: what is filtered in Explore now, None while nothing is.
-    Returns ``on_shown`` and ``take(title, read, report)``: the next time it is shown, offer the records of
-    ``read(session)`` = (collection objects, field occurrences), those of a permit or a loan.
-    ``report``: (name, function that draws it into the page), a third thing to export beside `WHAT`."""
+    Returns ``on_shown`` and ``take(source)``: the next time it is shown, that permit, project or loan is
+    chosen (a key of `table_export.sources`)."""
     ui.add_head_html(CSS)
     ui.add_head_html(saved_rail.CSS)
     # "template": the id of a saved one or the name of a ready-made one, with what it held.
     st: dict = {"columns": [], "template": None, "kept": None, "example": {}, "counted": None, "attributes": [],
                 "opened": False, "turn": 0, "busy": False,
-                "given": None}         # what `take` brought: title, read, ids, and what Explore had then
+                "taken": False}
 
     def _with(fn):
         with session_factory() as s:
@@ -124,13 +124,18 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             intro = ui.label(WHAT["table"]).classes("text-sm").style("color:var(--tp-base-soft)")
             what = ui.toggle({"table": "Table", "files": "Pictures and files"}, value="table") \
                 .props("no-caps dense unelevated padding='6px 14px'")
-            with ui.element("div").classes("ce-form") as records_form:
+            with ui.element("div").classes("ce-form"):
                 _, body = form_section("Records", "filter_alt")
                 with body:
                     with ui.row().classes("items-center gap-3"):
-                        which = ui.toggle({"set": "Filtered in Explore", "all": "All collection objects"}, value="all") \
+                        which = ui.toggle({"set": "Filtered in Explore", "source": "Permit, project or loan",
+                                           "all": "All collection objects"}, value="all") \
                             .props("no-caps dense unelevated padding='4px 12px'")
-                        boxed_button("Open Explore", "travel_explore", open_explore)
+                        source = ui.select({}, label="Permit, project or loan", with_input=True) \
+                            .props("outlined dense").classes("w-80")
+                        source.bind_visibility_from(which, "value", value="source")
+                        boxed_button("Open Explore", "travel_explore", open_explore) \
+                            .bind_visibility_from(which, "value", backward=lambda v: v != "source")
                     with ui.row().classes("items-center gap-x-6 gap-y-1"):
                         records = ui.checkbox("Leave out confidential collection objects, events and collectors", value=True) \
                             .props("dense")
@@ -168,17 +173,16 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             with ui.column().classes("w-full gap-4") as as_files:
                 media = build_export_media(session_factory)
             as_files.set_visibility(False)
-            as_report = ui.column().classes("w-full gap-4")
-            as_report.set_visibility(False)
         rail = ui.column().classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1")
 
     # ── the specimens ─────────────────────────────────────────────────────────
     def _choice(found: list[int] | None) -> dict:
         """What is chosen now, for `table_export.select`. ``found``: the specimens in Explore."""
-        if which.value == "given":
-            objects, seen = st["given"]["ids"]
-            return dict(co_ids=objects, observation_ids=seen if observations.value else [],
-                        leave_out_records=records.value, leave_out_taxa=hidden_taxa.value)
+        switches = dict(leave_out_records=records.value, leave_out_taxa=hidden_taxa.value)
+        if which.value == "source":
+            if source.value is None:
+                return dict(co_ids=[], observation_ids=[], **switches)
+            return dict(source=source.value, observation_ids=None if observations.value else (), **switches)
         filtered = which.value == "set"
         ids = found if filtered else None
         if filtered and ids is None:           # never "all", when the filter is gone meanwhile
@@ -186,8 +190,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         seen: list[int] | None = []
         if observations.value:
             seen = (explore_observations() or []) if filtered else None
-        return dict(co_ids=ids, observation_ids=seen, leave_out_records=records.value,
-                    leave_out_taxa=hidden_taxa.value)
+        return dict(co_ids=ids, observation_ids=seen, **switches)
 
     def _numbers(selection) -> tuple:
         """What the page says. An export must hold just this."""
@@ -213,10 +216,10 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         found = found if asked else explore_specimens()
         st["counted"], st["turn"] = None, st["turn"] + 1
         turn = st["turn"]
-        given = {"given": f"{st['given']['title']} ({sum(map(len, st['given']['ids'])):,})"} if st["given"] else {}
-        which.set_options(given | {"set": "Filtered in Explore" + (f" ({len(found):,})" if found is not None else ""),
+        which.set_options({"set": "Filtered in Explore" + (f" ({len(found):,})" if found is not None else ""),
+                           "source": "Permit, project or loan",
                            "all": "All records" if observations.value else "All collection objects"}, value=which.value)
-        which._props["options"][len(given)]["disable"] = found is None        # nothing is filtered there
+        which._props["options"][0]["disable"] = found is None        # nothing is filtered there
         ui.element.update(which)            # not its own, which writes the options anew
         choice = _choice(found)
         if what.value == "files":
@@ -441,7 +444,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     @save_to.on_page
     async def _export() -> None:
         columns, head, suffix, choice = list(st["columns"]), header.value, kind.value, _choice(explore_specimens())
-        name, said = _template_name(), st["counted"]
+        name, said = _file_name(), st["counted"]
         st["busy"] = True
         _check()
         path = None
@@ -478,40 +481,33 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             return
         await save_to.written(path, f"{_n(numbers[0], 'row')} saved as {path.name} in {path.parent}")
 
+    def _file_name() -> str:
+        if which.value == "source" and source.value is not None:
+            return source.options[source.value].partition(": ")[2]
+        return _template_name()
+
     def _template_name() -> str:
         if isinstance(st["template"], int):
             return next((t.name for t in _with(templates.list_templates) if t.id == st["template"]), "Export")
         return st["template"] or "Export"
 
-    def _take(title: str, read, report=None) -> None:
-        st["given"] = {"title": title, "read": read, "report": report, "ids": ([], []), "fresh": True, "explore": explore_specimens()}
+    def _refresh_sources() -> None:
+        set_options_if_changed(source, _with(svc.sources))
 
-    async def _read_given() -> None:
-        """The records as they are now."""
-        given = st["given"]
-        if given is None:
-            return
-        try:
-            given["ids"] = await asyncio.to_thread(_with, given["read"])
-        except ValueError as e:                # the permit or loan is gone
-            st["given"] = None
-            ui.notify(str(e), type="warning")
+    def _take(key: str) -> None:
+        _refresh_sources()
+        st["taken"], which.value = True, "source"
+        source.value = key if key in source.options else None
 
     async def _on_shown() -> None:
         """The specimens as they are now; at the first time the default template, too. The switches on
         privacy are on again: a file must not hold more than one thinks."""
         records.value = hidden_taxa.value = True
         found = explore_specimens()
-        fresh = st["given"] is not None and st["given"].pop("fresh", False)
-        await _read_given()
-        given = st["given"]
-        if given and given["explore"] != found:        # filtered in Explore since: that is what is meant now
-            given = st["given"] = None
-        if fresh and given:
-            observations.value = bool(given["ids"][1])
-        which.set_options(which.options | {"given": ""} if given else
-                          {k: v for k, v in which.options.items() if k != "given"},
-                          value="given" if given else "set" if found is not None else "all")
+        _refresh_sources()
+        if not st["taken"] and not (which.value == "source" and source.value is not None):
+            which.value = "set" if found is not None else "all"
+        st["taken"] = False
         if not st["opened"]:
             st["opened"] = True
             default = _with(templates.get_default)
@@ -519,36 +515,19 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                 _use_saved(default.id)
             else:
                 _use(_with(lambda s: svc.ready_made(s, "Short list")), "Short list")
-        _offer_report()
         await _count(found, asked=True)
 
     async def _show_what() -> None:
-        _arrange()
-        if what.value != "report":
-            await _count()
-
-    def _arrange() -> None:
-        shown = what.value
-        intro.set_text(WHAT.get(shown) or st["given"]["title"])
+        table_ = what.value == "table"
+        intro.set_text(WHAT[what.value])
         for x in (as_table, rail):
-            x.set_visibility(shown == "table")
-        as_files.set_visibility(shown == "files")
-        as_report.set_visibility(shown == "report")
-        records_form.set_visibility(shown != "report")      # its records are those of the permit or loan
-
-    def _offer_report() -> None:
-        """The report of the permit or loan the page was opened from, drawn anew: numbers may have changed."""
-        report = st["given"] and st["given"]["report"]
-        as_report.clear()
-        what.set_options({"table": "Table", "files": "Pictures and files"} | ({"report": report[0]} if report else {}),
-                         value=what.value if report or what.value != "report" else "table")
-        if report:
-            with as_report:
-                report[1]()
-        _arrange()
+            x.set_visibility(table_)
+        as_files.set_visibility(not table_)
+        await _count()
 
     go.on_click(_export)
     what.on("update:model-value", lambda _: _show_what())
+    source.on_value_change(lambda _: None if st["taken"] else _count())
     for control in (which, records, hidden_taxa, observations):
         control.on("update:model-value", lambda _: _count())
     search.on_value_change(lambda _: _draw_pick())

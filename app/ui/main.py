@@ -1237,9 +1237,9 @@ def index(raining: bool = False):
                 if main_tabs.value == "import" and _import_sub.value == "export":
                     await _export_handle["on_shown"]()
 
-            def _export_records(title: str, read, report=None) -> None:
+            def _export_records(source: str) -> None:
                 """From the page of a permit, project or loan."""
-                _export_handle["take"](title, read, report)
+                _export_handle["take"](source)
                 _import_sub.set_value("export")
                 main_tabs.set_value("import")           # shows it, see _export_shown
             _import_sub.on_value_change(_export_shown)

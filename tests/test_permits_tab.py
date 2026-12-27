@@ -81,14 +81,10 @@ def page(dark: bool = False):
     ui.query('body').classes('dark' if dark else '')
     add_map_assets()
     opened = ui.label().props('id=opened')
-    def draw(report):
-        with place:
-            report[1]()
-    place = ui.column()
     tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'),
                                         on_open_observation=lambda i: opened.set_text(f'field occurrence {i}'),
                                         on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'),
-                                        on_export=lambda title, read, report: opened.set_text(f'{title}: {read(factory())}') or draw(report))
+                                        on_export=lambda source: opened.set_text(f'export {source}'))
     tab['on_shown']()
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
 
@@ -244,8 +240,6 @@ def test_page_groups_and_decisions(world):
     expect(page.locator(".pm-map .sp-area")).to_have_count(1)
     expect(page.locator(".sp-dot--check")).to_have_count(2)
     expect(page.locator(".pm-row")).to_have_count(2)
-    page.get_by_role("button", name="Export", exact=True).click()                  # without the two to check
-    expect(page.locator("#opened")).to_have_text("Alps, beetles: ([1, 2], [])")
     page.get_by_role("button", name="To check 2").click()
     expect(page.locator(".pm-row").nth(0)).to_contain_text("circle (3 km) crosses the border")
     expect(page.locator(".pm-row").nth(1)).to_contain_text("No identification")
@@ -433,9 +427,8 @@ def test_changes_are_not_lost_unasked_and_delete(world):
         assert [p.title for p in s.query(Permit)] == ["Alps, beetles"]
 
 
-def test_wkt_and_report(world):
-    pytest.importorskip("openpyxl")
-    page, engine, tmp = world
+def test_wkt_and_export(world):
+    page, engine, _ = world
     _open(page, "Alps, beetles")
     page.get_by_role("button", name="Edit").click()
     page.get_by_role("button", name="Remove area").click()
@@ -448,10 +441,7 @@ def test_wkt_and_report(world):
     expect(page.get_by_text("pasted WKT")).to_be_visible()
     page.get_by_role("button", name="Save").click()
     page.get_by_role("button", name="Export", exact=True).click()
-    expect(page.get_by_text("Nothing confidential here.")).to_be_visible()     # the form of the report, drawn above
-    page.get_by_role("button", name="Export", exact=True).first.click()
-    expect(page.get_by_text("Saved as Alps, beetles")).to_be_visible()
-    assert len(list((tmp / "reports").glob("*.xlsx"))) == 1
+    expect(page.locator("#opened")).to_have_text("export permit:1")
 
 
 def test_records_shows_and_changes_permits(world):

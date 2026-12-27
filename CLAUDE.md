@@ -153,7 +153,7 @@ Schema is in production use (migrations through 0088). Rules that apply everywhe
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
 - **Exporting has one place, the Export page** (user, 2026-12-27): other pages open it with their records
-  (`export_tab.take`), never with a file button of their own. Only TaxonWorks has its own page.
+  (`export_tab.take`), never with a file button of their own; always the table of chosen columns, or the files.
 - **Nothing exported lands in the data folder by itself:** every export asks where, through `app/ui/save_to.py` (the
   system's own dialog). Media leave the app only as copies under readable names, through `media_export.py` (`docs/export.md`).
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
