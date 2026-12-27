@@ -270,8 +270,11 @@ def test_hidden_folders_are_not_offered(tmp_path, monkeypatch):
     for name in ("Berry", "AppData", ".cache"):
         (tmp_path / name).mkdir()
     assert [p.name for p in d._folders(tmp_path)] == ["AppData", "Berry"]
-    monkeypatch.setattr(d.os, "lstat", lambda p: SimpleNamespace(st_file_attributes=0x2 if p.name == "AppData" else 0x10))
+    # Windows: AppData is hidden; Berry has an icon of its own, so "system", and Explorer shows it.
+    monkeypatch.setattr(d.os, "lstat", lambda p: SimpleNamespace(st_file_attributes=0x12 if p.name == "AppData" else 0x14))
     assert [p.name for p in d._folders(tmp_path)] == ["Berry"]
+    monkeypatch.setattr(d.os, "lstat", lambda p: SimpleNamespace(st_flags=0x8000))                 # macOS
+    assert d._is_hidden(Path("/Users/ann/Library")) and not d._is_hidden(Path("/Volumes"))
 
 
 def test_a_failed_copy_says_so_and_the_window_can_be_used(tmp_path, data, open_page):

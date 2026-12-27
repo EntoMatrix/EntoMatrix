@@ -32,11 +32,14 @@ def _is_hidden(path: Path) -> bool:
     """What Windows Explorer and the Finder do not show either: AppData, Cookies, Library …"""
     if path.name.startswith("."):
         return True
+    if path == Path("/Volumes"):               # hidden on macOS, but the only way to the other drives
+        return False
     try:
         seen = os.lstat(path)
     except OSError:
         return True
-    return bool(getattr(seen, "st_file_attributes", 0) & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)
+    # Not "system": a folder with an icon of its own has that alone, and Explorer shows it.
+    return bool(getattr(seen, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_HIDDEN
                 or getattr(seen, "st_flags", 0) & stat.UF_HIDDEN)
 
 

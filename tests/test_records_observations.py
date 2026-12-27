@@ -229,6 +229,7 @@ def test_the_host_of_a_specimen(world):
     expect(page.get_by_role("button", name="Edit all")).to_be_visible()
     expect(page.get_by_role("button", name="Detach & copy event")).to_have_count(0)
     page.get_by_role("button", name="Drop changes").first.click()
+    expect(page.get_by_role("button", name="Edit all")).to_have_count(0)       # drawn anew: a click before is lost
     _panel(page, "Host of").locator(".ex-spec-row").click()
     expect(page.locator(".rsheet-hero")).to_contain_text("Aus bus")
 
