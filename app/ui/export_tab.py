@@ -208,23 +208,24 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             return selection, _numbers(selection), svc.example(s, selection), svc.attributes(s)
         try:
             selection, numbers, example, attributes = await asyncio.to_thread(_with, read)
+            if turn != st["turn"]:
+                return
+            there, gone = _with(lambda s: svc.still_there(s, st["columns"]))     # those of now, not of before
         except Exception as e:                 # said here; otherwise it would count for ever
             if turn == st["turn"]:
                 note.set_text(f"The specimens could not be counted: {e}")
                 note.style("color:var(--tp-danger)")
                 again.set_visibility(True)
             return
-        if turn != st["turn"]:
-            return
-        st["columns"], gone = _with(lambda s: svc.still_there(s, st["columns"]))     # those of now, not of before
-        st.update(counted=numbers, example=example)
+        offered, st["attributes"] = st["attributes"], attributes
+        st.update(counted=numbers, example=example, columns=there)
         _tell(selection)
         if gone:
             _say_gone(gone)
-        if gone or attributes != st["attributes"]:
-            st["attributes"] = attributes
             _draw()
-        else:                                  # somebody may be typing an alias
+        else:                                  # the table stays: somebody may be typing an alias
+            if attributes != offered:
+                _draw_pick()
             for column, shown in zip(st["columns"], st["examples"]):
                 shown.set_text(_example(column))
             _check()

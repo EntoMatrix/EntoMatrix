@@ -275,6 +275,8 @@ def test_working_while_it_counts(page, server):
     expect(page.get_by_text("2 rows.")).to_be_visible()
     _button(page, "Slow").click()
     try:
+        with Session(engine) as s, s.begin():          # one more to offer: still no reason to draw the table anew
+            s.add(AnnotationTerm(kind="data_attribute", name="elytra", allow_specimen=1))
         page.get_by_text("Leave out confidential taxa").click()
         expect(page.get_by_text("Counting …")).to_be_visible()
         expect(_button(page, "Export")).to_be_disabled()
@@ -282,6 +284,7 @@ def test_working_while_it_counts(page, server):
         expect(page.get_by_label("Alias of locality")).to_have_value("Fundort im Feld")
         expect(page.get_by_label("Alias of locality")).to_be_focused()
         expect(_button(page, "Export")).to_be_enabled()
+        expect(page.locator(".xa-f", has_text="attribute: elytra")).to_be_visible()
 
         before = len(_files(out))                      # a count started while it writes does not stop it
         _button(page, "Export").click()
