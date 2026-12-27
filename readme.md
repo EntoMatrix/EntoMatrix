@@ -2,7 +2,7 @@
 
 # Purpose
 Local database system to capture and edit specimen data for a personal entomological collection.  
-Main goal is close integration with the [weevil project on TaxonWorks](https://catalog.curculionoidea.org), with the aim to export specimen data to TaxonWorks and to track subsequent diversions in the datasets via regular API comparison. This will highlight e.g. cases when I reidentified a specimen in my database to remind me to update on TaxonWorks as well.
+Main goal is close integration with the [weevil project on TaxonWorks](https://catalog.curculionoidea.org), with the aim to export specimen data to TaxonWorks and to track subsequent diversions in the datasets via regular API comparison. This will highlight e.g. cases when a specimen was reidentified and needs updating in the other database.
 
 Based on python, user interface in an internet browser.
 ## Key features
