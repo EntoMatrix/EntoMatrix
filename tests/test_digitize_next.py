@@ -703,9 +703,21 @@ def test_a_prefix_changed_meanwhile_is_followed(open_page, server):
     try:
         expect(prefix.filter(visible=True)).to_have_text("NEW-")
         expect(number).to_have_value("12")
+        number.fill("")
+        _incremental(server, 1)
+        plus = page.get_by_role("button", name="Add previous number +1", exact=True)
+        number.fill("41")
+        plus.click()
+        expect(page.locator(".count-chip:visible")).to_contain_text("NEW-41")
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "NEWER-"})
+        expect(prefix.filter(visible=True)).to_have_text("NEWER-")
+        expect(page.locator(".count-chip:visible")).to_have_count(0)        # the series had the old one
+        expect(number).to_have_value("41")
     finally:
         with server[1].begin() as c:
             c.execute(text(change), {"p": "EXM-"})
+        _incremental(server, 0)
 
 
 def _save_with_name(page):
@@ -1077,7 +1089,7 @@ def test_permits_in_the_specimen_form(open_page, server):
         expect(bar).to_be_visible()                                      # stays for the next one
         assert _rows(server, """SELECT p.permit_id, p.decision, c."dwc:catalogNumber"
             FROM permit_specimen p JOIN collection_object c ON c.id = p.collection_object_id""") \
-            == [(manual, "added", "PM-1")]
+            == [(manual, "added", "EXM-PM-1")]
         page.get_by_role("button", name="To standard").click()           # another mode: let go
         expect(bar).to_be_hidden()
         expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)

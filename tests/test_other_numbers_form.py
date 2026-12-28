@@ -125,3 +125,22 @@ def test_a_number_somebody_has_is_said_while_one_types(world):  # noqa: F811
     win.locator(".pf-clear-btn:visible").last.click()
     _save(page)
     assert _numbers(engine)[1:3] == ("TST-1", "CMU-8")
+
+
+def test_a_number_from_a_merged_namespace_can_be_chosen_without_the_prefix(world):  # noqa: F811
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        museum = repositories.create_repository(s, collection_full_name="City Museum", collection_code="CMU",
+                                                catalog_number_prefix="CMU-")
+        specimens.update_collection_object(s, 1, repository_id=museum.id)
+        ledger = namespace_vocab.get_or_create(s, "Old ledger").id
+        catalog_numbers.add_other(s, 1, ledger, "L 9")
+        namespace_vocab.merge(s, museum.namespace_id, ledger)
+    page.goto(page.url + "records")
+    _open(page, "Collection objects", "TST-1")
+    win = _edit(page)
+    expect(win.get_by_text("It has L 9 from there already.")).to_be_visible()
+    expect(win.locator(".number-prefix").filter(visible=True)).to_have_count(0)
+    win.get_by_label("catalogNumber", exact=True).filter(visible=True).fill("L 9")
+    _save(page)
+    assert _numbers(engine)[0] == "L 9"

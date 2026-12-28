@@ -49,8 +49,8 @@ def unless_unchanged(fields: dict, loaded) -> dict:
 def _window(session_factory, title: str, aside: str, draw: Callable[[Callable], dict | None], *, on_saved: Callable,
             track: Callable) -> None:
     """``draw(close)`` fills it and returns ``blockers()``, ``add_entered()`` (what is complete but still in its entry
-    line; False: it said why not), ``has_changes()`` and ``commit(session)`` → files to delete afterwards; None: the record
-    is gone. ``track(fn or None)``: who is asked for unsaved changes before the page is left."""
+    line; False: it said why not), ``has_changes()`` and ``commit(session)`` → files to delete afterwards; if some of its
+    buttons save at once, ``wrote()``; None: the record is gone. ``track(fn or None)``: who is asked for unsaved changes before the page is left."""
     dlg = ui.dialog().props("persistent")
 
     def close() -> None:
@@ -59,9 +59,11 @@ def _window(session_factory, title: str, aside: str, draw: Callable[[Callable], 
 
     async def cancel() -> None:
         if part["has_changes"]() and not await confirm(
-                title="Drop the changes?", body="What you changed in this window is not saved.", action_label="Drop"):
+                title="Drop the changes?", body="What you entered here and did not save is lost.", action_label="Drop"):
             return
         close()
+        if part.get("wrote", bool)():
+            on_saved()                          # show what was saved by a button already
 
     def save() -> None:
         if refuse(part["blockers"]()) or not part["add_entered"]():
@@ -188,10 +190,15 @@ def edit_associations(session_factory, co_id: int, *, on_saved: Callable, track:
 
     def draw(close) -> dict:
         rows, removed = load(), {}                  # id of a removed one → whether its field occurrence stays
+        wrote: list = []                            # filled by the buttons that save at once
+
+        def note_write() -> None:
+            wrote.append(True)
 
         def reload() -> None:
             """The window of the field occurrence saves at once: show it, keep what is only entered here."""
             rows[:] = [r for r in load() if r["id"] not in removed] + [r for r in rows if r.get("id") is None]
+            note_write()
             part["draw"]()
 
         def buttons(row: dict) -> None:
@@ -205,11 +212,11 @@ def edit_associations(session_factory, co_id: int, *, on_saved: Callable, track:
                     .props("flat dense round size=sm color=secondary").tooltip("Edit the whole field occurrence")
                 # The iNaturalist page is one of the observation; media stay on the association.
                 build_external_id_button(session_factory, target_kind=OCCURRENCE, target_id_getter=lambda: row["fo_id"],
-                                         tooltip="Field occurrence resource identifier (iNaturalist URL)")
+                                         tooltip="Field occurrence resource identifier (iNaturalist URL)", on_close=note_write)
             build_annotation_button(session_factory, target="association", target_id_getter=lambda: row["id"],
-                                    tooltip="Association annotations (stay local)")
+                                    tooltip="Association annotations (stay local)", on_close=note_write)
             build_media_button(session_factory, target_kind="biological_association", target_id_getter=lambda: row["id"],
-                               tooltip="Association media")
+                               tooltip="Association media", on_close=note_write)
 
         async def remove(index: int) -> None:
             row, keep = rows[index], False
@@ -220,8 +227,9 @@ def edit_associations(session_factory, co_id: int, *, on_saved: Callable, track:
                     answer = await choose(
                         title="Delete the field occurrence as well?",
                         body=f"{row['rel_name']} {row['taxon_label']}\n\nThe association is removed in any case. If you keep "
-                             "the field occurrence, it stays at the collecting event as a record of its own."
-                             + (f"\nOn the association and the field occurrence: {', '.join(goes)}." if goes else ""),
+                             "the field occurrence, it stays at the collecting event as a record of its own"
+                             + (f", with {', '.join(goes[0])}." if goes[0] else ".")
+                             + (f"\nDeleted in any case: {goes[1][0]} of the association." if goes[1] else ""),
                         options=[("keep", "Keep it", "secondary"), ("delete", "Delete it", "negative")])
                     if answer is None or row not in rows:
                         return
@@ -247,7 +255,7 @@ def edit_associations(session_factory, co_id: int, *, on_saved: Callable, track:
 
         part = build_association_list(session_factory, codes=list(get_config().bio_assoc_default_codes), rows=rows,
                                       buttons=buttons, remove=remove)
-        return {"blockers": blockers, "add_entered": part["add_entered"], "commit": commit,
+        return {"blockers": blockers, "add_entered": part["add_entered"], "commit": commit, "wrote": lambda: bool(wrote),
                 "has_changes": lambda: bool(removed) or part["entered"]() or any(r.get("id") is None for r in rows)}
 
     _window(session_factory, "Biological Associations", _name(session_factory, OBJECT, co_id), draw, on_saved=on_saved,

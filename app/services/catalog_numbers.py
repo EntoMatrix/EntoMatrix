@@ -19,19 +19,24 @@ def namespace_id(session: Session, repository_id: int) -> int:
     return session.scalar(select(Repository.namespace_id).where(Repository.id == repository_id))
 
 
-def prefix(session: Session, namespace: int | None) -> str:
-    """What every new number of the namespace begins with, "" if nothing. In the own collection: its code, from which
-    the identifiers are reserved."""
-    own = session.scalar(select(Repository.collection_code).where(
-        Repository.namespace_id == namespace, Repository.is_default == 1))
-    return f"{own}-" if own else session.scalar(
-        select(Namespace.catalog_number_prefix).where(Namespace.id == namespace)) or ""
+def prefix(session: Session, namespace: int | None, repository_id: int | None = None) -> str:
+    """What every new number begins with, "" if nothing. In the own collection: its code, from which the identifiers are
+    reserved; another collection that shares its namespace has a prefix of its own. Without ``repository_id``: of whichever
+    collection has the namespace."""
+    there = session.query(Repository).filter_by(namespace_id=namespace).all() if namespace is not None else []
+    asked = [r for r in there if r.id == repository_id] or there
+    if len(asked) == 1 and asked[0].is_default:
+        return f"{asked[0].collection_code}-"
+    return session.scalar(select(Namespace.catalog_number_prefix).where(Namespace.id == namespace)) or ""
 
 
 def without_prefix(prefix: str, typed: str | None) -> str:
-    """What was typed behind the prefix. Pasted with it, in whatever case, it does not get it twice."""
+    """What was typed behind the prefix. Pasted with it, in whatever case, it does not get it twice; only after one that
+    ends in a separator, for behind "20" a number may well begin with 20 itself."""
     typed = (typed or "").strip()
-    if prefix and (typed.casefold() + " ").startswith(prefix.casefold()):       # " ": one that is only the prefix "NHMW "
+    if not prefix or prefix[-1].isalnum():
+        return typed
+    if (typed.casefold() + " ").startswith(prefix.casefold()):                  # " ": one that is only the prefix "NHMW "
         typed = typed[len(prefix):]
     return "" if typed.casefold() == prefix.strip().casefold() else typed.strip()
 
@@ -49,7 +54,7 @@ def prefix_missing(session: Session, namespace: int, number: str) -> str | None:
         return None
     row = session.get(Namespace, namespace)
     begins = row.catalog_number_prefix if row is not None else None
-    if not begins or (number.startswith(begins) and without_prefix(begins, number)):
+    if not begins or (number.startswith(begins) and number[len(begins):].strip()):
         return None
     return f"{number} does not begin with {begins.strip()}, as every number of {row.name} does" if not number.startswith(begins) \
         else f"{number} is only the prefix of the numbers of {row.name}"

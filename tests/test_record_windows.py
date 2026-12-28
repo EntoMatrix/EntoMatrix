@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models import (BiologicalAssociation, CollectingEvent, CollectionObject, FieldOccurrence, MediaAttachment)
+from app.models import (Annotation, AnnotationTerm, BiologicalAssociation, CollectingEvent, CollectionObject, FieldOccurrence, MediaAttachment)
 from app.services import events, specimens
 from tests.test_records_observations import _panel, world  # noqa: F401
 
@@ -120,6 +120,28 @@ def test_removing_an_association_asks_about_its_field_occurrence(world, answer):
         assert s.query(BiologicalAssociation).count() == 0
         assert [f.id for f in s.query(FieldOccurrence)] == ([1, 2] if answer == "Keep it" else [2])
         assert [a.field_occurrence_id for a in s.query(MediaAttachment)] == ([1] if answer == "Keep it" else [])
+
+
+def test_what_a_button_saved_at_once_is_shown_after_cancel_and_tags_go_in_any_case(world):  # noqa: F811
+    page, engine = world[0](""), world[1]
+    with Session(engine) as s, s.begin():
+        s.add(term := AnnotationTerm(name="to verify", kind="tag", created_at="x", updated_at="x"))
+        s.flush()
+        s.add(Annotation(term_id=term.id, term_kind=term.kind, biological_association_id=1, created_at="x", updated_at="x"))
+    _specimen(page)
+    win = _open(page, "Life & ecology", "edit")
+    win.get_by_role("button", name="Remove association").click()
+    ask = page.locator(".q-dialog", has_text="Delete the field occurrence as well?")
+    expect(ask).to_contain_text("Deleted in any case: 1 tag or attribute of the association.")
+    ask.get_by_role("button", name="Cancel").click()
+    win.locator(".added button").first.click()                              # the whole field occurrence
+    host = page.locator(".fo-window")
+    host.get_by_label("occurrenceRemarks").fill("in flower")
+    host.get_by_role("button", name="Save").click()
+    expect(host).to_have_count(0)
+    win.get_by_role("button", name="Cancel").click()                        # nothing else changed: no question
+    expect(win).to_have_count(0)
+    expect(_panel(page, "Life & ecology")).to_contain_text("in flower")
 
 
 def test_an_association_is_added_from_the_empty_card(world):  # noqa: F811

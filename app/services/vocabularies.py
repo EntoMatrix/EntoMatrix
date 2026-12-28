@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from app.models.catalog_number import CatalogNumber, Namespace
 from app.models.preparation import Preparation
 from app.models.disposition import Disposition
+from app.models.repository import Repository
 from app.models.habitat import Habitat
 from app.models.sampling_protocol import SamplingProtocol
 from app.models.geography import (
@@ -49,6 +50,16 @@ class _NamespaceVocabulary(Vocabulary):
         if both := sorted(numbers[0] & numbers[1]):
             raise ValueError(f"{len(both)} number{'s are' if len(both) > 1 else ' is'} in both: {', '.join(both[:3])}"
                              f"{' …' if len(both) > 3 else ''}. A number can be in a namespace only once.")
+        # The own collection takes its numbers from its code, whatever the namespace says.
+        prefixes = dict(session.query(Namespace.id, Namespace.catalog_number_prefix).join(
+            Repository, Repository.namespace_id == Namespace.id).filter(
+            Repository.is_default == 0, Namespace.id.in_((keep_id, absorb_id))).all())
+        if len(set(prefixes.values())) > 1:
+            said = " and ".join(f"“{p.strip()}”" if p else "none" for p in sorted(prefixes.values(), key=lambda p: (not p, p)))
+            raise ValueError(f"Their collections have different prefixes: {said}. Collections that share a namespace share "
+                             "its prefix, so give them the same one first, or none, under Collections / Institutions.")
+        if prefixes:
+            session.get(Namespace, keep_id).catalog_number_prefix = next(iter(prefixes.values()))
         super().merge(session, keep_id, absorb_id)
 
 

@@ -78,9 +78,9 @@ def _clean_prefix(prefix: str | None) -> str | None:
 
 def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bool]:
     """(prefix, "" if none; whether the numbers are counted up) of the collection ``name``."""
-    row = session.query(Repository.namespace_id, Repository.catalog_number_incremental) \
+    row = session.query(Repository.namespace_id, Repository.catalog_number_incremental, Repository.id) \
         .filter(Repository.collection_full_name == name).first()
-    return (catalog_numbers.prefix(session, row[0]), bool(row[1])) if row else ("", False)
+    return (catalog_numbers.prefix(session, row[0], row[2]), bool(row[1])) if row else ("", False)
 
 
 def _set_prefix(session: Session, r: Repository, prefix: str | None) -> None:
@@ -97,7 +97,7 @@ def same_prefix(session: Session, prefix: str, repo_id: int | None) -> list[str]
     mine = catalog_numbers.namespace_id(session, repo_id) if repo_id is not None else None
     return [r.collection_full_name for r in list_repositories(session)
             if prefix and r.id != repo_id and r.namespace_id != mine
-            and catalog_numbers.prefix(session, r.namespace_id).casefold() == prefix]
+            and catalog_numbers.prefix(session, r.namespace_id, r.id).casefold() == prefix]
 
 
 def create_repository(

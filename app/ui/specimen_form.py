@@ -398,11 +398,12 @@ def build_specimen_form(
         untouched = number["get"]() in ("", _number["filled"])
         with session_factory() as s:
             prefix, _number["incremental"] = repo_svc.catalog_number_settings(s, repo_field["get_value"]())
+        changed = prefix != number["prefix"]()
         number["set_prefix"](prefix)
         if is_edit:
             _show_given()
             return
-        if not _number["incremental"]:
+        if not _number["incremental"] or changed:            # its series began with the old one
             _set_count(False)
         if untouched:
             _fill_number()
@@ -415,6 +416,11 @@ def build_specimen_form(
         with session_factory() as s:
             namespace = catalog_numbers.namespace_id(s, repo_id) if repo_id else None
         there = (init.get("number_there") or {}).get(namespace)
+        # After a merge of namespaces it may have one there that it does not go by, perhaps without the prefix. Only that
+        # one can be entered.
+        _number["has"] = [n for _, ns, _, n, _ in init.get("numbers") or () if ns == namespace] if there is None else []
+        if _number["has"]:
+            number["set_prefix"]("")
         number["box"].set_visibility(there is None)
         given.set_visibility(there is not None)
         given.value = there or ""
@@ -480,7 +486,9 @@ def build_specimen_form(
         repo_id = _collection_id() if entered else None
         with session_factory() as s:
             taken = catalog_numbers.why_not(s, repo_id, entered, init.get("id")) if repo_id else None
-        number["say"](taken)
+        has = _number.get("has")
+        number["say"](taken, f"It has {' and '.join(has)} from there already. Enter that one, if it is to go by it."
+                      if has and not entered else "")
         return taken
 
     def blockers() -> list[dict]:

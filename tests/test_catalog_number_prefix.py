@@ -109,7 +109,7 @@ def test_a_running_series_ignores_other_numbers(migrated, numbers, stem, expecte
 @pytest.mark.parametrize("prefix, typed, number", [
     ("MHC-", "0457", "MHC-0457"), ("MHC-", " MHC-0457 ", "MHC-0457"), ("MHC-", "mhc-0457", "MHC-0457"),
     ("MHC-", "", ""), ("MHC-", "MHC-", ""), ("NHMW ", "NHMW", ""), ("NHMW ", "NHMW 12", "NHMW 12"), ("NHMW ", "12", "NHMW 12"),
-    ("", "abcd", "abcd"), ("", None, "")])
+    ("20", "2002", "202002"), ("M", "m12", "Mm12"), ("20", "", ""), ("", "abcd", "abcd"), ("", None, "")])
 def test_the_prefix_stands_there_once(prefix, typed, number):
     assert catalog_numbers.full(prefix, typed) == number
 
@@ -184,12 +184,37 @@ def test_codes_that_differ_only_in_case_and_prefixes_that_are_the_same(museum):
     second = repo_svc.create_repository(s, collection_full_name="Second", catalog_number_prefix="mus-")
     assert repo_svc.same_prefix(s, "MUS-", r.id) == ["Second"] and repo_svc.same_prefix(s, "MUS-", None) == ["Museum", "Second"]
     assert repo_svc.same_prefix(s, "", None) == []
+    with pytest.raises(ValueError, match="different prefixes: “MUS-” and “mus-”"):
+        namespace_vocab.merge(s, r.namespace_id, second.namespace_id)
+    repo_svc.update_repository(s, second.id, collection_full_name="Second", catalog_number_prefix="MUS-")
     namespace_vocab.merge(s, r.namespace_id, second.namespace_id)
     s.expire_all()
     assert repo_svc.same_prefix(s, "MUS-", r.id) == []                                              # one series now
     s.execute(text("UPDATE repository SET \"dwc:collectionCode\" = 'mus' WHERE id = :i"), {"i": second.id})      # from before
     s.expire_all()
     repo_svc.update_repository(s, second.id, collection_full_name="Second again", collection_code="mus")
+
+
+def test_a_merge_keeps_the_prefix_and_changes_none_unasked(museum):
+    s, r, ev = museum
+    plain = repo_svc.create_repository(s, collection_full_name="Plain")
+    with pytest.raises(ValueError, match="“MUS-” and none"):
+        namespace_vocab.merge(s, plain.namespace_id, r.namespace_id)
+    ledger = namespace_vocab.get_or_create(s, "Old ledger")                     # no collection: it has no say
+    namespace_vocab.merge(s, ledger.id, r.namespace_id)
+    s.expire_all()
+    assert r.namespace_id == ledger.id and catalog_numbers.prefix(s, ledger.id) == "MUS-"
+
+
+def test_who_shares_the_namespace_of_the_own_collection_has_a_prefix_of_its_own(museum):
+    s, r, ev = museum
+    own = repo_svc.get_default(s) or repo_svc.create_repository(s, collection_full_name="Mine", collection_code="MINE")
+    repo_svc.set_default(s, own.id)
+    namespace_vocab.merge(s, own.namespace_id, r.namespace_id)
+    s.expire_all()
+    assert repo_svc.catalog_number_settings(s, "Museum")[0] == "MUS-"
+    assert repo_svc.catalog_number_settings(s, own.collection_full_name)[0] == f"{own.collection_code}-"
+    assert _new(s, own, ev, f"{own.collection_code}-00001")
 
 
 def test_an_import_row_without_the_prefix_is_refused(museum):
