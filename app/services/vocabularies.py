@@ -8,7 +8,7 @@ field automatically.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.models.catalog_number import CatalogNumber, Namespace
 from app.models.preparation import Preparation
@@ -44,8 +44,19 @@ sampling_protocol_vocab = Vocabulary(
 
 
 class _NamespaceVocabulary(Vocabulary):
-    def merge(self, session, keep_id: int, absorb_id: int) -> None:
-        """How two collections come to share a namespace. A number both have would be there twice."""
+    """Merging two namespaces is how collections come to share one."""
+
+    def merge_preview(self, session, keep_id: int, absorb_id: int):
+        self._shared_prefix(session, keep_id, absorb_id)
+        found = super().merge_preview(session, keep_id, absorb_id)
+        with_collection = session.query(Repository.namespace_id).filter(
+            Repository.namespace_id.in_((keep_id, absorb_id))).distinct().count()
+        return replace(found, warning="Only merge these if their collections take their numbers from one series. "
+                       "Afterwards a number can exist only once in all of them together.") if with_collection == 2 else found
+
+    @staticmethod
+    def _shared_prefix(session, keep_id: int, absorb_id: int) -> str | None:
+        """The prefix afterwards. Raises if the two cannot be merged: a number both have would be there twice."""
         numbers = [{n for (n,) in session.query(CatalogNumber.number).filter_by(namespace_id=i)} for i in (keep_id, absorb_id)]
         if both := sorted(numbers[0] & numbers[1]):
             raise ValueError(f"{len(both)} number{'s are' if len(both) > 1 else ' is'} in both: {', '.join(both[:3])}"
@@ -58,8 +69,11 @@ class _NamespaceVocabulary(Vocabulary):
             said = " and ".join(f"“{p.strip()}”" if p else "none" for p in sorted(prefixes.values(), key=lambda p: (not p, p)))
             raise ValueError(f"Their collections have different prefixes: {said}. Collections that share a namespace share "
                              "its prefix, so give them the same one first, or none, under Collections / Institutions.")
-        if prefixes:
-            session.get(Namespace, keep_id).catalog_number_prefix = next(iter(prefixes.values()))
+        return next(iter(prefixes.values())) if prefixes else session.get(Namespace, keep_id).catalog_number_prefix
+
+    def merge(self, session, keep_id: int, absorb_id: int) -> None:
+        prefix = self._shared_prefix(session, keep_id, absorb_id)
+        session.get(Namespace, keep_id).catalog_number_prefix = prefix
         super().merge(session, keep_id, absorb_id)
 
 

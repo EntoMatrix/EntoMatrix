@@ -250,7 +250,8 @@ several numbers, each from its namespace. Moving it changes nothing about them.
   never completed. NULL = numbers are taken as typed. It is for new numbers only: those there are already stay, while
   TaxonWorks would rewrite them all (`identifier/local.rb`, `build_cached` @ `897f385`). The own collection takes its numbers
   from its code and is left out of the trigger. The migration took over the prefix of the collections; where those sharing a
-  namespace had different ones, none. Merging two namespaces whose collections have different prefixes is refused. A collection that shares the
+  namespace had different ones, none. Merging two namespaces whose collections have different prefixes is refused; sharing one is only for collections that
+  take their numbers from one series, and the merge window warns of that (user, 2026-12-28). A collection that shares the
   own one's namespace has the prefix of the namespace, the own one its code. The same prefix in two namespaces is allowed, and said at the collection. A code that
   differs from another only in upper and lower case is refused, as in TaxonWorks (`namespace.rb`).
 - `catalog_number`: every number there is or was, once per namespace, with the object that has it. `repository_id` = the

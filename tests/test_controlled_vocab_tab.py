@@ -16,7 +16,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import AnnotationTerm, Country, Person, Preparation, Repository
-from app.services import annotations, catalog_numbers, events, persons
+from app.services import annotations, catalog_numbers, events, persons, repositories
+from app.services.vocabularies import namespace_vocab
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -174,6 +175,36 @@ def test_collections_share_one_form(world):
     expect(note).to_be_visible()
     dialog.get_by_label("Catalog number prefix").fill("MUX-")
     expect(note).to_be_hidden()
+
+
+def test_merging_the_namespaces_of_two_collections_warns_first(world):
+    page, engine = world
+    with Session(engine) as s, s.begin():
+        for name, prefix in (("Museum A", "MUS-"), ("Museum B", "MUS-"), ("Museum C", "MUC-")):
+            repositories.create_repository(s, collection_full_name=name, catalog_number_prefix=prefix)
+        namespace_vocab.get_or_create(s, "Old ledger")
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    _tab(page, "Namespaces")
+    _row(page, "Museum A").get_by_role("button", name="Merge").click()
+    dialog = page.get_by_role("dialog")
+    warning = dialog.get_by_text("Only merge these if their collections take their numbers from one series.")
+    merge = dialog.get_by_role("button", name="Merge", exact=True)
+    expect(warning).to_be_hidden()                                          # nothing chosen yet
+    dialog.get_by_text("Museum C", exact=True).click()
+    expect(dialog.get_by_text("different prefixes: “MUC-” and “MUS-”")).to_be_visible()     # said at once, not after Merge
+    expect(merge).to_be_disabled()
+    expect(warning).to_be_hidden()
+    dialog.get_by_text("Old ledger", exact=True).click()                    # belongs to no collection
+    expect(merge).to_be_enabled()
+    expect(warning).to_be_hidden()
+    dialog.get_by_text("Museum B", exact=True).click()
+    expect(warning).to_be_visible()
+    merge.click()
+    expect(page.get_by_text("Merged.")).to_be_visible()
+    with Session(engine) as s:
+        a, b = (s.query(Repository).filter_by(collection_full_name=n).one() for n in ("Museum A", "Museum B"))
+        assert a.namespace_id == b.namespace_id and catalog_numbers.prefix(s, a.namespace_id) == "MUS-"
 
 
 def test_values_with_code_and_default(world):
