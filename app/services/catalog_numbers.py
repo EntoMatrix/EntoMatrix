@@ -1,0 +1,119 @@
+"""Catalog numbers in their namespaces (user, 2026-12-28; docs/data_model.md "Catalog numbers").
+
+``collection_object.catalog_number`` is the number an object goes by. ``catalog_number`` rows are all numbers it has had.
+For an export the one from the namespace of its collection is catalogNumber, the others are otherCatalogNumbers.
+"""
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import CatalogNumber, CollectionObject, Namespace, Repository
+from app.models.base import _utcnow
+
+SEPARATOR = " | "
+
+
+def namespace_id(session: Session, repository_id: int) -> int:
+    # Read anew: a trigger sets it, so the object in the session may not know it yet.
+    return session.scalar(select(Repository.namespace_id).where(Repository.id == repository_id))
+
+
+def of(session: Session, co_id: int) -> list[CatalogNumber]:
+    """All numbers of an object, the first given first."""
+    return session.query(CatalogNumber).filter_by(collection_object_id=co_id).order_by(CatalogNumber.id).all()
+
+
+def having(condition):
+    """SQL: collection objects one of whose numbers, in whatever namespace, meets ``condition`` on ``CatalogNumber.number``."""
+    return CollectionObject.id.in_(select(CatalogNumber.collection_object_id).where(
+        CatalogNumber.collection_object_id.is_not(None), condition))
+
+
+def _in_namespace(rows, namespace: int | None, current: str | None):
+    """The number of ``rows`` from ``namespace``; the one the object goes by, if there are several."""
+    there = [r for r in rows if r.namespace_id == namespace]
+    return next((r for r in there if r.number == current), there[0] if there else None)
+
+
+def exported(co: CollectionObject) -> tuple[str | None, str | None]:
+    """(catalogNumber, otherCatalogNumbers) of the object where it is now."""
+    here = _in_namespace(co.catalog_numbers, co.repository.namespace_id, co.catalog_number)
+    others = [r.number for r in co.catalog_numbers if r is not here] + [t for t in [co.other_catalog_numbers] if t]
+    return here.number if here else None, SEPARATOR.join(others) or None
+
+
+def goes_by(co: CollectionObject) -> CatalogNumber | None:
+    """The row of the number the object goes by."""
+    same = [r for r in co.catalog_numbers if r.number == co.catalog_number]
+    return next((r for r in same if r.namespace_id == co.repository.namespace_id), same[0] if same else None)
+
+
+def first_given(co: CollectionObject) -> CatalogNumber | None:
+    """The first number given in the app. The occurrenceID is made from it, so it stays when the object moves on."""
+    return next((r for r in co.catalog_numbers if r.repository_id is not None), None)
+
+
+def why_not(session: Session, repository_id: int, number: str, exclude_id: int | None = None) -> str | None:
+    """Why this collection cannot give ``number`` to (another) object, None if it can."""
+    with session.no_autoflush:
+        used = session.query(CatalogNumber).filter_by(
+            namespace_id=namespace_id(session, repository_id), number=number).first()
+        if used is not None and (exclude_id is None or used.collection_object_id != exclude_id):
+            if used.collection_object_id is None:
+                return f"{number} belonged to a collection object that was deleted"
+            there = session.get(CollectionObject, used.collection_object_id).repository
+            if there.id != repository_id:
+                return f"{number} belongs to a collection object in {there.collection_full_name}"
+            return f"{number} already exists in this collection"
+        # Another object that goes by the same number of another namespace: the table allows it only once.
+        if session.query(CollectionObject.id).filter(
+                CollectionObject.repository_id == repository_id, CollectionObject.catalog_number == number,
+                CollectionObject.id.is_not(exclude_id)).first():
+            return f"{number} already exists in this collection"
+    return None
+
+
+def number_in(session: Session, co: CollectionObject, repository_id: int, new: str | None = None) -> str | None:
+    """The number the object goes by in a collection, maybe the one it is in: ``new``, else the one it has from there,
+    else the one it has. Raises if the number cannot be used."""
+    here = _in_namespace(of(session, co.id), namespace_id(session, repository_id), co.catalog_number)
+    if new and here is not None and here.number != new:
+        raise ValueError(f"It has the number {here.number} in this collection already. A catalog number is never exchanged.")
+    number = new or (here.number if here else co.catalog_number)
+    if number and (number != co.catalog_number or repository_id != co.repository_id) \
+            and (why := why_not(session, repository_id, number, co.id)):
+        raise ValueError(f"{why}. A catalog number is never used twice.")
+    return number
+
+
+def place(session: Session, co: CollectionObject, repository_id: int, new: str | None = None) -> None:
+    """Put the object into the collection, under the right number. The caller flushes."""
+    number = number_in(session, co, repository_id, new)
+    co.repository_id, co.catalog_number = repository_id, number
+
+
+def add_other(session: Session, co_id: int, namespace: int, number: str) -> CatalogNumber:
+    """A number the object had elsewhere. Which one it goes by does not change."""
+    number = number.strip()
+    if used := session.query(CatalogNumber).filter_by(namespace_id=namespace, number=number).first():
+        name = session.get(Namespace, namespace).name
+        raise ValueError(f"{number} is used in the namespace {name} already"
+                         + ("." if used.collection_object_id != co_id else ", by this collection object."))
+    row = CatalogNumber(namespace_id=namespace, number=number, collection_object_id=co_id,
+                        created_at=_utcnow(), updated_at=_utcnow())
+    session.add(row)
+    session.flush()
+    return row
+
+
+def remove_other(session: Session, row_id: int) -> None:
+    """Only one that was entered by hand and that the object does not go by."""
+    row = session.get(CatalogNumber, row_id)
+    if row is None:
+        return
+    co = session.get(CollectionObject, row.collection_object_id) if row.collection_object_id else None
+    if row.repository_id is not None or (co is not None and co.catalog_number == row.number):
+        raise ValueError(f"{row.number} was given in the app and stays used.")
+    session.delete(row)
+    session.flush()

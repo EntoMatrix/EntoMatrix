@@ -852,8 +852,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 taken = active["taken_number"]()
                 if taken:
                     add(0, "spec-number-taken", "another catalog number",
-                        f"{taken} already exists in this collection",
-                        f"{taken} already exists in this collection. Enter another number.",
+                        taken, f"{taken}. Enter another number.",
                         "catalogNumber")
             # standard: membership derives from the default collection's code
             # (#83); institutionCode is optional metadata on the repo.
@@ -864,6 +863,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             elif not ident["catalog_number"]:
                 add(0, "spec-identifier", "Identifier code", "Identifier code is missing",
                     "Select an identifier code first.", "identifier")
+            if active is not obs and (why := active["other_numbers"]["problem"]()):
+                add(0, "spec-other-number", "otherCatalogNumbers", why, f"{why}.", "Namespace")
             half = det_state["half_entered"]()
             if det_state["importing"]():
                 add(1, "det-importing", "Taxon name", "The taxon is still importing",
@@ -1070,6 +1071,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                         session, collection_object_id=record.id,
                                         taxon_id=d["taxon_id"], type_status=d.get("type_status"),
                                         is_current=0, **_det_fields(d))
+                            active["other_numbers"]["commit"](session, record.id)
                             saved = f"Saved — collection object #{record.id}  [{id_svc.catalog_label(code)}]"
                             # Shared finalization seam (see finalize_specimen):
                             # Standard binds the reserved code but queues no

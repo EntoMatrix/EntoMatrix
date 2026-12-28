@@ -61,7 +61,7 @@ from app.config import get_config
 from app.models import CollectionObject
 from app.services import media as media_svc
 from app.services.taxonworks import TaxonWorksUnreachable, explain_tw_error
-from app.services.tw_compare import CatalogIndex, edit_url
+from app.services.tw_compare import CatalogIndex, edit_url, number_there
 
 _TIMEOUT = httpx.Timeout(25.0)
 _PER_PAGE = 500
@@ -251,7 +251,7 @@ def specimens_on_tw(
     out: list[tuple[str, int, int]] = []
     ambiguous: list[str] = []
     for co in cos:
-        entries = index.get(co.catalog_number)
+        entries = index.get(number_there(co, index))
         if not entries:
             continue
         if len(entries) > 1:

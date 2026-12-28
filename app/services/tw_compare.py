@@ -71,7 +71,7 @@ from sqlalchemy.orm import Session
 from collections.abc import Iterable
 
 from app.config import get_config
-from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
+from app.models import CatalogNumber, CollectionObject, Repository, Taxon, TaxonDetermination
 from app.services import dwc_export, taxa
 import app.services.taxonworks as tw_svc
 from app.services.taxonworks import (
@@ -287,6 +287,14 @@ class CatalogIndex:
 
     def get(self, catalog_number: str) -> tuple[TwCatalogEntry, ...]:
         return self.by_catalog_number.get(catalog_number, ())
+
+
+def number_there(co: CollectionObject, index: CatalogIndex | None) -> str | None:
+    """The number TaxonWorks knows the object by, else the one it goes by here: it may have been uploaded before another
+    collection gave it a number (docs/data_model.md "Catalog numbers")."""
+    if index is None or co.catalog_number is None or index.has(co.catalog_number):
+        return co.catalog_number
+    return next((r.number for r in co.catalog_numbers if index.has(r.number)), co.catalog_number)
 
 
 def _namespace_short_name(row: dict) -> str:
@@ -762,15 +770,15 @@ def compare_repository(
     field_notes: list[tuple[str, str]] = []
     eligible_n = 0
     ineligible_n = 0
-    local_cats_here = {co.catalog_number for co in cos}
+    local_cats_here = {r.number for co in cos for r in co.catalog_numbers}
 
     hidden = taxa.confidential_taxa(session)
     for co in cos:
         decision = dwc_export.export_decision(co, confidential_taxa=hidden)
-        cat = co.catalog_number
-        matches = tw_by_cat.get(cat, [])
-        entries = index.get(cat) if index is not None else ()
-        on_tw = index.has(cat) if index is not None else bool(matches)
+        cat, there = co.catalog_number, number_there(co, index)
+        matches = tw_by_cat.get(there, [])
+        entries = index.get(there) if index is not None else ()
+        on_tw = index.has(there) if index is not None else bool(matches)
         if on_tw and matches and (note := _field_note(co, matches[0])):
             field_notes.append((cat, note))
 
@@ -813,11 +821,13 @@ def compare_repository(
                     field_diffs=_diff_one(session, co, matches[0]) if matches else (),
                 ))
 
-        # Filed under a different namespace than this collection — the other half of a
-        # local re-home (the catalog number never moves, only `repository_id` does).
+        # Filed under a namespace that is neither this collection's nor that of the collection that
+        # gave the number. A number stays in its namespace when the object moves, there as here.
         if local_code:
+            given = next((r.repository.collection_code for r in co.catalog_numbers
+                          if r.number == there and r.repository is not None), None)
             for entry in entries:
-                if entry.namespace_short_name and entry.namespace_short_name != local_code:
+                if entry.namespace_short_name and entry.namespace_short_name not in (local_code, given):
                     collection_mismatch.append(CollectionMismatch(
                         catalog_number=cat,
                         tw_object_id=entry.tw_object_id,
@@ -904,10 +914,11 @@ def _orphans(
     for chunk_start in range(0, len(cats), 500):        # keep the IN list well inside
         chunk = cats[chunk_start:chunk_start + 500]     # SQLite's bound-parameter limit
         for cat, code, name in (
-            session.query(CollectionObject.catalog_number, Repository.collection_code,
+            session.query(CatalogNumber.number, Repository.collection_code,
                           Repository.collection_full_name)
+            .join(CollectionObject, CollectionObject.id == CatalogNumber.collection_object_id)
             .join(Repository, CollectionObject.repository_id == Repository.id)
-            .filter(CollectionObject.catalog_number.in_(chunk))
+            .filter(CatalogNumber.number.in_(chunk))
             .all()
         ):
             # A collection may have no code (migration 0072) — a specimen given to

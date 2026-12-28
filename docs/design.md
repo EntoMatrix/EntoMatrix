@@ -1589,6 +1589,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   beside the main button. No Enter: it is a real either/or question.
 - **What was decided is not gone:** "… kept as you have it" / "… old identifications kept" is a closed line below
   the list, where the decision can be taken back. It does not count in the tile.
+- **Orphaned records**, only if there are any: one `form_section` for each kind, its number in the warning colour at the top
+  right and what it means behind the "?"; list rows as above, with "Open" or, for pictures and files, "Delete".
 - **Version** (`app/ui/version_card.py`), the last card: the version, one line on whether there is a newer one,
   "Check now" at the top right, and the switch "Check once a day". A newer one has the only filled button,
   and beside it the warning to back up the data folder first (user, 2026-12-28), with "Open data folder" and "Repository".

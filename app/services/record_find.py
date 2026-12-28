@@ -11,10 +11,10 @@ import re
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import (AdministrativeRegion, BiologicalAssociation, CollectingEvent, CollectingEventCollector,
+from app.models import (AdministrativeRegion, BiologicalAssociation, CatalogNumber, CollectingEvent, CollectingEventCollector,
                         CollectionObject, Country, County, FieldOccurrence, Island, Person, Repository,
                         StateProvince, Taxon, TaxonDetermination)
-from app.services import explore
+from app.services import catalog_numbers, explore
 
 LIMIT = 30
 MAX_WORDS = 12          # more is no description of a record, and every word is searched in all columns
@@ -52,7 +52,7 @@ def _identified(column, word: str):
 def _numbered(word: str):
     """"EXC-12" is found, also where the code of the collection is not part of the number."""
     shown = Repository.collection_code + "-" + CollectionObject.catalog_number
-    return or_(_contains(CollectionObject.catalog_number, word),
+    return or_(catalog_numbers.having(_contains(CatalogNumber.number, word)),
                CollectionObject.id.in_(select(CollectionObject.id).join(Repository).where(_contains(shown, word))))
 
 
@@ -61,8 +61,9 @@ def numbers(session: Session, *, repository_id: int | None = None) -> dict[str, 
     collection ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"). Read once for a
     whole list: one search per number held up the app."""
     co = CollectionObject
-    wanted = select(co.id, co.catalog_number, Repository.collection_code) \
-        .join(Repository, co.repository_id == Repository.id).where(co.catalog_number.is_not(None)).order_by(co.id)
+    wanted = select(co.id, CatalogNumber.number, Repository.collection_code) \
+        .join(CatalogNumber, CatalogNumber.collection_object_id == co.id) \
+        .join(Repository, co.repository_id == Repository.id).order_by(co.id)
     if repository_id is not None:
         wanted = wanted.where(co.repository_id == repository_id)
     out: dict[str, list[int]] = {}
@@ -84,7 +85,7 @@ def find(session: Session, text: str, *, repository_id: int | None = None, obser
     if not words or len(words) > MAX_WORDS:
         return []
     co, fo, a, d = CollectionObject, FieldOccurrence, BiologicalAssociation, TaxonDetermination
-    exact = co.catalog_number == text.strip()
+    exact = catalog_numbers.having(CatalogNumber.number == text.strip())
     wanted = select(co.id).where(or_(exact, co.id == (first or 0), and_(*(or_(
         _numbered(w), co.collecting_event_id.in_(_event_ids(w)), co.id.in_(_identified(d.collection_object_id, w)),
         co.id.in_(select(a.subject_collection_object_id).where(or_(

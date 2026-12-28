@@ -37,6 +37,8 @@ from app.ui.event_reuse import build_event_share_banner
 from app.ui.media_panel import build_media_button
 from app.ui.annotation_panel import build_annotation_button
 import app.services.media as media_svc
+from app.services import deleting
+from app.ui.delete_record import delete_record
 from app.ui.external_id_panel import build_external_id_button
 from app.ui.life_stage_panel import build_life_stage_button
 
@@ -374,6 +376,13 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
             on_saved()                  # first: `load` deletes the button this runs under
         load(record_id)
 
+    async def _delete(kind: str, record_id: int) -> None:
+        if await delete_record(session_factory, kind, record_id):
+            with detail:                    # the sheet the clicked button was on goes now
+                if on_saved:
+                    on_saved()
+                _set_mode({deleting.OBJECT: "specimen", deleting.EVENT: "event", deleting.OCCURRENCE: "observation"}[kind])
+
     # ── Specimen loader ──────────────────────────────────────────────────────
     def _load_specimen(co_id: int, edit: bool = False) -> None:
         detail.clear()
@@ -387,6 +396,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     session_factory, co_id,
                     on_edit=lambda cid=co_id: _load_specimen(cid, edit=True),
                     on_changed=lambda cid=co_id: _added(_load_specimen, cid),
+                    on_delete=lambda cid=co_id: _delete(deleting.OBJECT, cid),
                     on_open_event=_open_event)
             return
 
@@ -404,6 +414,9 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
 
             co_snap = {
                 "catalog_number":    co.catalog_number,
+                "numbers":           [(r.id, r.namespace.name, r.number, r.repository_id is not None)
+                                      for r in co.catalog_numbers],
+                "namespaces":        {r.namespace_id for r in co.catalog_numbers},
                 "collection_code": co.repository.collection_code,
                 "collection_name": co.repository.collection_full_name,
                 "individual_count":  co.individual_count,
@@ -481,6 +494,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     session_factory, ev_id,
                     on_edit=lambda eid=ev_id: _load_event(eid, edit=True),
                     on_changed=lambda eid=ev_id: _added(_load_event, eid),
+                    on_delete=lambda eid=ev_id: _delete(deleting.EVENT, eid),
                     on_open_specimen=_open_specimen,
                     on_open_observation=_open_observation,
                     on_open_event=_open_event)
@@ -625,27 +639,9 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 record_sheet.build_observation_sheet(
                     session_factory, fo_id,
                     on_edit=lambda: _load_observation(fo_id, edit=True),
-                    on_delete=lambda: _delete_observation(fo_id),
+                    on_delete=lambda: _delete(deleting.OCCURRENCE, fo_id),
                     on_changed=lambda: _added(_load_observation, fo_id),
                     on_open_event=_open_event, on_open_specimen=_open_specimen)
-
-    async def _delete_observation(fo_id: int) -> None:
-        if not await confirm(
-                title="Delete this field occurrence?", action_label="Delete",
-                body="Its identifications, links and media go with it. The collecting event stays."):
-            return
-        try:
-            with session_factory() as s, s.begin():
-                orphans = fo_svc.delete_field_occurrence(s, fo_id)
-        except Exception as exc:
-            ui.notify(f"Not deleted: {exc}", type="negative")
-            return
-        media_svc.delete_unused_files(session_factory, orphans)
-        ui.notify("Field occurrence deleted.", type="positive")
-        with detail:                    # the sheet the clicked button was on goes now
-            if on_saved:
-                on_saved()
-            _set_mode("observation")
 
     def _build_observation_form(fo_id: int) -> None:
         def _back_button() -> None:
@@ -759,10 +755,10 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
         othercat_in  = spec["othercat_in"]
         conf_chk     = spec["conf_chk"]
         repo_field   = spec["repo_field"]
-        cat_num_in   = spec["cat_num"]   # None unless the specimen has no number yet
+        cat_num_in   = spec["cat_num"]   # empty and hidden if it has one of its collection
 
         def _new_catalog_number() -> str:
-            return (cat_num_in.value or "").strip() if cat_num_in is not None else ""
+            return (cat_num_in.value or "").strip()
 
         # ── Identifications card ──────────────────────────────────────────
         with ui.card().classes("w-full shadow-sm"):
@@ -967,8 +963,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 # FK (#75) — the in-app equivalent of editing ownerInstitutionCode.
                 # _save rejects an empty collection up front; the picker resolves
                 # (or creates by name) the target repository. catalog_number is only
-                # ever passed for a specimen that has none — the service ignores it
-                # otherwise (immutable once set).
+                # entered for a specimen that has none from there (`catalog_numbers.place`).
                 "repository_id":     spec["commit_repository"](session),
                 "catalog_number":    _new_catalog_number(),
                 "individual_count":  int(count_in.value or 1),
@@ -997,6 +992,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                         # new determiner name) are applied in the SAME transaction, so the
                         # card saves atomically or not at all.
                         id_state["commit"](s)
+                        spec["other_numbers"]["commit"](s, co_id)
                         permits_svc.set_added(s, co_id, spec["permit_field"]["get_ids"](),
                                               loaded=spec["permit_field"]["loaded"])
                         _assoc_orphans = _assoc_commit(s)
@@ -1049,6 +1045,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "basis_of_record":    basis_sel.value,
                 "occurrence_remarks": rem_in.value,
                 "other_catalog_numbers": othercat_in.value,
+                "other_numbers":      str(spec["other_numbers"]["value"]()),
                 "confidential":       1 if conf_chk.value else 0,
                 "permits":            sorted(spec["permit_field"]["get_ids"]()),
             }

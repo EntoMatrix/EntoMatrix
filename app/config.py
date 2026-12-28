@@ -243,13 +243,17 @@ def boundaries_dir() -> Path:
     return path
 
 
+def media_path() -> Path:
+    """Where the media store is. Does not create it: the disk may not be there."""
+    raw = get_config().media_dir
+    path = Path(raw) if raw else (_DATA_DIR / "media")
+    return path if path.is_absolute() else _DATA_DIR / path
+
+
 def media_dir() -> Path:
     """Resolved managed media store (created if missing). Files live content-addressed
     under here as <xx>/<sha256>.<ext>."""
-    raw = get_config().media_dir
-    path = Path(raw) if raw else (_DATA_DIR / "media")
-    if not path.is_absolute():
-        path = _DATA_DIR / path
+    path = media_path()
     path.mkdir(parents=True, exist_ok=True)
     return path
 

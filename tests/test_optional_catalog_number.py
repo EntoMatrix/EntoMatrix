@@ -15,6 +15,7 @@ import app.services.identifiers as id_svc
 import app.services.repositories as repo_svc
 from app.models import CollectionObject
 from app.services.dwc_export import export_decision
+from app.services.events import create_collecting_event
 from app.services.specimens import create_collection_object, update_collection_object
 from tests.helpers import ensure_repo
 
@@ -117,7 +118,7 @@ def test_many_numberless_specimens_share_a_collection(session, lange):
 
 def test_filled_number_stays_unique_within_a_collection(session, lange):
     _co(session, lange, "FL-1")
-    with pytest.raises(ValueError, match="already used"):
+    with pytest.raises(ValueError, match="already exists in this collection"):
         _co(session, lange, "FL-1")
 
 
@@ -129,8 +130,9 @@ def test_own_collection_requires_a_catalog_number(session, home):
 def test_own_collection_rule_holds_against_raw_sql(session, home):
     with pytest.raises(IntegrityError, match="must have a catalogNumber"):
         session.execute(text(
-            "INSERT INTO collection_object (repository_id, created_at, updated_at) "
-            "VALUES (:r, 'x', 'x')"), {"r": home})
+            "INSERT INTO collection_object (repository_id, collecting_event_id, created_at, updated_at) "
+            "VALUES (:r, :e, 'x', 'x')"),
+            {"r": home, "e": create_collecting_event(session, event_date="2024").id})
 
 
 def test_numberless_specimen_cannot_be_rehomed_into_own_collection(session, home, lange):
@@ -166,7 +168,8 @@ def test_catalog_number_can_be_filled_once_then_is_immutable(session, lange):
     co = _co(session, lange)
     update_collection_object(session, co.id, catalog_number="FL-77")
     assert co.catalog_number == "FL-77"
-    update_collection_object(session, co.id, catalog_number="FL-78")
+    with pytest.raises(ValueError, match="has the number FL-77 in this collection already"):
+        update_collection_object(session, co.id, catalog_number="FL-78")
     assert co.catalog_number == "FL-77"
     update_collection_object(session, co.id, catalog_number="")
     assert co.catalog_number == "FL-77"
@@ -175,7 +178,7 @@ def test_catalog_number_can_be_filled_once_then_is_immutable(session, lange):
 def test_filling_a_number_already_used_there_is_refused(session, lange):
     _co(session, lange, "FL-1")
     co = _co(session, lange)
-    with pytest.raises(ValueError, match="already used"):
+    with pytest.raises(ValueError, match="already exists in this collection"):
         update_collection_object(session, co.id, catalog_number="FL-1")
 
 

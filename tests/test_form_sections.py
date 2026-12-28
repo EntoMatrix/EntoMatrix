@@ -204,10 +204,10 @@ def test_association_is_added_from_the_keyboard(page):
 def test_closed_details_say_what_they_hold(page):
     summary = page.get_by_text("adult · PreservedSpecimen · OLD 7")
     expect(summary).to_be_visible()
-    expect(page.get_by_label("otherCatalogNumbers")).to_be_hidden()
+    expect(page.get_by_label("otherCatalogNumbers (without namespace)")).to_be_hidden()
     toggle = page.get_by_role("button", name="Details")
     toggle.click()
-    page.get_by_label("otherCatalogNumbers").fill("OLD 8")
+    page.get_by_label("otherCatalogNumbers (without namespace)").fill("OLD 8")
     toggle.click()
     expect(page.get_by_text("adult · PreservedSpecimen · OLD 8")).to_be_visible()
 

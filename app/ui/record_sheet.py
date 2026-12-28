@@ -26,6 +26,7 @@ from app.ui.permit_field import KINDS
 from app.ui.specimen_map import build_specimen_map
 
 from app.models import BiologicalAssociation, CollectionObject, CollectingEvent, FieldOccurrence
+import app.services.catalog_numbers as catalog_numbers
 import app.services.loans as loans_svc
 import app.services.permits as permits_svc
 import app.services.identifiers as id_svc
@@ -183,7 +184,7 @@ def _association(session, row) -> tuple[dict, list[dict]]:
             "annotations": annotations_html(ann_svc.views_for(session, "association", a.id))}, media
 
 
-def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on_open_event=None) -> None:
+def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on_delete, on_open_event=None) -> None:
     """Render the specimen sheet into the current container. ``on_changed``: something was
     added with one of its buttons, which save at once; build the sheet anew."""
     ui.add_head_html(rs.CSS)
@@ -232,7 +233,9 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
             "Life stage": co.life_stage,
             "Disposition": co.disposition.name if co.disposition else None,
             "Basis of record": co.basis_of_record,
-            "Other catalog #s": co.other_catalog_numbers,
+            "Other catalog #s": catalog_numbers.SEPARATOR.join(
+                [f"{r.number} ({r.namespace.name})" for r in co.catalog_numbers if r.number != co.catalog_number]
+                + [t for t in [co.other_catalog_numbers] if t]) or None,
             "Collection": ident["collection"],
             "Remarks": co.occurrence_remarks,
         }
@@ -295,7 +298,7 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
                 on_close=on_changed)
 
     _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, media,
-                     place, ev_data, on_edit=on_edit, on_open_event=on_open_event,
+                     place, ev_data, on_edit=on_edit, on_delete=on_delete, on_open_event=on_open_event,
                      on_reprint=_reprint, in_queue=_in_queue,
                      annotations=annotations, permits=permits, loans=loans,
                      add_buttons=_add_buttons, co_id=co_id,
@@ -384,7 +387,7 @@ def _co_summary(session, co) -> dict:
     }
 
 
-def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_open_specimen=None,
+def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_delete, on_open_specimen=None,
                       on_open_event=None, on_open_observation=None) -> None:
     """Read-only collecting-event sheet: the place (map + habitat media), the specimens
     collected and the field observations made there, each linking to its own record."""
@@ -455,7 +458,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_op
                   on_open_observation=on_open_observation,
                   on_add_observations=lambda: open_add_observations(
                       session_factory, ev_id, on_saved=on_changed),
-                  on_edit=on_edit, on_open_specimen=on_open_specimen, on_open_event=on_open_event,
+                  on_edit=on_edit, on_delete=on_delete, on_open_specimen=on_open_specimen, on_open_event=on_open_event,
                   on_print_labels=lambda: open_event_locality_dialog(session_factory, ev_id),
                   annotations=ann_html,
                   add_buttons=lambda: _adders(session_factory, "collecting_event", ev_id,
@@ -464,7 +467,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_op
 
 
 def _render_event(place, ev, detail, original, media, specimens, observations, nearby, *,
-                  on_edit, on_open_specimen, on_open_event, on_open_observation, on_add_observations, on_print_labels=None,
+                  on_edit, on_delete, on_open_specimen, on_open_event, on_open_observation, on_add_observations, on_print_labels=None,
                   annotations: str = "", add_buttons, labels) -> None:
     # ── locality banner ──
     with ui.card().classes("w-full shadow-sm"):
@@ -485,6 +488,7 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
                     ui.button("Print labels", icon="print", on_click=on_print_labels) \
                         .props("no-caps outline") \
                         .tooltip("Add locality labels for this event to the print queue")
+                _delete_button(on_delete)
 
     by_id = {sp["co_id"]: sp for sp in specimens}
     with ui.element("div").classes("rsheet-cols rsheet-cols--event"):
@@ -540,7 +544,7 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
 
 
 def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, media,
-                     place, ev, *, on_edit, on_open_event, on_reprint,
+                     place, ev, *, on_edit, on_delete, on_open_event, on_reprint,
                      in_queue, labels, annotations: dict | None = None,
                      permits=(), loans=(), add_buttons, co_id: int) -> None:
     # ── identity banner ──
@@ -591,6 +595,7 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
 
                 reprint_btn.on("click", _do_reprint)
                 _set_reprint_disabled(in_queue())
+                _delete_button(on_delete)
 
     with ui.element("div").classes("rsheet-cols"):
         with ui.element("div").classes("rsheet-col"):
@@ -699,7 +704,7 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
                         link=("field_occurrence", fo_id), on_close=on_changed)
                 ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
                 if not hosted:          # a host goes with the association on its specimen
-                    ui.button("Delete", icon="delete", on_click=on_delete).props("no-caps outline")
+                    _delete_button(on_delete)
 
     with ui.element("div").classes("rsheet-cols"):
         with ui.element("div").classes("rsheet-col"):
@@ -721,6 +726,11 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
                     for relationship, sp in hosted:
                         ui.html(f'<div class="rsheet-muted">{_html.escape(relationship)}</div>')
                         _specimen_row(sp, on_open_specimen)
+
+
+def _delete_button(on_delete) -> None:
+    """The last of a sheet's actions, on all three alike."""
+    ui.button("Delete", icon="delete", on_click=on_delete).props("no-caps outline")
 
 
 def _event_labels(session_factory, ev_id: int) -> None:

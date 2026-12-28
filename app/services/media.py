@@ -15,14 +15,17 @@ bytes and derives metadata (category, mime, size, image dimensions).
 from __future__ import annotations
 
 import hashlib
+import logging
 import mimetypes
+import re
+import time
 from pathlib import Path
 from typing import BinaryIO, Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, union
 from sqlalchemy.orm import Session, selectinload
 
-from app.config import media_dir
+from app.config import media_dir, media_path
 from app.models import LoanDocument, Media, MediaAttachment, PermitDocument
 
 # Target kinds an attachment can point at → the FK column on media_attachment.
@@ -67,6 +70,10 @@ def detect_category(mime: Optional[str], ext: str) -> str:
     if ext in _DOCUMENT_EXTS:
         return "Document"
     return "Other"
+
+
+def is_picture(path: str) -> bool:
+    return detect_category(mimetypes.guess_type(path)[0], Path(path).suffix) == "Image"
 
 
 def _image_dimensions(path: Path) -> tuple[Optional[int], Optional[int]]:
@@ -396,13 +403,57 @@ def drop_media_if_unused(session: Session, media_id: int) -> Optional[str]:
     return rel
 
 
-def delete_unused_files(session_factory, paths) -> None:
+def delete_unused_files(session_factory, paths) -> list[str]:
     """Unlink what ``drop_media_if_unused`` returned, after the commit. A file that was added
-    again in the same save has a new Media row with the same path (content-addressed): it stays."""
+    again in the same save has a new Media row with the same path (content-addressed): it stays.
+    The records are gone by now, so a file that cannot be deleted (Windows: open in another program) is left where it
+    is and returned, never an error."""
+    left = []
     with session_factory() as s:
         for path in filter(None, paths):
             if s.scalar(select(Media.id).where(Media.relative_path == path).limit(1)) is None:
-                delete_stored_file(path)
+                try:
+                    delete_stored_file(path)
+                except OSError:
+                    logging.getLogger(__name__).warning("Unused file could not be deleted: %s", path, exc_info=True)
+                    left.append(path)
+    return left
+
+
+# A save writes the file first and the database after it: a new file is not left over yet.
+_YOUNG_SECONDS = 600
+
+
+def unused(session: Session) -> list[tuple[str, str, int]]:
+    """Pictures and files no record, permit or loan uses: (relative path, name, bytes). Those the database knows but
+    nothing points to, then files it does not know. Only files with a name the store itself gives count, so nothing
+    else that lies in the folder is ever offered for deletion."""
+    used = union(select(MediaAttachment.media_id), select(PermitDocument.media_id), select(LoanDocument.media_id))
+    rows = session.query(Media).filter(Media.id.not_in(used)).order_by(Media.id).all()
+    found = [(m.relative_path, m.title or m.original_filename or m.relative_path, m.byte_size or 0) for m in rows]
+    known = {Path(path) for (path,) in session.query(Media.relative_path)}
+    before = time.time() - _YOUNG_SECONDS
+    for path in sorted(media_path().glob("[0-9a-f][0-9a-f]/*")):          # nothing if the folder is not there
+        inside = path.relative_to(media_path())
+        if inside in known or not re.fullmatch(r"[0-9a-f]{64}(\.[^.]*)?", path.name) or path.name[:2] != path.parent.name:
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue                                        # deleted this moment
+        if stat.st_mtime < before:
+            found.append((inside.as_posix(), f"File without an entry: {path.name[:12]}…{path.suffix}", stat.st_size))
+    return found
+
+
+def delete_unused(session_factory, relative_path: str) -> list[str]:
+    """Delete one of ``unused``, if it still is. Returns the file if it could not be deleted."""
+    with session_factory() as s, s.begin():
+        if relative_path not in {path for path, *_ in unused(s)}:
+            raise ValueError("It is used again, or was deleted already.")
+        for media_id in s.scalars(select(Media.id).where(Media.relative_path == relative_path)).all():
+            drop_media_if_unused(s, media_id)
+    return delete_unused_files(session_factory, [relative_path])
 
 
 def delete_attachment_and_file(session_factory, attachment_id: int) -> None:

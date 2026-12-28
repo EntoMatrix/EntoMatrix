@@ -10,7 +10,7 @@ from app.models.disposition import Disposition
 from app.models.base import _utcnow
 import app.services.batch_ops as batch
 from app.services.taxa import synonymize
-from tests.helpers import ensure_repo
+from tests.helpers import ensure_repo, take_event_away
 
 
 def _taxon(session, name, rank, parent=None):
@@ -118,7 +118,7 @@ def events(session, world):
     session.add(ev); session.flush()
     for key in ("s1", "s3", "s4"):
         world[key].collecting_event_id = ev.id
-    session.flush()
+    take_event_away(session, world["s2"])
     return ev
 
 

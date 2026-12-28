@@ -17,6 +17,10 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 - **Import from iNaturalist** fills in recordedBy with the name of the observer, or the user name if there is none. A new person is added to People when you save ([#199](https://github.com/EntoMatrix/EntoMatrix/issues/199)).
 - **Explore:** a link from Overview, Taxonomy or TaxonWorks no longer replaces your filters for good. It opens as a temporary filter, and yours come back when you remove it.
 - **Overview:** when there is a newer version, the card *Version* reminds you to back up the data folder first, and opens it.
+- **Deleting:** collection objects, and collecting events without records, have a *Delete* button in Records. The question says what is deleted with them and, if TaxonWorks is set up, whether the object is there.
+- **Catalog numbers belong to a namespace**, as in TaxonWorks. A collection object keeps its number when it moves to another collection and can get one there, too. Exports write the number of its collection as catalogNumber and the others as otherCatalogNumbers; the search finds it by any of them. Under *Details* you can add a number it had elsewhere, with its namespace. Each collection has its namespace by itself; to let two share one, merge them in Controlled Vocabularies.
+- **A catalog number is never used twice** in its namespace, also not after its collection object was deleted.
+- **Overview:** the card *Orphaned records* lists collecting events that no record belongs to, and pictures and files that nothing uses. These can be deleted there.
 - Favorites remember whether past identifications are searched.
 - *Clear all* in Explore also resets which identifications are searched.
 

@@ -8,7 +8,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, FieldOccurrence, Taxon
-from app.services import biological, taxa
+from app.services import biological, catalog_numbers, taxa
 from app.services.type_status import type_status_text
 
 _LINEAGE = ("kingdom", "phylum", "class", "order", "family", "subfamily", "tribe", "genus")
@@ -110,8 +110,9 @@ def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], 
                hide_hosts: bool = False) -> dict:
     """Every value of a specimen by its term; also for the table export (`table_export`).
     ``unnamed``: taxa whose name must not be told."""
+    number, others = catalog_numbers.exported(co)
     return {
-        "catalogNumber": co.catalog_number, "otherCatalogNumbers": co.other_catalog_numbers,
+        "catalogNumber": number, "otherCatalogNumbers": others,
         "institutionCode": co.repository.institution_code,
         "collectionCode": co.repository.collection_code,
         "collection": co.repository.collection_full_name, "basisOfRecord": co.basis_of_record,

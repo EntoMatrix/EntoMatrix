@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.config import get_config
 from app.models import CollectingEvent, CollectionObject, Person
-from app.services import annotation_export, taxa
+from app.services import annotation_export, catalog_numbers, taxa
 from app.services import taxonworks as tw_svc
 from app.services.type_status import SEPARATOR as TYPE_SEPARATOR, named_taxa, type_status_text
 
@@ -350,6 +350,9 @@ DWC_COLUMNS: tuple[str, ...] = (
     "dateIdentified",
 )
 
+# Only in the file if a specimen goes by a number of another namespace than its collection's.
+NUMBER_NAMESPACE = "TW:Namespace:catalogNumber"
+
 # import_dataset/darwin_core/occurrences.rb:8-11 — a dataset with no occurrenceID/
 # scientificName/basisOfRecord column fails validation outright, so these three are
 # always written (even empty) rather than only-when-present like the rest.
@@ -471,7 +474,7 @@ def occurrence_row(
     tx = det.taxon if det is not None else None
     repo = co.repository
 
-    row: dict[str, str] = {c: "" for c in DWC_COLUMNS}
+    row: dict[str, str] = {c: "" for c in (*DWC_COLUMNS, NUMBER_NAMESPACE)}
 
     inst_code = _s(repo.institution_code) if repo is not None else ""
     coll_code = _s(repo.collection_code) if repo is not None else ""
@@ -481,8 +484,16 @@ def occurrence_row(
     # same occurrenceID, or a re-import would create a second TW record. Left
     # empty when the triplet cannot be formed (repository not fully set up) —
     # and `_validate_row` then refuses the row rather than writing it.
-    if inst_code and coll_code:
-        row["occurrenceID"] = f"{inst_code}:{coll_code}:{cat_num}"
+    # From the first number and the collection that gave it, so it stays the same when the
+    # specimen moves on or gets another number (docs/data_model.md "Catalog numbers").
+    first, now = catalog_numbers.first_given(co), catalog_numbers.goes_by(co)
+    origin = first.repository if first is not None else repo
+    if inst_code and coll_code and origin is not None and origin.institution_code and origin.collection_code:
+        row["occurrenceID"] = f"{_s(origin.institution_code)}:{_s(origin.collection_code)}:{first.number if first else cat_num}"
+    # A number of another namespace, as long as this collection has given none: TaxonWorks files it there
+    # (occurrence.rb:820-822 @ 897f385, before its own mapping by collectionCode; an unknown name fails the row).
+    if now is not None and repo is not None and now.namespace_id != repo.namespace_id:
+        row[NUMBER_NAMESPACE] = now.namespace.name
     row["catalogNumber"] = cat_num
     row["institutionCode"] = inst_code
     row["collectionCode"] = coll_code
@@ -648,10 +659,12 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
         missing = " and ".join(
             name for name in ("institutionCode", "collectionCode") if not row[name]
         )
+        # It has its codes, but the one that gave the first number has not.
+        which = "collection" if missing else "collection that gave its first number"
         problems.append(RowProblem(
             catalog_number=cat_num,
             column="occurrenceID",
-            message=f"occurrenceID cannot be formed because the collection has no "
+            message=f"occurrenceID cannot be formed because the {which} has no "
                     f"{missing or 'institutionCode/collectionCode'}; set it on the "
                     f"collection in Controlled Vocabularies before exporting. Without "
                     f"it TaxonWorks cannot resolve the catalog-number namespace, and a "
@@ -725,7 +738,8 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
     plan = annotation_export.annotation_columns(
         session, written_cos,
         host=tw_svc.configured_host() if host is None else host)
-    headers = DWC_COLUMNS + tuple(c.header for c in plan.columns)
+    headers = DWC_COLUMNS + ((NUMBER_NAMESPACE,) if any(r[NUMBER_NAMESPACE] for r in rows) else ()) \
+        + tuple(c.header for c in plan.columns)
     for co, row in zip(written_cos, rows):
         for c in plan.columns:
             row[c.header] = ""

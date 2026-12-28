@@ -431,9 +431,11 @@ def test_update_collection_object_gifting_repository(session):
     assert co.repository_id == nhmw
     assert co.repository.collection_code == "NHMW"
 
-    # catalog_number is immutable — ignored
+    # it may get a number there, once (namespaces, 0091)
     update_collection_object(session, co.id, catalog_number="ZZZZ")
-    assert co.catalog_number == "G001"
+    assert co.catalog_number == "ZZZZ"
+    with pytest.raises(ValueError, match="never exchanged"):
+        update_collection_object(session, co.id, catalog_number="YYYY")
 
     # a blank repository_id is rejected, not silently applied (NOT NULL column)
     with pytest.raises(ValueError):

@@ -269,14 +269,17 @@ def remove_biological_association(session: Session, ba_id: int) -> list[str]:
     """Delete a BiologicalAssociation by id, with the host observed for it: left alone it would
     count as a sighting of its own. No-op if not found. Returns the files no record uses any
     more, to delete after the commit."""
-    from app.services import field_occurrence as fo_svc
+    from app.services import field_occurrence as fo_svc, media as media_svc
     ba = session.get(BiologicalAssociation, ba_id)
     if ba is None:
         return []
     host = ba.object_field_occurrence
+    orphans = [media_svc.delete_attachment(session, a.id) for a in media_svc.list_attachments(
+        session, target_kind="biological_association", target_id=ba_id)]
     session.delete(ba)
     session.flush()
-    if host is None:
-        return []
-    session.refresh(host)
-    return [] if host.object_associations else fo_svc.delete_field_occurrence(session, host.id)
+    if host is not None:
+        session.refresh(host)
+        if not host.object_associations:
+            orphans += fo_svc.delete_field_occurrence(session, host.id)
+    return [path for path in orphans if path]

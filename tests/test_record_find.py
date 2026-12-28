@@ -2,6 +2,7 @@
 
 import pytest
 
+from tests.helpers import renumber
 from app.models import CollectionObject, PermitFieldOccurrence, Repository, Taxon, TaxonDetermination
 from app.services import biological, events, identifiers, field_occurrence, permits, persons, record_find
 from app.services.permits import MANUAL, PermitInput
@@ -69,24 +70,24 @@ def test_every_word_is_found_somewhere(session, world):
         [one, twelve], ["RF-1 can mean 2 collection objects; add it in Records"])
     shown = [identifiers.format_catalog_display("OWN", n) for n in ("RF-12", "RF-1")]
     assert permits.find_catalog_numbers(session, ", ".join(shown)) == ([twelve, one], []), shown
-    session.get(CollectionObject, twelve).catalog_number = "2024 12"
-    session.get(CollectionObject, foreign).catalog_number = "12"        # not meant by any of these
+    renumber(session, session.get(CollectionObject, twelve), "2024 12")
+    renumber(session, session.get(CollectionObject, foreign), "12")        # not meant by any of these
     assert permits.find_catalog_numbers(session, "OWN-2024 12") == ([twelve], [])
     assert permits.find_catalog_numbers(session, "OWN 2024 12, OWN RF-1") == ([twelve, one], [])
-    session.get(CollectionObject, foreign).catalog_number = "OWN RF-1"  # shown like the other is
+    renumber(session, session.get(CollectionObject, foreign), "OWN RF-1")  # shown like the other is
     assert permits.find_catalog_numbers(session, "OWN RF-1")[0] == []
-    session.get(CollectionObject, foreign).catalog_number = "RF-12,RF-1"
+    renumber(session, session.get(CollectionObject, foreign), "RF-12,RF-1")
     assert permits.find_catalog_numbers(session, " RF-12,RF-1 ") == ([foreign], [])
-    session.get(CollectionObject, twelve).catalog_number = "RF-12,RF-1"          # in two collections
+    renumber(session, session.get(CollectionObject, twelve), "RF-12,RF-1")          # in two collections
     assert permits.find_catalog_numbers(session, "RF-12,RF-1")[0] == []
-    session.get(CollectionObject, twelve).catalog_number = "RF-12"
-    session.get(CollectionObject, foreign).catalog_number = "RF-12 OWN-RF-1"
+    renumber(session, session.get(CollectionObject, twelve), "RF-12")
+    renumber(session, session.get(CollectionObject, foreign), "RF-12 OWN-RF-1")
     assert permits.find_catalog_numbers(session, "RF-12 | OWN-RF-1") == ([twelve, one], [])
-    session.get(CollectionObject, foreign).catalog_number = "RF-12  7"
+    renumber(session, session.get(CollectionObject, foreign), "RF-12  7")
     assert permits.find_catalog_numbers(session, "RF-12  7, OWN-RF-1") == ([foreign, one], [])
-    session.get(CollectionObject, foreign).catalog_number = "RF-1"
+    renumber(session, session.get(CollectionObject, foreign), "RF-1")
     assert permits.find_catalog_numbers(session, "OWN\u00a0RF-1, RF-12\u00a0") == ([one, twelve], [])
-    session.get(CollectionObject, twelve).catalog_number = "RF-12"
+    renumber(session, session.get(CollectionObject, twelve), "RF-12")
     assert _found(session, " ".join(f"RF-{n}" for n in range(300))) == []
     assert _found(session, "%") == _found(session, "  ") == []          # no wildcards
     assert _found(session, "robur") == [] and _found(session, "robur mill", observations=True) == [-fo]

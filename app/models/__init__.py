@@ -19,6 +19,7 @@ from .external_identifier import ExternalIdentifier
 from .life_stage import LifeStageRecord
 from .repository import Repository
 from .saved_search import SavedSearch
+from .catalog_number import CatalogNumber, Namespace
 from .export_template import ExportTemplate, FileNameTemplate
 from .field_occurrence import FieldOccurrence
 from .import_dataset import ImportDataset, ImportDatasetRecord
@@ -63,7 +64,7 @@ __all__ = [
     "ImportDataset",
     "ImportDatasetRecord",
     "AnnotationTerm", "Annotation",
-    "Loan", "LoanSpecimen", "LoanDocument",
+    "Loan", "LoanSpecimen", "LoanDocument", "CatalogNumber", "Namespace",
     "TaxonomyCompare", "TaxonomyFinding", "IdentificationKept",
     "Permit", "PermitPerson", "PermitTaxon", "PermitSpecimen", "PermitFieldOccurrence", "PermitDocument",
 ]

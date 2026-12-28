@@ -17,6 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from tests.helpers import renumber
 from app.models import CollectionObject, Permit, PermitSpecimen, Repository, Taxon, TaxonDetermination
 from app.services import events, field_occurrence, permits, persons
 from app.services.permits import PermitInput, TaxonRow
@@ -362,7 +363,7 @@ def test_records_are_found_by_name_place_and_number(world):
     _expect_decisions(engine, [(2, "added")])
     expect(page.locator(".pm-row")).to_have_count(1)       # drawn anew, with an empty field
     with Session(engine) as s, s.begin():
-        s.query(CollectionObject).filter_by(catalog_number="TST-3").one().catalog_number = "TST-33"
+        renumber(s, s.query(CollectionObject).filter_by(catalog_number="TST-3").one(), "TST-33")
     search.fill("TST-3")                                # does not exist, but is part of one that does
     expect(rows).to_have_count(1)
     search.press("Enter")
@@ -375,7 +376,7 @@ def test_records_are_found_by_name_place_and_number(world):
     _expect_decisions(engine, [(2, "added"), (4, "added")])
     expect(page.locator(".pm-row")).to_have_count(2)       # drawn anew, with an empty field
     with Session(engine) as s, s.begin():
-        s.query(CollectionObject).filter_by(catalog_number="TST-5").one().catalog_number = "7"
+        renumber(s, s.query(CollectionObject).filter_by(catalog_number="TST-5").one(), "7")
     search.fill("TST-1,")                               # as pasted out of a list
     expect(rows.first).to_have_class(re.compile("dropdown-item--active"))
     search.press("Enter")

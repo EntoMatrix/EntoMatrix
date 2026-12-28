@@ -20,7 +20,7 @@ attributes. Mermaid diagrams use plain camelCase. Do not deviate from this patte
 
 | Table | Purpose |
 |-------|---------|
-| `collection_object` | One physical specimen or lot. `catalog_number` is the stable, immutable sync join key — NOT NULL in effect for the own collection (triggers), nullable for a specimen held in a foreign one (migration 0072; see "Specimen workflows"). `repository_id` FK → `repository` (NOT NULL, ON DELETE RESTRICT — migration 0047, #75) is the **single source of truth for collection membership**; the old denormalised `dwc:collectionCode` + `dwc:institutionCode` text columns were dropped (codes resolve through the repository at export; `UNIQUE(repository_id, catalogNumber)`). `dwc:basisOfRecord`, `dwc:sex`, `dwc:typeStatus`, etc. `preparation_id` FK → `preparation` and `disposition_id` FK → `disposition` (controlled vocabs, not free text — migrations 0039/0048; see "Controlled vocabularies"). `dwc:otherCatalogNumbers` (free text) records prior catalog numbers from previous owning institutions (migration 0049, #77; previous institutions themselves are not recorded). |
+| `collection_object` | One physical specimen or lot. `catalog_number` is the stable, immutable sync join key — NOT NULL in effect for the own collection (triggers), nullable for a specimen held in a foreign one (migration 0072; see "Specimen workflows"). `repository_id` FK → `repository` (NOT NULL, ON DELETE RESTRICT — migration 0047, #75) is the **single source of truth for collection membership**; the old denormalised `dwc:collectionCode` + `dwc:institutionCode` text columns were dropped (codes resolve through the repository at export; `UNIQUE(repository_id, catalogNumber)`). `dwc:basisOfRecord`, `dwc:sex`, `dwc:typeStatus`, etc. `preparation_id` FK → `preparation` and `disposition_id` FK → `disposition` (controlled vocabs, not free text — migrations 0039/0048; see "Controlled vocabularies"). All its numbers: `catalog_number`, see "Catalog numbers and their namespaces". |
 | `collecting_event` | Where/when collected; shared by many specimens. Full DwC locality + coordinate block. `dwc:eventDate` supports ISO 8601 intervals (`2024-06-15/2024-06-20`). `recorded_by_id` FK → `person` is the **first** collector, further ones are in `collecting_event_collector` (see "Several collectors"). `habitat_id` + `sampling_protocol_id` (migration 0040) and the geography hierarchy `country_id` / `state_province_id` / `administrative_region_id` / `county_id` / `island_id` (migration 0041) are all controlled-vocab FKs (see "Controlled vocabularies"). `municipality` + `locality` stay free text. **No `dwc:countryCode` column** — dropped in 0057; it is derived from `country.iso_code` (a stored copy drifted: `Germany` could carry `FR`). |
 | `taxon` | Local OTU analogue. DwC parent-link model (GBIF best practices). Columns: `name_element` (atomic source of truth — this rank's own epithet/uninomial, e.g. `crypticus`; migration 0032, Epic #30), `dwc:scientificName` (the *composed* full name without authorship, e.g. `Otiorhynchus crypticus`, maintained from `name_element` + the parent chain), `dwc:taxonRank`, `dwc:scientificNameAuthorship`, `dwc:parentNameUsageID` (self-FK, encodes hierarchy), `dwc:acceptedNameUsageID` (self-FK, marks synonyms — its presence *is* synonym status; `taxonomicStatus` is derived at export, not stored, see below), `taxonworksOtuID`, `ipniID` (the IPNI id of the name a row was imported from — identity like `taxonworksOtuID`, not a `dwc:` term; migration 0053). `dwc:nomenclaturalCode` is **NOT NULL + CHECK**-constrained to the closed list (migration 0054, #96): it is a property of the source or inherited from the parent, never guessed. No denormalised rank columns. |
 | `collecting_event_collector` | Second, third … collector of an event, with `position` ≥ 2. STRICT, `UNIQUE(event, person)`, person ON DELETE RESTRICT, event CASCADE, three triggers. Migration 0077. |
@@ -230,9 +230,62 @@ references a DB entity belongs in the DB, not in a flat file.
 updates the row. Push-pin `default_fn` closures in UI files open their own session and call
 `pd_svc.get_defaults(s)[0/1]`.
 
+### Catalog numbers and their namespaces (user, 2026-12-28, migration 0091)
+
+A catalog number belongs to a **namespace**, as in TaxonWorks: a series of numbers, not a collection. An object may have
+several numbers, each from its namespace. Moving it changes nothing about them.
+
+| | catalogNumber (export) | otherCatalogNumbers (export) | goes by |
+|---|---|---|---|
+| in the own collection | JJPC-00012 | | JJPC-00012 |
+| moved to a museum | | JJPC-00012 | JJPC-00012 |
+| the museum gives it MHC-0457 | MHC-0457 | JJPC-00012 | MHC-0457 |
+| comes back | JJPC-00012 | MHC-0457 | JJPC-00012 |
+
+- `namespace` + `repository.namespace_id`: every collection has one, made by a trigger with the collection. Nobody has to
+  care while adding specimens. Collections share one after *merging* two in Controlled Vocabularies (refused if a number is
+  in both).
+- `catalog_number`: every number there is or was, once per namespace, with the object that has it. `repository_id` = the
+  collection that gave it, NULL = entered by hand. A given number's row is never deleted; when its object is, the row
+  stays without one, so a number is **never given twice**.
+- `collection_object."dwc:catalogNumber"` stays the number the object **goes by** in the app, on labels and in file names.
+  **Triggers** enter it in the list and refuse to remove or exchange it, so nothing can write a number past the list.
+- `app/services/catalog_numbers.py` is the only owner: `place` (moving, numbering), `why_not` (may this number be used),
+  `exported` (the table above), `first_given`, `having` (search by any number), `add_other` / `remove_other`.
+- `occurrenceID` is made from the first number given in the app and the codes of the collection that gave it. It stays the
+  same whatever happens later.
+- `dwc:otherCatalogNumbers` holds only texts from before, or from an import, without a namespace. The form shows that field
+  only if it holds one.
+- What the migration did: a number that begins with a collection's code (`JJPC-`) went to that collection's namespace, also
+  if the object lies elsewhere; any other to the collection it is in. Numbers deleted before are unknown.
+- Known limit: `UNIQUE(repository_id, dwc:catalogNumber)` is still there (dropping it would rebuild the table), so two
+  objects cannot go by the same text in one collection, even from two namespaces. Refused with words.
+- TaxonWorks: `taxonworks.md`, "Numbers of another namespace".
+
+### Deleting records (decided 2026-12-28, migration 0091)
+
+`app/services/deleting.py` owns deleting. `plan` says what goes along and what speaks against it; `delete` asks it again.
+
+- **Collection object:** its identifications, associations with their host records, links, tags, life stages, permit
+  decisions, print jobs and attached files go with it. Refused while it is on a loan, and while another object names it in
+  an association. A label code stays *assigned*.
+- **Collecting event:** only when no collection object and no field occurrence uses it. When the last record of an event
+  is deleted, the question offers to delete the event with it (off at first).
+- **TaxonWorks** is asked at that moment, since the app keeps no record of what is there. It cannot be deleted from here
+  (`taxonworks.md` §5); the question says so. No answer does not prevent deleting.
+- While the app runs, a new record never gets the id of a deleted one (SQLite would give the highest again): a list that is
+  still open elsewhere would hold the new record in its place.
+- There is no undo. The question says that deleting is for records entered by mistake.
+
+A collection object needs a collecting event (triggers; the column is still nullable, as changing it would rebuild the
+table). Overview shows events without records, and objects without an event, which only an older database can hold.
+The same card lists media nothing uses (`media.unused`): entries no record, permit or loan points to, and files in the store
+without an entry. Only names the store itself gives count, and only files older than ten minutes, as a save writes the file
+before the database. They are deleted one by one, after a question.
+
 ### Removed from original design
 
-- **`identifier` table** — dropped (migration 0006). `catalog_number` lives directly on
+- **`identifier` table** — dropped (migration 0006). The number an object goes by lives directly on
   `collection_object`; `occurrenceID` is not separately stored at this stage.
 - **Denormalised rank columns** — removed (migration 0012). `dwc:family`, `dwc:genus`,
   `dwc:specificEpithet`, etc. replaced by the DwC parent-link model.

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.models import LabelBatch, LabelCode, CollectionObject
+from app.models import LabelBatch, LabelCode, CatalogNumber, CollectionObject
 from app.models.base import _utcnow
 
 
@@ -124,7 +124,7 @@ def _next_sequential_number(session: Session, collection_code: str) -> int:
             column.like(f"{prefix}%"), suffix != "", suffix.op("NOT GLOB")("*[^0-9]*"), func.length(suffix) < 16)
     labels = numbers(LabelCode.code)
     # A union: a label that was used is a catalog number, too, and counts once.
-    each = union(labels, numbers(CollectionObject.catalog_number)).subquery().c.n
+    each = union(labels, numbers(CatalogNumber.number)).subquery().c.n
     digits = func.length(cast(each, String))
     usual, long = [], []                    # (how many, the highest) for each length
     for size, n, top in session.query(digits, func.count(), func.max(each)).group_by(digits):
@@ -182,7 +182,7 @@ def reserve_sequential_codes(
     Codes are reserved; call assign_code() per specimen after creating CollectionObjects.
     """
     start = _next_sequential_number(session, collection_code)
-    taken = {n for column in (CollectionObject.catalog_number, LabelCode.code)
+    taken = {n for column in (CatalogNumber.number, LabelCode.code)
              for (n,) in session.query(column).filter(column.like(f"{collection_code}-%"))}
     free = (code for n in itertools.count(start) if (code := f"{collection_code}-{n:05d}") not in taken)
     codes = list(itertools.islice(free, count))

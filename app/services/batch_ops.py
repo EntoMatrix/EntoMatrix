@@ -7,7 +7,7 @@ which collections they are in, and only one of them, the *working collection*, i
 Then one optional bulk op over the matched set: set ``disposition_id``, reassign
 ``repository_id`` (give specimens away), or set / remove the ``confidential`` flag of the
 specimens or of their collecting events. An event is shared, also between collections, so
-``event_reach`` says beforehand whom else its flag concerns. ``catalog_number`` is never touched — only the FK.
+``event_reach`` says beforehand whom else its flag concerns. A moved one goes by the right number (`catalog_numbers.place`).
 
 SAFETY (hard requirement, #78 discussion): every apply is scoped to a single *working collection*
 (a ``repository_id``), and ``_load_in_scope`` asserts it before any write. So a specimen in another
@@ -23,8 +23,9 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.models import CollectionObject, Repository, Taxon
+from app.models import CatalogNumber, CollectionObject, Repository, Taxon
 from app.models.base import _utcnow
+from app.services import catalog_numbers
 from app.services.explore import id_list, value_list
 from app.services.label_text import format_place
 from app.services.type_status import told_taxon_ids
@@ -109,8 +110,8 @@ def split_catalog_numbers(session: Session, text: str,
     that exists ("NM W 1") and after a word without a digit: "NHMW 99" is one number, found or
     not. Its second half alone could be somebody else's "99".
     """
-    query = session.query(CollectionObject.catalog_number).filter(
-        CollectionObject.catalog_number.contains(" "))
+    query = session.query(CatalogNumber.number).join(
+        CollectionObject, CollectionObject.id == CatalogNumber.collection_object_id).filter(CatalogNumber.number.contains(" "))
     if repository_id is not None:
         query = query.filter(CollectionObject.repository_id == repository_id)
     spaced = {n for (n,) in query}
@@ -132,8 +133,8 @@ def split_catalog_numbers(session: Session, text: str,
 def known_catalog_numbers(session: Session, text: str) -> tuple[list[str], list[str]]:
     """Typed or pasted catalog numbers: (those some specimen has, those none has)."""
     numbers = split_catalog_numbers(session, text)
-    known = {n for (n,) in session.query(CollectionObject.catalog_number)
-             .filter(CollectionObject.catalog_number.in_(value_list(numbers)))}
+    known = {n for (n,) in session.query(CatalogNumber.number)
+             .filter(CatalogNumber.collection_object_id.is_not(None), CatalogNumber.number.in_(value_list(numbers)))}
     return [n for n in numbers if n in known], [n for n in numbers if n not in known]
 
 
@@ -266,8 +267,8 @@ def apply_repository(
 ) -> int:
     """Reassign every in-scope specimen to ``target_repository_id`` (give them away).
 
-    ``catalog_number`` is unchanged (it stays the immutable identifier, prefix and all);
-    only the owning-collection FK moves. Returns the count updated.
+    It keeps its number until it is given one there, or goes by the one it has from there
+    (`catalog_numbers.place`). Returns the count updated.
     """
     if not target_repository_id:
         raise ValueError("A target collection is required.")
@@ -284,9 +285,18 @@ def apply_repository(
                 f"{numberless} of these collection objects have no catalog number, and every "
                 "collection object in your own collection must have one. Give them a number "
                 "in Records first, or leave them out. Nothing was moved.")
+    clash = []
+    for co in cos:
+        try:
+            catalog_numbers.number_in(session, co, target_repository_id)
+        except ValueError as exc:
+            clash.append(str(exc).split(". ")[0])
+    if clash:
+        raise ValueError(f"{len(clash)} of these catalog numbers cannot be used there: {'; '.join(clash[:3])}"
+                         f"{' …' if len(clash) > 3 else ''}. Nothing was moved.")
     now = _utcnow()
     for co in cos:
-        co.repository_id = target_repository_id
+        catalog_numbers.place(session, co, target_repository_id)
         co.updated_at = now
     session.flush()
     return len(cos)
