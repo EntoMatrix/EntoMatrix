@@ -50,6 +50,10 @@ Search taxon names, import them with synonymy status, authorship and their paren
 ## Planned features:
 - Enrich collecting events with a habitat classification, by intersecting the coordinates with a habitat map. More metadata, e.g. plant lists for localities etc etc
 
+# Get started
+## DISCLAIMER
+This program comes with absolutely no warranty. It was vibe-coded by me for my personal collection. I trust it enough to manage my own collection with it, but I cannot take responsibility for other peoples data.
+
 ## How to get it running
 Developed and tested mostly on Linux. On Windows, only the setup was tested, it was never tested on macOS.
 
