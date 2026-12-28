@@ -19,6 +19,7 @@ import app.services.biological as bio_svc
 from app.services import dwc_export, loans, permits
 from app.services.biological import (
     save_biological_association, save_association_as_field_occurrence)
+from app.services.dwc_import import parse_individual_count
 from app.services.events import create_collecting_event, get_or_create_exact_event
 from app.services.identifiers import assign_code
 from app.services.print_queue import (
@@ -159,10 +160,7 @@ def create_collection_object(
         if val is None or val == "":
             continue
         if attr == "individual_count":
-            try:
-                val = int(val)
-            except (TypeError, ValueError):
-                continue
+            val = _individuals(val)
         setattr(co, attr, val)
     session.add(co)
     session.flush()
@@ -229,6 +227,14 @@ def create_determination(
     session.add(td)
     session.flush()
     return td
+
+
+def _individuals(value) -> int:
+    """Nothing given is 1; a collection object is never 0 individuals (user, #201)."""
+    n, problem = parse_individual_count(value)
+    if problem:
+        raise ValueError(problem)
+    return n
 
 
 def save_specimen_entry(
@@ -372,11 +378,8 @@ def update_collection_object(session: Session, co_id: int, **fields) -> Collecti
             continue
         if val == "":
             val = None
-        if attr == "individual_count" and val is not None:
-            try:
-                val = int(val)
-            except (TypeError, ValueError):
-                continue
+        if attr == "individual_count":
+            val = _individuals(val)
         setattr(co, attr, val)
     _require_catalog_number_in_own_collection(
         session, co.repository_id, co.catalog_number)

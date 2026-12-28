@@ -182,7 +182,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                         clearable=True,
                         label="identifier *",
                     ).classes("w-48")   # wide enough for a full code, e.g. JJPC-00304
-                    count_in  = ui.number("individuals", value=1, min=0, precision=0) \
+                    count_in  = ui.number("individuals", value=1, min=1, precision=0) \
                         .classes("w-24") \
                         .tooltip("Number of individuals (individualCount)")
                     sex_sel   = ui.select(SEX_OPTIONS, label="sex").classes("w-28")
@@ -381,7 +381,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
             cnt, cnt_warn = dwc_svc.parse_individual_count(sp["individual_count"])
             count_in.value = cnt
             if cnt_warn:
-                warns.append(cnt_warn)
+                warns.append(f"{cnt_warn} Set to 1.")
             # Soft warning (#5): a georeference with no uncertainty radius — the
             # one thing point-radius exists to prevent. Doesn't block the save.
             _unc = (ev["coordinate_uncertainty_in_meters"] or "").strip()
@@ -965,10 +965,7 @@ def build_import_assign_tab(session_factory, refreshers: dict, on_saved=None) ->
                             specimen_fields={
                                 "catalog_number":    code,
                                 "repository_id":     default_repo.id,
-                                # Preserve a deliberate 0; only a cleared (None)
-                                # field falls back to the standard 1 (#4).
-                                "individual_count":  1 if count_in.value is None
-                                                     else int(count_in.value),
+                                "individual_count":  int(count_in.value or 1),
                                 "preparation_id":    prep_field["commit"](session),
                                 "life_stage":        sp["life_stage"] or NEW_SPECIMEN_DEFAULTS["life_stage"],
                                 "basis_of_record":   NEW_SPECIMEN_DEFAULTS["basis_of_record"],

@@ -116,17 +116,16 @@ def _next_sequential_number(session: Session, collection_code: str) -> int:
     """
     from sqlalchemy import func, cast, Integer
     prefix = f"{collection_code}-"
-    suffix = func.substr(LabelCode.code, len(prefix) + 1)
-    max_num = (
-        session.query(func.max(cast(suffix, Integer)))
-        .filter(
-            LabelCode.code.like(f"{prefix}%"),
+
+    def highest(column) -> int:
+        suffix = func.substr(column, len(prefix) + 1)
+        return session.query(func.max(cast(suffix, Integer))).filter(
+            column.like(f"{prefix}%"),
             suffix != "",
             suffix.op("NOT GLOB")("*[^0-9]*"),  # suffix is entirely digits
-        )
-        .scalar()
-    )
-    return (max_num or 0) + 1
+        ).scalar() or 0
+    # Also what came with an import or was typed: such a number never was a label code (#201).
+    return max(highest(LabelCode.code), highest(CollectionObject.catalog_number)) + 1
 
 
 # How a specimen WITHOUT a catalog number is named wherever a number would stand. Such

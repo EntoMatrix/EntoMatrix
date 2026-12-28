@@ -218,4 +218,5 @@ def refuse_too_long(name: str) -> str:
 def file_name(name: str) -> str:
     """A name a file came with, allowed on every system."""
     out = clean(Path(name).stem)[:120].rstrip(". ") or "document"
-    return f"{'_' if reserved_name(out) else ''}{out}{clean(Path(name).suffix) and Path(name).suffix}"
+    ending = clean(Path(name).suffix)
+    return f"{'_' if reserved_name(out) else ''}{out}{'.' if ending else ''}{ending}"

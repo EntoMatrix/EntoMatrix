@@ -78,7 +78,7 @@ class TestHostAssociation:
 
 class TestParseIndividualCount:
     """individualCount is parsed defensively (#4): the standard value is 1, a
-    deliberate 0 is preserved, and a non-numeric cell must not raise."""
+    collection object is at least one individual (#201), and a non-numeric cell must not raise."""
 
     def test_empty_and_none_default_to_one(self):
         assert parse_individual_count(None) == (1, None)
@@ -90,10 +90,10 @@ class TestParseIndividualCount:
         assert parse_individual_count(" 12 ") == (12, None)
         assert parse_individual_count(5) == (5, None)
 
-    def test_deliberate_zero_is_preserved(self):
-        # The DB CHECK allows >= 0, so an explicit 0 is a real value, not empty.
-        assert parse_individual_count("0") == (0, None)
-        assert parse_individual_count(0) == (0, None)
+    def test_zero_is_not_possible(self):
+        for value in ("0", 0):
+            count, warn = parse_individual_count(value)
+            assert count == 1 and "at least 1" in warn
 
     def test_non_numeric_defaults_to_one_with_warning(self):
         count, warn = parse_individual_count("F")

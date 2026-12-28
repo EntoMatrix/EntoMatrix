@@ -21,6 +21,13 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 **Repaired**
 
 - A country, province, habitat or other entry that begins with Ä, Ö, Ü or another accented capital could be saved only once; the next record with it was refused.
+- Bulk import: one row that cannot be imported no longer takes back the rows before it, and the import always comes to an end ([#201](https://github.com/EntoMatrix/EntoMatrix/issues/201), also the next points). An individualCount that is not a number is reported, no longer read as 1.
+- Merging people: if one of them is confidential, the one that is kept becomes confidential. Pictures that name the photographer follow a new name.
+- New catalog numbers continue after imported ones, too.
+- A collection object is always at least 1 individual; 0, none seen, is only possible for a field occurrence.
+- Merging the default preparation into another one makes that the default.
+- An unknown country code without a country, and a coordinate that is no number, are refused instead of left out.
+- A taxon cannot be placed under one that belongs to it.
 - Batch tools: *Add to permit / project* no longer adds what you have excluded there.
 - Explore: a date filter finds events of several days that begin on that day or in that month.
 - Explore: a filter follows when a person is renamed, or names are merged. A favorite of a deleted taxon no longer shows another one.

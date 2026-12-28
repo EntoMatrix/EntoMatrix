@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from sqlalchemy import exists, func, inspect as sa_inspect, or_, select
@@ -85,8 +86,10 @@ def _resolve_geo_fields(session: Session, fields: dict) -> dict:
     # and `country.name` is NOT NULL so a code-only row is not representable anyway.
     if country_iso and not (fields.get("country") or "").strip():
         derived = _country_name_from_iso(country_iso)
-        if derived:
-            fields["country"] = derived
+        if not derived:
+            raise ValueError(f"countryCode {country_iso!r} is no country of ISO 3166-1, and no country is given: "
+                             "give the country, or leave the code out.")
+        fields["country"] = derived
 
     for name_key, id_key in _GEO_TEXT_TO_FK.items():
         if name_key in fields:
@@ -360,13 +363,7 @@ def update_collecting_event(session: Session, event_id: int, **fields) -> Collec
         if val == "":
             val = None
         if val is not None and attr in _FLOAT_ATTRS:
-            try:
-                val = float(val)
-            except (TypeError, ValueError):
-                # Bad number (typo like "48,1"): refuse the save so the user
-                # fixes it, rather than silently NULLing a good coordinate (#62).
-                raise ValueError(
-                    f"{attr.replace('_', ' ')} must be a number (got {val!r}).")
+            val = _number(attr, val)
         setattr(ev, attr, val)
     _mirror_single_elevation(lambda a: getattr(ev, a), lambda a, v: setattr(ev, a, v))
     ev.updated_at = _utcnow()
@@ -412,7 +409,6 @@ def users_text(n_specimens: int, n_observations: int) -> str:
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle distance in metres between two lat/lon points."""
-    import math
     r = 6371000.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
@@ -557,6 +553,18 @@ def _event_data_columns() -> list[str]:
             if c.key not in _EVENT_IDENTITY_SKIP]
 
 
+def _number(attr: str, value) -> float:
+    """A bad one (a typo like "48,1") refuses the save, so that it is corrected and not silently
+    left out (#62). "nan" is a float, too, but SQLite stores it as nothing (#201)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number):
+        raise ValueError(f"{attr.replace('_', ' ')} must be a number (got {value!r}).")
+    return number
+
+
 def _normalize_event_fields(session: Session, fields: dict) -> dict:
     """Resolve geo names → FK ids, coerce '' → None and numeric strings → float,
     and return a full ``{column: stored_value}`` map covering *every* data column
@@ -573,12 +581,7 @@ def _normalize_event_fields(session: Session, fields: dict) -> dict:
         if raw is None or raw == "":
             target[col] = _EVENT_COLUMN_DEFAULTS.get(col)
         elif col in _FLOAT_ATTRS:
-            try:
-                target[col] = float(raw)
-            except (TypeError, ValueError):
-                # Never skip a bad number silently — refuse the save (#62).
-                raise ValueError(
-                    f"{col.replace('_', ' ')} must be a number (got {raw!r}).")
+            target[col] = _number(col, raw)
         else:
             target[col] = raw
     _mirror_single_elevation(target.get, target.__setitem__)

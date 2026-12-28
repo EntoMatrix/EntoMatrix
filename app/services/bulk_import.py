@@ -342,6 +342,10 @@ def stage_occurrence_row(session: Session, row: dict[str, str],
         return StagedRow("errored", resolved_name=f"{catalog} · {rname}",
                          error_message=date_err)
 
+    _, count_err = dwc_svc.parse_individual_count(row.get("individualCount"))
+    if count_err:
+        return StagedRow("errored", resolved_name=f"{catalog} · {rname}", error_message=count_err)
+
     return StagedRow("ready", resolved_name=f"{catalog} · {rname}", chain=chain)
 
 
@@ -390,10 +394,9 @@ def _import_occurrence_record(session: Session, row: dict[str, str],
     sp = dwc_svc.row_to_specimen_prefill(row)
     _prep = (sp.get("preparations") or "").strip()
     prep_id = preparation_vocab.get_or_create(session, _prep).id if _prep else None
-    try:
-        count = int(sp.get("individual_count") or 1)
-    except (TypeError, ValueError):
-        count = 1
+    count, count_err = dwc_svc.parse_individual_count(sp.get("individual_count"))
+    if count_err:
+        raise ValueError(count_err)
 
     co = sp_svc.save_specimen_entry(
         session,
@@ -533,10 +536,11 @@ def set_dataset_code(session: Session, dataset_id: int, code: str | None) -> dic
 def import_ready(session: Session, dataset_id: int, *, max_records: int = 500) -> dict[str, int]:
     """Import up to `max_records` `ready` records from the resume cursor onward.
 
-    Each row goes through `taxa.get_or_create_from_chain` (idempotent → the dedup). A row
-    that raises is marked `errored` with the message and the import continues; the cursor
-    still advances past it so a later `retry_errored` re-runs only the failures. Returns
-    the progress counts; call again until `remaining` is 0 (the UI loops this)."""
+    Each row goes through `taxa.get_or_create_from_chain` (idempotent → the dedup), in a
+    savepoint of its own: a row that raises is marked `errored` with the message, and takes
+    nothing of the rows before it back (#201). Which rows are next is their status alone; the
+    cursor only tells how far it came. Returns the progress counts; call again as long as
+    `remaining` gets smaller (the UI loops this)."""
     ds = session.get(ImportDataset, dataset_id)
     if ds is None:
         raise ValueError(f"import dataset {dataset_id} not found")
@@ -544,8 +548,7 @@ def import_ready(session: Session, dataset_id: int, *, max_records: int = 500) -
     ds.status = "importing"
     recs = (session.query(ImportDatasetRecord)
             .filter(ImportDatasetRecord.import_dataset_id == dataset_id,
-                    ImportDatasetRecord.status == "ready",
-                    ImportDatasetRecord.row_index >= ds.import_cursor)
+                    ImportDatasetRecord.status == "ready")
             .order_by(ImportDatasetRecord.row_index)
             .limit(max_records)
             .all())
@@ -560,26 +563,24 @@ def import_ready(session: Session, dataset_id: int, *, max_records: int = 500) -
             rec.updated_at = taxa_svc._utcnow()
             continue
         try:
-            if ds.kind == "occurrence":
-                co, _existed, disp = _import_occurrence_record(session, row, staged.chain)
-                session.flush()
-                rec.collection_object_id = co.id
-                rec.resolved_name = disp
-            else:
-                leaf = taxa_svc.get_or_create_from_chain(session, staged.chain)
-                session.flush()
-                rec.taxon_id = leaf.id
-                rec.resolved_name = leaf.scientific_name
-            rec.status = "imported"
-            rec.error_message = None
+            with session.begin_nested():
+                if ds.kind == "occurrence":
+                    co, _existed, disp = _import_occurrence_record(session, row, staged.chain)
+                    session.flush()
+                    rec.collection_object_id = co.id
+                    rec.resolved_name = disp
+                else:
+                    leaf = taxa_svc.get_or_create_from_chain(session, staged.chain)
+                    session.flush()
+                    rec.taxon_id = leaf.id
+                    rec.resolved_name = leaf.scientific_name
+                rec.status = "imported"
+                rec.error_message = None
         except Exception as exc:                      # noqa: BLE001 — reported, not hidden
-            session.rollback()
-            rec = session.get(ImportDatasetRecord, rec.id)
             rec.status = "errored"
             rec.error_message = str(exc)
         rec.updated_at = taxa_svc._utcnow()
-        ds = session.get(ImportDataset, dataset_id)
-        ds.import_cursor = rec.row_index + 1
+        ds.import_cursor = max(ds.import_cursor, rec.row_index + 1)
         session.flush()
 
     ds = session.get(ImportDataset, dataset_id)

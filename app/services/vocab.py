@@ -292,6 +292,9 @@ class Vocabulary:
                 {"keep": keep_id, "absorb": absorb_id},
             )
         stored_filters.repoint(session, self.model.__tablename__, absorb_id, keep_id)
+        if self.has_default and absorb.is_default:
+            self.set_default(session, keep_id)          # the default stays one, under its new name (#201)
+            session.expire(absorb), session.expire(keep)
         session.delete(absorb)
         session.flush()
 

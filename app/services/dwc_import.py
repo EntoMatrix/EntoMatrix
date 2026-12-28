@@ -319,9 +319,9 @@ def parse_individual_count(raw) -> tuple[int, str | None]:
     Returns ``(count, warning)``. The standard value is **1**: an empty/missing
     cell, or a value that is not a whole number (e.g. ``"F"``), falls back to 1 —
     but a non-empty unparseable value also yields a ``warning`` string so the
-    caller can surface it rather than coerce it silently (§2). A deliberate,
-    valid ``0`` is preserved (the DB CHECK allows ``>= 0``); a negative value is
-    treated as unparseable (the DB would reject it) and falls back to 1 + warning.
+    caller can surface it rather than coerce it silently (§2). A collection object is
+    at least one individual, so ``0`` and less warn, too (user, #201); only a field
+    occurrence can say 0, none seen.
     """
     if raw is None:
         return 1, None
@@ -331,9 +331,9 @@ def parse_individual_count(raw) -> tuple[int, str | None]:
     try:
         n = int(s)
     except ValueError:
-        return 1, f"individualCount {s!r} is not a whole number — defaulted to 1."
-    if n < 0:
-        return 1, f"individualCount {s!r} is negative — defaulted to 1."
+        return 1, f"individualCount {s!r} is not a whole number."
+    if n < 1:
+        return 1, f"individualCount {s!r}: a collection object is at least 1 individual."
     return n, None
 
 

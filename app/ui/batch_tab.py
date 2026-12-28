@@ -117,7 +117,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
         ui.notify(", ".join(said) + ".", type="positive" if new or (by_hand and back) else "info")
 
     async def _empty() -> None:
-        if not await confirm(title=f"Empty the set of {_n(len(st['ids']))}?", action_label="Empty", enter=True,
+        if not await confirm(title=f"Empty the set of {_n(len(st['ids']))}?", action_label="Empty",
                              body="The collection objects themselves are not changed, but you would have to put the set "
                                   "together and exclude single ones again."):
             return

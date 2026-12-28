@@ -6,6 +6,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.media import Media
 from app.models.person import Person
 from app.models.base import _utcnow
 from app.services import stored_filters
@@ -177,7 +178,13 @@ def update_person(
     session.flush()
     if old != p.full_name:
         stored_filters.repoint(session, "person", old, p.full_name)
+        _credit_anew(session, old, p.full_name)
     return p
+
+
+def _credit_anew(session: Session, old: str, new: str) -> None:
+    """The pictures that name the photographer only as text: they are withheld by this name (`media_export.gather`)."""
+    session.query(Media).filter(Media.creator == old).update({"creator": new})
 
 
 def delete_person(session: Session, person_id: int) -> None:
@@ -199,6 +206,7 @@ class MergePreview:
     absorb_id: int
     absorb_name: str
     reference_count: int   # total rows that will be re-pointed
+    note: str = ""         # what else the merge changes
 
 
 def merge_preview(session: Session, keep_id: int, absorb_id: int) -> MergePreview:
@@ -215,6 +223,9 @@ def merge_preview(session: Session, keep_id: int, absorb_id: int) -> MergePrevie
         absorb_id=absorb_id,
         absorb_name=absorb.full_name,
         reference_count=count,
+        note=f"{absorb.full_name} is confidential, so {keep.full_name} becomes confidential, too"
+             f"{', and the consent to be named is taken back' if keep.consent_approved else ''}."
+             if absorb.confidential and not keep.confidential else "",
     )
 
 
@@ -257,6 +268,10 @@ def merge_persons(session: Session, keep_id: int, absorb_id: int) -> None:
         )
 
     stored_filters.repoint(session, "person", absorb.full_name, keep.full_name)
+    _credit_anew(session, absorb.full_name, keep.full_name)
+    # The records of a confidential person stay so (#201), like those of a merged taxon.
+    if absorb.confidential and not keep.confidential:
+        keep.confidential, keep.consent_approved, keep.updated_at = 1, 0, _utcnow()
 
     # Close the gaps the dropped places left: the identical-event match counts 2, 3, …
     last, position = None, 0

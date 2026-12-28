@@ -1620,6 +1620,12 @@ def reparent(session: Session, *, taxon_id: int, new_parent_id: int | None) -> "
             f"a {t.taxon_rank} ('{t.scientific_name}') requires a parent — clearing it "
             f"would collapse the name to a bare epithet. Set the correct parent instead."
         )
+    above, seen = new_parent_id, set()
+    while above is not None and above not in seen:
+        if above == taxon_id:
+            raise ValueError(f"'{t.scientific_name}' cannot be placed under itself or a taxon that belongs to it.")
+        seen.add(above)
+        above = session.query(Taxon.parent_name_usage_id).filter(Taxon.id == above).scalar()
     t.parent_name_usage_id = new_parent_id
     t.updated_at = _utcnow()
     session.flush()
