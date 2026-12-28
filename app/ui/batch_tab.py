@@ -82,7 +82,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             for r in repo_svc.list_repositories(s)
                             if r.id in found and r.id != st["repo_id"]]
             st["rows"] = batch.fetch_by_ids(s, co_ids=st["ids"])
-            st["dispositions"] = [(d.id, d.name) for d in disposition_vocab.list(s)]     # a field may hold an old name
+            st["dispositions"] = {d.name for d in disposition_vocab.list(s)}
             # What there is to add them to.
             st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
             st["targets"] = {r.id: repo_svc.display_label(r)
@@ -185,12 +185,16 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
         def _render_operations() -> None:
             """Drawn anew only when something else can be chosen, or a choice made there would be lost."""
-            offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets", "dispositions")}
+            offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets")}
             if st.get("offered") != offered:
                 st["offered"] = offered
                 operations.clear()
                 with operations:
                     _build_operations()
+            # A disposition renamed or merged elsewhere: applying its old name would create it again.
+            gone, st["offered_dispositions"] = st.get("offered_dispositions", set()) - st["dispositions"], st["dispositions"]
+            if st["disposition"]["get_value"]() in gone:
+                st["disposition"]["set_value"](None)
 
         def _render_results() -> None:
             searched = st["find"].value if st.get("find") else None
@@ -279,7 +283,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 add_button_help(identify)
 
             with ui.row().classes("w-full items-end gap-2 mt-1") as disp_row:
-                disp_field = build_vocab_field(
+                disp_field = st["disposition"] = build_vocab_field(
                     session_factory, disposition_vocab, "Disposition")
                 ui.button("Apply disposition", icon="check",
                           on_click=lambda: _apply_disposition(disp_field)) \
@@ -476,7 +480,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if not st["ids"]:
                 return
             def seen() -> dict:
-                return {k: v for k, v in st.items() if k not in ("ids", "out", "find", "offered")}
+                return {k: v for k, v in st.items() if k not in ("ids", "out", "find", "offered", "offered_dispositions", "disposition")}
             before = seen()
             _load(st["repo_id"])
             if before != seen():

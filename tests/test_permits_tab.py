@@ -812,6 +812,14 @@ def test_batch_tools_forget_a_disposition_that_got_another_name(world):
     field = page.get_by_label("Disposition", exact=True)
     field.fill("Loand")
     page.keyboard.press("Tab")
+    page.get_by_role("button", name="Confidential", exact=True).click()
+    with Session(engine) as s, s.begin():
+        disposition_vocab.get_or_create(s, "Another")
+    page.get_by_role("button", name="shown").click()
+    page.wait_for_timeout(400)
+    expect(page.get_by_role("button", name="Confidential", exact=True)).to_have_attribute("aria-pressed", "true")    # all is kept
+    page.get_by_role("button", name="Set disposition").click()
+    expect(field).to_have_value("Loand")
     with Session(engine) as s, s.begin():
         disposition_vocab.update(s, old, name="Loaned")
     page.get_by_role("button", name="shown").click()
