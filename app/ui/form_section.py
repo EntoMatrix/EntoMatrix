@@ -29,6 +29,9 @@ CSS = """<style>
     margin: -6px -12px 10px; padding: 3px 12px; width: calc(100% + 24px); min-height: 37px;
     border-bottom: 1px solid var(--tp-section-border); color: var(--tp-heading);
 }
+.ce-head--fold { cursor: pointer; border-radius: 7px 7px 0 0; user-select: none; }
+.ce-section--closed > .ce-head--fold { border-radius: 7px; }
+.ce-head--fold:hover { background: var(--tp-hover); }
 .ce-section--closed { padding-bottom: 0; }
 .ce-section--closed > .ce-head { border-bottom: 0; margin-bottom: 0; }
 .ce-section--actions-last { display: flex; flex-direction: column-reverse; }
@@ -136,7 +139,8 @@ def collapsed_section(title: str, icon: str, summary_fn: Callable[[], str]) -> t
             else frame.classes(add="ce-section--closed")
         refresh()
 
-    button.on_click(lambda: show(not body.visible))
+    # The whole bar opens and closes it; a click on the arrow reaches the bar too.
+    header.parent_slot.parent.classes("ce-head--fold").on("click", lambda: show(not body.visible))
     body.set_visibility(False)
     frame.classes(add="ce-section--closed")
     return body, refresh

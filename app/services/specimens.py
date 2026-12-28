@@ -127,6 +127,8 @@ def _refuse_duplicate_catalog_number(
     numberless specimens may share a collection."""
     if not catalog_number:
         return
+    if why := catalog_numbers.prefix_missing(session, catalog_numbers.namespace_id(session, repository_id), catalog_number):
+        raise ValueError(f"{why}.")
     if why := catalog_numbers.why_not(session, repository_id, catalog_number, exclude_id):
         raise ValueError(f"{why}. A catalog number is never used twice.")
 

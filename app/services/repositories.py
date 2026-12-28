@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.models import CatalogNumber, CollectionObject, Loan, Repository
+from app.models import CatalogNumber, CollectionObject, Loan, Namespace, Repository
 from app.models.base import _utcnow
-from app.services import stored_filters
+from app.services import catalog_numbers, stored_filters
 
 
 def list_repositories(session: Session) -> list[Repository]:
@@ -59,6 +59,15 @@ def _clean_identity(session: Session, collection_code: str | None,
             raise ValueError(
                 f"The collection code {code!r} is already used by "
                 f"{other.collection_full_name!r}.")
+        # "pmc" beside "PMC" is a typing mistake; TaxonWorks refuses it too (namespace.rb @ 897f385). One that is there
+        # already does not keep its collection from being edited.
+        before = session.get(Repository, exclude_id).collection_code if exclude_id is not None else None
+        if code != before:
+            for taken, whose in session.query(Repository.collection_code, Repository.collection_full_name).filter(
+                    Repository.collection_code.is_not(None), Repository.id.is_not(exclude_id)):
+                if taken.casefold() == code.casefold():
+                    raise ValueError(f"The collection code {code!r} differs only in upper and lower case from {taken!r} "
+                                     f"of {whose!r}.")
     return code, name
 
 
@@ -69,15 +78,26 @@ def _clean_prefix(prefix: str | None) -> str | None:
 
 def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bool]:
     """(prefix, "" if none; whether the numbers are counted up) of the collection ``name``."""
-    row = session.query(Repository.catalog_number_prefix, Repository.catalog_number_incremental) \
+    row = session.query(Repository.namespace_id, Repository.catalog_number_incremental) \
         .filter(Repository.collection_full_name == name).first()
-    return (row[0] or "", bool(row[1])) if row else ("", False)
+    return (catalog_numbers.prefix(session, row[0]), bool(row[1])) if row else ("", False)
 
 
-def catalog_number_prefixes(session: Session) -> dict[str, str]:
-    """Collection name → its prefix, for the collections that have one."""
-    return {name: prefix for name, prefix in session.query(
-        Repository.collection_full_name, Repository.catalog_number_prefix) if prefix}
+def _set_prefix(session: Session, r: Repository, prefix: str | None) -> None:
+    """For new numbers only, those there are stay. Collections that share a namespace share its prefix."""
+    namespace = session.get(Namespace, catalog_numbers.namespace_id(session, r.id))
+    if (prefix := _clean_prefix(prefix)) != namespace.catalog_number_prefix:
+        namespace.catalog_number_prefix = prefix
+        namespace.updated_at = _utcnow()
+
+
+def same_prefix(session: Session, prefix: str, repo_id: int | None) -> list[str]:
+    """Other collections whose numbers begin alike, but in a namespace of their own: both can have the same number."""
+    prefix = (_clean_prefix(prefix) or "").casefold()
+    mine = catalog_numbers.namespace_id(session, repo_id) if repo_id is not None else None
+    return [r.collection_full_name for r in list_repositories(session)
+            if prefix and r.id != repo_id and r.namespace_id != mine
+            and catalog_numbers.prefix(session, r.namespace_id).casefold() == prefix]
 
 
 def create_repository(
@@ -102,12 +122,13 @@ def create_repository(
         taxonworks_institution_id=taxonworks_institution_id,
         taxonworks_collection_id=taxonworks_collection_id,
         person_id=person_id,
-        catalog_number_prefix=_clean_prefix(catalog_number_prefix),
         catalog_number_incremental=int(catalog_number_incremental),
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )
     session.add(r)
+    session.flush()
+    _set_prefix(session, r, catalog_number_prefix)
     session.flush()
     return r
 
@@ -142,7 +163,7 @@ def update_repository(
     r.taxonworks_institution_id = taxonworks_institution_id
     r.taxonworks_collection_id = taxonworks_collection_id
     r.person_id = person_id
-    r.catalog_number_prefix = _clean_prefix(catalog_number_prefix)
+    _set_prefix(session, r, catalog_number_prefix)
     r.catalog_number_incremental = int(catalog_number_incremental)
     r.updated_at = _utcnow()
     session.flush()
