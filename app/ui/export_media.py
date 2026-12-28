@@ -16,7 +16,7 @@ from nicegui import ui
 
 from app.config import get_config
 from app.services import file_name_templates as templates, media_export as svc, table_export
-from app.services.file_names import FIELDS, READY_MADE, SOURCES, SPACES, USUAL, WITHOUT_NUMBER, Names, Piece, \
+from app.services.file_names import FIELDS, READY_MADE, SOURCES, SPACES, USUAL, WITHOUT_NUMBER, Facts, Names, Piece, \
     problem, values
 from app.ui import pill_cells, save_to, saved_rail
 from app.ui.dwc_help import explain, mark
@@ -52,6 +52,9 @@ _OWN_FIELDS = {
 _TITLES = {"text": "separator", "between": "separator if needed", "others": "and … more", "increment": "increment"}
 _ONLY = {"collection_object": "if collection object", "association": "if associated organism",
          "collecting_event": "if collecting event", "field_occurrence": "if field occurrence"}
+# where a cell gets its text from (`file_names.Facts`)
+_HAS = {"catalogNumber": "number", "scientificName": "taxon", "eventDate": "date", "locality": "locality",
+        "collectionName": "collection", "relationship": "relationship", "associatedOrganism": "organism", "others": "others"}
 _HELP = {
     "text": "Any text. It is always there.",
     "between": "Any text. Left out where nothing stands before or after it, or another separator does.",
@@ -144,7 +147,9 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
             clear = ui.button("Clear", icon="backspace", on_click=lambda: _use(Names((), "_"), None)) \
                 .props("flat dense no-caps size=sm")
             explain(clear, "File name", "Put the name together from fields and text. Drag a cell by its name to move it, or "
-                                        "press Alt+← or Alt+→ in its text. Below are examples of your own files.")
+                                        "press Alt+← or Alt+→ in its text.",
+                    "The examples are from the files you have chosen. “Empty here”: none of them has this, "
+                    "and it is left out of their names.")
         with body:
             for_taxonworks = ui.label("TaxonWorks finds a collection object by the file name, so it is exactly the catalog "
                                       "number.").classes("text-sm")
@@ -238,12 +243,19 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
         rail_refresh()
 
     def _show_examples(p: svc.Plan) -> None:
-        """In each cell what it says for the first file that has something there."""
-        found = [values(svc.facts(items[0], len({i.owner for i in items if i.of == items[0].of}) - 1),
-                        st["names"]) for _, items in p.files[:200]]
+        """In each cell what it says for the first file that has something there, or that none has."""
+        def about(items) -> Facts:
+            return svc.facts(items[0], len({i.owner for i in items if i.of == items[0].of}) - 1)
+
         for at, (piece, shown) in enumerate(zip(st["names"].pieces, st["examples"])):
-            if shown is not None:
-                shown.set_text("1, 2 …" if piece.kind == "increment" else next((v[at] for v in found if v and v[at]), ""))
+            if shown is None:
+                continue
+            if piece.kind == "increment":
+                shown.set_text("1, 2 …")
+                continue
+            has = _HAS[piece.value or piece.kind]
+            first = next((f for f in (about(items) for _, items in p.files) if getattr(f, has)), None)
+            shown.set_text(f"e.g. {values(first, st['names'])[at]}" if first else "empty here" if p.files else "")
 
     def _say(text: str, colour: str = "base-soft") -> None:
         note.set_text(text)

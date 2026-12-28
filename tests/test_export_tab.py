@@ -384,7 +384,11 @@ def test_a_file_name_put_together(page, server):
     expect(cells.nth(3)).to_contain_text("increment")
     names = page.locator(".xm-ex b")
     expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "EXC-2_Habitat.jpg", "media.xlsx"])
-    expect(cells.nth(0).locator(".xt-e")).to_have_text(re.compile("EXC-"))
+    expect(cells.nth(0).locator(".xt-e")).to_have_text(re.compile("e.g. EXC-"))
+    page.locator(".xa-f:visible", has_text="relationship").click()                                             # no file of a host
+    expect(cells.nth(4).locator(".xt-e")).to_have_text("empty here")
+    _button(page, "Leave out relationship").click()
+    expect(cells).to_have_count(4)
     page.get_by_label("Text of separator if needed").press("Alt+ArrowLeft")
     expect(cells.nth(0)).to_contain_text("separator if needed")
     expect(page.get_by_label("Text of separator if needed")).to_be_focused()

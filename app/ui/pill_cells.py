@@ -37,7 +37,7 @@ CSS = """<style>
 .xt-find .q-field__control, .xt-find .q-field__marginal { height: 28px !important; min-height: 28px !important; }
 .xt--name { display: flex; flex-wrap: wrap; }
 .xt--name .xt-c { min-width: 92px; max-width: 260px; display: flex; flex-direction: column; }
-.xt--name .xt-e { margin-top: auto; }
+.xt--name .xt-e { flex: 1; display: flex; align-items: center; }
 .xt--name .xt-a .q-field { width: 108px; }
 @media (max-width: 900px) { .xa-row { grid-template-columns: minmax(0, 1fr); } }
 </style>
