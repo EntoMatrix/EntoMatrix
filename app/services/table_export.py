@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from io import BytesIO, StringIO
 
@@ -150,6 +150,7 @@ class Selection:
     named_unasked: int = 0                     # in it with a collector's name who has not agreed to be named
     to_check: int = 0                          # of a permit or project: collection objects still to check
     not_taken: int = 0                         # … and its field occurrences, when these are switched off
+    still_named: Counter = field(default_factory=Counter)      # term → records whose text there names a collector taken out
 
     @property
     def left_out(self) -> int:
@@ -218,10 +219,19 @@ def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], lis
     return own, ["taxon"] if told_taxon_ids(record.determinations) & hidden.keys() else []
 
 
-def _unasked(record) -> bool:
+def unasked_collector(record) -> bool:
     """A collector who is not confidential, but has not agreed to be named either."""
     event = record.collecting_event
     return event is not None and any(not p.confidential and not p.consent_approved for p in event.collectors)
+
+
+def judge_beside(record, hidden: dict[int, str], privacy: Privacy) -> tuple[bool, tuple[str, ...], bool]:
+    """Like `Privacy.judge`, with the consent, for a record whose pictures go along with another one: a host, or the other
+    collection object of an association."""
+    out, reasons, blank = privacy.judge(*confidential_reasons(record, hidden))
+    if unasked_collector(record):
+        out, blank = out or privacy.unasked == LEFT_OUT, blank or privacy.unasked == NAME_REMOVED
+    return out, tuple("associated field occurrence" if r == "field occurrence" else r for r in reasons), blank
 
 
 def privacy_steps(session: Session) -> dict[str, int]:
@@ -232,9 +242,9 @@ def privacy_steps(session: Session) -> dict[str, int]:
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
         if own == ["collector"] and privacy.collectors == NAME_REMOVED and (
-                taxon or (privacy.unasked == LEFT_OUT and _unasked(record))):
+                taxon or (privacy.unasked == LEFT_OUT and unasked_collector(record))):
             own = []                                    # a later step keeps it out all the same
-        first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
+        first = next(iter(own + taxon), None) or ("unasked" if unasked_collector(record) else None)
         out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
     return out
 
@@ -314,13 +324,23 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             if host and privacy.records:
                 own.append("associated field occurrence")
         _, reasons, blank = privacy.judge(own, taxon)
-        if _unasked(record):
+        if unasked_collector(record):
             if privacy.unasked == LEFT_OUT:
                 out.unasked.append(record)
                 continue
             blank = blank or privacy.unasked == NAME_REMOVED
             out.named_unasked += not blank
         out.records.append((record, reasons, blank))
+    if out.nameless:
+        texts: dict = defaultdict(list)                # read once for all, and only if it is needed
+        for a in session.query(Annotation).options(joinedload(Annotation.term)):
+            own_text = ("tags", a.term.name) if a.term_kind == "tag" else (f"{ATTRIBUTE}{a.term_id}", a.value)
+            for on in (("co", a.collection_object_id), ("ev", a.collecting_event_id)):
+                texts[on].append(own_text)
+        for record, _, blank in out.records:
+            if blank:
+                own = texts.get(("co", record.id), []) if isinstance(record, CollectionObject) else []
+                out.still_named.update(record_values.still_named(record, own + texts.get(("ev", record.collecting_event_id), [])))
     return out
 
 

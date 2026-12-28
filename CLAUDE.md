@@ -221,9 +221,10 @@ cited ones.
   - **Unknown query params are silently ignored** — an oversized result is a lookup failure,
     never a set of matches.
   - The file is **tab-separated `.tsv`**, emits only columns TW maps, and **refuses an invalid
-    row rather than rewriting it**. `TW:` columns: only `TW:Tag:` / `TW:DataAttribute:` for CollectionObject and
+    row rather than rewriting it**. `TW:` columns: `TW:Tag:` / `TW:DataAttribute:` for CollectionObject and
     CollectingEvent, linked + verified terms only, behind a term pre-flight. Fix the homonym
-    limitation of the OTU check before emitting `TW:TaxonDetermination:otu_id`.
+    limitation of the OTU check before emitting `TW:TaxonDetermination:otu_id`. Besides, `TW:Namespace:catalogNumber` for a
+    moved object without a number in its collection; it cannot be checked, so the page names the namespaces it needs.
 
 ## 6. Application structure → `docs/app_structure.md`
 

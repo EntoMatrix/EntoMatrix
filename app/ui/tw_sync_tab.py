@@ -524,6 +524,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
             "collection": (("Edit collection", "edit", lambda _t: open_terms and open_terms()),),
             "terms": (("Edit terms", "sell", lambda _t: open_terms and open_terms()),),
         })
+        tw_export_view.render_warnings(result)
         _render_otu_ids()
 
         with session_factory() as s:

@@ -85,7 +85,7 @@ async def delete_record(session_factory, kind: str, record_id: int) -> bool:
         return False
     try:
         with session_factory() as s, s.begin():
-            files = deleting.delete(s, kind, record_id, with_event=event_too)
+            files = deleting.delete(s, kind, record_id, with_event=event_too, shown=plan)
     except Exception as exc:
         ui.notify(f"Not deleted: {exc}", type="negative")
         return False

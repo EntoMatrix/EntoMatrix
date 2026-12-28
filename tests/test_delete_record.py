@@ -86,3 +86,23 @@ def test_taxonworks_is_asked_at_that_moment(monkeypatch):
     monkeypatch.setattr(delete_record.tw_compare, "fetch_catalog_index", silent)
     text, warning = asyncio.run(delete_record.on_taxonworks(("A-1",)))
     assert warning and "did not answer" in text
+
+
+def test_what_was_added_while_the_question_was_open_is_not_deleted_unsaid(world):  # noqa: F811
+    from app.models import ExternalIdentifier
+    page, engine, _ = world
+    page.goto(page.url + "records")
+    _open(page, "Collection objects", "TST-1")
+    delete, dialog = page.locator(".q-btn--outline", has_text="Delete"), page.get_by_role("dialog")
+    delete.click()
+    expect(dialog).to_contain_text("Deleted with it: 1 identification.")
+    with Session(engine) as s, s.begin():                                        # in a second window
+        s.add(ExternalIdentifier(collection_object_id=1, value="https://example.org/1", created_at="2026", updated_at="2026"))
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(page.get_by_text("Not deleted: the record was changed meanwhile.")).to_be_visible()
+    with Session(engine) as s:
+        assert s.get(CollectionObject, 1) is not None
+    delete.click()
+    expect(dialog).to_contain_text("1 identification, 1 link")
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(page.get_by_text("Collection object deleted.")).to_be_visible()

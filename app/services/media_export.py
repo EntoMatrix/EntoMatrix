@@ -96,6 +96,7 @@ class Item:
     date: str = ""
     place: str = ""
     locality: str = ""
+    hidden_name: re.Pattern | None = None       # finds the name of a collector that is taken out
 
     @property
     def ending(self) -> str:
@@ -134,8 +135,26 @@ def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
             len(_paths(found.named_unasked, sources, kinds) & exported))
 
 
+<<<<<<< origin/review/0.2.1
 # REVIEW 0.2.1: Must leave out exactly the records that the table export leaves out for the same Privacy. A
 # file can belong to several records of which only some are confidential: what happens to it?
+=======
+def named_in_text(p: Plan) -> int:
+    """How many files have a name, or a text beside them in the list, that may name a collector who is not to be named."""
+    def says(i: Item, hidden, name: str = "") -> bool:
+        texts = [text for text in (name, i.caption, i.source, i.photographer, i.place, i.collection) if text]
+        # In the file name it may stand right beside another word: "Garten_Müllerfoto.jpg".
+        return any(h.search(text) for h in hidden for text in texts) or any(
+            m.group().casefold() in name.casefold() for h in hidden for value in (i.locality, i.collection) for m in h.finditer(value))
+
+    def hidden(items) -> set:
+        return {i.hidden_name for i in items} - {None}
+    # From ``every``: the row of a host may be that of the collection object only, whose collector is another one.
+    return len({i.path for (name, items), every in zip(p.files, p.every) for i in items if says(i, hidden(every), name)}
+               | {i.path for i, _ in p.left if says(i, hidden([i]))})
+
+
+>>>>>>> HEAD
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
            privacy: table_export.Privacy | None = None) -> Found:
     """The files of the collection objects, their associated organisms and collecting events, and of the field
@@ -175,9 +194,15 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     out: list[Item] = []
     left_files, unnamed, named_unasked = set(), set(), set()
 
-    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
+    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], *, other_event=None,
+            other_blank: bool = False, **values) -> None:
+        """``other_event``: that of the host or the other collection object, and whether its collector is not to be named."""
         # The names the table leaves out are not told here either.
-        unasked = {p.full_name for p in event.collectors} if blank_name and event is not None else set()
+        both = [(e, blank) for e, blank in ((event, blank_name), (other_event, other_blank)) if e is not None]
+        nameless = [e for e, blank in both if blank]
+        unasked = {p.full_name for e in nameless for p in e.collectors}
+        told = {p.full_name for e, blank in both if not blank for p in e.collectors if not (p.confidential or p.consent_approved)}
+        name = record_values.not_to_be_named(*nameless)
         for x in files.get(target, ()):
             media, holder, why = x.media, people.get(x.media.rights_holder_id), reasons
             this = (of, media.category, media.relative_path)
@@ -190,7 +215,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             if photographer in unasked:
                 photographer = ""
                 unnamed.add(this)
-            elif event is not None and photographer in {p.full_name for p in event.collectors if not (p.confidential or p.consent_approved)}:
+            elif photographer in told:
                 named_unasked.add(this)
             out.append(Item(
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
@@ -198,6 +223,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 confidential=", ".join(dict.fromkeys(why)), of=of, record=target,
                 date=(event.event_date if event is not None else "") or "", place=format_place(event),
                 locality=(event.locality or event.municipality or event.verbatim_locality or "") if event is not None else "",
+                hidden_name=name,
                 **values))
 
     def named(determination) -> dict:
@@ -225,18 +251,18 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 continue
             host, qualifier = biological.host_taxon(session, link)
             other = link.object_collection_object
-            own, taxon = table_export.confidential_reasons(other, hidden_taxa) if other is not None else ([], [])
-            if record_values.host_is_confidential(link):
-                own.append("associated field occurrence")
+            # What the picture shows has its own event, which can be another one (a shared host): judged like the record itself.
+            shown = other if other is not None else link.object_field_occurrence
+            out_of_it, beside, blank_too = table_export.judge_beside(shown, hidden_taxa, privacy) if shown is not None else (False, (), False)
             if host is not None and host.id in hidden_taxa:
-                taxon = ["taxon"]
-            out_of_it, beside, _ = privacy.judge(own, taxon)
+                out_of_it, beside = out_of_it or not privacy.taxa, (*beside, "taxon")
             if out_of_it:
                 left_files |= {("association", x.media.category, x.media.relative_path) for t in targets for x in files[t]}
                 continue
             why = (*reasons, *beside)
             for target in targets:
                 add("association", target, event, blank_name, why, **values,
+                    other_event=shown.collecting_event if shown is not None else None, other_blank=blank_too,
                     relationship=link.biological_relationship.name,
                     organism=taxa.compose_name_with_qualifier(taxa.format_scientific_name(host), qualifier)
                     if host is not None else (other.catalog_number or "") if other is not None else "",

@@ -26,13 +26,14 @@ def prefix(session: Session, namespace: int | None) -> str:
 
 def without_prefix(prefix: str, typed: str | None) -> str:
     """What was typed behind the prefix. Pasted with it, in whatever case, it does not get it twice. Not
-    cut: behind "20", a number may well begin with 20 itself; behind "NHM", "NHMW 5" is not the prefix."""
+    cut: behind "20" (digits only), a number may well begin with 20 itself; behind "NHM", "NHMW 5" is not the prefix."""
     typed = (typed or "").strip()
-    if not prefix or prefix[-1].isdigit() or (prefix[-1].isalpha() and typed[len(prefix):][:1].isalpha()):
+    if not prefix or prefix.isdigit() or (prefix[-1].isalpha() and typed[len(prefix):][:1].isalpha()):
         return typed
-    if (typed.casefold() + " ").startswith(prefix.casefold()):                  # " ": one that is only the prefix "NHMW "
+    if (typed.casefold() + " " * (not typed.isdigit())).startswith(prefix.casefold()):                  # " ": one that is only the prefix "NHMW "
         typed = typed[len(prefix):]
-    return "" if typed.casefold() == prefix.strip().casefold() else typed.strip()
+    # Only the prefix is no number. But 2024 behind "2024 " may be one.
+    return "" if typed.casefold() == prefix.strip().casefold() and not typed.isdigit() else typed.strip()
 
 
 def full(prefix: str, typed: str | None) -> str:

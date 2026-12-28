@@ -30,8 +30,57 @@ _EVENT = {
     "georeferenceSources": "georeference_sources", "georeferenceRemarks": "georeference_remarks",
     "georeferenceVerificationStatus": "georeference_verification_status",
 }
+# Free text that may name the collector besides recordedBy (`still_named`): term → attribute.
+_FREE = {t: _EVENT[t] for t in ("verbatimLabel", "georeferencedBy", "fieldNumber", "eventRemarks", "verbatimLocality", "locality",
+                                "locationRemarks", "verbatimEventDate", "georeferenceRemarks", "georeferenceSources")}
 UNNAMED = "(a confidential taxon, not named)"
 UNNAMED_HOST = "(a confidential field occurrence, not named)"
+
+_TITLE = {"dr", "prof", "mr", "mrs", "ms", "herr", "frau", "dipl", "biol"}
+_SUFFIX = {"jun", "jr", "junior", "sen", "sr", "senior", "ii", "iii", "iv"}
+_PARTICLE = set("""von van vom der den dem des del de du da di do dos das della la las le les lo los el al zu zum zur und ten ter af av
+    y e i""".split())
+_INITIALS = re.compile(r"(?<!\w)(?:[^\W\d_]\.[ -]?)+|(?<!\w)[^\W\d_](?![\w'’])")
+_SEVERAL = re.compile(r"\s*[&+;/|]\s*|\s+(?:und|and|et|y)\s+")
+
+
+def _last_names(full_name: str) -> set[str]:
+    """The words a person may be called by on a label: all but titles, initials, "jun." and the first name, as "Maria Lopez
+    Garcia" may be Lopez there. What could be either is taken for a name: a warning too many does less harm."""
+    found: set[str] = set()
+    for one in _SEVERAL.split(full_name):                               # "Müller & Schmidt" in one entry
+        last, comma, _ = one.partition(",")
+        words = _INITIALS.sub(" ", last).split() or last.split()
+        while len(words) > 1 and words[0].strip(".").casefold() in _TITLE:
+            words.pop(0)
+        maybe: list[str] = []
+        while len(words) > 1 and words[-1].strip(".").casefold() in _SUFFIX | _TITLE:
+            if (end := words.pop()) in ("Jun", "Sen", "Ii", "JUN", "SEN", "Herr", "Frau", "HERR", "FRAU"):          # "Amartya Sen", or "Müller Sen"
+                maybe.append(end)
+        if not comma and len(words) > 1:
+            words = words[1:]
+        found.update(maybe + ([w for w in words if w.casefold() not in _PARTICLE] or words[-1:]))
+    return found
+
+
+def not_to_be_named(*events) -> re.Pattern | None:
+    """Finds the last name of a collector of these events who is confidential or was not asked, None if there is none.
+    Between letters only, so that "2019_Müller.jpg" is found."""
+    words = {w for event in events if event is not None for p in event.collectors if p.confidential or not p.consent_approved
+             for w in _last_names(p.full_name)}
+    letter = r"[^\W\d_]"
+    return re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, sorted(words)))})(?!{letter})", re.IGNORECASE) if words else None
+
+
+def still_named(record, attributes=()) -> set[str]:
+    """The terms whose text holds such a name. ``attributes``: more of them, (field, text). Only told, as a warning: without
+    the name means an empty recordedBy (user, 2026-12-27), and "Berg" in a text may be the mountain."""
+    if (name := not_to_be_named(event := record.collecting_event)) is None:
+        return set()
+    texts = [(term, getattr(event, attribute)) for term, attribute in _FREE.items()]
+    texts.append(("materialEntityRemarks", record.occurrence_remarks))
+    texts += [("identificationRemarks", d.identification_remarks) for d in record.determinations if d.is_current]
+    return {term for term, value in (*texts, *attributes) if value and name.search(value)}
 
 
 def _lineage(taxon: Taxon | None, index: dict[int, Taxon]) -> dict[str, str]:

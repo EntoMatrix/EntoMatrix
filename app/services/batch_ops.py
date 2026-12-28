@@ -263,6 +263,21 @@ def apply_event_confidential(
     return len(events)
 
 
+def numbers_after_move(session: Session, *, co_ids: list[int], target_repository_id: int) -> list[tuple[str, str]]:
+    """(number now, number then) of those that go by another one there: the one they have from that collection already.
+    What cannot be moved is not told here, `apply_repository` refuses it."""
+    found = []
+    for i in co_ids:
+        co = session.get(CollectionObject, i)
+        try:
+            then = catalog_numbers.number_in(session, co, target_repository_id) if co is not None else None
+        except ValueError:
+            continue
+        if co is not None and then != co.catalog_number:
+            found.append((co.catalog_number or "no number", then))
+    return found
+
+
 def apply_repository(
     session: Session, *, source_repository_id: int, co_ids: list[int],
     target_repository_id: int,

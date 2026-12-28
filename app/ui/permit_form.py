@@ -5,6 +5,7 @@ even an uploaded document.
 """
 from __future__ import annotations
 
+import copy
 import json
 
 from nicegui import ui
@@ -13,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 import app.services.media as media_svc
 from app.models import Permit
 from app.services import permits as svc
-from app.services import permit_area, saved_searches
+from app.services import permit_area, saved_searches, stored_filters
 from app.services.persons import USED_AS_RECORDED_BY
 from app.services.taxa import format_scientific_name
 from app.ui import ready_button
@@ -115,6 +116,16 @@ def _frame(header):
     return header.parent_slot.parent.parent_slot.parent
 
 
+def _follows(found: dict | None) -> stored_filters.OpenFilter | None:
+    """A copy that takes along what is merged or renamed while the form is open."""
+    return None if found is None else stored_filters.OpenFilter(copy.deepcopy(found))
+
+
+def _plain(found: dict | None) -> dict | None:
+    """The filter alone, to store or to compare."""
+    return None if found is None else {k: v for k, v in found.items() if k != "changed"}
+
+
 def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_cancel,
                       on_deleted, explore_filter, on_loan=None, kind_first: str | None = None) -> dict:
     """Render into the current context. Returns {has_changes}. A new entry may become a loan
@@ -134,7 +145,8 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         documents = [{"id": d.id, "name": d.media.original_filename or d.media.relative_path}
                      for d in p.documents] if p else []
         types = svc.known_types(s)
-        found_by = [json.loads(p.explore_filter) if p and p.explore_filter else None]     # a filter of Explore
+        # A filter of Explore, now and as it was: both follow a merge or a new name on another page, as the stored one does.
+        found_by, found_by_was = ([_follows(json.loads(p.explore_filter)) if p and p.explore_filter else None] for _ in range(2))
     rows: list[dict] = []              # {"kind", "taxon", "maximum", "box"}
 
     # ── taxa ─────────────────────────────────────────────────────────────────
@@ -274,7 +286,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         _show_kind()
         _check()
         if first_choice:
-            start[0] = _snapshot()
+            start[0], found_by_was[0] = _snapshot(), _follows(_plain(found_by[0]))
         if not (title.value or "").strip():
             ready_button.focus_field("title")
 
@@ -318,7 +330,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         except ValueError as exc:
             ui.notify(str(exc), type="warning", timeout=8000)
             return
-        found_by[0] = new
+        found_by[0] = _follows(new)
         _set_mode(svc.AUTO)
         _show_filters()
         _check()
@@ -351,7 +363,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     # ── state ────────────────────────────────────────────────────────────────
 
     def _snapshot() -> tuple:
-        return (kind[0], mode[0], json.dumps(found_by[0]), *((f.value or "").strip() for f in (
+        return (kind[0], mode[0], *((f.value or "").strip() for f in (
                     title, type_, number, issued_by, first, last, remarks)),
                 people["get_value"](), (area() and area().wkt),
                 document_snapshot(documents),
@@ -388,6 +400,8 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         return out
 
     def _check() -> None:
+        if found_by[0] and found_by[0].pop("changed", False):
+            _show_filters()
         blockers = _blockers()
         empty = [label for label, value in (("from", first.value), ("to", last.value),
                                             ("person", people["get_value"]())) if not value]
@@ -421,7 +435,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                     date_from=first.value, date_to=last.value, remarks=remarks.value,
                     area_wkt=place and place.wkt, area_name=place and place.name,
                     area_source=place and place.source,
-                    people=people["commit"](s), explore_filter=found_by[0],
+                    people=people["commit"](s), explore_filter=_plain(found_by[0]),
                     include=[svc.TaxonRow(r["taxon"]["taxon_id"], _maximum(r))
                              for r in used if r["kind"] == "include"],
                     excepted=[r["taxon"]["taxon_id"] for r in used if r["kind"] == "except"]))
@@ -460,4 +474,4 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
     start = [_snapshot()]
     if kind_first:
         ui.timer(0, lambda: _pick_kind(kind_first), once=True)
-    return {"has_changes": lambda: _snapshot() != start[0]}
+    return {"has_changes": lambda: _snapshot() != start[0] or _plain(found_by[0]) != _plain(found_by_was[0])}

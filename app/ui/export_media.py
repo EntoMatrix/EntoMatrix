@@ -232,6 +232,8 @@ class MediaCard:
         if n := unnamed:
             warn.append(f"{_n(n, 'file')} will be exported without the photographer’s name "
                         "(a collector who is not to be named).")
+        if n := svc.named_in_text(p):
+            warn.append(f"Such a name may still be in the file name, caption, place, source or photographer of {_n(n, 'file')}, see {where}.")
         if n := unasked:
             warn.append(f"{_n(n, 'file')} will be exported with the name of a photographer "
                         "without a recorded consent to be named.")

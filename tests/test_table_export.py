@@ -383,3 +383,143 @@ def test_each_export_has_its_own_privacy(session, specimens, consent):
     assert {r["catalogNumber"]: r["confidential"] for r in rows} == {"TE-1": "", "TE-2": "", "TE-3": "collector"}
     selection, rows = _table(session, ids, fields, te.Privacy(taxa=True, collectors=te.NAME_REMOVED))
     assert (selection.nameless, selection.confidential) == (2, 1)
+
+
+def test_a_name_that_was_taken_out_may_still_be_in_a_text(session, specimens, consent):
+    consent.export_confidential_collector = "name_removed"
+    event = {name: session.get(CollectionObject, i).collecting_event for name, i in specimens.items()}
+    event["person"].verbatim_label = "Tirol, 5.VI.2024, leg. C. FIDENTIAL"
+    event["person"].event_remarks = "Confidentially told"                       # not the name
+    event["unasked"].event_remarks = "with Asked, and Ann Holder"
+    event["plain"].event_remarks = "Ann Holder"                                 # may be named
+    session.flush()
+    selection = te.select(session, list(specimens.values()))
+    assert selection.nameless == 2 and dict(selection.still_named) == {"verbatimLabel": 1, "eventRemarks": 1}
+    assert not te.select(session, list(specimens.values()), privacy=te.EVERYTHING).still_named
+
+
+def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
+    from app.services import dwc_export
+    monkeypatch.setattr(dwc_export, "get_config", lambda: SimpleNamespace(
+        tw_export_nonconsent="name_removed", export_confidential_collector="name_removed"))
+    monkeypatch.setattr(dwc_export, "_validate_row", lambda row: [])
+    co = session.get(CollectionObject, specimens["person"])
+    co.collecting_event.event_remarks, co.collecting_event.verbatim_label = "Fidential, night", "leg. Fidential"
+    session.flush()
+    result = dwc_export.export_occurrences(session, [co], host="")
+    assert result.still_named == (("eventRemarks", 1),)                         # the label is not in this file
+
+
+@pytest.mark.parametrize("full_name, text, there", [
+    ("Karl Müller jun.", "leg. K. Müller", True), ("Maria Lopez Garcia", "leg. LOPEZ", True), ("Maria Lopez Garcia", "Santa Maria", False),
+    ("Müller, Karl", "leg. Müller", True), ("Müller, Karl", "Karl’s garden", False), ("K. A. Berg", "Bergen", False), ("Ku", "coll. Ku", True),
+    ("Anna von der Au", "von der Alm", False), ("Juan de la Cruz", "Sierra de la Nieves", False), ("Juan de la Cruz", "leg. Cruz", True),
+    ("Müller K.", "leg. Müller", True), ("Müller jun.", "leg. Müller", True), ("Müller jun.", "3. jun. 2020", False),
+    ("C. Fidential", "2019_Fidential_garden.jpg", True), ("Karl Müller III", "K. Müller", True), ("Amartya Sen", "leg. A. Sen", True),
+    ("Karl Le", "leg. Le", True), ("Müller senior", "senior synonym", False), ("Müller II", "Form II", False),
+    ("Müller jun", "3. jun. 2020", False), ("Müller jun", "leg. Müller", True),
+    ("Jihyun Jun", "leg. Jun", True), ("Amartya Sen jun", "leg. Sen", True), ("Karl Le jr.", "leg. Le", True), ("A. Sen jun.", "3. jun. 2020", False),
+    ("Müller K.A.", "leg. Müller", True), ("Müller K.-H.", "leg. Müller", True), ("K.Müller", "leg. Müller", True), ("Dr. Amartya Sen", "leg. Sen", True),
+    ("Dr. Karl Müller", "Karl’s garden", False), ("Müller & Schmidt", "leg. Müller", True), ("Müller und Schmidt", "leg. Schmidt", True),
+    ("Karl Müller", "Müllerbach", False), ("Müller, Karl", "leg. Karl", False), ("Karl D'Amico", "leg. D'Amico", True), ("Bea O’Brien", "coll. O’Brien", True),
+    ("Amartya Kumar Sen", "leg. Sen", True), ("Amartya SEN", "leg. Sen", True), ("Müller Dr.", "leg. Müller", True), ("Karl Müller Dr.", "Dr. Berg", False),
+    ("Michael Herr", "leg. Herr", True), ("Karl Le Sen", "leg. Le", True), ("Karl Le Sen", "leg. Sen", True)])
+def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
+    person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
+    assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
+
+
+def test_a_name_in_an_attribute_a_remark_or_a_caption(session, specimens, consent):
+    from app.models import Annotation, AnnotationTerm, Media, MediaAttachment, StateProvince
+    from app.services import media_export
+    consent.export_confidential_collector = "name_removed"
+    co = session.get(CollectionObject, specimens["person"])
+    now = {"created_at": "2026", "updated_at": "2026"}
+    term = AnnotationTerm(kind="data_attribute", name="Told by", allow_specimen=1, **now)
+    picture = Media(sha256="7" * 64, relative_path="77/7.jpg", category="Image", **now)
+    tag = AnnotationTerm(kind="tag", name="ex coll. Fidential", allow_specimen=1, **now)
+    named = Media(sha256="8" * 64, relative_path="88/8.jpg", category="Image", creator="C. Fidential", **now)
+    session.add_all([term, picture, tag, named])
+    session.flush()
+    session.add_all([Annotation(term_id=term.id, term_kind="data_attribute", value="C. Fidential", collection_object_id=co.id, **now),
+                     Annotation(term_id=tag.id, term_kind="tag", collection_object_id=co.id, **now),
+                     MediaAttachment(media_id=named.id, collection_object_id=co.id, **now),
+                     MediaAttachment(media_id=picture.id, collection_object_id=co.id, caption="Fidential with net", **now)])
+    co.determinations[0].identification_remarks = "seen by Fidential"
+    session.flush()
+    session.expire_all()
+    selection = te.select(session, [co.id])
+    assert set(selection.still_named) == {f"attribute:{term.id}", "identificationRemarks", "tags"}
+    def named(*fields) -> int:
+        names = file_names.Names(tuple(file_names.Piece("field", f) for f in fields or ("catalogNumber",)))
+        return media_export.named_in_text(media_export.plan(media_export.gather(session, [co.id]), names, ["Image"]))
+    assert named() == 2
+    co.collecting_event.verbatim_locality = "Garten Fidential"                  # not in the list, only in some file names
+    co.collecting_event.locality = co.collecting_event.municipality = None
+    state = StateProvince(name="Nameless State", **now)                        # without one, the place would be the verbatim text
+    session.add(state)
+    session.flush()
+    co.collecting_event.state_province_id = state.id
+    session.query(MediaAttachment).filter_by(media_id=picture.id).one().caption = None
+    session.flush()
+    session.expire_all()
+    assert (named(), named("locality")) == (1, 2)
+    found = media_export.gather(session, [co.id])
+    glued = file_names.Names((file_names.Piece("field", "locality"), file_names.Piece("text", "foto")))
+    assert media_export.named_in_text(media_export.plan(found, glued, ["Image"])) == 2
+
+
+def test_the_name_hidden_at_a_host_counts_in_the_row_of_the_object():
+    from app.services import media_export as mx
+    person = SimpleNamespace(full_name="Karl Müller", confidential=1, consent_approved=0)
+    name = record_values.not_to_be_named(SimpleNamespace(collectors=[person]))
+    row = mx.Item(path="a.jpg", kind="Image", size=1, of="association", record=("field_occurrence", 1), caption="Müller at the tree",
+                  co_id=1, number="A-1", collection="", taxon="", name="", photographer="", licence="", source="", confidential="")
+    host = replace(row, of="field_occurrence", hidden_name=name)
+    plan = mx.Plan((("a.jpg", (row,)),), (), 0, ((row, host),))
+    assert mx.named_in_text(plan) == 1 and mx.named_in_text(replace(plan, every=((row,),))) == 0
+
+
+@pytest.mark.parametrize("on", ["field_occurrence", "biological_association", "other object"])
+@pytest.mark.parametrize("privacy, confidential, files, photographer, said", [
+    (te.Privacy(), 0, 1, "", (1, 0, 1)),                                        # not asked: without the name, and said
+    (te.Privacy(unasked=te.LEFT_OUT), 0, 0, None, (0, 0, 0)),
+    (te.Privacy(unasked=te.NAMED), 0, 1, "Karl Host", (0, 1, 0)),
+    (te.Privacy(), "person", 0, None, (0, 0, 0)), (te.Privacy(), "event", 0, None, (0, 0, 0)),
+    (te.Privacy(collectors=te.NAMED), "person", 1, "Karl Host", (0, 0, 0)),
+    (te.Privacy(records=True, unasked=te.NAMED), "event", 1, "Karl Host", (0, 1, 0))])
+def test_the_collector_of_what_an_association_shows(session, specimens, on, privacy, confidential, files, photographer, said):
+    """`events.relink_event` leaves a shared host at the other event, and another object has an event of its own."""
+    from app.models import BiologicalAssociation, BiologicalRelationship, Media, MediaAttachment
+    from app.services import events, media_export
+    now = {"created_at": "2026", "updated_at": "2026"}
+    co = session.get(CollectionObject, specimens["plain"])
+    relation = BiologicalRelationship(name="at the host", **now)
+    session.add(relation)
+    session.flush()
+    who = persons.get_or_create_person(session, full_name="Karl Host")
+    who.confidential = int(confidential == "person")
+    there = events.create_collecting_event(session, event_date="2024", recorded_by_id=who.id)
+    there.confidential = int(confidential == "event")
+    if on == "other object":
+        other = session.get(CollectionObject, specimens["synonym"])
+        other.collecting_event_id = there.id
+        link = BiologicalAssociation(subject_collection_object_id=co.id, object_collection_object_id=other.id,
+                                     biological_relationship_id=relation.id, **now)
+        session.add(link)
+    else:
+        link = biological.save_association_as_field_occurrence(
+            session, collection_object_id=co.id, biological_relationship_id=relation.id, taxon_id=session.query(Taxon).first().id)
+        link.object_field_occurrence.collecting_event_id = there.id
+    picture = Media(sha256="6" * 64, relative_path="66/6.jpg", category="Image", creator="Karl Host", **now)
+    session.add(picture)
+    session.flush()
+    at = {"field_occurrence_id": link.object_field_occurrence_id} if on == "field_occurrence" else {"biological_association_id": link.id}
+    session.add(MediaAttachment(media_id=picture.id, caption="Host at the tree", **at, **now))
+    session.flush()
+    session.expire_all()
+    found = media_export.gather(session, [co.id], privacy=privacy)
+    assert [i.photographer for i in found.items] == [photographer] * files and len(found.left_files) == 1 - files
+    plan = media_export.plan(found, file_names.USUAL, ["Image"], ["association"])
+    assert (len(found.unnamed), len(found.named_unasked), media_export.named_in_text(plan)) == said
+    assert all(bool(i.confidential) == bool(confidential) for i in found.items)

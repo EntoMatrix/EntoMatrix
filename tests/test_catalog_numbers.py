@@ -320,6 +320,10 @@ def test_the_numbers_there_were_before(tmp_path):
             c.execute(text('INSERT INTO repository (id, collection_full_name, "dwc:collectionCode", created_at, updated_at) '
                            f"VALUES (:i, :n, :c, '{NOW}', '{NOW}')"), dict(zip("inc", repo)))
         c.execute(text("UPDATE repository SET catalog_number_prefix = 'AB-' WHERE id = 903"))
+        c.execute(text("UPDATE repository SET is_default = (id = 901)"))
+        for code in ("AB-1", "AB-2", "AB-9"):                                   # the app gave them out for A
+            c.execute(text("INSERT INTO label_code (code, status, created_at, updated_at) VALUES (:c, 'assigned', :t, :t)"),
+                      {"c": code, "t": NOW})
         for i, (repo, number) in enumerate(((902, "AB-1"), (902, "AB-2"), (901, "AB-2"), (902, "ABC-3"), (902, None),
                                             (902, "AB-9"), (904, "AB-9"), (904, "X-1"), (903, "AB-7")), 1):
             c.execute(text('INSERT INTO collection_object (id, repository_id, "dwc:catalogNumber", created_at, updated_at) '

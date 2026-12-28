@@ -109,7 +109,8 @@ def test_a_running_series_ignores_other_numbers(migrated, numbers, stem, expecte
 @pytest.mark.parametrize("prefix, typed, number", [
     ("MHC-", "0457", "MHC-0457"), ("MHC-", " MHC-0457 ", "MHC-0457"), ("MHC-", "mhc-0457", "MHC-0457"),
     ("MHC-", "", ""), ("MHC-", "MHC-", ""), ("NHMW ", "NHMW", ""), ("NHMW ", "NHMW 12", "NHMW 12"), ("NHMW ", "12", "NHMW 12"),
-    ("20", "2002", "202002"), ("M", "m12", "M12"), ("NHMW", "NHMW12345", "NHMW12345"), ("NHMW", "12345", "NHMW12345"), ("NHM", "NHMW 5", "NHMNHMW 5"), ("20", "", ""), ("", "abcd", "abcd"), ("", None, "")])
+    ("20", "2002", "202002"), ("M", "m12", "M12"), ("NHMW", "NHMW12345", "NHMW12345"), ("NHMW", "12345", "NHMW12345"), ("NHM", "NHMW 5", "NHMNHMW 5"), ("20", "", ""), ("ZFMK20", "ZFMK20123", "ZFMK20123"), ("ZFMK20", " zfmk20123", "ZFMK20123"), ("ZFMK20", "123", "ZFMK20123"),
+    ("ZFMK20", "20123", "ZFMK2020123"), ("ZFMK20", "ZFMK20", ""), ("2024 ", "2024 12", "2024 12"), ("2024 ", "2024", "2024 2024"), ("2024 ", "2024 2024", "2024 2024"), ("2024 ", "", ""), ("", "abcd", "abcd"), ("", None, "")])
 def test_the_prefix_stands_there_once(prefix, typed, number):
     assert catalog_numbers.full(prefix, typed) == number
 
