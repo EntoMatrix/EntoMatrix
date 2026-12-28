@@ -14,6 +14,7 @@ ALSO = ((_TAB, "Data attributes"), (_MEDIA, "separator"), (_MEDIA, "increment"),
 ONLY = {"app/ui/dwc_help.py": ("Write records into an Excel or CSV file", "Import from a CSV file, in two ways")}
 SKIP = ("confidential_reasons", "privacy_steps", "_REPORT_NAME", "select", "gather", "last_folder", "_on_shown",
         "__post_init__",
+        "Image", "{MEDIA FIELD} is only there with an export of media.",        # never on the page
         "No such header or file: {header}, {kind}", "No such header: {header}")
 HAND = ("Short list",)
 ROLES = {**dict.fromkeys(("_OWN_TEXT", "_PRIVACY_HELP", "_TAXONWORKS", "_OWN_FIELDS", "_HELP", "_HELP_MEDIA", "WHAT", "TABS"), "help"),
@@ -47,7 +48,8 @@ WHEN = {
     "The files are named for TaxonWorks, which is switched off in Settings. Choose a file name.": "Message after choosing such a template.",
     "Folder for the table and the files": "Title of the window of the system that asks for a folder.",
     "Copying {done} of {number of files} …": "In place of the number of files, while many are copied.",
-    "{number of files} could not be copied: missing in the media folder. See {list file}.": "Message after Export.",
+    "{number of files} could not be copied: missing in the media folder. See {…}.": "Message after Export.",
+    "the sheet “Media”": "In place of {where} in other texts, with Excel; with CSV it is media.csv.",
     "Field occurrences": "A choice under Files, when a field occurrence has pictures.",
     "Sequences": "A choice under Files, when there are DNA sequences.",
     "This is the folder of the app's own data. Choose another one.": "Message after choosing where to save.",
@@ -362,6 +364,9 @@ def scenes(part, page, shot, do, session, folder) -> None:
         for kind in ("Associated organisms (1)", "Collecting events (1)"):
             page.get_by_text(kind).click()
         shot("Files of every kind", "files")
+        page.get_by_label("Saved file names").click()
+        shot("The saved file names", "files")
+        page.keyboard.press("Escape")
         for name in ("separator", "separator if needed", "and … more", "increment", "if collection object",
                      "if associated organism", "if collecting event", "if field occurrence"):
             page.locator(".xa-f:visible").get_by_text(name, exact=True).click()
