@@ -121,7 +121,7 @@ async def page(tab: str, step: int = 0):
     elif tab == 'bulk':
         build_bulk_import_tab(factory)
     elif tab == 'batch':
-        build_batch_tab(factory, open_explore=nothing, explore_specimens=nothing)['set_specimens']([1])
+        build_batch_tab(factory, show_in_explore=nothing, explore_records=nothing)['add']([1])
     elif tab == 'taxonomy':
         handle = build_taxonomy_tab(factory, refreshers={})
         ui.timer(0.2, handle['on_shown'], once=True)

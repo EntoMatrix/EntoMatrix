@@ -116,20 +116,23 @@ def records():
 @ui.page('/batch')
 def batch():
     from app.ui.batch_tab import build_batch_tab
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(form_section.CSS)
     import logging
     logging.getLogger('app.ui.refresh_all').disabled = True     # 'broken' fails on purpose
     told = ui.label().props('id=told')
     found = [None]
     handle = build_batch_tab(factory, {'broken': lambda: 1 / 0,
                                        'twsync': lambda: told.set_text('export plan dropped')},
-                             open_explore=lambda: told.set_text('Explore'),
-                             explore_specimens=lambda: found[0])
-    ui.button('filter none', on_click=lambda: found.__setitem__(0, []))
-    ui.button('filter 1 2', on_click=lambda: found.__setitem__(0, [1, 2]))
+                             show_in_explore=lambda chips: told.set_text(str(chips)),
+                             explore_records=lambda: found[0])
+    ui.button('filter none', on_click=lambda: found.__setitem__(0, ([], [7])))
+    ui.button('filter 1 2', on_click=lambda: found.__setitem__(0, ([1, 2], [7])))
     ui.button('shown', on_click=lambda: handle['on_shown']())
-    ui.button('send 4 5', on_click=lambda: handle['set_specimens']([4, 5]))
-    ui.button('send 1 2', on_click=lambda: handle['set_specimens']([1, 2]))
-    ui.button('send all', on_click=lambda: handle['set_specimens']([1, 2, 3, 99]))
+    ui.button('send everything', on_click=lambda: handle['add'](list(range(1, 4001))))
+    ui.button('send 4 5', on_click=lambda: handle['add']([4, 5]))
+    ui.button('send 1 2', on_click=lambda: handle['add']([1, 2]))
+    ui.button('send all', on_click=lambda: handle['add']([1, 2, 3, 99]))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -510,16 +513,15 @@ def test_batch_tools_works_on_one_collection_of_the_set(world):
         s.flush()
         s.get(CollectionObject, 3).repository_id = museum.id
     page.goto(page.url + "batch")
-    expect(page.get_by_text("No collection objects in the set.")).to_be_visible()
-    page.get_by_role("button", name="Open Explore").click()
-    expect(page.locator("#told")).to_have_text("Explore")
     page.get_by_role("button", name="send all").click()
     expect(page.get_by_text("1 collection object of the set no longer exists.")).to_be_visible()
-    expect(page.get_by_text("1 collection object in Museum: left out.")).to_be_visible()
-    expect(page.locator("tbody tr")).to_have_count(2)
+    expect(page.get_by_text("1 collection object in Museum: not changed.")).to_be_visible()
+    expect(_set(page)).to_have_count(3)                                          # all are listed
+    expect(page.locator(".bt-out")).to_contain_text("TST-3")
+    expect(page.get_by_text("2 collection objects in TST — Test will be changed.")).to_be_visible()
     page.get_by_role("button", name="Work on these instead").click()
-    expect(page.locator("tbody tr")).to_have_count(1)
-    expect(page.locator("tbody")).to_contain_text("TST-3")
+    expect(page.locator(".bt-out")).to_have_count(2)
+    expect(page.get_by_text("1 collection object in Museum will be changed.")).to_be_visible()
 
     page.get_by_text("Reassign collection").click()
     page.get_by_label("Move to collection").click()
@@ -531,7 +533,7 @@ def test_batch_tools_works_on_one_collection_of_the_set(world):
         assert s.get(CollectionObject, 3).repository_id != s.get(CollectionObject, 1).repository_id
     dialog.get_by_role("button", name="Reassign").click()
     expect(page.get_by_text("Moved 1 collection object(s)")).to_be_visible()
-    expect(page.get_by_text("2 collection objects in TST — Test: left out.")).to_be_visible()  # still to do
+    expect(page.get_by_text("2 collection objects in TST — Test: not changed.")).to_be_visible()  # still to do
     with Session(engine) as s:
         assert s.get(CollectionObject, 3).repository_id == s.get(CollectionObject, 1).repository_id
 
@@ -540,7 +542,7 @@ def test_batch_tools_follow_changes_on_other_pages(world):
     page, engine, _ = world
     page.goto(page.url + "batch")
     page.get_by_role("button", name="send 1 2").click()
-    expect(page.locator("tbody tr")).to_have_count(2)
+    expect(_set(page)).to_have_count(2)
     page.get_by_text("Reassign collection").click()
     page.get_by_role("button", name="shown").click()                 # nothing new: the choice stays
     page.wait_for_timeout(400)
@@ -551,8 +553,8 @@ def test_batch_tools_follow_changes_on_other_pages(world):
         s.flush()
         s.get(CollectionObject, 2).repository_id = museum.id
     page.get_by_role("button", name="shown").click()
-    expect(page.locator("tbody tr")).to_have_count(1)
-    expect(page.get_by_text("1 collection object in Museum: left out.")).to_be_visible()
+    expect(page.locator(".bt-out")).to_have_count(1)
+    expect(page.get_by_text("1 collection object in Museum: not changed.")).to_be_visible()
 
     with Session(engine) as s, s.begin():                            # to choose from, not in the set
         s.add(Repository(collection_full_name="Zoo", is_default=0, created_at=NOW, updated_at=NOW))
@@ -689,25 +691,97 @@ def test_an_entry_from_before_is_asked_about(world):
             "Alps, beetles": "permit", "Weevil project": "project"}
 
 
-def test_batch_tools_takes_what_is_filtered_in_explore_and_drops_it(world):
-    page, *_ = world
+def _set(page):
+    return page.locator(".bt-list tbody tr", has=page.locator("button"))
+
+
+def test_batch_tools_put_a_set_together(world):
+    """User, 2026-12-28: from Explore, exclude a few, include a few, one list, and back to Explore."""
+    page, engine, _ = world
     page.goto(page.url + "batch")
-    use = page.get_by_role("button", name="Use the filtered set from Explore")
-    page.get_by_text("Nothing is filtered in Explore yet.").wait_for()       # not the whole collection
-    assert use.is_disabled()
+    explore, dialog = page.get_by_role("button", name="Add from Explore"), page.get_by_role("dialog")
+    explore.click()
+    expect(page.get_by_text("Nothing is filtered in Explore yet.")).to_be_visible()       # not the whole collection
     page.get_by_role("button", name="filter none").click()
-    page.get_by_role("button", name="shown").click()
-    page.get_by_text("No collection object matches the filter there.").wait_for()
-    assert use.is_disabled()
+    explore.click()
+    expect(page.get_by_text("No collection object matches the filters in Explore.")).to_be_visible()
+    expect(page.locator(".bt-list")).to_have_count(0)
     page.get_by_role("button", name="filter 1 2").click()
-    page.get_by_role("button", name="shown").click()
-    page.get_by_text("2 collection objects found there").wait_for()
-    page.get_by_text("No collection objects in the set.").wait_for()                  # taken on a click only
-    use.click()
-    page.get_by_text("The set: 2 collection objects").wait_for()
-    page.get_by_role("button", name="Drop this set").click()
-    page.get_by_text("No collection objects in the set.").wait_for()
-    assert page.get_by_text("Apply to these collection objects").count() == 0
+    explore.click()
+    expect(dialog).to_contain_text("2 collection objects filtered in Explore will be added to “the set”. "
+                                   "1 field occurrence found there cannot be changed here.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(_set(page)).to_have_count(2)
+    page.get_by_role("button", name="Included: TST-2, click to switch").click()
+    expect(page.locator(".bt-out")).to_contain_text("TST-2")
+    expect(page.get_by_text("2 collection objects, 1 excluded")).to_be_visible()
+    expect(page.get_by_text("1 collection object in TST — Test will be changed.")).to_be_visible()
+
+    # more of it: what is excluded stays so, unless it is picked by hand
+    page.get_by_role("button", name="send all").click()
+    expect(page.get_by_text("2 collection objects added, 2 were in the set already, 1 of them stays excluded.")).to_be_visible()
+    expect(page.locator(".bt-out")).to_have_count(1)
+    page.get_by_role("button", name="Show in Explore").click()
+    expect(page.locator("#told")).to_contain_text("'record list from Batch tools', 'key': [1, 3]")
+    page.get_by_label("Search collection objects to add").fill("TST-2")
+    page.locator(".tw-dropdown-item.dropdown-item--active").wait_for()
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("1 collection object included again.")).to_be_visible()
+    expect(page.locator(".bt-out")).to_have_count(0)
+
+    # an operation changes what is included and nothing else
+    page.get_by_role("button", name="Included: TST-3, click to switch").click()
+    expect(page.get_by_text("2 collection objects in TST — Test will be changed.")).to_be_visible()
+    page.get_by_role("button", name="Confidential", exact=True).click()
+    page.get_by_role("button", name="Mark as confidential").click()
+    dialog.get_by_role("button", name="Mark as confidential").click()
+    expect(page.get_by_text("Marked 2 collection object(s) as confidential.")).to_be_visible()
+    with Session(engine) as s:
+        assert [s.get(CollectionObject, i).confidential for i in (1, 2, 3)] == [1, 1, 0]
+    expect(page.locator(".bt-out")).to_contain_text("TST-3")
+
+    page.get_by_label("Find in the list").fill("TST-3")
+    expect(_set(page)).to_have_count(1)
+    for n in (1, 2):
+        page.get_by_label("Find in the list").fill(f"TST-{n}")
+        page.get_by_role("button", name=f"Included: TST-{n}, click to switch").click()
+    expect(page.get_by_text("Reassign collection")).to_be_hidden()               # nothing to change
+    page.get_by_role("button", name="Empty the set").click()
+    expect(page.locator(".bt-list")).to_have_count(0)
+
+
+def test_batch_tools_show_thousands_in_one_list(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        repo, had = s.get(CollectionObject, 1).repository_id, s.query(CollectionObject).count()
+        s.add_all(CollectionObject(repository_id=repo, catalog_number=f"TST-{n:05}", individual_count=1,
+                                   basis_of_record="PreservedSpecimen", created_at=NOW, updated_at=NOW)
+                  for n in range(10_000 + had + 1, 14_001))
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send everything").click()
+    expect(page.get_by_text("4,000 collection objects in TST — Test will be changed.")).to_be_visible(timeout=15_000)
+    assert _set(page).count() < 200                                               # drawn as one scrolls
+    listed = page.locator(".bt-list .q-virtual-scroll, .bt-list.q-virtual-scroll, .bt-list .scroll").first
+    for _ in range(4):
+        listed.evaluate("e => e.scrollTop = e.scrollHeight")
+        page.wait_for_timeout(250)
+    page.get_by_role("button", name="Included: TST-14000, click to switch").click()
+    expect(page.get_by_text("4,000 collection objects, 1 excluded")).to_be_visible()
+    page.wait_for_timeout(300)
+    expect(page.get_by_role("button", name="Excluded: TST-14000, click to switch")).to_be_visible()  # not back at the top
+
+
+def test_batch_tools_add_the_objects_of_a_project(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        project = s.query(Permit).filter_by(title="Weevil project").one()
+        permits.decide(s, project.id, [4, 5], permits.ADDED)
+    page.goto(page.url + "batch")
+    source = page.get_by_label("Add from permit, project or loan")
+    source.click()
+    page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
+    expect(_set(page)).to_have_count(2)
+    expect(source).to_have_value("")
 
 
 def test_add_what_is_filtered_in_explore(world):

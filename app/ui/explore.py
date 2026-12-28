@@ -321,9 +321,12 @@ def count_text(view: str, c: dict) -> str:
     return n("specimens", "collection object") + (f" and {n('observations', 'field occurrence')}" if c["observations"] else "")
 
 
+TEMPORARY = "Temporary filter"            # the tag of a list of records from another page
+
+
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         on_open_observation=lambda fo_id: None) -> dict:
-    """Returns ``refresh``, ``open_groups(groups, view)`` and ``specimen_ids()``: the specimens of
+    """Returns ``refresh``, ``open_groups(groups, view)``, ``show_list(chips)`` for a list of records from another page, and ``specimen_ids()``: the specimens of
     the search, for Batch tools, or None while nothing is filtered (that would be all there are)."""
     ui.add_head_html(_CSS)
     ui.add_head_html(saved_rail.CSS)
@@ -352,6 +355,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     # id_scope: which determinations the taxon filter searches (#137) — current only by
     # default; the user can add past determinations and/or the frozen verbatim text.
     state = {"groups": [{"op": "and", "facets": []}], "view": "taxa",
+             "before": None,              # what was set when a temporary filter came
              "dash_compare": False, "dash_dates": None, "id_scope": {"current"},
              "observations": remembered("explore_observations", ("off", "on")) == "on"}
     _PLACEHOLDER = "Search taxa, localities, collectors, collections, tags, catalog numbers — or type NULL for missing values…"
@@ -569,6 +573,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         dlg.open()
 
     def _remove_chip(g, i):
+        if state["before"] and g["facets"][i]["tag"] == TEMPORARY:
+            _back_to_before()
+            return
         del g["facets"][i]
         if not g["facets"] and len(state["groups"]) > 1:
             state["groups"].remove(g)          # an emptied group disappears (never the last)
@@ -591,7 +598,15 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _render_groups()
         _refresh()
 
+    def _back_to_before():
+        """The temporary filter goes, and what was set before it is there again."""
+        before, state["before"] = state["before"], None
+        state["id_scope"] = before["id_scope"]
+        _show_observations(before["observations"])
+        _load_search(before["groups"])
+
     def _clear_all():
+        state["before"] = None
         state["groups"] = [{"op": "and", "facets": []}]
         state["dash_dates"] = None
         _render_groups()
@@ -630,7 +645,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                                     + facet_value_html(f["kind"], f["label"], f.get("key"),
                                                        f.get("css_color"),
                                                        bool(f.get("local"))))
-                            ui.html('<span class="ex-x" title="Remove">✕</span>').on(
+                            back = state["before"] and f["tag"] == TEMPORARY
+                            ui.html(f'<span class="ex-x" title="{"Remove, and back to the filters before" if back else "Remove"}">✕</span>').on(
                                 "click", lambda _, gg=g, idx=i: _remove_chip(gg, idx))
                     # The operator shows from the FIRST chip — NOT applies to a single
                     # filter too (#140). AND/OR are equivalent for one facet; NOT negates it.
@@ -1137,8 +1153,17 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                               "id_scope": sorted(state["id_scope"])}) if _is_filtered() else None
 
     # ── favorites (saved searches) ────────────────────────────────────────
+    def _show_list(chips):
+        """A list of records from another page as a temporary filter, instead of all others."""
+        there = any(f["tag"] == TEMPORARY for f in _all_facets())      # sent once more: what was before the first
+        before = there and state["before"] or copy.deepcopy({k: state[k] for k in ("groups", "id_scope", "observations")})
+        _open_groups([{"op": "and", "facets": list(chips)}])
+        state["before"] = before
+        _render_groups()                 # its ✕ says that they come back
+
     def _load_search(groups):
         """Replace the current search with `groups` (used by apply-favorite)."""
+        state["before"] = None
         state["groups"] = groups or [{"op": "and", "facets": []}]
         state["dash_dates"] = None
         _render_groups()
@@ -1191,4 +1216,5 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _refresh()
     _refresh_favorites()
     return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids,
-            "observation_ids": _observation_ids, "records": _filtered_records, "filter": _filter}
+            "observation_ids": _observation_ids, "records": _filtered_records, "filter": _filter,
+            "show_list": _show_list}

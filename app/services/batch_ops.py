@@ -1,7 +1,7 @@
 """Batch tools — build a collection-scoped specimen set and apply a bulk operation
 to it: reassign collection, set disposition (#78, parent #72) or confidentiality (#150).
 
-The set is what is filtered in Explore (#192, #195) and arrives here as specimen ids; ``by_collection`` says
+The set is put together on the page and arrives here as specimen ids; ``by_collection`` says
 which collections they are in, and only one of them, the *working collection*, is worked on.
 
 Then one optional bulk op over the matched set: set ``disposition_id``, reassign
@@ -9,11 +9,10 @@ Then one optional bulk op over the matched set: set ``disposition_id``, reassign
 specimens or of their collecting events. An event is shared, also between collections, so
 ``event_reach`` says beforehand whom else its flag concerns. ``catalog_number`` is never touched — only the FK.
 
-SAFETY (hard requirement, #78 discussion): every fetch and every apply is scoped to a
-single *working collection* (a ``repository_id``). ``fetch_by_ids`` filters on it;
-``_load_in_scope`` re-asserts it before any write. So a specimen belonging to another
-collection can **never** be listed or modified — you only move / re-dispose specimens you physically hold. Bad input is reported loudly, never
-silently skipped (project rule).
+SAFETY (hard requirement, #78 discussion): every apply is scoped to a single *working collection*
+(a ``repository_id``), and ``_load_in_scope`` asserts it before any write. So a specimen in another
+collection can be listed, as not changed (user, 2026-12-28), but **never** modified — you only move /
+re-dispose specimens you physically hold. Bad input is reported loudly, never silently skipped (project rule).
 """
 from __future__ import annotations
 
@@ -21,11 +20,12 @@ import re
 from dataclasses import dataclass
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import CollectionObject, Repository, Taxon
 from app.models.base import _utcnow
 from app.services.explore import id_list, value_list
+from app.services.label_text import format_place
 from app.services.type_status import told_taxon_ids
 from app.services.taxa import taxon_links, confidential_taxa, expand_taxon_scope, format_scientific_name
 
@@ -40,6 +40,9 @@ class SpecimenMatch:
     taxon_label: str
     disposition: str        # current disposition name, or "" if none
     confidential: str = ""  # which flags withhold it: "collection object", "collecting event", "taxon", or ""
+    repository_id: int | None = None
+    place: str = ""
+    date: str = ""
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,9 @@ def _to_match(co: CollectionObject, idx: dict[int, Taxon], hidden: dict[int, str
             [label for label, record in (("collection object", co), ("collecting event", co.collecting_event))
             if record is not None and record.confidential]
             + ["taxon"] * bool(told_taxon_ids(co.determinations) & hidden.keys())),
+        repository_id=co.repository_id,
+        place=format_place(co.collecting_event),
+        date=(co.collecting_event.event_date or "") if co.collecting_event else "",
     )
 
 
@@ -137,17 +143,19 @@ def by_collection(session: Session, co_ids: list[int]) -> dict[int, int]:
 
 
 def fetch_by_ids(
-    session: Session, *, repository_id: int, co_ids: list[int]
+    session: Session, *, co_ids: list[int], repository_id: int | None = None
 ) -> list[SpecimenMatch]:
-    """Re-read a specimen set by id, still scoped to the working collection. The id —
+    """Re-read a specimen set by id, only those in ``repository_id`` if it is given. The id —
     not the catalog number — is the handle: a specimen may have no number at all."""
     if not co_ids:
         return []
     idx = _taxon_index(session)
     cos = (
         session.query(CollectionObject)
-        .filter(CollectionObject.repository_id == repository_id,
-                CollectionObject.id.in_(id_list(co_ids)))
+        .filter(CollectionObject.id.in_(id_list(co_ids)),
+                *([CollectionObject.repository_id == repository_id] if repository_id is not None else []))
+        .options(selectinload(CollectionObject.determinations), joinedload(CollectionObject.disposition),
+                 joinedload(CollectionObject.collecting_event))
         .order_by(CollectionObject.catalog_number)
         .all()
     )

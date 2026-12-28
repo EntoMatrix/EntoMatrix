@@ -95,8 +95,6 @@ CSS = """<style>
 .pm-form--project .pm-g4 { grid-template-columns: minmax(0, 1fr); }
 .pm-taxon > .tw-search-wrap:has(+ .hidden),
 .pm-taxon > .tw-search-wrap:has(+ .q-btn) { grid-column: 2 / 4; }
-.pm-taxon .pm-in { color: var(--tp-secondary) !important; border-color: currentColor; }
-.pm-taxon .pm-ex { color: var(--tp-danger) !important; border-color: currentColor; }
 .pm-cards { display: grid; gap: 14px; margin: 14px 0; } .pm-cards > .pm-top { margin: 0; }
 /* A quiet drop zone: the upload widget lies over it, invisible, and takes drop and click. */
 .pm-drop { position: relative; border: 1.5px dashed var(--tp-base-border); border-radius: 6px;

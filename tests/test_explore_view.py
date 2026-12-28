@@ -40,6 +40,9 @@ def page():
         with ui.tab_panel('first'):
             ui.button('events link', on_click=lambda: (handle['open_groups']([], 'events'), tabs.set_value('explore')))
             ui.button('link', on_click=lambda: (handle['open_groups']([]), tabs.set_value('explore')))
+            ui.button('list', on_click=lambda: (handle['show_list'](
+                [{'kind': 'co_ids', 'key': [2, 3], 'tag': 'Temporary filter', 'label': 'record list from X'}]),
+                tabs.set_value('explore')))
         with ui.tab_panel('explore'):
             sent = ui.label('-').props('id=sent')
             handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
@@ -349,3 +352,26 @@ def test_extra_filters_have_one_apply(explore):
     dialog.wait_for(state="detached")
     page.get_by_role("button", name="for batch").click()
     page.wait_for_function("document.querySelector('#sent').textContent === '[]'")
+
+
+def test_a_list_from_another_page_is_a_temporary_filter(explore):
+    page = explore("taxa", by="tab")
+    page.get_by_placeholder("Search taxa").first.fill("Otiorhynchus")
+    page.locator(".ex-drop .ex-item").first.click()
+    chips = page.locator(".ex-chip")
+    chips.first.wait_for()
+    for _ in range(2):                                      # the second list does not hide what was before the first
+        page.get_by_role("tab", name="first").click()
+        page.get_by_role("button", name="list", exact=True).click()
+        page.get_by_text("record list from X").wait_for()
+    assert chips.count() == 1
+    page.get_by_text("2 collection objects", exact=True).wait_for()
+    page.get_by_role("button", name="Save current search").click()
+    page.get_by_role("dialog").get_by_role("textbox").fill("Mine")
+    page.get_by_role("dialog").get_by_role("button", name="Save").click()
+    page.get_by_text("is a fixed list of collection objects").wait_for()
+    page.keyboard.press("Escape")
+    page.get_by_title("Remove, and back to the filters before").click()
+    page.locator(".ex-chip", has_text="Otiorhynchus").wait_for()
+    assert chips.count() == 1
+    page.get_by_text("1 collection object", exact=True).wait_for()

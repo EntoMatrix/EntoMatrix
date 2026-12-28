@@ -13,6 +13,9 @@ from app.ui.dwc_help import explain
 
 # Added once per page by main.py.
 CSS = """<style>
+/* Include / Exclude: a boxed button in front of a row */
+.boxed-btn.pm-in { color: var(--tp-secondary) !important; border-color: currentColor; }
+.boxed-btn.pm-ex { color: var(--tp-danger) !important; border-color: currentColor; }
 .ce-form { display: grid; gap: 8px; width: 100%; }
 .ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-section {

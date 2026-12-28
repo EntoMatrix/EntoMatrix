@@ -1,4 +1,4 @@
-"""What adds records to a permit or project, or to a loan: a search field, and "Add from Explore". Defined once.
+"""What adds records to a permit or project, to a loan or to the set of Batch tools: a search field, and "Add from Explore". Defined once.
 
 It finds what `record_find` finds, shown as in Explore and Records; a click adds. An existing catalog
 number typed or scanned stands first and lit, so Enter adds it; several pasted ones are one row.
@@ -27,10 +27,11 @@ def add_assets() -> None:
     ui.add_head_html(_NAV_SCRIPT)
 
 
-def add_from_explore(explore_records, on_add, *, to: str, observations: bool = False) -> None:
+def add_from_explore(explore_records, on_add, *, to: str, observations: bool = False, why_not: str = "lent") -> None:
     """The button that adds everything filtered in Explore, after asking with the numbers.
     ``explore_records()``: (co_ids, observation_ids), None while nothing is filtered there.
-    ``on_add`` as in `build_record_search`. Without ``observations`` field occurrences stay out, and it says so."""
+    ``on_add`` as in `build_record_search`. Without ``observations`` field occurrences stay out, and it says so:
+    they cannot be ``why_not``."""
     def many(n: int, what: str) -> str:
         return f"{n:,} {what}{'' if n == 1 else 's'}"
 
@@ -47,7 +48,7 @@ def add_from_explore(explore_records, on_add, *, to: str, observations: bool = F
             return
         what = " and ".join(many(len(ids), name) for ids, name in (
             (co_ids, "collection object"), (seen, "field occurrence")) if ids)
-        out = f" {many(len(kept_out), 'field occurrence')} found there cannot be lent." if kept_out else ""
+        out = f" {many(len(kept_out), 'field occurrence')} found there cannot be {why_not}." if kept_out else ""
         if await confirm(title="Add from Explore?", action_label="Add", action_color="secondary", enter=True,
                          body=f"{what} filtered in Explore will be added to “{to}”.{out}"):
             on_add(co_ids, seen)
