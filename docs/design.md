@@ -723,6 +723,9 @@ default: many identifiers are not consecutive, some not numerical).
 "Reuse locality" rules:
 - It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
   has several habitats, and a wrong one is easy to miss), nor are date, collector or labels.
+- **With an event already linked or copied, a click takes the place of that event at once** (user, 2026-12-28): the form is as if
+  "Reuse locality" had been used first, with the chip "Locality from #104". A second click opens the search for another place.
+  In a copy, what was changed since stays; if its place was changed, the search opens instead.
 - Fields already entered stay. If an event was *linked*, it is let go together with its data:
   its date and collector were never entered for the new event.
 - The place of a confidential event sets **Confidential** on the new event (with a notice);

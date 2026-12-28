@@ -41,6 +41,15 @@ def full(prefix: str, typed: str | None) -> str:
     return prefix + rest if rest else ""
 
 
+def reserved_before(session: Session, namespace: int | None) -> frozenset[str]:
+    """Identifiers of the own collection that are reserved and begin otherwise, from before its prefix was changed: whoever
+    types one means it as it is."""
+    begins = prefix(session, namespace)
+    if not begins or not session.query(Repository.id).filter_by(namespace_id=namespace, is_default=1).first():
+        return frozenset()
+    return frozenset(c for (c,) in session.query(LabelCode.code).filter_by(status="reserved") if not c.startswith(begins))
+
+
 def prefix_missing(session: Session, namespace: int, number: str) -> str | None:
     """Why a new number cannot be written like that, None if it can (trg_catalog_number_prefix). An identifier that the own
     collection reserved before its prefix changed can still be used: its label may be printed."""

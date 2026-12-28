@@ -185,6 +185,12 @@ def search_collecting_events(
     return [EventOption(id=e.id, summary=format_event_summary(e)) for e in q]
 
 
+def event_option(session: Session, event_id: int) -> EventOption | None:
+    """The one event as the search offers it, also if it is too old to be among those; None if it is gone."""
+    ev = session.get(CollectingEvent, event_id)
+    return ev and EventOption(id=ev.id, summary=format_event_summary(ev))
+
+
 # What "Reuse locality" copies, by form field name: where, never when / who / how.
 PLACE_FIELDS = (
     "country", "country_iso", "state_province", "state_province_iso",

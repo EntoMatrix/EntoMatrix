@@ -341,7 +341,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
     def has_content() -> bool:
         return values() != seen
 
-    def save() -> None:
+    async def save() -> None:
         now = values()
         changed = {k for k, v in now.items() if v != seen.get(k)}
         if not now["bio_assoc_default_codes"]:
@@ -353,6 +353,16 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
             ui.notify("Choose a default collection: nothing can be saved without one.",
                       type="warning")
             return
+        if "collection" in changed:
+            with session_factory() as s:
+                begins = repo_svc.prefix_as_default(s, now["collection"])
+            if begins and not await confirm(
+                    title="Its numbers get a prefix", action_label="Make it the default collection", action_color="secondary",
+                    enter=True,
+                    body=f"The default collection needs a catalog number prefix, and this one has none. Its new numbers will begin "
+                         f"with “{begins}”; those that are there stay as they are. You can change the prefix in Controlled "
+                         "Vocabularies → Collections / Institutions."):
+                return
         # Only what was changed here, in both places: the rest may be newer than this page
         # (a person renamed, a second window, the file edited by hand).
         in_database = changed & {"collection", *people}

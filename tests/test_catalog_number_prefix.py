@@ -179,6 +179,7 @@ def test_the_own_collection_follows_the_same_rule(museum):
     s, r, ev = museum
     own = _own(s)
     assert catalog_numbers.prefix(s, own.namespace_id) == "MINE-"               # it had none: from its code, once
+    assert repo_svc.prefix_as_default(s, own.id) is repo_svc.prefix_as_default(s, r.id) is None
     assert identifiers.reserve_sequential_codes(s, "MINE-", 1)[1] == ["MINE-00001"]
     with pytest.raises(ValueError, match="does not begin with MINE-"):
         _new(s, own, ev, "77")
@@ -201,6 +202,14 @@ def test_the_own_collection_follows_the_same_rule(museum):
     with pytest.raises(ValueError, match="does not begin with NEW"):
         _new(s, own, ev, "MINE-00002")
     assert identifiers.reserve_sequential_codes(s, "NEW ", 1)[1] == ["NEW 00001"]
+    s.add(LabelCode(code="MINE-00009"))
+    s.flush()
+    assert catalog_numbers.reserved_before(s, own.namespace_id) == {"MINE-00009", "MINE-00001"}
+    assert catalog_numbers.reserved_before(s, r.namespace_id) == frozenset()    # not the own collection
+    _new(s, own, ev, "NEW 00001")
+    shown = [identifiers.format_catalog_display(row.collection_code, row.catalog_number, row.prefix)
+             for row in specimens.recent_specimens(s, limit=1)]
+    assert shown == ["NEW 00001"]                                               # not as if it came from elsewhere
     names = repo_svc.name_map(s)
     assert labels._collection_of("NEW 00001", names) == "Mine" and labels._collection_of("MUS-1", names) == "Museum"
 

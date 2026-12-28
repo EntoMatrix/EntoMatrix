@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from tests.server_log import read_log
 from app.models import BiologicalRelationship, CollectingEvent, Repository, Taxon
+from app.services import events, persons
 from app.services import repositories as repo_svc
 from app.services.identifiers import reserve_sequential_codes
 from app.services.validation import missing_event_fields
@@ -958,6 +959,56 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                          'ORDER BY id DESC LIMIT 1') == [(None,)]
     _incremental(server, 0)
+
+
+def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open_page, server):
+    with Session(server[1]) as s, s.begin():
+        ev = events.create_collecting_event(s, locality="Taken moor", municipality="Moorstadt", event_date="2020-03-19",
+                                            field_number="F 7", **persons.recorded_by_ids(s, "Ada Moor")).id
+    page = open_page("normal")
+    chip, where = page.locator(".ev-chip"), page.get_by_label("locality", exact=True)
+    date, number = page.get_by_label("eventDate", exact=True), page.get_by_label("fieldNumber")
+    town, who = page.get_by_label("municipality"), page.get_by_label("recordedBy").first
+    again = page.get_by_role("button", name="Reuse locality")
+    search = page.get_by_label("Search localities")
+
+    def choose(how):
+        page.get_by_role("button", name=how).first.click()
+        page.get_by_label("Search events to").fill("Taken moor")
+        page.locator(".q-menu .q-item").first.click()
+        expect(date).to_have_value("2020-03-19")
+
+    def is_new_event_there(day):
+        expect(chip).to_have_text(re.compile(f"Locality from #{ev}"))
+        expect(where).to_have_value("Taken moor")
+        expect(town).to_have_value("Moorstadt")
+        expect(date).to_have_value(day)
+        expect(number).to_have_value("")
+        expect(who).to_have_value("")
+        expect(where).to_be_editable()
+        expect(page.get_by_text("Detach & copy to edit")).to_have_count(0)
+        expect(search).to_be_hidden()
+
+    choose("Reuse existing event")
+    again.click()
+    is_new_event_there("")
+    again.click()                                                               # another place, perhaps
+    expect(search).to_be_visible()
+
+    choose("Detach and copy")
+    expect(chip).to_have_text(re.compile(f"Copied from #{ev}"))
+    date.fill("2021-04-05")
+    date.press("Tab")
+    again.click()
+    is_new_event_there("2021-04-05")                                            # typed for the new event: it stays
+
+    choose("Detach and copy")
+    town.fill("Elsewhere")
+    town.press("Tab")
+    again.click()                                                               # its place is no longer that of the event
+    expect(search).to_be_visible()
+    expect(town).to_have_value("Elsewhere")
+    expect(date).to_have_value("2020-03-19")
 
 
 def test_collection_objects_are_added_from_an_event_in_records(open_page, server):

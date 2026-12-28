@@ -144,7 +144,7 @@ def catalog_label(catalog_number: str | None) -> str:
     return (catalog_number or "").strip() or NO_CATALOG_NUMBER
 
 
-def format_catalog_display(collection_code: str | None, catalog_number: str | None) -> str:
+def format_catalog_display(collection_code: str | None, catalog_number: str | None, prefix: str = "") -> str:
     """Render a specimen identifier for display without doubling the collection code.
 
     ``catalog_number`` embeds the collection-code prefix (``JJPRC-00001``) and is
@@ -160,6 +160,8 @@ def format_catalog_display(collection_code: str | None, catalog_number: str | No
       * no catalog number (a specimen in a foreign collection may have none) →
         ``ABC · no number``, or just ``no number`` for a collection without a code.
 
+    ``prefix``: that of the collection's namespace, which need not be its code; a number with it is at home, too.
+
     Display-only; never mutates the stored fields (catalog_number must keep its
     prefix for TaxonWorks matching).
     """
@@ -167,6 +169,8 @@ def format_catalog_display(collection_code: str | None, catalog_number: str | No
     cn = (catalog_number or "").strip()
     if not cn:
         return f"{cc} · {NO_CATALOG_NUMBER}" if cc else NO_CATALOG_NUMBER
+    if prefix and cn.startswith(prefix):
+        return cn
     if cc and (cn == cc or cn.startswith(f"{cc}-") or cn.startswith(f"{cc} ")):
         return cn
     return f"{cc} {cn}".strip()

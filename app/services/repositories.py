@@ -83,6 +83,18 @@ def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bo
     return (catalog_numbers.prefix(session, row[0]), bool(row[1])) if row else ("", False)
 
 
+def reserved_before(session: Session, name: str | None) -> frozenset[str]:
+    """``catalog_numbers.reserved_before`` of the collection ``name``."""
+    return catalog_numbers.reserved_before(session, session.query(Repository.namespace_id).filter(
+        Repository.collection_full_name == name).scalar())
+
+
+def prefix_as_default(session: Session, repo_id: int) -> str | None:
+    """The prefix a collection gets when it becomes the own one, because it has none; else None."""
+    r = session.get(Repository, repo_id)
+    return f"{r.collection_code}-" if r is not None and not catalog_numbers.prefix(session, r.namespace_id) else None
+
+
 def _namespace_of(session: Session, r: Repository) -> Namespace:
     """Read anew: a trigger gives the own collection its prefix (migration 0093)."""
     return session.get(Namespace, catalog_numbers.namespace_id(session, r.id), populate_existing=True)

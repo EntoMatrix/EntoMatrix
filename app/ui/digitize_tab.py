@@ -151,7 +151,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         cards = [
             _record_summary.specimen_html(
                 catalog=id_svc.format_catalog_display(
-                    r.collection_code, r.catalog_number),
+                    r.collection_code, r.catalog_number, r.prefix),
                 name=r.scientific_name or "",
                 rank=r.taxon_rank,
                 authorship=r.authorship,
@@ -334,14 +334,21 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             # Where the event data came from. A new event is the normal case and shows
             # nothing; otherwise a chip names the source event and opens it in Records.
             # "place" is the reused locality as filled in: once it differs, the chip goes.
-            _origin: dict = {"place": None}
+            # "loaded" is the form as filled in from an event, to know what was changed since.
+            _origin: dict = {"kind": None, "id": None, "place": None, "loaded": {}}
 
             def _place_now() -> dict:
                 fields = ce["collect_fields"]()
                 return {k: fields.get(k) for k in ev_svc.PLACE_FIELDS}
 
+            def _form_now() -> dict:
+                """Every field of the event, as text; the keys are those of the form's ``load``."""
+                fields = {**ce["collect_fields"](), "recorded_by": ce["recby_get"](), "habitat": ce["habitat_get"](),
+                          "sampling_protocol": ce["protocol_get"]()}
+                return {k: "" if v in (None, 0) else str(v) for k, v in fields.items()}
+
             def _set_origin(kind, eid=None, summary: str = "") -> None:
-                _origin["place"] = _place_now() if kind == "locality" else None
+                _origin.update(kind=kind, id=eid, place=_place_now() if kind == "locality" else None)
                 event_chip.clear()
                 event_summary.set_content(summary)
                 event_summary.set_visibility(bool(summary))
@@ -388,6 +395,10 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _search["quiet"] = True
                 try:
                     opts = _locality_opts() if _search["mode"] == "locality" else _event_opts()
+                    linked = state["event_id"]
+                    if _search["mode"] == "reuse" and linked is not None and linked not in opts:    # older than those
+                        ev = _with_session(lambda s: ev_svc.event_option(s, linked))
+                        opts |= {ev.id: ev.summary} if ev else {}
                     set_options_if_changed(event_sel, opts)
                     event_sel.value = value if value in opts else None
                 finally:
@@ -432,7 +443,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _set_search(state["event_id"] if mode == "reuse" else None)
 
             def _toggle_search(mode: str) -> None:
-                if _search["mode"] == mode:
+                if _search["mode"] == mode or mode == "locality" and _locality_of_this_event():
                     _close_search()
                     return
                 _open_search(mode)
@@ -541,6 +552,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 # wherever the second has none.
                 ce["set_readonly"](False)
                 ce["load"](snapshot)
+                _origin["loaded"] = _form_now()
                 state["event_id"] = eid
                 _set_origin("link", eid, ev_preview)
                 ce["set_readonly"](True)
@@ -572,6 +584,25 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                               "was marked Confidential too.", type="warning",
                               multi_line=True, timeout=8000)
                 return True
+
+            def _locality_of_this_event() -> bool:
+                """An event is linked or copied already: "Reuse locality" means its place (user, 2026-12-28). The form is then
+                as if it had been picked there first; what was changed in a copy stays. False: there is none to take, or the
+                place in the copy was changed, so another one may be meant: the search opens."""
+                eid, changed = state["event_id"], {}
+                if eid is None:
+                    if _origin["kind"] != "copy":
+                        return False
+                    eid, now = _origin["id"], _form_now()
+                    changed = {k: v for k, v in now.items() if v != _origin["loaded"].get(k)}
+                    if any(k in changed for k in ev_svc.PLACE_FIELDS):
+                        return False
+                place = _with_session(lambda s: ev_svc.place_snapshot(s, eid))
+                if place is None or not any(v is not None for v in place.values()):
+                    return False
+                if state["event_id"] is None:
+                    ce["load"]({**changed, "collectors": (changed.get("recorded_by") or "").split(" | ")})
+                return _reuse_locality(eid)
 
             def _use_event(eid: int) -> bool:
                 """Reuse an existing event (check-panel suggestion, Mounting's recent events, Records). It looks as if it was
