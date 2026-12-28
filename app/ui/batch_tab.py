@@ -176,6 +176,10 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if not st["ids"]:
                 return
             with results:
+                with ui.element("div").classes("w-full") as change, form_section("Change them", "edit")[1]:
+                    what = ui.label().classes("text-sm font-medium")
+                    _build_operations()
+                # Last on the page: it can be long.
                 head, body = form_section("Records in the set", "list", help="All that will be changed. Exclude single ones with "
                                           "the button in front; they stay excluded when you add more.")
                 with head:
@@ -231,10 +235,6 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                                 row["out"] = out
                         _count()
                     table.on("switch", _switch)
-
-                with ui.element("div").classes("w-full") as change, form_section("Change them", "edit")[1]:
-                    what = ui.label().classes("text-sm font-medium")
-                    _build_operations()
 
             def _count() -> None:
                 excluded, n = sum(m.co_id in st["out"] for m in st["rows"]), len(_chosen())
