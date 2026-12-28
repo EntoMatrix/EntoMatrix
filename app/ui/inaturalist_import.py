@@ -12,7 +12,8 @@ from collections.abc import Callable
 from nicegui import ui
 
 import app.services.inaturalist as inat
-from app.models import CollectingEvent, Person
+from app.models import CollectingEvent
+from app.services import persons
 from app.ui.confirm_dialog import confirm
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, form_section, text_field
@@ -55,6 +56,8 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
                     "Paste the link of one observation and press \"Look up\". It proposes the name, the date, "
                     "the coordinates and the observer, and the link and the photos are attached. Fields you have filled in "
                     "stay as they are, and nothing is saved before you save the field occurrence.",
+                    "The observer is entered with the name given on iNaturalist, or with the user name if there is none. "
+                    "Marked “add”, they are not in People yet and are added when you save.",
                     "Photos under an open licence are ticked, with their photographer and licence. Those with all "
                     "rights reserved are ticked only if you are the observer: the person set in Settings as "
                     "default recordedBy.",
@@ -85,7 +88,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             taxon_id = taxon and taxon.id
             linked = s.get(CollectingEvent, p["event_id"]) if p["event_id"] else None
             off = linked and inat.offset(o, linked)
-            known = bool(o.observer) and s.query(Person).filter_by(full_name=o.observer).count() == 1
+            person = persons.known_as(s, o.observer) if o.observer else None
         name = f"<i>{html.escape(o.name)}</i>{html.escape(o.rank_note)}"
         # ── the name ──
         if not o.name:
@@ -130,14 +133,11 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             elif here != [str(o.lat), str(o.lon)]:
                 notes.append(f"Coordinates there: {o.lat}, {o.lon}")
             who = p["event"]["recby_get"]()
-            observer = html.escape(o.observer)
-            if o.observer and not who and known:
-                put["recorded_by"] = o.observer
+            if o.observer and not who:
+                put["recorded_by"] = person or o.observer      # a new one is marked "add" in the field (#199)
                 filled.append("observer")
-            elif o.observer and not who:
-                notes.append(f"Observed by <b>{observer}</b>, who is not in your People yet")
-            elif o.observer and who != o.observer:
-                notes.append(f"Observer there: {observer}")
+            elif o.observer and who != (person or o.observer):
+                notes.append(f"Observer there: {html.escape(o.observer)}")
             p["event"]["fill"](put)
             done["event"] = done["event"] or bool(put)
         # ── the link ──

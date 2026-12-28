@@ -110,6 +110,14 @@ def split_people(session: Session, value: str | None) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def known_as(session: Session, name: str) -> str | None:
+    """How People spell this name, whatever its capitals; None if it is not there, or is there twice."""
+    if session.query(Person).filter_by(full_name=name).first():
+        return name
+    found = [n for n in session.scalars(select(Person.full_name)) if n.casefold() == name.casefold()]
+    return found[0] if len(found) == 1 else None
+
+
 def resolve_people(session: Session, value: str | None) -> list[Person]:
     """The persons named in a recordedBy text, created where unknown."""
     return [get_or_create_person(session, full_name=n) for n in split_people(session, value)]

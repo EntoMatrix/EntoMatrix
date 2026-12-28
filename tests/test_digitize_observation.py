@@ -164,7 +164,8 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     page.locator(".q-dialog").get_by_role("button", name="Start over").click()
     expect(said).to_contain_text("Coordinates left empty: the place is hidden on iNaturalist")
     expect(said).to_contain_text("Choose the name for Novus novus (complex)")
-    expect(said).to_contain_text("Observed by Max Beispiel, who is not in your People yet")
+    expect(said).to_contain_text("filled in: date, observer")
+    expect(page.locator(".pf-selected-content:visible", has_text="Max Beispiel")).to_have_text(re.compile("add Max Beispiel"))
     for label, value in (("latitude", ""), ("locality", ""), ("eventDate", "2026-05-18"),
                          ("iNaturalist link", "https://www.inaturalist.org/observations/2")):
         expect(_field(page, label)).to_have_value(value)
@@ -192,6 +193,26 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     expect(said).to_contain_text("filled in: date")
     expect(_field(page, "locality")).to_have_value("Meadow")
     expect(card.locator(".q-badge", has_text="1")).to_have_count(1)
+
+
+def test_an_observer_who_is_not_in_people_is_added_by_the_save(importing):
+    """#199"""
+    page, engine, said = importing
+    _look_up(page, 2)
+    expect(page.locator(".pf-new-badge:visible")).to_have_text("✚ add")
+    page.get_by_placeholder("Enter genus").filter(visible=True).fill("Otiorhynchus")
+    page.locator(".tw-dropdown-item:visible", has_text="Otiorhynchus").first.click()
+    with Session(engine) as s:
+        assert persons.known_as(s, "Max Beispiel") is None                    # not before the save
+    _button(page, "Save field occurrence").click()
+    page.locator(".q-dialog .q-btn").last.click()
+    expect(page.get_by_text("Saved — field occurrence")).to_be_visible()
+    s, fo = _last(engine)
+    with s:
+        assert [p.full_name for p in fo.collecting_event.collectors] == ["Max Beispiel"]
+        assert persons.known_as(s, "max beispiel") == "Max Beispiel"
+    with Session(engine) as s, s.begin():                   # as the other tests expect it
+        s.query(ExternalIdentifier).delete()
 
 
 def test_a_link_that_cannot_be_used_is_said(importing):

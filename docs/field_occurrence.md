@@ -165,8 +165,8 @@ window of a host (`field_occurrence_editor.py`) use it.
   associations. Saved by `field_occurrence.save_observation_entry` in one transaction.
   **Or import from iNaturalist** (`inaturalist_import.py`), below the fields: one link fills in the name,
   eventDate, coordinates with their uncertainty and recordedBy, and is attached. Only empty fields; a
-  different value there is said below the link. An observer who is not in People is named, not
-  created. Hidden places: no coordinates. A linked event is not touched. Place names are left to
+  different value there is said below the link. The observer (the name given
+  on iNaturalist, else the user name) goes into recordedBy also when not in People: marked "✚ add" in the field and created by the save (#199). Hidden places: no coordinates. A linked event is not touched. Place names are left to
   "Detect location". The same link again fills what is empty. While a card still holds something of one
   import, another link asks and then empties the
   whole form: single fields are not taken back, for more hangs on them than was filled in (the
