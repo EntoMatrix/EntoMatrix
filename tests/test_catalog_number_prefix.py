@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import app.services.repositories as repo_svc
-from app.models import CollectionObject
+from app.models import Namespace, CollectionObject
 from app.services import bulk_import, catalog_numbers, events, specimens
 from app.services.vocabularies import namespace_vocab
 
@@ -267,3 +267,16 @@ def test_deleting_a_collection_takes_its_empty_namespace_along(museum):
     s.expire_all()
     repo_svc.delete_repository(s, sharing.id)
     assert catalog_numbers.overview(s)[r.namespace_id] == {"collections": "Museum", "prefix": "MUS-"}
+
+
+@pytest.mark.parametrize("code, name, called, there", [
+    (None, "New one", "New one", False), ("NEW", "New one", "NEW", False), (None, "Ledger", "Ledger", True),
+    (None, "MUSEUM X", "MUSEUM X (numbers)", False)])
+def test_the_namespace_said_beforehand_is_the_one_that_is_made(museum, code, name, called, there):
+    s, r, ev = museum
+    namespace_vocab.get_or_create(s, "Ledger")
+    namespace_vocab.update(s, r.namespace_id, name="MUSEUM X")                  # taken by another collection
+    assert catalog_numbers.name_with(s, code, name) == (called, there)
+    new = repo_svc.create_repository(s, collection_full_name=name, collection_code=code)
+    s.refresh(new)
+    assert s.get(Namespace, new.namespace_id).name == called

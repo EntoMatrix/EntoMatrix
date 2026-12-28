@@ -224,12 +224,12 @@ def _build_repository_section(session_factory) -> None:
                 code = text_field("collectionCode", placeholder="optional")
             person = build_person_field(session_factory, "Contact / owner", used_in=USED_AS_CONTACT,
                                         classes="w-full")
-        _, body = form_section("Catalog numbers", "tag")
+        _, body = form_section("Namespace for catalog numbers", "tag")
         with body:
+            space = _hint("")
             prefix = text_field("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
                 .tooltip("Every new catalog number of this collection begins with it. It stands in front of "
                          "the field, you type only the number behind it. Existing numbers are not changed.")
-            space = _hint("")
             also = _hint("")
             incremental = ui.checkbox("Incremental catalog numbers") \
                 .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
@@ -260,6 +260,18 @@ def _build_repository_section(session_factory) -> None:
 
         prefix.on_value_change(lambda _: say_who_else())
 
+        def say_new_namespace() -> None:
+            if shown["id"] is not None:
+                return
+            space.set_visibility(bool((name.value or "").strip()))
+            with session_factory() as s:
+                called, there = catalog_numbers.name_with(s, code.value, name.value)
+            space.set_text(f"Uses the namespace “{called}”, which is there already." if there else
+                           f"Creates the namespace “{called}”.")
+
+        for field in (name, code):
+            field.on_value_change(lambda _: say_new_namespace())
+
         def show(row: dict | None) -> None:
             row = row or {}
             shown["id"] = int(row["id"]) if row.get("id") else None
@@ -273,10 +285,12 @@ def _build_repository_section(session_factory) -> None:
             incremental.set_visibility(not is_own)
             own.set_visibility(is_own)
             sharing = row.get("sharing") or []
-            space.set_text("It gets a namespace of its own for its numbers." if not row else
-                           f"Namespace: {row['namespace']}" + (
-                               f", shared with {' and '.join(sharing)}." + ("" if is_own else " They also share the prefix.")
-                               if sharing else ""))
+            if row:
+                space.set_visibility(True)
+                space.set_text(f"Namespace: {row['namespace']}" + (
+                    f", shared with {' and '.join(sharing)}." + ("" if is_own else " They also share the prefix.")
+                    if sharing else ""))
+            say_new_namespace()
             say_who_else()
 
         return {"name": name, "show": show, "values": lambda: dict(

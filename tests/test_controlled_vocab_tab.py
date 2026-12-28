@@ -221,7 +221,16 @@ def test_merging_the_namespaces_of_two_collections_warns_first(world):
     expect(dialog.get_by_text("Namespace: House numbers, shared with Museum B. They also share the prefix.")).to_be_visible()
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Add collection").click()
-    expect(dialog.get_by_text("It gets a namespace of its own for its numbers.")).to_be_visible()
+    expect(dialog.get_by_text("Namespace for catalog numbers")).to_be_visible()
+    for field, typed, said in (("Collection name *", "Museum D", "Creates the namespace “Museum D”."),
+                               ("collectionCode", "MUD", "Creates the namespace “MUD”."),
+                               ("collectionCode", "", "Creates the namespace “Museum D”."),
+                               ("Collection name *", "Ledger", "Uses the namespace “Ledger”, which is there already.")):
+        if typed == "Ledger":
+            with Session(engine) as s, s.begin():
+                namespace_vocab.get_or_create(s, "Ledger")
+        dialog.get_by_label(field).fill(typed)
+        expect(dialog.get_by_text(said)).to_be_visible()
 
 
 def test_values_with_code_and_default(world):

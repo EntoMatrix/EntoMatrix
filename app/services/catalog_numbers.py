@@ -72,6 +72,16 @@ def collections_of(session: Session) -> dict[str, str]:
     return {name: SEPARATOR.join(names) for name, names in found.items() if names != [name]}
 
 
+def name_with(session: Session, code: str | None, collection: str | None) -> tuple[str, bool]:
+    """(name of the namespace a new collection gets, whether it is there already, without a collection). The same rule as
+    trg_repository_namespace, which gives it."""
+    code, collection = (code or "").strip(), (collection or "").strip()
+    name = code or collection
+    if session.query(Repository.id).join(Namespace, Repository.namespace_id == Namespace.id).filter(Namespace.name == name).first():
+        name = f"{collection} (numbers)"
+    return name, session.query(Namespace.id).filter_by(name=name).first() is not None
+
+
 def overview(session: Session) -> dict[int, dict[str, str]]:
     """Of every namespace: the ``collections`` whose numbers are in it ("A | B", "" if none) and the ``prefix`` of new ones
     (two, if the own collection shares it with another)."""
