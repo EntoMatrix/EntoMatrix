@@ -189,12 +189,14 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     out: list[Item] = []
     left_files, unnamed, named_unasked = set(), set(), set()
 
-    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], *, host_event=None,
-            **values) -> None:
-        """``host_event``: the one of the host, if it is another one and its collector is not to be named."""
+    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], *, other_event=None,
+            other_blank: bool = False, **values) -> None:
+        """``other_event``: that of the host or the other collection object, and whether its collector is not to be named."""
         # The names the table leaves out are not told here either.
-        nameless = [e for e in (event if blank_name else None, host_event) if e is not None]
+        both = [(e, blank) for e, blank in ((event, blank_name), (other_event, other_blank)) if e is not None]
+        nameless = [e for e, blank in both if blank]
         unasked = {p.full_name for e in nameless for p in e.collectors}
+        told = {p.full_name for e, blank in both if not blank for p in e.collectors if not (p.confidential or p.consent_approved)}
         name = record_values.not_to_be_named(*nameless)
         for x in files.get(target, ()):
             media, holder, why = x.media, people.get(x.media.rights_holder_id), reasons
@@ -208,7 +210,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             if photographer in unasked:
                 photographer = ""
                 unnamed.add(this)
-            elif event is not None and photographer in {p.full_name for p in event.collectors if not (p.confidential or p.consent_approved)}:
+            elif photographer in told:
                 named_unasked.add(this)
             out.append(Item(
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
@@ -244,29 +246,18 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 continue
             host, qualifier = biological.host_taxon(session, link)
             other = link.object_collection_object
-            own, taxon = table_export.confidential_reasons(other, hidden_taxa) if other is not None else ([], [])
-            if record_values.host_is_confidential(link):
-                own.append("associated field occurrence")
+            # What the picture shows has its own event, which can be another one (a shared host): judged like the record itself.
+            shown = other if other is not None else link.object_field_occurrence
+            out_of_it, beside, blank_too = table_export.judge_beside(shown, hidden_taxa, privacy) if shown is not None else (False, (), False)
             if host is not None and host.id in hidden_taxa:
-                taxon = ["taxon"]
-            out_of_it, beside, _ = privacy.judge(own, taxon)
+                out_of_it, beside = out_of_it or not privacy.taxa, (*beside, "taxon")
             if out_of_it:
                 left_files |= {("association", x.media.category, x.media.relative_path) for t in targets for x in files[t]}
                 continue
             why = (*reasons, *beside)
             for target in targets:
-                of_host = None
-                if target[0] == "field_occurrence" and (host_fo := link.object_field_occurrence).collecting_event_id != record.collecting_event_id:
-                    # Shared with an object of another event: its own collector counts, too.
-                    out_of_it, _, nameless = privacy.judge(["collector"] if any(
-                        p.confidential for p in host_fo.collecting_event.collectors) else [], [])
-                    unasked = any(not (p.confidential or p.consent_approved) for p in host_fo.collecting_event.collectors)
-                    if out_of_it or unasked and privacy.unasked == table_export.LEFT_OUT:
-                        left_files |= {("association", x.media.category, x.media.relative_path) for x in files[target]}
-                        continue
-                    if nameless or unasked and privacy.unasked == table_export.NAME_REMOVED:
-                        of_host = host_fo.collecting_event
-                add("association", target, event, blank_name, why, host_event=of_host, **values,
+                add("association", target, event, blank_name, why, **values,
+                    other_event=shown.collecting_event if shown is not None else None, other_blank=blank_too,
                     relationship=link.biological_relationship.name,
                     organism=taxa.compose_name_with_qualifier(taxa.format_scientific_name(host), qualifier)
                     if host is not None else (other.catalog_number or "") if other is not None else "",

@@ -40,7 +40,7 @@ _TITLE = {"dr", "prof", "mr", "mrs", "ms", "herr", "frau", "dipl", "biol"}
 _SUFFIX = {"jun", "jr", "junior", "sen", "sr", "senior", "ii", "iii", "iv"}
 _PARTICLE = set("""von van vom der den dem des del de du da di do dos das della la las le les lo los el al zu zum zur und ten ter af av
     y e i""".split())
-_INITIALS = re.compile(r"(?<!\w)(?:[^\W\d_]\.[ -]?)+|(?<!\w)[^\W\d_](?!\w)")
+_INITIALS = re.compile(r"(?<!\w)(?:[^\W\d_]\.[ -]?)+|(?<!\w)[^\W\d_](?![\w'’])")
 _SEVERAL = re.compile(r"\s*[&+;/|]\s*|\s+(?:und|and|et|y)\s+")
 
 
@@ -54,13 +54,12 @@ def _last_names(full_name: str) -> set[str]:
         while len(words) > 1 and words[0].strip(".").casefold() in _TITLE:
             words.pop(0)
         maybe: list[str] = []
-        while len(words) > 1 and (end := words[-1]).strip(".").casefold() in _SUFFIX:
-            if len(words) == 2 and end in ("Jun", "Sen", "Ii"):         # "Amartya Sen", or "Müller Sen"
-                maybe = words[:]
-            words.pop()
+        while len(words) > 1 and words[-1].strip(".").casefold() in _SUFFIX | _TITLE:
+            if (end := words.pop()) in ("Jun", "Sen", "Ii", "JUN", "SEN"):          # "Amartya Sen", or "Müller Sen"
+                maybe.append(end)
         if not comma and len(words) > 1:
             words = words[1:]
-        found.update(maybe or [w for w in words if w.casefold() not in _PARTICLE] or words[-1:])
+        found.update(maybe + [w for w in words if w.casefold() not in _PARTICLE] or words[-1:])
     return found
 
 

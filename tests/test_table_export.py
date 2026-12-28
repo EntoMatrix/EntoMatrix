@@ -421,7 +421,8 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
     ("Jihyun Jun", "leg. Jun", True), ("Amartya Sen jun", "leg. Sen", True), ("Karl Le jr.", "leg. Le", True), ("A. Sen jun.", "3. jun. 2020", False),
     ("Müller K.A.", "leg. Müller", True), ("Müller K.-H.", "leg. Müller", True), ("K.Müller", "leg. Müller", True), ("Dr. Amartya Sen", "leg. Sen", True),
     ("Dr. Karl Müller", "Karl’s garden", False), ("Müller & Schmidt", "leg. Müller", True), ("Müller und Schmidt", "leg. Schmidt", True),
-    ("Karl Müller", "Müllerbach", False), ("Müller, Karl", "leg. Karl", False)])
+    ("Karl Müller", "Müllerbach", False), ("Müller, Karl", "leg. Karl", False), ("Karl D'Amico", "leg. D'Amico", True), ("Bea O’Brien", "coll. O’Brien", True),
+    ("Amartya Kumar Sen", "leg. Sen", True), ("Amartya SEN", "leg. Sen", True), ("Müller Dr.", "leg. Müller", True), ("Karl Müller Dr.", "Dr. Berg", False)])
 def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
     person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
     assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
@@ -478,32 +479,46 @@ def test_the_name_hidden_at_a_host_counts_in_the_row_of_the_object():
     assert mx.named_in_text(plan) == 1 and mx.named_in_text(replace(plan, every=((row,),))) == 0
 
 
-@pytest.mark.parametrize("choice, confidential, files, photographer", [
-    ("name_removed", 0, 1, ""), ("left_out", 0, 0, None), ("named", 0, 1, "Karl Host"), ("left_out", 1, 0, None), ("name_removed", 1, 0, None)])
-def test_the_collector_of_a_host_of_another_event(session, specimens, choice, confidential, files, photographer):
-    """`events.relink_event` leaves a shared host at the other event: its collector is not the one of the object."""
-    from app.models import BiologicalRelationship, Media, MediaAttachment
+@pytest.mark.parametrize("on", ["field_occurrence", "biological_association", "other object"])
+@pytest.mark.parametrize("privacy, confidential, files, photographer, said", [
+    (te.Privacy(), 0, 1, "", (1, 0, 1)),                                        # not asked: without the name, and said
+    (te.Privacy(unasked=te.LEFT_OUT), 0, 0, None, (0, 0, 0)),
+    (te.Privacy(unasked=te.NAMED), 0, 1, "Karl Host", (0, 1, 0)),
+    (te.Privacy(), "person", 0, None, (0, 0, 0)), (te.Privacy(), "event", 0, None, (0, 0, 0)),
+    (te.Privacy(collectors=te.NAMED), "person", 1, "Karl Host", (0, 0, 0)),
+    (te.Privacy(records=True, unasked=te.NAMED), "event", 1, "Karl Host", (0, 1, 0))])
+def test_the_collector_of_what_an_association_shows(session, specimens, on, privacy, confidential, files, photographer, said):
+    """`events.relink_event` leaves a shared host at the other event, and another object has an event of its own."""
+    from app.models import BiologicalAssociation, BiologicalRelationship, Media, MediaAttachment
     from app.services import events, media_export
     now = {"created_at": "2026", "updated_at": "2026"}
     co = session.get(CollectionObject, specimens["plain"])
     relation = BiologicalRelationship(name="at the host", **now)
     session.add(relation)
     session.flush()
-    link = biological.save_association_as_field_occurrence(
-        session, collection_object_id=co.id, biological_relationship_id=relation.id, taxon_id=session.query(Taxon).first().id)
     who = persons.get_or_create_person(session, full_name="Karl Host")
-    who.confidential = confidential
+    who.confidential = int(confidential == "person")
     there = events.create_collecting_event(session, event_date="2024", recorded_by_id=who.id)
-    link.object_field_occurrence.collecting_event_id = there.id
+    there.confidential = int(confidential == "event")
+    if on == "other object":
+        other = session.get(CollectionObject, specimens["synonym"])
+        other.collecting_event_id = there.id
+        link = BiologicalAssociation(subject_collection_object_id=co.id, object_collection_object_id=other.id,
+                                     biological_relationship_id=relation.id, **now)
+        session.add(link)
+    else:
+        link = biological.save_association_as_field_occurrence(
+            session, collection_object_id=co.id, biological_relationship_id=relation.id, taxon_id=session.query(Taxon).first().id)
+        link.object_field_occurrence.collecting_event_id = there.id
     picture = Media(sha256="6" * 64, relative_path="66/6.jpg", category="Image", creator="Karl Host", **now)
     session.add(picture)
     session.flush()
-    session.add(MediaAttachment(media_id=picture.id, field_occurrence_id=link.object_field_occurrence_id, caption="Host at the tree", **now))
+    at = {"field_occurrence_id": link.object_field_occurrence_id} if on == "field_occurrence" else {"biological_association_id": link.id}
+    session.add(MediaAttachment(media_id=picture.id, caption="Host at the tree", **at, **now))
     session.flush()
     session.expire_all()
-    privacy = te.Privacy(unasked=choice)                                       # confidential collectors: left out
     found = media_export.gather(session, [co.id], privacy=privacy)
-    assert len(found.items) == files and [i.photographer for i in found.items] == [photographer] * files
-    assert len(found.left_files) == 1 - files
+    assert [i.photographer for i in found.items] == [photographer] * files and len(found.left_files) == 1 - files
     plan = media_export.plan(found, file_names.USUAL, ["Image"], ["association"])
-    assert media_export.named_in_text(plan) == (choice == "name_removed" and files)
+    assert (len(found.unnamed), len(found.named_unasked), media_export.named_in_text(plan)) == said
+    assert all(bool(i.confidential) == bool(confidential) for i in found.items)

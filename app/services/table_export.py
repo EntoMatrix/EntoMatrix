@@ -215,10 +215,19 @@ def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], lis
     return own, ["taxon"] if told_taxon_ids(record.determinations) & hidden.keys() else []
 
 
-def _unasked(record) -> bool:
+def unasked_collector(record) -> bool:
     """A collector who is not confidential, but has not agreed to be named either."""
     event = record.collecting_event
     return event is not None and any(not p.confidential and not p.consent_approved for p in event.collectors)
+
+
+def judge_beside(record, hidden: dict[int, str], privacy: Privacy) -> tuple[bool, tuple[str, ...], bool]:
+    """Like `Privacy.judge`, with the consent, for a record whose pictures go along with another one: a host, or the other
+    collection object of an association."""
+    out, reasons, blank = privacy.judge(*confidential_reasons(record, hidden))
+    if unasked_collector(record):
+        out, blank = out or privacy.unasked == LEFT_OUT, blank or privacy.unasked == NAME_REMOVED
+    return out, tuple("associated field occurrence" if r == "field occurrence" else r for r in reasons), blank
 
 
 def privacy_steps(session: Session) -> dict[str, int]:
@@ -229,9 +238,9 @@ def privacy_steps(session: Session) -> dict[str, int]:
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
         if own == ["collector"] and privacy.collectors == NAME_REMOVED and (
-                taxon or (privacy.unasked == LEFT_OUT and _unasked(record))):
+                taxon or (privacy.unasked == LEFT_OUT and unasked_collector(record))):
             own = []                                    # a later step keeps it out all the same
-        first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
+        first = next(iter(own + taxon), None) or ("unasked" if unasked_collector(record) else None)
         out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
     return out
 
@@ -309,7 +318,7 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             if host and privacy.records:
                 own.append("associated field occurrence")
         _, reasons, blank = privacy.judge(own, taxon)
-        if _unasked(record):
+        if unasked_collector(record):
             if privacy.unasked == LEFT_OUT:
                 out.unasked.append(record)
                 continue
