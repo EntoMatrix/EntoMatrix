@@ -454,7 +454,7 @@ def test_a_number_is_never_cut_and_a_sheet_opens_whatever_the_template():
     assert name.startswith("http-coll.mfn-berlin.de-u-ZMB_Coleoptera_12345Otio") and len(name.encode()) < 250
     [name] = _called([replace(f, number="n" * 120, organism="Quercus " * 9, date="2024-05-11/2024-05-12")], NUMBER, *(
         x for p in fields for x in (GAP, p)))                                   # the others give way
-    assert name.startswith("n" * 120 + "_Otio") and len(name.encode()) <= 240
+    assert name.startswith("n" * 120 + "_Otio") and "_2024-05-11-2024-05-12_" in name and len(name.encode()) <= 240
     texts = [Piece("text", "x" * 40)] * 6
     with pytest.raises(ValueError, match="too long"):
         _called([f], NUMBER, *texts)

@@ -155,8 +155,9 @@ def values(f: Facts, names: Names) -> list[str] | None:
         first = next(i for i, p in enumerate(names.pieces) if p.kind == "field")
         rest = replace(names, pieces=())
         out[first] = clean(" ".join(_own_words(f, rest)) or f.number or f.record or "unidentified", names.spaces)
-    # A number is never cut, it would be another one; nor is what the user typed. If it is too long then, that is said.
-    long = [i for i, p in enumerate(names.pieces) if p.kind == "field" and not (p.value == "catalogNumber" and f.number.strip())]
+    # A number or a date is never cut, it would be another one; nor is what the user typed. If it is too long then, that is said.
+    long = [i for i, p in enumerate(names.pieces) if p.kind == "field"
+            and not (p.value == "catalogNumber" and f.number.strip() or p.value == "eventDate" and f.date)]
     room = _LONGEST - sum(len(text.encode()) for i, text in enumerate(out) if i not in long)
     for i, size in zip(long, _shares([len(out[i].encode()) for i in long], room)):
         out[i] = _cut(out[i], size)

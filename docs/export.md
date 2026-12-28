@@ -129,7 +129,7 @@ Asked for in #200 (2026-12-28): put together like the columns of the table, from
   the taxon (at first), or left out and named in the list.
 - The taxon is the name as determined now, without author and subgenus, but with its doubt ("cf_Polydrusus_formosus"): a
   file must not say more than the identification. Characters no system allows are refused in a text and replaced in a value.
-- **A catalog number is never cut,** nor is typed text: a name too long for a file system is refused. Other long values share the room. On a
+- **A catalog number or a date is never cut,** nor is typed text: a name too long for a file system is refused. Other long values share the room. On a
   sheet in Records such a template gives way to the catalog number, for the sheet has to open.
 - **Templates** (table `file_name_template`, 0090) as for the table (`template_store.py` holds the rules of both). Ready-made: Catalog number,
   Taxon name, Taxon name and catalog number, For TaxonWorks.
