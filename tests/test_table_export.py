@@ -417,7 +417,11 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
     ("Müller K.", "leg. Müller", True), ("Müller jun.", "leg. Müller", True), ("Müller jun.", "3. jun. 2020", False),
     ("C. Fidential", "2019_Fidential_garden.jpg", True), ("Karl Müller III", "K. Müller", True), ("Amartya Sen", "leg. A. Sen", True),
     ("Karl Le", "leg. Le", True), ("Müller senior", "senior synonym", False), ("Müller II", "Form II", False),
-    ("Müller jun", "3. jun. 2020", False), ("Müller jun", "leg. Müller", True)])
+    ("Müller jun", "3. jun. 2020", False), ("Müller jun", "leg. Müller", True),
+    ("Jihyun Jun", "leg. Jun", True), ("Amartya Sen jun", "leg. Sen", True), ("Karl Le jr.", "leg. Le", True), ("A. Sen jun.", "3. jun. 2020", False),
+    ("Müller K.A.", "leg. Müller", True), ("Müller K.-H.", "leg. Müller", True), ("K.Müller", "leg. Müller", True), ("Dr. Amartya Sen", "leg. Sen", True),
+    ("Dr. Karl Müller", "Karl’s garden", False), ("Müller & Schmidt", "leg. Müller", True), ("Müller und Schmidt", "leg. Schmidt", True),
+    ("Karl Müller", "Müllerbach", False), ("Müller, Karl", "leg. Karl", False)])
 def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
     person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
     assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
@@ -472,3 +476,34 @@ def test_the_name_hidden_at_a_host_counts_in_the_row_of_the_object():
     host = replace(row, of="field_occurrence", hidden_name=name)
     plan = mx.Plan((("a.jpg", (row,)),), (), 0, ((row, host),))
     assert mx.named_in_text(plan) == 1 and mx.named_in_text(replace(plan, every=((row,),))) == 0
+
+
+@pytest.mark.parametrize("choice, confidential, files, photographer", [
+    ("name_removed", 0, 1, ""), ("left_out", 0, 0, None), ("named", 0, 1, "Karl Host"), ("left_out", 1, 0, None), ("name_removed", 1, 0, None)])
+def test_the_collector_of_a_host_of_another_event(session, specimens, choice, confidential, files, photographer):
+    """`events.relink_event` leaves a shared host at the other event: its collector is not the one of the object."""
+    from app.models import BiologicalRelationship, Media, MediaAttachment
+    from app.services import events, media_export
+    now = {"created_at": "2026", "updated_at": "2026"}
+    co = session.get(CollectionObject, specimens["plain"])
+    relation = BiologicalRelationship(name="at the host", **now)
+    session.add(relation)
+    session.flush()
+    link = biological.save_association_as_field_occurrence(
+        session, collection_object_id=co.id, biological_relationship_id=relation.id, taxon_id=session.query(Taxon).first().id)
+    who = persons.get_or_create_person(session, full_name="Karl Host")
+    who.confidential = confidential
+    there = events.create_collecting_event(session, event_date="2024", recorded_by_id=who.id)
+    link.object_field_occurrence.collecting_event_id = there.id
+    picture = Media(sha256="6" * 64, relative_path="66/6.jpg", category="Image", creator="Karl Host", **now)
+    session.add(picture)
+    session.flush()
+    session.add(MediaAttachment(media_id=picture.id, field_occurrence_id=link.object_field_occurrence_id, caption="Host at the tree", **now))
+    session.flush()
+    session.expire_all()
+    privacy = te.Privacy(unasked=choice)                                       # confidential collectors: left out
+    found = media_export.gather(session, [co.id], privacy=privacy)
+    assert len(found.items) == files and [i.photographer for i in found.items] == [photographer] * files
+    assert len(found.left_files) == 1 - files
+    plan = media_export.plan(found, file_names.USUAL, ["Image"], ["association"])
+    assert media_export.named_in_text(plan) == (choice == "name_removed" and files)

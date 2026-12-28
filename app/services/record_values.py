@@ -36,24 +36,39 @@ _FREE = {t: _EVENT[t] for t in ("verbatimLabel", "georeferencedBy", "fieldNumber
 UNNAMED = "(a confidential taxon, not named)"
 UNNAMED_HOST = "(a confidential field occurrence, not named)"
 
-_SUFFIX = {"jun", "jr", "junior", "senior", "sr", "ii", "iii", "iv", "dr", "prof"}       # not "Sen", a last name
-_NO_NAME = _SUFFIX | set("""sen von van vom der den dem des del de du da di do dos das della la las le les lo los
-    el al zu zum zur und ten ter af av y e i""".split())
+_TITLE = {"dr", "prof", "mr", "mrs", "ms", "herr", "frau", "dipl", "biol"}
+_SUFFIX = {"jun", "jr", "junior", "sen", "sr", "senior", "ii", "iii", "iv"}
+_PARTICLE = set("""von van vom der den dem des del de du da di do dos das della la las le les lo los el al zu zum zur und ten ter af av
+    y e i""".split())
+_INITIALS = re.compile(r"(?<!\w)(?:[^\W\d_]\.[ -]?)+|(?<!\w)[^\W\d_](?!\w)")
+_SEVERAL = re.compile(r"\s*[&+;/|]\s*|\s+(?:und|and|et|y)\s+")
 
 
-def not_to_be_named(event) -> re.Pattern | None:
-    """Finds the last name of a collector of this event who is confidential or was not asked, None if there is none: every
-    word but the first name, initials and "jun.", as "Maria Lopez Garcia" may be called Lopez on a label. "Müller K.": Müller.
+def _last_names(full_name: str) -> set[str]:
+    """The words a person may be called by on a label: all but titles, initials, "jun." and the first name, as "Maria Lopez
+    Garcia" may be Lopez there. What could be either is taken for a name: a warning too many does less harm."""
+    found: set[str] = set()
+    for one in _SEVERAL.split(full_name):                               # "Müller & Schmidt" in one entry
+        last, comma, _ = one.partition(",")
+        words = _INITIALS.sub(" ", last).split() or last.split()
+        while len(words) > 1 and words[0].strip(".").casefold() in _TITLE:
+            words.pop(0)
+        maybe: list[str] = []
+        while len(words) > 1 and (end := words[-1]).strip(".").casefold() in _SUFFIX:
+            if len(words) == 2 and end in ("Jun", "Sen", "Ii"):         # "Amartya Sen", or "Müller Sen"
+                maybe = words[:]
+            words.pop()
+        if not comma and len(words) > 1:
+            words = words[1:]
+        found.update(maybe or [w for w in words if w.casefold() not in _PARTICLE] or words[-1:])
+    return found
+
+
+def not_to_be_named(*events) -> re.Pattern | None:
+    """Finds the last name of a collector of these events who is confidential or was not asked, None if there is none.
     Between letters only, so that "2019_Müller.jpg" is found."""
-    words: set[str] = set()
-    for p in event.collectors if event is not None else ():
-        if p.confidential or not p.consent_approved:
-            last, comma, _ = p.full_name.partition(",")
-            usable = [w for w in last.split() if len(w.strip(".")) > 1 and w.strip(".").casefold() not in _NO_NAME]
-            if not comma and usable[:1] == last.split()[:1]:
-                # "Müller K.", "Müller jun.": the first word. "Amartya Sen", "Karl Le": also the last one.
-                usable = usable[1:] or usable + [w for w in last.split()[-1:] if len(w) > 1 and not w.endswith(".") and w.casefold() not in _SUFFIX]
-            words.update(usable or last.split()[-1:])
+    words = {w for event in events if event is not None for p in event.collectors if p.confidential or not p.consent_approved
+             for w in _last_names(p.full_name)}
     letter = r"[^\W\d_]"
     return re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, sorted(words)))})(?!{letter})", re.IGNORECASE) if words else None
 

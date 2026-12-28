@@ -138,10 +138,10 @@ def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
 def named_in_text(p: Plan) -> int:
     """How many files have a name, or a text beside them in the list, that may name a collector who is not to be named."""
     def says(i: Item, hidden, name: str = "") -> bool:
-        texts = [text for text in (name, i.caption, i.source, i.photographer, i.place) if text]
+        texts = [text for text in (name, i.caption, i.source, i.photographer, i.place, i.collection) if text]
         # In the file name it may stand right beside another word: "Garten_Müllerfoto.jpg".
         return any(h.search(text) for h in hidden for text in texts) or any(
-            m.group().casefold() in name.casefold() for h in hidden for m in h.finditer(i.locality))
+            m.group().casefold() in name.casefold() for h in hidden for value in (i.locality, i.collection) for m in h.finditer(value))
 
     def hidden(items) -> set:
         return {i.hidden_name for i in items} - {None}
@@ -189,10 +189,13 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     out: list[Item] = []
     left_files, unnamed, named_unasked = set(), set(), set()
 
-    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
+    def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], *, host_event=None,
+            **values) -> None:
+        """``host_event``: the one of the host, if it is another one and its collector is not to be named."""
         # The names the table leaves out are not told here either.
-        unasked = {p.full_name for p in event.collectors} if blank_name and event is not None else set()
-        name = record_values.not_to_be_named(event) if blank_name else None
+        nameless = [e for e in (event if blank_name else None, host_event) if e is not None]
+        unasked = {p.full_name for e in nameless for p in e.collectors}
+        name = record_values.not_to_be_named(*nameless)
         for x in files.get(target, ()):
             media, holder, why = x.media, people.get(x.media.rights_holder_id), reasons
             this = (of, media.category, media.relative_path)
@@ -252,7 +255,18 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 continue
             why = (*reasons, *beside)
             for target in targets:
-                add("association", target, event, blank_name, why, **values,
+                of_host = None
+                if target[0] == "field_occurrence" and (host_fo := link.object_field_occurrence).collecting_event_id != record.collecting_event_id:
+                    # Shared with an object of another event: its own collector counts, too.
+                    out_of_it, _, nameless = privacy.judge(["collector"] if any(
+                        p.confidential for p in host_fo.collecting_event.collectors) else [], [])
+                    unasked = any(not (p.confidential or p.consent_approved) for p in host_fo.collecting_event.collectors)
+                    if out_of_it or unasked and privacy.unasked == table_export.LEFT_OUT:
+                        left_files |= {("association", x.media.category, x.media.relative_path) for x in files[target]}
+                        continue
+                    if nameless or unasked and privacy.unasked == table_export.NAME_REMOVED:
+                        of_host = host_fo.collecting_event
+                add("association", target, event, blank_name, why, host_event=of_host, **values,
                     relationship=link.biological_relationship.name,
                     organism=taxa.compose_name_with_qualifier(taxa.format_scientific_name(host), qualifier)
                     if host is not None else (other.catalog_number or "") if other is not None else "",
