@@ -82,7 +82,7 @@ def number_in(session: Session, co: CollectionObject, repository_id: int, new: s
     from there, else the one it has. Raises if the number cannot be used."""
     stays = repository_id == co.repository_id
     there = [r.number for r in of(session, co.id) if r.namespace_id == namespace_id(session, repository_id)]
-    if new and there and new not in there or new and stays and co.catalog_number in there and new != co.catalog_number:
+    if new and there and new not in there or new and co.catalog_number in there and new != co.catalog_number:
         has = co.catalog_number if co.catalog_number in there else " and ".join(there)
         raise ValueError(f"It has the number {has} in this collection already. A catalog number is never exchanged.")
     number = new or (there[0] if there and not stays and co.catalog_number not in there else co.catalog_number)

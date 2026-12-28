@@ -169,6 +169,11 @@ def test_one_of_several_numbers_there_can_be_chosen(session, repos):
     session.expire_all()
     specimens.update_collection_object(session, co.id, catalog_number="L 2")
     assert _now(session, co) == ("L 2", "L 2", "NOW-00056 | L 1")
+    sharing = repositories.create_repository(session, collection_full_name="Num Sharing", collection_code="NSH")
+    namespace_vocab.merge(session, museum.namespace_id, sharing.namespace_id)
+    session.expire_all()
+    with pytest.raises(ValueError, match="never exchanged"):                   # nor on the way to one that shares it
+        specimens.update_collection_object(session, co.id, repository_id=sharing.id, catalog_number="L 1")
 
 
 def test_a_number_from_elsewhere_is_not_read_with_this_collections_code(session, repos):
