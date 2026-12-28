@@ -811,7 +811,9 @@ def test_batch_tools_forget_a_disposition_that_got_another_name(world):
     page.get_by_role("button", name="send 1 2").click()
     field = page.get_by_label("Disposition", exact=True)
     field.fill("Loand")
-    page.keyboard.press("Tab")
+    page.locator(".pf-item", has_text="Loand").click()
+    chosen = page.locator(".pf-selected-content", has_text="Loand")
+    expect(chosen).to_be_visible()
     page.get_by_role("button", name="Confidential", exact=True).click()
     with Session(engine) as s, s.begin():
         disposition_vocab.get_or_create(s, "Another")
@@ -819,11 +821,12 @@ def test_batch_tools_forget_a_disposition_that_got_another_name(world):
     page.wait_for_timeout(400)
     expect(page.get_by_role("button", name="Confidential", exact=True)).to_have_attribute("aria-pressed", "true")    # all is kept
     page.get_by_role("button", name="Set disposition").click()
-    expect(field).to_have_value("Loand")
+    expect(chosen).to_be_visible()
     with Session(engine) as s, s.begin():
         disposition_vocab.update(s, old, name="Loaned")
     page.get_by_role("button", name="shown").click()
-    expect(field).to_have_value("")
+    expect(field).to_be_visible()
+    expect(chosen).to_have_count(0)
 
 
 def test_batch_tools_keep_what_was_decided_in_a_permit(world):

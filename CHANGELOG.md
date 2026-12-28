@@ -14,7 +14,6 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 - **Privacy** is chosen for each export and begins as in Settings. A confidential collector can be left out, exported without the name or with it. Settings show step by step what stays out of an export, with the numbers.
 - **Names of exported pictures and files** are put together from fields and your own text, like the columns of a table, and kept as templates ([#200](https://github.com/EntoMatrix/EntoMatrix/issues/200)).
 - **Import from iNaturalist** fills in recordedBy with the name of the observer, or the user name if there is none. A new person is added to People when you save ([#199](https://github.com/EntoMatrix/EntoMatrix/issues/199)).
-
 - **Explore:** a link from Overview, Taxonomy or TaxonWorks no longer replaces your filters for good. It opens as a temporary filter, and yours come back when you remove it.
 - Favorites remember whether past identifications are searched.
 - *Clear all* in Explore also resets which identifications are searched.
