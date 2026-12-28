@@ -46,3 +46,14 @@ Not touched: editing an event in Records (liked as it is), Digitize, the rules f
 ## Open for the user
 
 - The form of a field occurrence has the same event card. Proposal: the same change there, except for the host of an object, whose event is its object's.
+
+## Alternative: a button at each card (the user's idea; not decided)
+
+Mockup: `data/mockups/records_edit_per_card.png`. Instead of one long edit page, the overview stays and each card opens its own
+part in a window with Cancel and Save:
+
+- "Edit" at the top: only the collection object (the card "Collection object" as above; it also covers "In the collection").
+- "edit" at Identifications and at Life & ecology. Both cards are then always there, also empty, or nothing could be added.
+- "change" at Collecting event, beside "open": the card "Collecting Event" as above.
+- Each window saves for itself, in one transaction. "Other changes first" is then hardly needed: only one part is open at a time.
+- Field occurrences the same way.
