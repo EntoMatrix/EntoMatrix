@@ -431,9 +431,11 @@ def test_update_collection_object_gifting_repository(session):
     assert co.repository_id == nhmw
     assert co.repository.collection_code == "NHMW"
 
-    # catalog_number is immutable — ignored
+    # it may get a number there, once (namespaces, 0091)
     update_collection_object(session, co.id, catalog_number="ZZZZ")
-    assert co.catalog_number == "G001"
+    assert co.catalog_number == "ZZZZ"
+    with pytest.raises(ValueError, match="never exchanged"):
+        update_collection_object(session, co.id, catalog_number="YYYY")
 
     # a blank repository_id is rejected, not silently applied (NOT NULL column)
     with pytest.raises(ValueError):
@@ -453,13 +455,13 @@ def _seed_code(session, code: str) -> None:
 
 
 def test_next_sequential_number_empty_starts_at_one(session):
-    assert _next_sequential_number(session, "TEST") == 1
+    assert _next_sequential_number(session, "TEST-") == 1
 
 
 def test_next_sequential_number_ignores_other_prefixes(session):
     _seed_code(session, "TEST-00007")
     _seed_code(session, "OTHER-09999")   # different prefix — must not count
-    assert _next_sequential_number(session, "TEST") == 8
+    assert _next_sequential_number(session, "TEST-") == 8
 
 
 def test_next_sequential_number_survives_six_digit_overflow(session):
@@ -467,12 +469,12 @@ def test_next_sequential_number_survives_six_digit_overflow(session):
     # as text, so a lexicographic or len==5 scan would miss the real maximum.
     _seed_code(session, "TEST-99999")
     _seed_code(session, "TEST-100000")
-    assert _next_sequential_number(session, "TEST") == 100001
+    assert _next_sequential_number(session, "TEST-") == 100001
 
 
 def test_reserve_sequential_codes_continues_after_overflow(session):
     _seed_code(session, "TEST-100000")
-    _batch_id, codes = reserve_sequential_codes(session, "TEST", 2)
+    _batch_id, codes = reserve_sequential_codes(session, "TEST-", 2)
     assert codes == ["TEST-100001", "TEST-100002"]
 
 

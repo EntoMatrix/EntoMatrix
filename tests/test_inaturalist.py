@@ -34,6 +34,9 @@ def test_the_answer_is_read():
     assert (round(o.lat, 3), round(o.lon, 3), o.accuracy_m) == (37.873, -122.265, None)
     bare = inat.parse({"id": 3, "taxon": None, "user": None, "location": None})
     assert (bare.name, bare.code, bare.lat, bare.day) == ("", None, None, "")
+    assert [inat.parse(RAW | {"user": u}).observer for u in (
+        {"login": "kueda", "name": None}, {"login": "kueda", "name": " "}, {"login": "kueda", "name": "Ken-ichi  Ueda "})] \
+        == ["kueda", "kueda", "Ken-ichi Ueda"]
 
 
 def _answer(monkeypatch, handler):

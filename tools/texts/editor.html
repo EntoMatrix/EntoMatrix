@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Texts of EntoMatrix</title>
+<style>
+:root { --bg:#f3f5f7; --card:#fff; --ink:#1f2933; --soft:#5b6875; --line:#cfd6de; --blue:#1f66a8; --tint:#e2edf7; --warn:#a34a00; --ok:#1d6f42; }
+@media (prefers-color-scheme: dark) { :root { --bg:#20262c; --card:#2b333b; --ink:#e8ecf0; --soft:#a7b2bd; --line:#4a5662; --blue:#7db7ea; --tint:#33475a; --warn:#ffb074; --ok:#7fd3a2; } }
+* { box-sizing: border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, sans-serif; }
+header { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:8px 18px; background:var(--card); border-bottom:1px solid var(--line); height:54px; }
+h1 { font-size:17px; margin:0; } h2 { font-size:15px; margin:0 0 8px; }
+input, select, textarea, button { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:5px 9px; }
+button { cursor:pointer; } :focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+#saved { margin-left:auto; color:var(--soft); } #saved.bad { color:#fff; background:#b3261e; padding:4px 10px; border-radius:7px; }
+section { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(380px,1fr); gap:20px; padding:16px 18px; border-bottom:1px solid var(--line); align-items:start; }
+section.none { grid-template-columns:minmax(0,900px); }
+.view { position:sticky; top:66px; }
+.pic { position:relative; overflow:auto; max-height:calc(100vh - 110px); border:1px solid var(--line); border-radius:8px; background:var(--card); }
+.pic > div { position:relative; } .pic img { display:block; width:100%; }
+.box { position:absolute; border:1.5px solid rgba(210,110,0,.55); border-radius:4px; cursor:pointer; padding:0; background:transparent; }
+.box:hover { background:rgba(255,160,0,.22); } .box.on { border:3px solid #d8480a; background:rgba(255,150,0,.2); z-index:2; }
+.box.done { border-color:rgba(20,130,70,.6); }
+.card { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:8px; padding:9px 12px; margin-bottom:10px; scroll-margin:70px; }
+.card.on { background:var(--tint); border-color:var(--blue); } .card.edited { border-left-color:#d8780a; } .card.ok { border-left-color:var(--ok); }
+.meta { display:flex; gap:10px; margin-bottom:6px; font-size:13px; color:var(--soft); align-items:center; } .meta label { cursor:pointer; white-space:nowrap; } .meta .role { white-space:nowrap; }
+.old { display:none; margin:0 0 5px; white-space:pre-wrap; color:var(--soft); } .edited .old { display:block; }
+textarea { width:100%; resize:none; overflow:hidden; display:block; } .note { flex:1; min-width:60px; font-size:13px; padding:2px 8px; margin-left:auto; max-width:330px; }
+.why { color:var(--warn); font-size:13px; margin-top:4px; } .hint { color:var(--soft); font-size:13px; margin-top:4px; }
+code { background:var(--tint); border-radius:4px; padding:0 4px; } .same { font-size:13px; margin-top:6px; }
+#lost { padding:10px 18px; color:var(--warn); }
+@media (max-width:900px) { section { grid-template-columns:minmax(0,1fr); } .view { position:static; } header { height:auto; } }
+</style></head><body>
+<header><h1 id="title"></h1>
+<input id="find" type="search" placeholder="Search" aria-label="Search">
+<select id="show" aria-label="Show"><option value="all">All texts</option><option value="open">Not looked at yet</option><option value="edited">Changed</option><option value="note">With a note</option><option value="help">Behind the “?”</option></select>
+<select id="jump" aria-label="Go to a picture"></select>
+<span id="count"></span><span id="saved" role="status"></span></header>
+<div id="lost"></div><main id="main"></main>
+<script>
+const $ = id => document.getElementById(id), make = (tag, cls, text) => { const e = document.createElement(tag);
+  if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const cards = new Map(), timers = new Map(), unsaved = new Set(); let D, current;
+const partsOf = s => [...s.matchAll(/\{([^{}]*)\}/g)].map(m => m[1]);
+
+function wrong(t, s) {
+  if (s === t.text) return '';
+  if (!s.trim()) return 'Empty. To have a text removed, leave it as it is and write “remove” in the note.';
+  const used = partsOf(s), all = Object.keys(t.parts);
+  const missing = all.filter(p => !used.includes(p)), unknown = used.filter(p => !all.includes(p));
+  if (missing.length) return 'Missing: ' + missing.map(p => `{${p}}`).join(', ') + '. The app fills it in there.';
+  if (unknown.length) return 'The app has nothing to fill in for ' + unknown.map(p => `{${p}}`).join(', ') + '.';
+  if (used.length !== all.length) return 'A part in { } stands there twice.';
+  return /[{}]/.test(s.replace(/\{[^{}]*\}/g, '')) ? 'A single { or }.' : '';
+}
+function said() {
+  const s = $('saved'); s.className = ''; s.textContent = unsaved.size ? 'Saving …' : 'All saved';
+}
+async function save(c) {
+  timers.delete(c);
+  const sent = JSON.stringify({id: c.t.id, new: c.area.value, note: c.note.value, ok: c.ok.checked});
+  try {
+    const r = await fetch('/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: sent});
+    if (!r.ok) throw Error(await r.text());
+    if (!timers.has(c)) unsaved.delete(c);
+    said();
+  } catch (e) {
+    $('saved').className = 'bad'; $('saved').textContent = 'NOT SAVED: ' + (e.message || e) + '. Is the program still running?';
+    if (!timers.has(c)) timers.set(c, setTimeout(() => save(c), 4000));
+  }
+}
+function changed(c) { unsaved.add(c); said(); clearTimeout(timers.get(c)); timers.set(c, setTimeout(() => save(c), 400)); look(c); }
+function look(c) {
+  const e = c.area.value !== c.t.text;
+  c.el.classList.toggle('edited', e); c.el.classList.toggle('ok', c.ok.checked && !e);
+  c.why.textContent = wrong(c.t, c.area.value);
+  c.area.style.height = 'auto'; c.area.style.height = c.area.scrollHeight + 2 + 'px';
+  c.boxes.forEach(b => b.classList.toggle('done', e || c.ok.checked));
+  const same = c.same.filter(o => o.area.value !== c.area.value);
+  c.more.hidden = !e || !same.length;
+  c.more.textContent = `The same text stands in ${same.length} more place${same.length === 1 ? '' : 's'}: change ${same.length === 1 ? 'it' : 'them'} too`;
+  const all = [...cards.values()], n = all.filter(x => x.area.value !== x.t.text || x.ok.checked || x.note.value.trim()).length;
+  $('count').textContent = `${n} of ${all.length} looked at`;
+}
+function choose(c, scroll) {
+  if (current) { current.el.classList.remove('on'); current.boxes.forEach(b => b.classList.remove('on')); }
+  current = c; c.el.classList.add('on'); c.boxes.forEach(b => b.classList.add('on'));
+  if (c.boxes[0]) { const p = c.boxes[0].closest('.pic'); p.scrollTo({top: c.boxes[0].offsetTop - p.clientHeight / 2, behavior: 'smooth'}); }
+  if (scroll) { c.el.scrollIntoView({block: 'center', behavior: 'smooth'}); c.area.focus({preventScroll: true}); }
+}
+function card(t) {
+  const e = D.edits[t.id] || {}, el = make('div', 'card'), meta = make('div', 'meta'), c = {t, el, boxes: [], same: []};
+  meta.append(make('span', 'role', t.role));
+  const keep = make('label'); c.ok = make('input'); c.ok.type = 'checkbox'; c.ok.checked = !!e.ok; keep.append(c.ok, ' fine as it is');
+  c.area = make('textarea'); c.area.rows = 1; c.area.value = e.new ?? t.text; c.area.setAttribute('aria-label', 'New text');
+  c.area.spellcheck = true; c.area.lang = 'en';
+  c.note = make('input', 'note'); c.note.placeholder = 'Note'; c.note.value = e.note || '';
+  meta.append(c.note, keep);
+  c.why = make('div', 'why'); c.more = make('button', 'same'); c.more.hidden = true;
+  el.append(meta, make('div', 'old', 'Was: ' + t.text), c.area, c.why, c.more);
+  if (Object.keys(t.parts).length) { const h = make('div', 'hint', 'The app fills in: ');
+    Object.keys(t.parts).forEach((p, i) => { if (i) h.append(' '); h.append(make('code', '', `{${p}}`)); }); el.append(h); }
+  if (t.hand) el.append(make('div', 'hint', 'The program uses this text as a name, too. Your change is made by hand.'));
+  if (!t.place) el.append(make('div', 'hint', t.when || 'No picture.'));
+  else if (t.role === 'read aloud') el.append(make('div', 'hint', 'Not to be seen: read aloud to blind users.'));
+  else if (t.role === 'tooltip') el.append(make('div', 'hint', 'Appears when the mouse points at it.'));
+  c.area.oninput = () => changed(c); c.note.oninput = () => changed(c); c.ok.onchange = () => changed(c);
+  c.more.onclick = () => { for (const o of c.same) { o.area.value = c.area.value; changed(o); } look(c); };
+  el.addEventListener('focusin', () => choose(c)); el.addEventListener('click', () => { if (current !== c) choose(c); });
+  cards.set(t.id, c); return c;
+}
+function filter() {
+  const q = $('find').value.trim().toLowerCase(), show = $('show').value;
+  for (const c of cards.values()) {
+    const edited = c.area.value !== c.t.text, note = c.note.value.trim();
+    const fits = {all: true, open: !edited && !c.ok.checked && !note, edited, note: !!note, help: c.t.role === 'help'}[show];
+    c.el.hidden = !fits || !!q && !(c.t.text + '\n' + c.area.value + '\n' + note).toLowerCase().includes(q);
+    c.boxes.forEach(b => b.hidden = c.el.hidden);
+  }
+  document.querySelectorAll('section').forEach(s => s.hidden = !s.querySelector('.card:not([hidden])'));
+  for (const c of cards.values()) if (!c.el.hidden) look(c);
+}
+fetch('/data').then(r => r.json()).then(d => {
+  D = d; $('title').textContent = 'Texts: ' + d.title; document.title = 'Texts: ' + d.title;
+  if (d.lost.length) $('lost').textContent = `${d.lost.length} of your changes belong to texts that are no longer in the code: ` + d.lost.map(e => `“${e.new || e.note || e.old}”`).join(', ');
+  $('jump').append(new Option('Go to …', ''));
+  [...d.scenes, null].forEach((scene, i) => {
+    const mine = d.texts.filter(t => scene ? t.place && t.place.scene === i : !t.place);
+    if (!mine.length) return;
+    const side = t => scene.width > 900 && t.place.rects[0][0] > scene.width * .8;      // the list on the right comes last
+    if (scene) mine.sort((a, b) => side(a) - side(b) || a.place.rects[0][1] - b.place.rects[0][1] || a.place.rects[0][0] - b.place.rects[0][0]);
+    const s = make('section', scene ? '' : 'none'), list = make('div'); s.id = 's' + i;
+    const name = scene ? scene.title : 'Without a picture'; $('jump').append(new Option(`${name} (${mine.length})`, s.id));
+    let canvas;
+    if (scene) {
+      const view = make('div', 'view'), pic = make('div', 'pic'), img = make('img'); canvas = make('div');
+      img.src = '/shots/' + scene.image; img.alt = name; img.loading = 'lazy'; img.width = scene.width; img.height = scene.height; img.style.height = 'auto';
+      if (scene.width < 900) canvas.style.maxWidth = scene.width + 'px';
+      canvas.append(img); pic.append(canvas); view.append(make('h2', '', name), pic); s.append(view);
+    } else list.append(make('h2', '', name));
+    for (const t of mine) {
+      const c = card(t); list.append(c.el);
+      for (const [x, y, w, h] of scene ? t.place.rects : []) {
+        const b = make('button', 'box'); b.title = t.text; b.tabIndex = -1;
+        b.style.cssText = `left:${(x - 4) / scene.width * 100}%;top:${(y - 3) / scene.height * 100}%;width:${(w + 8) / scene.width * 100}%;height:${(h + 6) / scene.height * 100}%`;
+        b.onclick = () => choose(c, true); canvas.append(b); c.boxes.push(b);
+      }
+    }
+    s.append(list); $('main').append(s);
+  });
+  const by = Map.groupBy(cards.values(), c => c.t.text);
+  for (const c of cards.values()) c.same = by.get(c.t.text).filter(o => o !== c);
+  for (const c of cards.values()) look(c);
+  said();
+}).catch(e => { $('saved').className = 'bad'; $('saved').textContent = 'Not loaded: ' + e; });
+$('find').oninput = filter; $('show').onchange = filter;
+$('jump').onchange = e => { document.getElementById(e.target.value)?.scrollIntoView({behavior: 'smooth'}); e.target.value = ''; };
+addEventListener('resize', () => cards.forEach(look));
+addEventListener('beforeunload', e => { if (unsaved.size) e.preventDefault(); });
+</script></body></html>

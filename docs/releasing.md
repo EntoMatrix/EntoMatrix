@@ -5,16 +5,16 @@ Linux has none: the readme says how to run the app with uv.
 ## Version numbers
 
 [Semantic versioning](https://semver.org), counted from what the user sees: **0.1.1** only repairs, **0.2.0** adds something,
-**1.0.0** is the first one that is called finished. Below 1.0.0 a new feature may also change how something works.
+**1.0.0** is the first one that is called finished. (0.2.1 has new things too; the user chose the number.) Below 1.0.0 a new feature may also change how something works.
 
 ## Make a release
 
-1. Raise `version` in `pyproject.toml`, run `uv lock`, commit, push to `main`; the tests must be green.
+1. Write what is new into `CHANGELOG.md`, one plain sentence per change, under the new number; users read it. Raise `version` in `pyproject.toml`, run `uv lock`, commit, push to `main`; the tests must be green.
 2. `git tag v0.1.0 && git push origin v0.1.0` (the same number; otherwise the build stops).
 3. GitHub builds both installers, tries them out (below) and puts them into a **draft** release. Nobody sees it yet.
 4. Try the files, on a computer that never had the app if possible. Print a label sheet and compare it with one
    printed on Linux: the same line breaks, the same sizes.
-5. Write what is new, press *Publish*. With the tick *pre-release* the app tells nobody about it (below).
+5. The text of the release is its section of `CHANGELOG.md` and the notes on installing (as in the release before). Press *Publish*. With the tick *pre-release* the app tells nobody about it (below).
 
 A pull request that changes `packaging/`, `uv.lock` or `run.py` builds both too; the files are at the bottom of its run.
 

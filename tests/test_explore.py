@@ -1,4 +1,6 @@
-"""Explore service — faceted search, drawer-order checklist, filtering, CSV (#40)."""
+"""Explore service — faceted search, drawer-order checklist, filtering (#40)."""
+import pytest
+
 from app.models import (Taxon, CollectingEvent, CollectionObject, TaxonDetermination, Person,
                         BiologicalAssociation, BiologicalRelationship)
 from app.models.base import _utcnow
@@ -286,6 +288,16 @@ def test_disposition_filter_include_and_exclude(session):
     assert {r.catalog for r in ex.query_specimens(session, exc)} == {"A2", "A3"}   # incl. no-disp
 
 
+def test_dispositions_are_suggested_in_the_search_field(session):
+    from app.models import Disposition
+    loaned, sold = Disposition(name="at the framer"), Disposition(name="at the printer")
+    session.add_all([loaned, sold]); session.flush()
+    found = [f for f in ex.search_facets(session, "FRAM") if f.kind == "disposition"]
+    assert [(f.label, f.key, f.tag, f.null) for f in found] == [("at the framer", loaned.id, "Disposition", False)]
+    # the same filter as the one of "Extra filters", so it is not added twice
+    assert ex.chip_dict(found[0]) == {"kind": "disposition", "key": loaned.id, "label": "at the framer", "tag": "Disposition"}
+
+
 def test_collection_facet_filters_by_repository(session):
     """#135: typing a collection code surfaces it as a facet and filters to its
     specimens only."""
@@ -558,13 +570,6 @@ def test_identical_event_and_assoc_lots_collapse(session):
     assert len(sulc.lot_groups) == 2             # but two distinct (event+assoc) lots
 
 
-def test_csv_has_header_and_rows(session):
-    _fixture(session)
-    text = ex.to_csv(ex.query_specimens(session)).decode()
-    assert text.splitlines()[0].startswith("id,catalogNumber")
-    assert len(text.strip().splitlines()) == 1 + 3   # header + 3 specimens
-
-
 def test_taxon_filter_reaches_across_a_synonym_link(session):
     """#151: filtering by an accepted name must also retrieve specimens determined
     under its synonym, and vice versa — a determination legitimately freezes the name
@@ -673,9 +678,9 @@ def test_specimen_rows_by_id_empty_and_numberless(session):
     assert ex.specimen_rows_by_id(session, []) == {}
     _fixture(session)
     co = session.query(CollectionObject).filter_by(catalog_number="A1").one()
-    co.repository_id = ensure_repo(session, "Roe")          # a foreign collection
-    session.flush()
-    co.catalog_number = None
+    co = CollectionObject(repository_id=ensure_repo(session, "Roe"),          # a foreign collection
+                          collecting_event_id=co.collecting_event_id, created_at=co.created_at, updated_at=co.updated_at)
+    session.add(co)
     session.flush()
     assert ex.specimen_rows_by_id(session, [co.id])[co.id].catalog is None
 
@@ -794,3 +799,25 @@ def test_an_area_is_kept_in_a_favorite(session):
     fav = ss.resolve_by_id(session, ss.create(session, "Berchtesgaden", groups).id)
     assert fav["stale"] == 0
     assert _found(session, ss.apply_groups(fav["groups"])) == ["A1", "A2"]
+
+
+@pytest.mark.parametrize("day, typed, found", [
+    *(("2024-06-15/2024-07-20", *x) for x in (("2024-06-15", True), ("2024-06", True), ("2024", True), ("2024-06-14", False), ("2024-07", False))),
+    ("2024-06/2024-08", "2024-06", True), ("2024-06/2024-08", "2024-06-20", False), ("2024/2025", "2024", True), ("2024/2025", "2025", False)])
+def test_an_event_of_several_days_is_found_by_its_start(session, day, typed, found):
+    from app.models import CollectingEvent, CollectionObject
+    from app.models.base import _utcnow
+    from app.ui.explore import date_filter_bounds
+    from tests.helpers import ensure_repo
+    now = _utcnow()
+    ev = CollectingEvent(event_date=day, created_at=now, updated_at=now)
+    session.add(ev)
+    session.flush()
+    co = CollectionObject(catalog_number="SPAN-1", repository_id=ensure_repo(session), basis_of_record="PreservedSpecimen",
+                          collecting_event_id=ev.id, created_at=now, updated_at=now)
+    session.add(co)
+    session.flush()
+    lo, hi, _ = date_filter_bounds(typed, None)
+    facet = {"kind": "date", "field": "collected", "from": lo, "to": hi}
+    for op, expected in (("and", found), ("not", not found)):
+        assert (co.id in ex.specimen_ids(session, [{"op": op, "facets": [facet]}])) == expected

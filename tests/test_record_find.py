@@ -1,11 +1,11 @@
 """The search behind "add" in permits, projects and loans; field occurrences in a permit."""
-from io import BytesIO
 
 import pytest
-from openpyxl import load_workbook
 
-from app.models import CollectionObject, PermitFieldOccurrence, Repository, Taxon, TaxonDetermination
-from app.services import biological, events, identifiers, field_occurrence, permit_report, permits, persons, record_find
+from tests.helpers import renumber
+from sqlalchemy import update
+from app.models import Namespace, CollectionObject, PermitFieldOccurrence, Repository, Taxon, TaxonDetermination
+from app.services import biological, events, identifiers, field_occurrence, permits, persons, record_find
 from app.services.permits import MANUAL, PermitInput
 
 NOW = "2026-01-01T00:00:00"
@@ -27,6 +27,7 @@ def world(session):
     other = Repository(collection_full_name="Other", created_at=NOW, updated_at=NOW)
     session.add_all([own, other])
     session.flush()
+    session.execute(update(Namespace).where(Namespace.id == own.namespace_id).values(catalog_number_prefix="RF-"))
     ids = {}
     for number, repo, locality, person, day in (("RF-1", own, "Österberg", "Ada Finder", "2024-05-01"),
                                                 ("RF-12", own, "Mill pond", "Bob Finder | Ada Finder", "2023-05-01"),
@@ -71,24 +72,24 @@ def test_every_word_is_found_somewhere(session, world):
         [one, twelve], ["RF-1 can mean 2 collection objects; add it in Records"])
     shown = [identifiers.format_catalog_display("OWN", n) for n in ("RF-12", "RF-1")]
     assert permits.find_catalog_numbers(session, ", ".join(shown)) == ([twelve, one], []), shown
-    session.get(CollectionObject, twelve).catalog_number = "2024 12"
-    session.get(CollectionObject, foreign).catalog_number = "12"        # not meant by any of these
+    renumber(session, session.get(CollectionObject, twelve), "2024 12")
+    renumber(session, session.get(CollectionObject, foreign), "12")        # not meant by any of these
     assert permits.find_catalog_numbers(session, "OWN-2024 12") == ([twelve], [])
     assert permits.find_catalog_numbers(session, "OWN 2024 12, OWN RF-1") == ([twelve, one], [])
-    session.get(CollectionObject, foreign).catalog_number = "OWN RF-1"  # shown like the other is
+    renumber(session, session.get(CollectionObject, foreign), "OWN RF-1")  # shown like the other is
     assert permits.find_catalog_numbers(session, "OWN RF-1")[0] == []
-    session.get(CollectionObject, foreign).catalog_number = "RF-12,RF-1"
+    renumber(session, session.get(CollectionObject, foreign), "RF-12,RF-1")
     assert permits.find_catalog_numbers(session, " RF-12,RF-1 ") == ([foreign], [])
-    session.get(CollectionObject, twelve).catalog_number = "RF-12,RF-1"          # in two collections
+    renumber(session, session.get(CollectionObject, twelve), "RF-12,RF-1")          # in two collections
     assert permits.find_catalog_numbers(session, "RF-12,RF-1")[0] == []
-    session.get(CollectionObject, twelve).catalog_number = "RF-12"
-    session.get(CollectionObject, foreign).catalog_number = "RF-12 OWN-RF-1"
+    renumber(session, session.get(CollectionObject, twelve), "RF-12")
+    renumber(session, session.get(CollectionObject, foreign), "RF-12 OWN-RF-1")
     assert permits.find_catalog_numbers(session, "RF-12 | OWN-RF-1") == ([twelve, one], [])
-    session.get(CollectionObject, foreign).catalog_number = "RF-12  7"
+    renumber(session, session.get(CollectionObject, foreign), "RF-12  7")
     assert permits.find_catalog_numbers(session, "RF-12  7, OWN-RF-1") == ([foreign, one], [])
-    session.get(CollectionObject, foreign).catalog_number = "RF-1"
+    renumber(session, session.get(CollectionObject, foreign), "RF-1")
     assert permits.find_catalog_numbers(session, "OWN\u00a0RF-1, RF-12\u00a0") == ([one, twelve], [])
-    session.get(CollectionObject, twelve).catalog_number = "RF-12"
+    renumber(session, session.get(CollectionObject, twelve), "RF-12")
     assert _found(session, " ".join(f"RF-{n}" for n in range(300))) == []
     assert _found(session, "%") == _found(session, "  ") == []          # no wildcards
     assert _found(session, "robur") == [] and _found(session, "robur mill", observations=True) == [-fo]
@@ -102,17 +103,7 @@ def test_field_occurrences_of_a_permit(session, world):
     view = permits.views(session)[0]
     assert view.field_occurrences == [fo] and view.individuals(permits.ADDED) == 1      # counted apart
 
-    def sheets(**kw):
-        return load_workbook(BytesIO(permit_report.build(session, pid, **kw)))
-    rows = list(sheets()["Field occurrences"].iter_rows(values_only=True))
-    assert len(rows) == 2 and "Quercusa robur" in rows[1] and "dwc:catalogNumber" not in rows[0]
     from app.models import FieldOccurrence
-    session.get(FieldOccurrence, fo).confidential = 1
-    session.flush()
-    book = sheets()
-    assert "Field occurrences" not in book.sheetnames and permit_report.confidential_count(session, pid) == 1
-    assert any("field occurrences left out: 1" in str(r[1]) for r in book["Overview"].iter_rows(values_only=True))
-    assert "Field occurrences" in sheets(include_confidential=True).sheetnames
     session.delete(session.get(FieldOccurrence, fo))
     session.flush()
     assert session.query(PermitFieldOccurrence).count() == 0

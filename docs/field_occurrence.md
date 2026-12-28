@@ -165,8 +165,8 @@ window of a host (`field_occurrence_editor.py`) use it.
   associations. Saved by `field_occurrence.save_observation_entry` in one transaction.
   **Or import from iNaturalist** (`inaturalist_import.py`), below the fields: one link fills in the name,
   eventDate, coordinates with their uncertainty and recordedBy, and is attached. Only empty fields; a
-  different value there is said below the link. An observer who is not in People is named, not
-  created. Hidden places: no coordinates. A linked event is not touched. Place names are left to
+  different value there is said below the link. The observer (the name given
+  on iNaturalist, else the user name) goes into recordedBy also when not in People: marked "✚ add" in the field and created by the save (#199). Hidden places: no coordinates. A linked event is not touched. Place names are left to
   "Detect location". The same link again fills what is empty. While a card still holds something of one
   import, another link asks and then empties the
   whole form: single fields are not taken back, for more hangs on them than was filled in (the
@@ -182,9 +182,11 @@ window of a host (`field_occurrence_editor.py`) use it.
 
 **Rules**
 
-- **A host belongs to its specimen.** It goes when its association goes
-  (`biological.remove_biological_association`), it cannot be deleted by itself, and it follows
-  when the specimen gets its own copy of the event. It does not count as one of those who share
+- **A host belongs to its specimen.** When its association is removed, the app asks whether it goes too (user, 2026-12-28).
+  Kept (`biological.remove_biological_association(keep_occurrence=True)`), it is a field occurrence of its own from then on,
+  with the media and links of the association, which show it. Not asked when another association names it: it stays. With the
+  whole specimen it always goes. It cannot be deleted by itself, and it follows
+  when the specimen gets another event or its own copy (`events.relink_event`), unless another specimen names it too. It does not count as one of those who share
   an event (`events.count_sightings_at_event`); every other observation does.
 - **lifeStage starts empty**, unlike a specimen's "adult": nobody has looked.
 - **iNaturalist** (`services/inaturalist.py`): `GET /v1/observations/<ids>` on a click, up to 200

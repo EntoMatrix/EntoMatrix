@@ -73,9 +73,9 @@ raises inside the value-change callback → the form silently fails to populate.
 **Fixed.** `dwc_import.parse_individual_count(raw) -> (int, warning)` parses defensively: the
 standard value is **1** (empty/missing/non-numeric fall back to 1, and the user can adjust the
 `n` field before saving), a non-empty unparseable value (`F`, `-2`) also returns a warning string
-surfaced in `assign_status` rather than coerced silently (§2), and a deliberate `0` is preserved
-(the DB CHECK allows `>= 0`). `_select_row` uses it (no more crash on `F`); `_on_assign` now saves
-`1 if count_in.value is None else int(count_in.value)`, so a chosen `0` is kept. Covered by
+surfaced in `assign_status` rather than coerced silently (§2). A `0` warns, too: a collection object
+is at least one individual, only a field occurrence can be 0, none seen (user, #201; refused by
+`specimens._individuals`, bulk import marks the row `errored`). `_select_row` uses it (no more crash on `F`). Covered by
 `test_dwc_import.py::TestParseIndividualCount`.
 
 ### 5. Coordinate pair validated per-axis — DONE

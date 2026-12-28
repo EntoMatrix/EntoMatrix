@@ -1,5 +1,8 @@
 """Which specimens a permit covers, which are "to check" and why, and how its limits count."""
 import dataclasses
+import json
+
+from dataclasses import replace
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -8,8 +11,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import (CollectionObject, Permit, PermitPerson, PermitSpecimen, Repository, Taxon,
                         TaxonDetermination)
-from app.services import events, media, permits, persons, taxa
-from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, OUT, UNSURE, Conditions,
+from app.services import events, explore, media, permits, persons, taxa
+from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, NOT_COVERED, OUT, UNSURE, Conditions,
                                   Facts, PermitInput, TaxonRow, TaxonTree, judge)
 
 NOW = "2026-01-01T00:00:00"
@@ -210,9 +213,12 @@ def test_groups_decisions_and_limits(session, names, world):
     permits.decide(session, permit.id, [d], ADDED)
     permits.decide(session, permit.id, [b], EXCLUDED)
     v = _view(session, permit)
-    assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [d], EXCLUDED: [b]}
-    assert v.group(ADDED)[0].reasons == ("Does not meet the conditions",)
-    assert v.limits[0].sure == 8 and v.limits[0].over == 3 and v.limits[1].sure == 0
+    assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [], EXCLUDED: [b]}
+    (not_covered,) = v.group(NOT_COVERED)
+    assert (not_covered.facts.co_id, not_covered.reasons, not_covered.added) == (d, ("Not one of the collectors",), True)
+    assert v.limits[0].sure == 3 and v.limits[1].sure == 0 and v.limits[2].sure == 5          # d counts nowhere
+    assert permits.record_ids(session, permit.id)[0] == [a, c, d]                             # but belongs to it
+    assert permits.new_of(session, permit.id, [d]) == ([], [])
     permits.decide(session, permit.id, [b, d], None)
     assert _groups(_view(session, permit))[COVERED] == [a, b, c]
 
@@ -225,6 +231,10 @@ def test_to_check_is_counted_apart(session, names, world):
     v = _view(session, permit)
     assert _groups(v)[CHECK] == [x] and v.individuals(COVERED) == 4
     assert (v.limits[0].sure, v.limits[0].unsure, v.limits[0].may_be_over) == (4, 2, True)
+    permits.decide(session, permit.id, [x], ADDED)              # the user's word settles it, the doubt stays to be read
+    v = _view(session, permit)
+    assert [(e.added, len(e.reasons)) for e in v.group(COVERED)] == [(False, 0), (True, 1)] and not v.group(CHECK)
+    assert (v.limits[0].sure, v.limits[0].unsure) == (6, 0)
 
 
 def test_manual_permit_holds_only_what_was_added_and_warns(session, names, world):
@@ -297,7 +307,7 @@ def test_set_added_leaves_exclusions_alone(session, world):
     permits.decide(session, three, [a], EXCLUDED)
     permits.set_added(session, a, [two], loaded=[one])
     assert permits.added_to(session, a) == [two]
-    assert permits._decisions(session, three) == {a: EXCLUDED}
+    assert permits.decisions(session, three) == {a: EXCLUDED}
 
 
 # ── saving ───────────────────────────────────────────────────────────────────
@@ -434,3 +444,102 @@ def test_entries_from_before_0079_keep_everything_and_get_no_guess(tmp_path):
         with pytest.raises(sqlite3.IntegrityError, match="must be permit or project"):
             db.execute(insert)
         assert db.execute("SELECT strict FROM pragma_table_list('permit')").fetchone() == (1,)
+
+
+def _by_explore(session, data, name):
+    """Its own filters stay stored beside the one from Explore."""
+    chip = next(explore.chip_dict(f) for f in explore.search_facets(session, name) if f.kind == "taxon")
+    data.explore_filter = {"groups": [{"op": "and", "facets": [chip]}], "id_scope": ["current"]}
+    return permits.save_permit(session, None, data)
+
+
+def test_a_filter_of_explore_replaces_people_area_and_taxa(session, names, world):
+    taxon_id, a = names["Carabidaea"], world("PTC-1", "Carabusa auronitens")
+    world("PTC-2", "Otiora armadillo")
+    early, unclear = world("PTC-4", "Carabusa auronitens", day="2019-06-15"), world("PTC-5", "Carabusa auronitens", day="2024")
+    data = permits.PermitInput(title="P", kind="permit", date_from="2024-06-01", date_to="2024-06-30",
+                               people=[_holder(session)], include=[permits.TaxonRow(None, 1)])
+    p = _by_explore(session, data, "Carabidaea")
+    v = permits.view_of(session, p.id)
+    assert _groups(v) == {COVERED: [a], CHECK: [unclear], ADDED: [], EXCLUDED: []}           # the time frame holds beside it
+    project = permits.view(replace(v.conditions, kind="project"), {}, permits.load_facts(session), permits.TaxonTree(session))
+    assert set(_groups(project)[COVERED]) == {a, early, unclear}                             # it shows none then
+    assert v.conditions.status == permits.EXPIRED and v.limits[0].maximum == 1          # facts of the permit
+    b = world("PTC-3", "Carabusa menetriesi")                                                   # entered later: found, too
+    v = permits.view_of(session, p.id)
+    assert {e.facts.co_id for e in v.group(permits.COVERED)} == {a, b} and v.limits[0].over == 1
+    permits.decide(session, p.id, [a], permits.EXCLUDED)                                # the user's word wins
+    assert permits.record_ids(session, p.id)[0] == [b]
+    # one still being entered cannot be asked for; chosen by hand nothing speaks against it
+    match = permits.Checker(session)
+    assert match.check([permits.Facts(taxon_id=taxon_id)]) == []
+    assert not any(m.reasons for m in match.check([permits.Facts(taxon_id=taxon_id)], chosen=[p.id]))
+    # its date can: outside the time frame it fills no limit, as after saving
+    permits.decide(session, p.id, [b], permits.EXCLUDED)
+    inside, outside = (permits.Checker(session).check([permits.Facts(taxon_id=taxon_id, event_date=day)], chosen=[p.id])[0]
+                       for day in ("2024-06-15", "2025-06-01"))
+    assert inside.full and not outside.full and "Outside the time frame" in outside.reasons
+
+
+def test_many_added_at_once_change_no_decision(session, names, world):
+    ids = [world(f"PTC-{n}", name) for n, name in enumerate(("Carabusa auronitens", "Carabusa auronitens", "Otiora armadillo"))]
+    p = permits.save_permit(session, None, PermitInput(title="P", kind="project", include=[TaxonRow(names["Carabidaea"])]))
+    permits.decide(session, p.id, ids[:1], EXCLUDED)
+    assert permits.new_of(session, p.id, ids * 2) == (ids[2:], ids[:1])
+    p.mode = "manual"                           # nothing is found by filters, and still it is excluded
+    assert permits.new_of(session, p.id, ids) == (ids[1:], ids[:1])
+
+
+def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names, world):
+    p = _by_explore(session, permits.PermitInput(title="P", kind="project"), "Looseidae")
+    a = world("PTC-1", "Carabusa auronitens")
+    # not by the app: refused, as the next new taxon could get its id
+    with pytest.raises(ValueError, match="in the filter of P "):
+        taxa.delete_taxon(session, names["Looseidae"])
+    assert taxa.taxon_usage(session, names["Looseidae"]) == ["1 permit or project"]
+    session.delete(session.get(Taxon, names["Looseidae"]))
+    session.flush()
+    v = permits.view_of(session, p.id)
+    assert v.conditions.explore.broken and not v.entries
+    with pytest.raises(ValueError, match="no longer exists"):
+        permits.record_ids(session, p.id)
+    permits.decide(session, p.id, [a], ADDED)           # nothing can be judged: that is no "not covered"
+    (e,) = permits.view_of(session, p.id).entries
+    assert (e.group, e.reasons, e.added) == (CHECK, ("The filter names something that no longer exists",), True)
+
+
+def test_a_fixed_list_is_no_filter(session):
+    data = permits.PermitInput(title="P", kind="project", explore_filter={
+        "groups": [{"op": "and", "facets": [explore.catalog_number_chip(["1", "2"])]}], "id_scope": ["current"]})
+    with pytest.raises(ValueError, match="fixed list"):
+        permits.save_permit(session, None, data)
+    # nothing to look for is not "everything"
+    data.explore_filter = {"groups": [{"op": "and", "facets": []}], "id_scope": ["current"]}
+    with pytest.raises(ValueError, match="empty"):
+        permits.save_permit(session, None, data)
+
+
+def test_a_broken_filter_does_not_stop_other_changes(session, names):
+    p = _by_explore(session, PermitInput(title="P", kind="project"), "Looseidae")
+    session.delete(session.get(Taxon, names["Looseidae"]))
+    session.flush()
+    permits.save_permit(session, p.id, PermitInput(title="Q", kind="project", explore_filter=json.loads(p.explore_filter)))
+    assert permits.view_of(session, p.id).conditions.explore.broken
+
+
+def test_the_filter_follows_a_merge_and_a_new_name(session, names, world):
+    a = world("PTC-1", "Looseidae", people="J. Holder")
+    p = _by_explore(session, PermitInput(title="P", kind="project"), "Looseidae")
+    chip = next(explore.chip_dict(f) for f in explore.search_facets(session, "J. Holder") if f.kind == "collector")
+    data = PermitInput(title="By person", kind="project", explore_filter={
+        "groups": [{"op": "and", "facets": [chip]}], "id_scope": ["current"]})
+    by_person = permits.save_permit(session, None, data)
+    taxa.merge_taxa(session, keep_id=names["Syrphidaea"], absorb_id=names["Looseidae"])
+    who = persons.get_or_create_person(session, full_name="J. Holder")
+    persons.update_person(session, who.id, full_name="Jane Holder")
+    for one in (p, by_person):
+        v = permits.view_of(session, one.id)
+        assert not v.conditions.explore.broken and [e.facts.co_id for e in v.entries] == [a]
+    other = persons.get_or_create_person(session, full_name="Jane B. Holder")
+    persons.merge_persons(session, keep_id=other.id, absorb_id=who.id)
+    assert [e.facts.co_id for e in permits.view_of(session, by_person.id).entries] == [a]

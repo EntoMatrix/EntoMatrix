@@ -12,17 +12,17 @@ from nicegui import ui
 
 
 async def confirm(*, title: str, body: str, action_label: str,
-                   action_color: str = "negative") -> bool:
+                   action_color: str = "negative", enter: bool = False) -> bool:
     """Show a Cancel / *action_label* dialog and return True iff the user chose to
     proceed. Deletes the dialog after resolving (per-action dialog — avoids a timer
-    leak, see CLAUDE.md's NiceGUI dialog conventions)."""
+    leak, see CLAUDE.md's NiceGUI dialog conventions). ``enter``: Enter chooses it, only for what can be undone."""
     with ui.dialog() as dlg, ui.card():
         ui.label(title).classes("text-lg font-medium")
         ui.label(body).classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
-            ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat")
+            ui.button("Cancel", on_click=lambda: dlg.submit(False)).props("flat no-caps")
             ui.button(action_label, on_click=lambda: dlg.submit(True)) \
-                .props(f"color={action_color}")
+                .props(f"no-caps color={action_color}").classes(dialog_keys.ENTER if enter else "")
     proceed = await dlg
     dlg.delete()
     return bool(proceed)
@@ -43,7 +43,7 @@ async def choose(*, title: str, body: str,
         ui.label(body).classes("text-sm").style(
             "color:var(--tp-base-soft); white-space:pre-line")
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
-            ui.button("Cancel", on_click=lambda: dlg.submit(None)).props("flat")
+            ui.button("Cancel", on_click=lambda: dlg.submit(None)).props("flat no-caps")
             for i, (key, label, color) in enumerate(options):
                 btn = ui.button(label, on_click=lambda _e, k=key: dlg.submit(k))
                 btn.props(f"no-caps color={color}"

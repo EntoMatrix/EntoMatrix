@@ -82,7 +82,7 @@ def test_who_shares_an_event(session, world):
 
 
 def test_a_detached_event_takes_the_host_along(session, world):
-    new = ev_svc.copy_and_relink_event(session, world["co"])
+    new = ev_svc.copy_and_relink_event(session, "collection_object", world["co"])
     assert world["ba"].object_field_occurrence.collecting_event_id == new
     assert world["seen"].collecting_event_id == world["de"].id
 
@@ -104,8 +104,8 @@ def test_explore_shows_them_only_when_switched_on(session, world):
     assert by_name == {"Otiorhynchus sulcatus": (2, 0), "Otiorhynchus iratus": (1, 1), "Petasites hybridus": (0, 1)}
     ev = next(e for e in ex.events(session, observations=True) if e.event_id == world["de"].id)
     assert (ev.n_specimens, ev.n_observations) == (2, 2)
-    csv = ex.to_csv(rows).decode()
-    assert csv.count("HumanObservation") == 2 and world["seen"].occurrence_id in csv
+    assert [r.basis_of_record for r in rows].count("HumanObservation") == 2
+    assert world["seen"].occurrence_id in {r.occurrence_id for r in rows}
 
 
 @pytest.mark.parametrize("op, facet, found", [

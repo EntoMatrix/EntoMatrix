@@ -151,19 +151,20 @@ def build_bulk_import_tab(session_factory, refreshers: dict | None = None) -> No
             with ui.row().classes("items-center gap-2 mt-1"):
                 def _import() -> None:
                     with _sf() as s:
-                        while True:
+                        c = bi.progress(s, did)
+                        before = None
+                        while c["remaining"] and c["remaining"] != before:      # stops when nothing moves on
+                            before = c["remaining"]
                             c = bi.import_ready(s, did, max_records=500)
                             s.commit()
-                            if c.get("remaining", 0) <= 0:
-                                break
-                        imported_n = bi.progress(s, did).get("imported", 0)
                     for fn in refreshers.values():
                         try:
                             fn()
                         except Exception:
                             pass
-                    ui.notify(f"Imported — {imported_n} names now in the tree",
-                              type="positive")
+                    bad = c["errored"] + c["remaining"]
+                    ui.notify(f"{c['imported']:,} imported." + (f" {bad:,} could not be imported, see the reasons below." if bad else ""),
+                              type="warning" if bad else "positive", timeout=8000 if bad else 5000)
                     _refresh_lists()
                     _refresh_detail()
 

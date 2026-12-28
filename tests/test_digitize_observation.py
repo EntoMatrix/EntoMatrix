@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import expect
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, ExternalIdentifier, FieldOccurrence, MediaAttachment, Person
+from app.models import CollectingEvent, CollectionObject, ExternalIdentifier, FieldOccurrence, MediaAttachment, Person
 from app.services import persons
 from tests.test_digitize_next import _button, _pick_taxon, open_page, server  # noqa: F401
 
@@ -164,7 +164,8 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     page.locator(".q-dialog").get_by_role("button", name="Start over").click()
     expect(said).to_contain_text("Coordinates left empty: the place is hidden on iNaturalist")
     expect(said).to_contain_text("Choose the name for Novus novus (complex)")
-    expect(said).to_contain_text("Observed by Max Beispiel, who is not in your People yet")
+    expect(said).to_contain_text("filled in: date, observer")
+    expect(page.locator(".pf-selected-content:visible", has_text="Max Beispiel")).to_have_text(re.compile("add Max Beispiel"))
     for label, value in (("latitude", ""), ("locality", ""), ("eventDate", "2026-05-18"),
                          ("iNaturalist link", "https://www.inaturalist.org/observations/2")):
         expect(_field(page, label)).to_have_value(value)
@@ -192,6 +193,50 @@ def test_what_is_entered_stays_and_a_second_link_starts_over(importing):
     expect(said).to_contain_text("filled in: date")
     expect(_field(page, "locality")).to_have_value("Meadow")
     expect(card.locator(".q-badge", has_text="1")).to_have_count(1)
+
+
+def test_an_observer_who_is_not_in_people_is_added_by_the_save(importing):
+    """#199"""
+    page, engine, said = importing
+    _look_up(page, 2)
+    expect(page.locator(".pf-new-badge:visible")).to_have_text("✚ add")
+    page.get_by_placeholder("Enter genus").filter(visible=True).fill("Otiorhynchus")
+    page.locator(".tw-dropdown-item:visible", has_text="Otiorhynchus").first.click()
+    with Session(engine) as s:
+        assert persons.spellings(s, "Max Beispiel") == []                    # not before the save
+    _button(page, "Save field occurrence").click()
+    page.locator(".q-dialog .q-btn").last.click()
+    expect(page.get_by_text("Saved — field occurrence")).to_be_visible()
+    s, fo = _last(engine)
+    with s:
+        assert [p.full_name for p in fo.collecting_event.collectors] == ["Max Beispiel"]
+        assert persons.spellings(s, "max  beispiel") == ["Max Beispiel"]
+    with Session(engine) as s, s.begin():                   # as the other tests expect it
+        s.query(ExternalIdentifier).delete()
+        max_ = s.query(Person).filter_by(full_name="Max Beispiel").one()
+        for ev in s.query(CollectingEvent).filter_by(recorded_by_id=max_.id):
+            ev.recorded_by_id = None
+        s.flush()
+        s.delete(max_)
+
+
+@pytest.mark.parametrize("there, noted, filled", [
+    (["max beispiel"], None, "max beispiel"),
+    (["max beispiel", "MAX BEISPIEL"], "Choose recordedBy yourself: Max Beispiel is in People as max beispiel and MAX BEISPIEL", None)])
+def test_an_observer_whom_people_write_otherwise(importing, there, noted, filled):
+    page, engine, said = importing
+    with Session(engine) as s, s.begin():
+        s.add_all(Person(full_name=n, confidential=0, consent_approved=0, created_at="2026-01-01T00:00:00", updated_at="2026-01-01T00:00:00")
+                  for n in there)
+    try:
+        _look_up(page, 2)
+        expect(said).to_contain_text(noted or "filled in: date, observer")
+        expect(page.locator(".pf-new-badge:visible")).to_have_count(0)
+        if filled:
+            expect(page.locator(".pf-selected-content:visible", has_text=filled)).to_have_text(filled)
+    finally:
+        with Session(engine) as s, s.begin():
+            s.query(Person).filter(Person.full_name.in_(there)).delete()
 
 
 def test_a_link_that_cannot_be_used_is_said(importing):

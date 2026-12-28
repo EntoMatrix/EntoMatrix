@@ -119,7 +119,9 @@ before it writes, resumed after a restart, and de-duplicated against what is alr
   `blocked` (a reason it cannot import yet), `errored` (a hard failure), `imported` — **writing
   nothing**. *Import* (`import_ready`) creates the records for each `ready` row in a
   time/count-boxed loop with a **resume cursor** on the dataset (TW persists `import_start_id`
-  the same way). `retry_errored` re-runs only the failures; `blocker_summary` groups blocked
+  the same way). Each row is written in a
+  savepoint of its own, and what is next is decided by the status alone, so a bad row neither undoes nor
+  hides others (#201). `retry_errored` re-runs only the failures; `blocker_summary` groups blocked
   rows by distinct reason — the issue's *"surface the ones that can't be resolved"*.
 - **Two `kind`s, exactly as TW splits `occurrences.rb` from `checklist.rb`:**
   - **`occurrence` — the primary path (records).** Specimen records that **already carry an

@@ -419,6 +419,8 @@ def build_person_field(
         """Set to a clean name (no badge prefix) from outside, e.g. DB load."""
         v = (val or "").strip() or None
         if v:
+            if v not in _known:             # added since the last look?
+                refresh()
             if v in _known:
                 _enter_selected(_html.escape(v), clean=v, notify=False)
             else:

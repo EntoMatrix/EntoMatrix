@@ -19,16 +19,16 @@ def test_a_typed_name_is_stored_and_a_removed_current_one_replaced(world):  # no
     assert len(before) == 1
     page.goto(page.url + "records")
     page.get_by_role("button", name="open 5").click()
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator(".q-card", has=page.locator(".rsheet-hd", has_text="Identifications")).get_by_role("button", name="edit").click()
     page.get_by_role("button", name="Edit identification").click()
     expect(page.get_by_text("Edit identification", exact=True)).to_be_visible()
     page.get_by_label("verbatimIdentification").filter(visible=True).last.fill("Old name L., 1758")
-    page.get_by_role("button", name="Save", exact=True).click()
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
+    page.locator(".added-edit").get_by_role("button", name="Save", exact=True).click()
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
     assert _names(engine) == [("Old name L., 1758", 1)]
 
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator(".q-card", has=page.locator(".rsheet-hd", has_text="Identifications")).get_by_role("button", name="edit").click()
     page.get_by_placeholder("Enter genus").filter(visible=True).fill("Otiora")
     page.locator(".tw-dropdown-item:visible").first.click()
     page.get_by_label("verbatimIdentification").filter(visible=True).fill("New name L., 1758")
@@ -38,20 +38,20 @@ def test_a_typed_name_is_stored_and_a_removed_current_one_replaced(world):  # no
     expect(rows).to_contain_text(["New name", "Old name"])
     rows.first.get_by_role("button", name="Remove identification").click()
     expect(rows).to_have_count(1)
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
     assert _names(engine) == [("Old name L., 1758", 1)]
 
 
 def _edit_first(page):
     page.goto(page.url.split("records")[0] + "records")
     page.get_by_role("button", name="open 5").click()
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator(".q-card", has=page.locator(".rsheet-hd", has_text="Identifications")).get_by_role("button", name="edit").click()
 
 
 def _saved(page):
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
 
 
 def test_a_corrected_taxon_brings_its_own_name(world):  # noqa: F811
@@ -63,7 +63,7 @@ def test_a_corrected_taxon_brings_its_own_name(world):  # noqa: F811
     form.locator(".tw-clear-btn").click()
     form.get_by_placeholder("Correct the taxon").fill("Carabusa auronitens")
     page.locator(".tw-dropdown-item:visible").first.click()
-    page.get_by_role("button", name="Save", exact=True).click()
+    page.locator(".added-edit").get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".added:visible").first).to_contain_text("Carabusa auronitens")
     _saved(page)
     assert _names(engine) == [("Carabusa auronitens Fabricius, 1792", 1)]
@@ -74,8 +74,8 @@ def test_what_is_entered_but_not_added_is_saved_too(world):  # noqa: F811
     _edit_first(page)
     new = page.get_by_placeholder("Enter genus").filter(visible=True)
     page.get_by_label("remarks").filter(visible=True).first.fill("half")
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_text("Choose a taxon for the identification you started")).to_be_visible()
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".q-notification", has_text="Choose a taxon for the identification you started")).to_be_visible()
     new.fill("Carabusa auronitens")
     page.locator(".tw-dropdown-item:visible").first.click()
     _saved(page)
@@ -92,26 +92,18 @@ def _enter(page, name, date=""):
 
 def test_a_failed_save_can_be_repeated(world):  # noqa: F811
     page, engine, _ = world
-    with engine.begin() as c:
-        c.execute(text("INSERT INTO biological_relationship (name, created_at, updated_at) "
-                       "SELECT 'found with', '2026-01-01T00:00:00', '2026-01-01T00:00:00'"))
     _edit_first(page)
     page.get_by_role("button", name="Remove identification").click()
     _enter(page, "Carabusa auronitens")
-    page.get_by_label("Relationship").filter(visible=True).click()
-    page.locator(".pf-item:visible").filter(has_text="found with").click()
-    page.get_by_text("Show animals too").click()
-    page.get_by_placeholder("Type").filter(visible=True).last.fill("Otiora")
-    page.locator(".tw-dropdown-item:visible").first.click()
-    latitude = page.get_by_label("latitude").filter(visible=True)
-    latitude.fill("48x")
-    page.get_by_role("button", name="Save changes").click()
+    with engine.begin() as c:                    # refused by the database, whatever the form thinks
+        c.execute(text("CREATE TRIGGER no BEFORE INSERT ON taxon_determination BEGIN SELECT RAISE(ABORT, 'not now'); END"))
+    page.locator(".part-window .dlg-enter").click()
     expect(page.get_by_text("Save failed")).to_be_visible()
-    latitude.fill("48.1")
+    assert len(_names(engine)) == 1              # nor is the removed one gone
+    with engine.begin() as c:
+        c.execute(text("DROP TRIGGER no"))
     _saved(page)
     assert _names(engine) == [("Carabusa auronitens Fabricius, 1792", 1)]
-    with engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM biological_association")).scalar() == 1
 
 
 def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F811
@@ -128,8 +120,8 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
     expect(form).to_be_visible()
     form.get_by_label("remarks").fill("seen")
     _enter(page, "Carabusa auronitens", "1990")
-    page.get_by_role("button", name="Save changes").click()
-    still = page.get_by_text("You are still editing an identification")
+    page.locator(".part-window .dlg-enter").click()
+    still = page.locator(".q-notification", has_text="An identification is still being edited")
     expect(still).to_be_visible()
     expect(form.get_by_label("remarks")).to_have_value("seen")
     form.get_by_role("button", name="Save", exact=True).click()
@@ -142,7 +134,7 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
         assert c.execute(remarks).scalars().first() == "seen"
 
     # Closed with the pencil, an edit is dropped and stops nothing.
-    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator(".q-card", has=page.locator(".rsheet-hd", has_text="Identifications")).get_by_role("button", name="edit").click()
     page.get_by_role("button", name="Edit identification").first.click()
     form.get_by_label("remarks").fill("dropped")
     page.get_by_role("button", name="Edit identification").first.click()

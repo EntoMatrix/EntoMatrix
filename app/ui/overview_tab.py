@@ -8,6 +8,8 @@ See docs/design.md "Overview".
 """
 from __future__ import annotations
 
+import asyncio
+import gc
 import html
 import re
 from datetime import datetime
@@ -16,15 +18,18 @@ from typing import Callable
 from nicegui import ui
 
 import app.services.explore as explore
+import app.services.media as media_svc
 import app.services.taxa as taxa_svc
 import app.services.taxonworks as tw
 import app.services.tw_sync as tw_sync
 import app.services.tw_taxonomy_compare as compare
 import app.services.taxonomy_health as health
 import app.ui.record_summary as rs
+from app.services.deleting import Orphans, orphans
 from app.services.collection_figures import Figures, collection_figures, percent
 from app.models import CollectionObject, Taxon, TaxonDetermination
 from app.ui import dialog_keys
+from app.ui.confirm_dialog import confirm
 from app.ui.dwc_help import explain, mark
 from app.ui.new_identification import ADD, add_button_help, open_new_identification
 from app.ui.form_section import boxed_button, form_section
@@ -65,6 +70,13 @@ CSS = """<style>
 .hc-rows { grid-column:1/-1; }
 .hc-rows .ex-spec-row { cursor:pointer; border-radius:4px; padding:2px 4px; }
 .hc-rows .ex-spec-row:hover { background:var(--tp-hover); }
+.ov-file { display:flex; align-items:center; gap:12px; min-width:0; text-decoration:none; }
+.ov-list { gap:0; } .ov-list > .hc-item:first-child { border-top:0; padding-top:0; }
+.ov-list > .hc-item:last-child { padding-bottom:0; }
+.ov-file:hover .truncate { text-decoration:underline; }
+.ov-thumb { position:relative; flex:none; width:84px; height:62px; border-radius:5px; overflow:hidden; display:flex;
+    align-items:center; justify-content:center; background:var(--tp-base-muted); color:var(--tp-base-soft); }
+.ov-thumb img { position:absolute; inset:0; z-index:1; width:100%; height:100%; object-fit:cover; }
 .hc-pair { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 14px; align-items:baseline; }
 .hc-l { font-size:.8rem; color:var(--tp-base-soft); } .hc-l.v { color:var(--tp-secondary); font-weight:700; }
 .hc-rel { font-size:.85rem; color:var(--tp-base-soft); }
@@ -130,7 +142,7 @@ def _n(n: int, one: str) -> str:
 
 
 def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: Callable[[int], None],
-                       on_open_explore: Callable[[list, str], None],
+                       on_open_explore: Callable[[list, str], None], on_open_event: Callable[[int], None],
                        is_visible: Callable[[], bool] = lambda: True,
                        show: Callable[[], None] = lambda: None) -> dict:
     """Returns ``{"on_shown", "remind", "check_version"}``. ``show()`` brings this tab to the front."""
@@ -158,6 +170,12 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
         tiles = ui.element("div").classes("hc-tiles")
         listing = ui.column().classes("w-full gap-0")
 
+    with ui.card().classes("w-full shadow-sm gap-3").props("data-card=orphans") as orphan_card:
+        with ui.row().classes("items-center gap-3"):
+            ui.icon("link_off", size="22px").style("color:var(--tp-secondary)")
+            ui.label("Orphaned records").classes("section-label")
+        orphan_list = ui.element("div").classes("ce-form")
+
     version = build_version_card()
 
     def load() -> dict:
@@ -166,6 +184,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
             found = compare.open_findings(s) if last else []
             data = {
                 "figures": collection_figures(s),
+                "orphans": orphans(s), "media": media_svc.unused(s),
                 "invalid": health.specimens_under_invalid_names(s),
                 "as_identified": health.specimens_under_invalid_names(s, kept=True),
                 "issues": taxa_svc.verify_taxon_consistency(s),
@@ -219,10 +238,77 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                         "Without a collecting event", "specimens")],
                    rest=f"{_n(empty, 'event')} without collection objects" if empty else "")
 
+    def render_orphans(found: Orphans, media: list[tuple[str, str, int]]) -> None:
+        """Only there if there are any. A collection object without an event is refused by the database (0091)."""
+        orphan_card.set_visibility(bool(found.events or found.objects or media))
+        orphan_list.clear()
+        with orphan_list:
+            for rows, title, icon, text, go in (
+                    (found.objects, "Collection objects without a collecting event", "bug_report",
+                     "Something is wrong here: the app does not let this happen.", on_open_specimen),
+                    (found.events, "Collecting events without records", "place",
+                     "No collection object and no field occurrence belongs to them. Open one to add records or to delete it.",
+                     on_open_event)):
+                if not rows:
+                    continue
+                with orphan_section(title, icon, text, len(rows)):
+                    for i, says in rows[:_SHOWN]:
+                        with ui.element("div").classes("hc-item"):
+                            ui.label(says).classes("text-sm")
+                            boxed_button("Open", "open_in_new", lambda _e, i=i, go=go: go(i))
+                    more(len(rows))
+            if media:
+                with orphan_section("Pictures and files without records", "image",
+                                    "No record, permit or loan uses them. A click on one opens it.", len(media)):
+                    for path, name, size in media[:_SHOWN]:
+                        with ui.element("div").classes("hc-item"):
+                            with ui.link(target=f"/media/{path}", new_tab=True).classes("ov-file"):
+                                file_thumb(path)
+                                ui.label(name).classes("text-sm truncate min-w-0")
+                                ui.label(f"{size / 1e6:.1f} MB").classes("text-xs shrink-0").style(_SOFT)
+                            boxed_button("Delete", "delete", lambda _e, p=path, n=name: delete_media(p, n))
+                    more(len(media))
+
+    def orphan_section(title: str, icon: str, text: str, n: int):
+        header, body = form_section(title, icon, help=text)
+        with header:
+            ui.label(str(n)).classes("text-sm font-medium").style("color:var(--tp-warning)")
+        return body.classes("ov-list")
+
+    def file_thumb(path: str) -> None:
+        """The picture, or an icon: also for a picture the browser cannot show (TIFF, HEIC)."""
+        with ui.element("span").classes("ov-thumb"):
+            if media_svc.is_picture(path):
+                ui.element("img").props(f'src="/media/{path}" loading=lazy alt="" onerror="this.remove()"')
+            ui.icon("image" if media_svc.is_picture(path) else "description", size="24px")
+
+    async def delete_media(path: str, name: str) -> None:
+        if not await confirm(title="Delete this file?", action_label="Delete",
+                             body=f"{name} is deleted from the data folder. This cannot be undone."):
+            return
+        try:
+            left = media_svc.delete_unused(session_factory, path)
+            for wait in (0.1, 0.3, 0.8):
+                if not left:
+                    break
+                # Windows deletes no open file, and a thumbnail the browser stopped loading keeps it open until its
+                # response is collected. Each try asks again whether something uses the file by now.
+                gc.collect()
+                await asyncio.sleep(wait)
+                left = media_svc.delete_unused_files(session_factory, left)
+        except ValueError as exc:
+            ui.notify(str(exc), type="warning")
+        else:
+            ui.notify("The file could not be deleted, perhaps another program has it open." if left else "File deleted.",
+                      type="warning" if left else "positive")
+        with orphan_card:
+            render()
+
     def render() -> None:
         state["stale"] = False
         d = state["data"] = load()
         render_figures(d["figures"])
+        render_orphans(d["orphans"], d["media"])
         if use_tw:
             if d["last"]:
                 stamp, count = d["last"]

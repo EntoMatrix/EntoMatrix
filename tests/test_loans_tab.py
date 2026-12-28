@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Loan, Repository
-from app.services import loans, persons, repositories
+from app.services import field_occurrence, loans, persons, repositories
 from app.services.loans import IN, OUT, LoanInput
 from tests.test_digitize_next import _button, _locked, _pick_taxon, open_page, server  # noqa: F401
 from tests.test_permits_tab import world  # noqa: F401
@@ -22,7 +22,7 @@ def _reload(page):
 
 
 def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
-    page, engine, tmp = world
+    page, engine, _ = world
     page.get_by_role("button", name="New", exact=True).click()
     page.get_by_role("button", name="Loan", exact=True).click()
     form = page.locator(".loan-form")
@@ -56,6 +56,13 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_label("collection", exact=True)).to_have_value("")
     page.get_by_role("button", name="Save", exact=True).click()
 
+    with Session(engine) as s, s.begin():
+        field_occurrence.create_field_occurrence(s, collecting_event_id=1, taxon_id=5)
+    page.get_by_role("button", name="filter Explore").click()
+    page.get_by_role("button", name="Add from Explore").click()
+    expect(page.get_by_role("dialog")).to_contain_text("1 field occurrence found there cannot be lent.")
+    page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("Already added.")).to_be_visible()
     item = page.locator(".pm-item--on")
     expect(item).to_contain_text(re.compile("Bea Borrower.*overdue.*5 collection objects still out", re.S))
     seg = page.locator(".pm-seg")
@@ -68,13 +75,8 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(page.get_by_text("undo that first")).to_be_visible()
     page.get_by_role("button", name="Undo return").click()
     expect(item).to_contain_text("overdue")
-    page.get_by_role("button", name="Export loan list").click()
-    page.get_by_role("dialog").get_by_role("button", name="Export", exact=True).click()
-    expect(page.get_by_text("Saved as Loan Bea Borrower, 2026-1")).to_be_visible()
-    import openpyxl
-    book = openpyxl.load_workbook(next((tmp / "reports").glob("*.xlsx")))
-    assert [r[0] for r in book["Collection objects"].iter_rows(values_only=True)] == [
-        "dwc:catalogNumber", "TST-1", "TST-2"]
+    page.get_by_role("button", name="Export", exact=True).click()
+    expect(page.locator("#opened")).to_have_text("export loan:1")
 
     # Records says where it is; a second loan refuses it.
     with Session(engine) as s, s.begin():
@@ -125,7 +127,7 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     expect(page.get_by_label("title *")).to_be_visible()
 
 
-def test_records_and_batch_know_the_loan(world):  # noqa: F811
+def test_records_know_the_loan(world):  # noqa: F811
     page, engine, _ = world
     with Session(engine) as s, s.begin():
         loan = loans.save_loan(s, None, LoanInput(OUT, date_due="2999-01-01",
@@ -134,15 +136,6 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.goto(page.url + "records")
     page.get_by_role("button", name="open 5").click()
     expect(page.get_by_text("Lent to Bea Borrower")).to_contain_text("still out · due back 2999-01-01")
-
-    page.goto(page.url.replace("records", "batch"))
-    page.get_by_role("button", name="send 4 5").click()      # as Explore does
-    page.get_by_text("Add to loan").click()
-    page.get_by_label("Open loan").click()
-    page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
-    page.get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("Added 1 collection object(s) to Outgoing: Bea Borrower")).to_be_visible()
-    expect(page.get_by_text("TST-5 is already in this loan")).to_be_visible()
 
 
 @pytest.fixture

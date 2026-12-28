@@ -97,11 +97,23 @@ def build_observation_form(*, initial: dict | None = None, heading: str = "Field
             "blockers": blockers, "reset": reset, "has_content": lambda: values() != _NEW or bool(extra and extra["has_content"]())}
 
 
-def build_observation_editor(session_factory, fo_id: int, *, framed: bool = True,
+def identification_blockers(dets: dict) -> list[dict]:
+    """What keeps an identification list from being saved: an entry or an edit that is not finished."""
+    if dets["importing"]():
+        return [{"what": "taxon", "field": None, "text": "The taxon is still being fetched"}]
+    if dets["half_entered"]():
+        return [{"what": "taxon", "field": "Enter genus",
+                 "text": "Choose a taxon for the identification you started, or clear it"}]
+    if dets["editing"]():
+        return [{"what": "identification", "field": None, "text": "An identification is still being edited"}]
+    return []
+
+
+def build_observation_editor(session_factory, fo_id: int, *, parts: tuple[str, ...] = ("fields", "identifications"),
                              media: Callable | None = None) -> dict | None:
-    """All of one saved observation but its event, staged until ``commit(session)``: its fields,
-    links, media and identifications. None: it is gone. ``media``: draws another media button
-    (the host of a specimen: that of the association).
+    """One saved observation but its event, staged until ``commit(session)``: its ``fields`` with links and media, its
+    ``identifications``, or both. None: it is gone. ``media``: draws another media button (the host of a specimen: that of
+    the association).
 
     ``commit`` returns the files to delete after the commit."""
     with session_factory() as s:
@@ -120,43 +132,39 @@ def build_observation_editor(session_factory, fo_id: int, *, framed: bool = True
         else:
             staged.append(build_media_button(session_factory, tooltip="Media of this field occurrence", **target))
 
-    form = build_observation_form(initial=initial, framed=framed, footer_slot=footer)
-    with ui.card().classes("w-full shadow-sm") if framed else ui.column().classes("w-full gap-2"):
-        if framed:
-            card_heading("Identifications")
-            ui.separator()
-        dets = build_identification_list(session_factory, fo_id=fo_id, deferred=True)
-    loaded = form["values"]()
+    form = build_observation_form(initial=initial, framed=False, footer_slot=footer) if "fields" in parts else None
+    dets = None
+    if "identifications" in parts:
+        with ui.column().classes("w-full gap-2"):
+            dets = build_identification_list(session_factory, fo_id=fo_id, deferred=True)
+    loaded = form["values"]() if form else None
 
     def blockers() -> list[dict]:
-        out = form["blockers"]()
-        if dets["importing"]():
-            out.append({"what": "taxon", "field": None, "text": "The taxon is still being fetched"})
-        elif dets["half_entered"]():
-            out.append({"what": "taxon", "field": "Enter genus",
-                        "text": "Choose a taxon for the identification you started, or clear it"})
-        elif dets["editing"]():
-            out.append({"what": "identification", "field": None,
-                        "text": "An identification is still being edited"})
-        elif not dets["get_dets"]() and not dets["has_pending"]():
-            out.append({"what": "taxon", "field": "Enter genus", "text": "Taxon is missing"})
+        out = form["blockers"]() if form else []
+        if dets:
+            out += identification_blockers(dets) or ([] if dets["get_dets"]() or dets["has_pending"]() else [
+                {"what": "taxon", "field": "Enter genus", "text": "Taxon is missing"}])
         return out
 
     def commit(session) -> list[str]:
-        fields = form["get_fields"]()
-        if fields["confidential"] == loaded["confidential"]:
-            del fields["confidential"]      # it may have been marked elsewhere meanwhile
-        fo_svc.update_field_occurrence(session, fo_id, **fields)
-        dets["commit"](session)
+        if form:
+            fields = form["get_fields"]()
+            if fields["confidential"] == loaded["confidential"]:
+                del fields["confidential"]      # it may have been marked elsewhere meanwhile
+            fo_svc.update_field_occurrence(session, fo_id, **fields)
+        if dets:
+            dets["commit"](session)
         return [path for x in staged for path in x["commit"](session, fo_id) or []]
 
+    def has_changes() -> bool:
+        return bool(form and (form["values"]() != loaded or any(x["has_changes"]() for x in staged))
+                    or dets and (dets["has_changes"]() or dets["has_pending"]() or dets["half_entered"]()
+                                 or dets["editing"]()))
+
     return {
-        "blockers": blockers, "commit": commit, "clear_entry": dets["clear_entry"],
+        "blockers": blockers, "commit": commit, "has_changes": has_changes,
         # A complete identification still in its form is added, as everywhere.
-        "add_entered": lambda: not dets["has_pending"]() or dets["add_pending"](),
-        "has_changes": lambda: (form["values"]() != loaded or dets["has_changes"]() or dets["has_pending"]()
-                                or dets["half_entered"]() or dets["editing"]()
-                                or any(x["has_changes"]() for x in staged)),
+        "add_entered": lambda: not dets or not dets["has_pending"]() or dets["add_pending"](),
     }
 
 

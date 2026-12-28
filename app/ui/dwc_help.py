@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.services.table_export import FIELDS, is_darwin_core
+from app.services.table_export import FIELDS, MEDIA_FIELD, is_darwin_core
 
 # Labels that are not the term's own name.
 _LABELS = {
@@ -116,8 +116,8 @@ TABS = {
         "listed; nothing is saved until you start the import. Collection objects need a catalog number.",
     "Export": "Write records into an Excel or CSV file, with the columns, headings and order you "
         "choose. Nothing in the database is changed.",
-    "Batch tools": "Change many collection objects at once: set their disposition, move them to another "
-        "collection, or add them to a permit, project or loan. The collection objects are those you filtered in Explore.",
+    "Batch tools": "Change many collection objects at once: give them an updated identification, set their "
+        "disposition, mark them as confidential, or move them to another collection. Put them together from Explore, from a permit, project or loan, or one by one.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
     "Permits/Projects/Loans": "Collection objects collected or sent under a permit, or belonging to a project: "
@@ -128,7 +128,7 @@ TABS = {
         "places, preparations and more. Correct entries or merge duplicates.",
 }
 # Terms given to ``mark`` or found by a placeholder, beyond those above.
-_UNLABELLED = {"scientificName", *(f for f in FIELDS if is_darwin_core(f))}
+_UNLABELLED = {"scientificName", *(f for f in (*FIELDS, MEDIA_FIELD) if is_darwin_core(f))}
 USED = {*LABELS.values(), *SHEET_LABELS.values(), *CLASSES.values(), *_UNLABELLED}
 
 

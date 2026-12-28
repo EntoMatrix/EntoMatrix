@@ -160,6 +160,7 @@ def build_merge_window(session_factory, noun: str, *, sides: Callable, preview: 
             with body:
                 keep_lbl = ui.label().classes("font-semibold text-sm")
                 targets = build_merge_target_list(lambda i: pick(i))
+        warning_lbl = ui.label().classes("text-sm text-warning")
         count_lbl = ui.label().classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full justify-end gap-2 mt-1"):
             ui.button("Cancel", on_click=dialog.close).props("flat no-caps")
@@ -176,14 +177,19 @@ def build_merge_window(session_factory, noun: str, *, sides: Callable, preview: 
         keep = ctx["keep"]
         merge_btn.set_enabled(keep is not None)
         swap_btn.set_enabled(keep is not None)
+        warning_lbl.set_visibility(False)
         if keep is None:
             keep_lbl.set_text("Choose below")
             count_lbl.set_text("")
             return
         problem = n = None
+        note = ""
         try:
             with session_factory() as s:
-                n = preview(s, keep_id=keep, absorb_id=ctx["absorb"]).reference_count
+                found = preview(s, keep_id=keep, absorb_id=ctx["absorb"])
+                n, note = found.reference_count, getattr(found, "note", "")
+                warning_lbl.set_text(getattr(found, "warning", ""))
+                warning_lbl.set_visibility(bool(warning_lbl.text))
         except ValueError as exc:
             problem = str(exc)
         merge_btn.set_enabled(problem is None)
@@ -191,8 +197,8 @@ def build_merge_window(session_factory, noun: str, *, sides: Callable, preview: 
         # The label of the list, never the bare name: two rows of one name are exactly the
         # case being merged.
         keep_lbl.set_text(ctx["labels"][keep])
-        count_lbl.set_text(problem or f"{n} record{'s' * (n != 1)} will change to it. This cannot be undone."
-                           if problem or n else "No record uses the deleted entry. This cannot be undone.")
+        count_lbl.set_text(problem or (note + " " if note else "") + (f"{n} record{'s' * (n != 1)} will change to it. This cannot be undone."
+                           if n else "No record uses the deleted entry. This cannot be undone."))
 
     def start(absorb_id: int, keep_id: int | None = None) -> None:
         labels, others, default = sides(absorb_id)

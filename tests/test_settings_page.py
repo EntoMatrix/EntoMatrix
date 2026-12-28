@@ -1,5 +1,6 @@
 """The Settings page in a real browser, with a database and a config.json made for the test."""
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.models import Repository
+from app.models import CollectionObject, Repository
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -107,8 +108,11 @@ def _tab(page, name):
     page.get_by_role("tab", name=name).click()
 
 
-def _save(page):
+def _save(page, prefix=False):
     page.get_by_role("button", name="Save", exact=True).click()
+    if prefix:                                                  # a default collection without one gets it, and is told
+        expect(page.get_by_text(re.compile("new numbers will begin with “.+-”"))).to_be_visible()
+        page.get_by_role("button", name="Make it the default collection").click()
 
 
 def test_saves_every_category_and_keeps_the_rest(world):
@@ -133,7 +137,7 @@ def test_saves_every_category_and_keeps_the_rest(world):
     page.get_by_role("button", name="None").first.click()
     _tab(page, "TaxonWorks")
     page.get_by_label("Project token").fill("")                 # clearing sticks
-    save.click()
+    _save(page, prefix=True)
     expect(page.locator("#log")).to_contain_text("saved")
     expect(save).to_be_hidden()
     data = json.loads(config.read_text())
@@ -201,7 +205,9 @@ def test_saves_only_what_was_changed_here(world):
     _save(page)
     expect(page.locator("#log")).to_contain_text("saved identified_by_id")
     _tab(page, "Labels")
+    page.wait_for_timeout(600)              # as below: a click on what still moves may miss
     page.get_by_role("button", name="US Letter").click()
+    expect(page.get_by_role("button", name="US Letter")).to_have_attribute("aria-pressed", "true")
     _tab(page, "General")
     page.wait_for_timeout(600)              # the panel slides in; the field would lose the cursor
     page.get_by_label("Default recordedBy").fill("Ann Holder")
@@ -247,7 +253,7 @@ def test_says_which_part_was_saved(world):
     page.get_by_role("button", name="US Letter").click()
     config.unlink()
     config.mkdir()                                              # cannot be written
-    _save(page)
+    _save(page, prefix=True)
     expect(page.get_by_text("The default collection and names were saved, the other settings not")).to_be_visible()
     with Session(engine) as s:
         assert s.query(Repository).filter_by(is_default=1).one().collection_full_name == "Museum"
@@ -258,7 +264,7 @@ def test_the_data_folder_opens_with_the_database_selected(world):
     page.get_by_role("button", name="Open", exact=True).click()
     revealed = config.parent / "revealed"
     for _ in range(50):
-        if revealed.exists():
+        if revealed.exists() and revealed.read_text():          # there, and written
             break
         time.sleep(0.1)
     assert revealed.read_text() == str(config.parent / "collection.db")
@@ -273,3 +279,27 @@ def test_a_first_page_that_is_not_there_is_overview(monkeypatch):
         cfg = app_config.AppConfig(start_tab=chosen, tw_token=token, tw_on=True, tw_base="https://tw.example")
         monkeypatch.setattr(main_tabs, "get_config", lambda: cfg)
         assert main_tabs.start_tab() == shown
+
+
+def test_the_privacy_overview_counts_and_its_choice_is_saved(world):
+    page, engine, config = world
+    count = lambda step: page.locator(f'[data-step="{step}"] .pv-n')            # noqa: E731
+    expect(count("full")).to_have_text("…")                                     # nothing is counted until it opens
+    with Session(engine) as s, s.begin():
+        own = s.query(Repository).filter_by(is_default=1).one().id
+        for n, secret in ((1, 0), (2, 1), (3, 1)):
+            s.add(CollectionObject(catalog_number=f"OWN-{n}", repository_id=own, individual_count=1, confidential=secret,
+                                   basis_of_record="PreservedSpecimen", created_at=NOW, updated_at=NOW))
+    page.get_by_role("tab", name="other").click()
+    page.get_by_role("button", name="gear").click()                             # counted again when it opens
+    expect(count("collection object")).to_have_text("2")
+    expect(count("full")).to_have_text("1")
+    page.get_by_label("Collectors without a recorded consent to be named").click()
+    page.locator(".q-menu .q-item").filter(has_text="Not exported").click()
+    expect(page.locator(".q-menu")).to_have_count(0)
+    page.get_by_label("Confidential collectors").click()
+    page.locator(".q-menu .q-item").filter(has_text="Without the collector").click()
+    _save(page)
+    expect(page.locator("#log")).to_have_text("saved export_confidential_collector,tw_export_nonconsent")
+    saved = json.loads(config.read_text())
+    assert (saved["tw_export_nonconsent"], saved["export_confidential_collector"]) == ("consented_only", "name_removed")

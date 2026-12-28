@@ -43,12 +43,12 @@ HEAD_HTML = """<style>
 .sp-map .leaflet-popup-content .rs-top { flex-wrap: wrap; }
 .sp-map .leaflet-popup-content .rs-spacer { display: none; }
 /* Permits: dots by group (the class comes with the point), and the area. */
-.sp-dot--check { background: var(--tp-warning); }
-.sp-dot--added { background: var(--tp-map-added); }
+.sp-dot--check { background: var(--tp-map-check); }
+.sp-dot--not_covered { background: var(--tp-danger); }
 .sp-dot--excluded { background: var(--tp-map-excluded); }
-/* A group whose dots all have one colour has it too; a mixed one is blue. */
-.sp-group--check i { background: var(--tp-warning); }
-.sp-group--added i { background: var(--tp-map-added); }
+/* A group has the colour of its dots, in shares if they differ. */
+.sp-group--check i { background: var(--tp-map-check); }
+.sp-group--not_covered i { background: var(--tp-danger); }
 .sp-group--excluded i { background: var(--tp-map-excluded); }
 .sp-area { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .1; }
 /* Drawing: a click on a dot is a corner like any other. */
@@ -60,6 +60,7 @@ HEAD_HTML = """<style>
 .sp-radius { stroke: var(--tp-secondary); fill: var(--tp-secondary); fill-opacity: .12; }
 .sp-open { margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer;
            color: var(--q-primary); font-weight: 500; font-size: .8rem; }
+.sp-act { margin-left: 16px; }
 .sp-open:hover { text-decoration: underline; }
 </style>
 <script>
@@ -107,7 +108,7 @@ window.spMap = (function () {
     });
     el.addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('.sp-open');
-      if (b) emit(el, 'spopen', Number(b.dataset.id));
+      if (b) emit(el, b.dataset.act ? 'spact' : 'spopen', b.dataset.act ? [b.dataset.act, Number(b.dataset.id)] : Number(b.dataset.id));
     });
   }
 
@@ -137,8 +138,19 @@ window.spMap = (function () {
         var n = String(c.getChildCount());               // wider from 100 on
         var kinds = c.getAllChildMarkers().map(function (m) { return m.options.spKind; });
         var kind = kinds.every(function (k) { return k === kinds[0]; }) && kinds[0];
+        var html = '<i></i><i></i><b>' + n + '</b>', same = kinds.every(function (k) { return k === kinds[0]; });
+        if (!same) {
+          var from = 0, parts = [[null, '--tp-secondary'], ['check', '--tp-map-check'], ['not_covered', '--tp-danger'],
+                                 ['excluded', '--tp-map-excluded']].map(function (p) {
+            var to = from + 100 * kinds.filter(function (k) { return (k || null) === p[0]; }).length / kinds.length;
+            var part = 'var(' + p[1] + ') ' + from + '% ' + to + '%';
+            from = to;
+            return part;
+          });
+          html = '<i></i><i style="background:conic-gradient(' + parts.join(',') + ')"></i><b>' + n + '</b>';
+        }
         return L.divIcon({className: 'sp-group' + (kind ? ' sp-group--' + kind : ''), iconSize: [22 + 7 * Math.max(0, n.length - 2), 22],
-                          html: '<i></i><i></i><b>' + n + '</b>'});
+                          html: html});
       }});
     group.addLayers(o.points.map(function (p) {
       return L.marker([p[1], p[2]], {icon: dot(p[4]), spId: p[0], spRadius: p[3], spKind: p[4]});
@@ -191,11 +203,12 @@ window.spMap = (function () {
 
     // Redrawn with the same points (a save elsewhere in the app): stay where the user was.
     var sig = JSON.stringify([o.points, o.area]), last = o.key && views[o.key];
-    if (last && last.sig === sig) map.setView(last.center, last.zoom);
+    if (last && (o.keep || last.sig === sig)) map.setView(last.center, last.zoom);
     else if (place) tpZoomTo(map, place, o.zoom, radius, document.getElementById(o.zooms));
     else if (area) map.fitBounds(area.getBounds(), {padding: [20, 20]});
     else if (o.points.length) map.fitBounds(withRadii(group.getLayers()), {maxZoom: 8, padding: [30, 30]});
     else map.setView([48.5, 13.5], 4);
+    if (o.key) views[o.key] = {sig: sig, center: map.getCenter(), zoom: map.getZoom()};
     map.addLayer(group);                                // after the view: both need one
     if (place) showCircle(place, radius);
     if (o.key) map.on('moveend', function () {
@@ -309,16 +322,20 @@ def build_specimen_map(
     key: str | None = None,
     area: dict | None = None,
     on_drawn: Callable[[list | None], None] | None = None,
+    actions: Callable[[int], list[tuple[str, str]]] | None = None,
+    on_action: Callable[[str, int], None] | None = None,
+    keep_view: bool = False,
 ) -> ui.element:
     """Show ``points`` (specimen id, latitude, longitude, uncertainty in m), one dot each.
-    A fifth value colours the dot (``check``, ``added``, ``excluded``), and a group of
-    dots that all have it. ``area``: a GeoJSON
+    A fifth value colours the dot (``check``, ``not_covered``, ``excluded``), and a group of
+    dots in shares. ``area``: a GeoJSON
     geometry drawn below the dots; the view then opens on it. ``on_drawn`` gets the corners
     (longitude, latitude) of a polygon after ``start_drawing``, or None when it was given up.
 
     ``popup_html(id)`` must return escaped html (``record_summary``). ``on_open`` adds an
     "Open record" button to the popup. ``key`` keeps the view when the same points are
-    drawn again. The view opens on all points.
+    drawn again, with ``keep_view`` also when they changed. The view opens on all points.
+    ``actions(id)`` gives further (name, text) for the popup, ``on_action(name, id)`` is told the click.
 
     ``zooms``: only when all points share one place. The element that gets the picker's
     Country / Region / Site buttons; the map then opens at Country, with the uncertainty
@@ -330,16 +347,20 @@ def build_specimen_map(
         html = popup_html(sp_id)
         if on_open is not None:
             html += f'<button class="sp-open" data-id="{sp_id}">Open record</button>'
+        for name, text in actions(sp_id) if actions is not None else ():
+            html += f'<button class="sp-open sp-act" data-act="{name}" data-id="{sp_id}">{text}</button>'
         ui.run_javascript(f"spMap.popup('c{box.id}', {sp_id}, {_js(html)})")
 
     box.on("sppick", _pick, args=["detail"])
     if on_open is not None:
         box.on("spopen", lambda e: on_open(int(e.args["detail"])), args=["detail"])
+    if on_action is not None:
+        box.on("spact", lambda e: on_action(e.args["detail"][0], int(e.args["detail"][1])), args=["detail"])
     if on_drawn is not None:
         box.on("spdrawn", lambda e: on_drawn(e.args["detail"]), args=["detail"])
     options = {"points": points, "layer": get_config().map_default_layer,
                "zooms": f"c{zooms.id}" if zooms is not None else None, "zoom": DEFAULT_ZOOM,
-               "wheel": wheel_zoom, "key": key, "area": area}
+               "wheel": wheel_zoom, "key": key, "area": area, "keep": keep_view}
     ui.run_javascript(f"spMap.draw('c{box.id}', {_js(options)})")
 
     if zooms is not None:

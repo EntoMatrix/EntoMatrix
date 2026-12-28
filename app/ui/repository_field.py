@@ -67,8 +67,4 @@ def build_repository_field(
     ``build_vocab_field`` handle (get_value / set_value / commit / refresh / …)."""
     return build_vocab_field(
         session_factory, _RepositoryVocab(exclude_default=exclude_default), label,
-        initial_value=initial_value, on_change=on_change, classes=classes,
-        # So the browser can fill the prefix in by itself, see specimen_form (#187).
-        row_props=lambda s: {name: {"data-number-prefix": prefix}
-                             for name, prefix in repo_svc.catalog_number_prefixes(s).items()},
-    )
+        initial_value=initial_value, on_change=on_change, classes=classes)

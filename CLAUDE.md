@@ -21,7 +21,7 @@ linked file before working in that area**; the summaries here are not a substitu
 | `docs/import_assign_todo.md` | Import & Assign open follow-ups |
 | `docs/export.md` | Export page: fields, headings, templates, privacy |
 | `docs/releasing.md` | Installers for Windows and macOS, releases |
-| `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files, report |
+| `docs/permits.md` | Permits & projects (#180): conditions, "to check", limits, area files |
 | `docs/loans.md` | Loans (#186): outgoing and incoming, returns, digitizing the contents of a loan |
 | `docs/plant_names.md` | Plant-name lifecycle (local → TaxonWorks → WCVP), the offline WCVP index |
 | `docs/archive/` | Superseded documents; not maintained |
@@ -97,7 +97,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0088). Rules that apply everywhere:
+Schema is in production use (migrations through 0093). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -105,6 +105,11 @@ Schema is in production use (migrations through 0088). Rules that apply everywhe
   collection must have one — DB-enforced by triggers. It is nullable **only** in a foreign
   collection, NULL is the only spelling of "no number", it is fill-once, and a numberless
   specimen is never exported. A browse surface must not key a row on it.
+- **Numbers belong to a namespace, not to a collection** (0091): an object keeps every number it was given, a number is
+  never given twice, also not after deleting. `catalog_numbers.py` is the only owner; triggers keep the list. Which one is
+  `catalogNumber` and which `otherCatalogNumbers` is computed at export. Deleting goes only through `deleting.py`.
+  A namespace may have a prefix (0092), the own collection's always has (0093): every new number begins with it, never
+  with the code; one types only the rest (`number_field.py`).
 - **Collection membership is `collection_object.repository_id`** (NOT NULL FK), the single
   source of truth. Never re-introduce `dwc:collectionCode` / `dwc:institutionCode` columns on
   `collection_object`; codes resolve through the repository at export. A collection is
@@ -142,23 +147,27 @@ Schema is in production use (migrations through 0088). Rules that apply everywhe
   `tw_host` is earned by a fetch, never assumed; `tw_links.py` is the single owner of link /
   verify for terms and relationships.
 - **Permits & projects:** `permit.kind` says which; NULL only in old entries, asked, never guessed.
-  What the conditions find is computed, never stored; `permits.judge` is the only
+  What the filters find is computed, never stored; `permits.judge` is the only
   judge, and what it cannot decide is "to check" with a reason, never dropped or counted.
 - **Loans:** status is computed, never stored; a specimen is out on one loan at a time, and an
   incoming loan needs a collection and holds only its specimens (triggers).
 - **Adding records by hand** (permits, projects, loans) uses the one search field `record_search.py`; Enter adds
   only what is certain, an exact catalog number.
-- **Field occurrences:** a host belongs to its specimen (goes with the association, shares its
-  event); one form everywhere (`observation_form.py`); iNaturalist only proposes (`inaturalist_import.py`), into empty fields.
+- **Field occurrences:** a host belongs to its specimen (shares its event; removing the association asks whether
+  it goes too); one form everywhere (`observation_form.py`); iNaturalist only proposes (`inaturalist_import.py`), into empty fields.
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
+- **Exporting has one place, the Export page** (user, 2026-12-27): other pages open it with their records
+  (`export_tab.take`), never with a file button of their own; always the table of chosen columns, with the media if ticked.
+  More than one file always goes into a new folder.
 - **Nothing exported lands in the data folder by itself:** every export asks where, through `app/ui/save_to.py` (the
   system's own dialog). Media leave the app only as copies under readable names, through `media_export.py` (`docs/export.md`).
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
-  synonyms, computed by `taxa.confidential_taxa`) means **drop the record, never
-  obscure it**; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
-  The table export may include them only when switched off by hand, marked in the file; the consent setting
-  (`tw_export_nonconsent`) holds for it and for TaxonWorks.
+  synonyms, computed by `taxa.confidential_taxa`) means **drop the record**. Only for a
+  confidential collector Settings can say "without the name" instead (`export_confidential_collector`): an empty
+  `recordedBy`, nothing else; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
+  For TaxonWorks Settings decide (`tw_export_nonconsent`); the Export page has its own choice for each export
+  (`table_export.Privacy`): it begins as in Settings, and what is confidential in a file is marked.
 
 ## Specimen workflows → `docs/workflows.md`
 
@@ -224,7 +233,8 @@ cited ones.
 - **Keep the UI layer thin;** logic lives in `app/services/` functions callable from scripts.
 - **Forms shared across tabs are defined once** (`specimen_form`, `collecting_event_form`),
   never copied.
-- A specimen is **one atomic Save** (specimen + IDs + event + associations); layout modes and
+- **Records is read; each card opens its own part in a window** (`record_windows.py`), made of Digitize's forms, never copies.
+- In Digitize a specimen is **one atomic Save** (specimen + IDs + event + associations); layout modes and
   the stepper only change what is visible.
 - **A row entered but not added is never dropped silently:** Next and Save add a complete one
   and refuse a half-filled one. `digitize_tab._blockers` is the single list behind the buttons'
@@ -282,6 +292,10 @@ and the GeoPandas habitat enrichment are **not**.
 
 ### UI conventions (build detail → `docs/design.md`)
 
+- **Everything on a page follows the UI standard, no exception** (user, 2026-12-28: "highly important"). Before building or
+  changing any card, list, dialog or button: read the matching part of `docs/design.md`, open the nearest existing one of
+  its kind and build from the same parts. Before showing it: a screenshot of the whole page, compared with its neighbours.
+  What no shared part covers is asked first, then written into `docs/design.md`.
 - **Colours only by name:** `var(--tp-…)` from `theme_tokens.py`, whose `THEMES` hold every value; never a fixed
   colour, a Tailwind colour or a `.dark` / `dark:` rule elsewhere (`tests/test_theme.py`; a new theme:
   `docs/design.md` "Themes and colours").

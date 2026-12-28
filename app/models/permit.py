@@ -37,6 +37,8 @@ class Permit(Base, TimestampMixin):
     # Whose boundary, of when, under which licence; NULL for a file or pasted text.
     area_source: Mapped[Optional[str]] = mapped_column(String)
     remarks: Mapped[Optional[str]] = mapped_column(String)
+    # Finds by this filter of Explore instead of its own (JSON, `permits.ExploreFilter`).
+    explore_filter: Mapped[Optional[str]] = mapped_column(String)
 
     people: Mapped[List["PermitPerson"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="PermitPerson.id")
@@ -60,6 +62,8 @@ class Permit(Base, TimestampMixin):
         CheckConstraint("date_from IS NULL OR date_to IS NULL OR date_from <= date_to",
                         name="ck_permit_dates_in_order"),
         CheckConstraint("(area_wkt IS NULL) = (area_name IS NULL)", name="ck_permit_area_has_name"),
+        CheckConstraint("explore_filter IS NULL OR json_valid(explore_filter)",
+                        name="ck_permit_explore_filter_is_json"),
         CheckConstraint("area_source IS NULL OR area_wkt IS NOT NULL",
                         name="ck_permit_area_source_needs_area"),
     )

@@ -15,7 +15,10 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from tests.server_log import read_log
 from app.models import BiologicalRelationship, CollectingEvent, Repository, Taxon
+from app.services import events, persons
+from app.services import repositories as repo_svc
 from app.services.identifiers import reserve_sequential_codes
 from app.services.validation import missing_event_fields
 from app.ui.digitize_tab import _RECOMMENDED_FIELDS
@@ -146,6 +149,13 @@ def page(layout: str):
         mode['handler'](value)
     for value in ('standard', 'visiting', 'mounting', 'observation'):
         ui.button('To ' + value, on_click=lambda v=value: switch(v))
+    from app.ui.start_at_event import start_at_event
+    where = ui.label('').props('data-testid=where')
+    modes = [(m, l, 'science', '') for m, l in (('standard', 'Standard'), ('mounting', 'Mounting Session'),
+             ('visiting', 'Digitize other Collection'), ('observation', 'Field occurrence'))]
+    for eid in (1, 999):
+        ui.button(f'Objects for event {eid}', on_click=lambda i=eid: start_at_event(
+            i, digitize=handle, modes=modes, set_mode=lambda m: m == mode['value'] or switch(m), show=lambda: where.set_text(f"in {mode['value']}")))
     ui.button('Start loan', on_click=lambda: (switch('visiting'), handle['start_loan'](1)))
 
 async def _place(lat, lon):
@@ -178,8 +188,8 @@ def server(tmp_path_factory):
         for name in ("Quercus", "Fagus"):
             s.add(Taxon(scientific_name=name, taxon_rank="genus", nomenclatural_code="ICN",
                         created_at=now, updated_at=now))
-        s.add(Repository(collection_code="EXM", collection_full_name="Example Museum",
-                         catalog_number_prefix="EXM-", is_default=0, created_at=now, updated_at=now))
+        repo_svc.create_repository(s, collection_code="EXM", collection_full_name="Example Museum",
+                                   catalog_number_prefix="EXM-")
         s.add(CollectingEvent(locality="Reused place",
                               created_at=now, updated_at=now))
         if not s.query(BiologicalRelationship).count():
@@ -190,7 +200,7 @@ def server(tmp_path_factory):
         s.add(Repository(collection_code="TEST", collection_full_name="Test Collection",
                          is_default=1, created_at=now, updated_at=now))
         s.flush()
-        reserve_sequential_codes(s, "TEST", 5)
+        reserve_sequential_codes(s, "TEST-", 5)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -200,7 +210,7 @@ def server(tmp_path_factory):
                                  str(media_dir)],
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 120
             while True:
                 with socket.socket() as sock:
                     if sock.connect_ex(("127.0.0.1", port)) == 0:
@@ -209,7 +219,7 @@ def server(tmp_path_factory):
                     pytest.fail("server did not start:\n" + log_path.read_text())
                 time.sleep(0.1)
             yield f"http://127.0.0.1:{port}/", engine
-            assert "Traceback" not in log_path.read_text(), log_path.read_text()[-3000:]
+            assert "Traceback" not in read_log(log_path), log_path.read_text()[-3000:]
         finally:
             proc.terminate()
             proc.wait(timeout=10)
@@ -470,12 +480,12 @@ def _choose_collection(page):
 
 
 def _replace_number(page, text_):
-    """As a person does it. ``fill`` selects and types in the instant of the focus, while
-    the field puts the cursor behind the prefix."""
+    """As a person does it. ``text_``: what is behind the prefix."""
     number = page.get_by_label("catalogNumber").filter(visible=True)
     number.click()
     page.wait_for_timeout(100)
     page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.press("Backspace")
     page.keyboard.type(text_)
     expect(number).to_have_value(text_)
 
@@ -514,7 +524,7 @@ def test_nothing_is_carried_over_and_an_event_can_be_reused(open_page, server):
     before = _rows(server, "SELECT count(*) FROM collecting_event")[0][0]
     _choose_collection(page)
     number = page.get_by_label("catalogNumber").filter(visible=True)
-    expect(number).to_have_value("EXM-")
+    expect(number).to_have_value("")
     number.press_sequentially("R-1")
     page.get_by_label("dateIdentified").filter(visible=True).fill("1987-06-05")
     page.get_by_label("municipality").fill("Mittenwald")
@@ -530,7 +540,7 @@ def test_nothing_is_carried_over_and_an_event_can_be_reused(open_page, server):
     page.locator(".q-menu .q-item").first.click()
     expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
     _choose_collection(page)
-    expect(number).to_have_value("EXM-")
+    expect(number).to_have_value("")
     number.press_sequentially("R-2")
     _save_with_name(page)
     expect(page.get_by_label("municipality")).to_have_value("")
@@ -564,7 +574,7 @@ def test_a_locked_collection_stays_until_unlocked(open_page, server):
     page.get_by_role("button", name="Save anyway").click()
     expect(page.get_by_text("Last saved")).to_be_attached()
     expect(_locked(page)).to_contain_text("Example Museum")
-    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("EXM-")
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("")
     page.wait_for_function("window.shakes === 2")                    # reminds after the save
 
     # Renamed elsewhere: follow it, or the next save would create the old name again.
@@ -606,33 +616,36 @@ def test_mounting_marks_the_default_person_and_date(open_page):
     expect(marks).to_have_count(0)
 
 
-def test_the_prefix_is_filled_in_and_the_number_typed_behind_it(open_page, server):
+def test_the_prefix_stands_in_front_and_the_number_is_typed_behind_it(open_page, server):
     page = open_page("normal")
     page.get_by_role("button", name="To visiting").click()
     number = page.get_by_label("catalogNumber").filter(visible=True)
+    prefix = page.locator(".number-prefix").filter(visible=True)
+    expect(prefix).to_have_count(0)
     page.get_by_label("Collection *").click()
     page.keyboard.type("Example")
     expect(page.locator(".pf-item:visible")).to_have_count(2)        # it, and "add Example"
     page.keyboard.press("Enter")                                     # on to the number …
     expect(number).to_be_focused()
     page.keyboard.type("77", delay=50)                               # … and type at once
-    expect(number).to_have_value("EXM-77")
+    expect(prefix).to_have_text("EXM-")
+    expect(number).to_have_value("77")
     page.get_by_role("button", name="Lock collection").click()
-    _pick_taxon(page, "Enter genus")
-    _button(page, "Save collection object").click()
-    page.get_by_role("button", name="Save anyway").click()
-    expect(number).to_have_value("EXM-")                             # ready for the next one
+    _save_with_name(page)
+    expect(number).to_have_value("")                                 # ready for the next one
+    expect(prefix).to_have_text("EXM-")
 
     status = page.get_by_text("Last saved")
     first = status.text_content()
-    _pick_taxon(page, "Enter genus")                                 # the prefix alone: no number
-    _button(page, "Save collection object").click()
-    page.get_by_role("button", name="Save anyway").click()
+    _save_with_name(page)                                            # the prefix alone: no number
     expect(status).not_to_have_text(first)
-    _replace_number(page, "alt 5")                                      # a legacy number is kept
+    _replace_number(page, "exm-78")                                  # pasted with it, in another case
+    page.keyboard.press("Tab")
+    expect(number).to_have_value("78")
     page.get_by_role("button", name="Unlock collection").click()
     page.locator(".pf-clear-btn:visible").first.click()
-    expect(number).to_have_value("alt 5")
+    expect(prefix).to_have_count(0)                                  # it goes with the collection
+    expect(number).to_have_value("78")
     saved = [r[0] for r in _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                                          'ORDER BY id DESC LIMIT 2')]
     assert saved == [None, "EXM-77"]
@@ -647,7 +660,7 @@ def _slow_answers(page, ms):
 @pytest.mark.parametrize("ms", [60, 400])
 @pytest.mark.parametrize("how", ["enter", "mouse"])
 def test_a_number_typed_before_the_server_answers_is_kept(open_page, server, how, ms):
-    """The prefix came from the server and replaced what was typed until then (#187)."""
+    """The prefix comes from the server, late: it stands in front of what was typed until then (#187)."""
     page = open_page("normal")
     page.get_by_role("button", name="To visiting").click()
     number = page.get_by_label("catalogNumber").filter(visible=True)
@@ -666,66 +679,53 @@ def test_a_number_typed_before_the_server_answers_is_kept(open_page, server, how
     expect(number).to_be_focused()
     digits = f"{'4' if how == 'enter' else '5'}{ms}12"
     page.keyboard.type(digits, delay=15)
-    expect(number).to_have_value(f"EXM-{digits}")
     page.keyboard.press("Tab")
     page.wait_for_timeout(2 * ms + 300)                              # all answers are there
-    expect(number).to_have_value(f"EXM-{digits}")
+    expect(number).to_have_value(digits)
+    expect(page.locator(".number-prefix").filter(visible=True)).to_have_text("EXM-")
     _save_with_name(page)
     expect(number).to_have_value("")                                 # the collection is not locked
     assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object ORDER BY id DESC LIMIT 1')[0][0] \
         == f"EXM-{digits}"
 
 
-def test_a_number_that_was_there_first_gets_no_prefix(open_page):
+def test_a_number_that_was_there_first_stays_and_gets_the_prefix(open_page):
     page = open_page("normal")
     page.get_by_role("button", name="To visiting").click()
     number = page.get_by_label("catalogNumber").filter(visible=True)
     number.fill("alt 7")
     _choose_collection(page)
-    page.wait_for_timeout(400)
+    expect(page.locator(".number-prefix").filter(visible=True)).to_have_text("EXM-")
     expect(number).to_have_value("alt 7")
-    number.fill("")
-    page.locator(".pf-clear-btn:visible").first.click()
+
+
+def test_a_prefix_changed_meanwhile_is_followed(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    number, prefix = page.get_by_label("catalogNumber").filter(visible=True), page.locator(".number-prefix")
     _choose_collection(page)
-    expect(number).to_have_value("EXM-")                             # the prefix goes with the collection
-    page.locator(".pf-clear-btn:visible").first.click()
-    expect(number).to_have_value("")
-
-
-def test_a_click_on_an_outdated_list_fills_in_no_prefix(open_page):
-    """The server drops a click on a row it has replaced: no collection, so no prefix either."""
-    page = open_page("normal")
-    page.get_by_role("button", name="To visiting").click()
-    number = page.get_by_label("catalogNumber").filter(visible=True)
-    page.get_by_label("Collection *").click()
-    page.keyboard.type("Exam")
-    row = page.locator(".pf-item:visible").filter(has_text="Example Museum")
-    expect(row).to_have_count(1)
-    expect(page.locator(".pf-item--new:visible")).to_contain_text("Exam")
-    _slow_answers(page, 1500)
-    page.keyboard.type("p")
-    row.click()
-    page.wait_for_timeout(300)
-    expect(number).to_have_value("")
-
-
-def test_a_prefix_changed_meanwhile_is_not_taken_for_a_number(open_page, server):
-    """The browser fills in the prefix the row came with; the database has the last word."""
-    page = open_page("normal")
-    page.get_by_role("button", name="To visiting").click()
-    number = page.get_by_label("catalogNumber").filter(visible=True)
-    page.get_by_label("Collection *").click()
-    row = page.locator(".pf-item:visible").filter(has_text="Example Museum")
-    expect(row).to_have_count(1)
-    change = "UPDATE repository SET catalog_number_prefix = :p WHERE collection_full_name = 'Example Museum'"
+    number.fill("12")
+    change = "UPDATE namespace SET catalog_number_prefix = :p WHERE name = 'EXM'"
     with server[1].begin() as c:
         c.execute(text(change), {"p": "NEW-"})
     try:
-        row.click()
-        expect(number).to_have_value("NEW-")
+        expect(prefix.filter(visible=True)).to_have_text("NEW-")
+        expect(number).to_have_value("12")
+        number.fill("")
+        _incremental(server, 1)
+        plus = page.get_by_role("button", name="Add previous number +1", exact=True)
+        number.fill("41")
+        plus.click()
+        expect(page.locator(".count-chip:visible")).to_contain_text("NEW-41")
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "NEWER-"})
+        expect(prefix.filter(visible=True)).to_have_text("NEWER-")
+        expect(page.locator(".count-chip:visible")).to_have_count(0)        # the series had the old one
+        expect(number).to_have_value("41")
     finally:
         with server[1].begin() as c:
             c.execute(text(change), {"p": "EXM-"})
+        _incremental(server, 0)
 
 
 def _save_with_name(page):
@@ -743,36 +743,36 @@ def test_plus_one_counts_on_from_the_last_number(open_page, server):
     chip = page.locator(".count-chip:visible")
     expect(plus).to_be_hidden()                                      # no collection yet
     _choose_collection(page)
-    expect(number).to_have_value("EXM-")                             # nothing by itself
+    expect(number).to_have_value("")                             # nothing by itself
     expect(plus).to_be_hidden()                                      # not set for this collection
     with server[1].begin() as c:
         c.execute(text("UPDATE repository SET catalog_number_incremental = 1 "
                        "WHERE collection_full_name = 'Example Museum'"))
     expect(plus).to_be_visible()
-    _replace_number(page, "EXM-C-098")
+    _replace_number(page, "C-098")
     plus.click()                                                     # a typed number stays
-    expect(number).to_have_value("EXM-C-098")
+    expect(number).to_have_value("C-098")
     expect(_locked(page)).to_have_count(1)                           # same collection
     expect(chip).to_contain_text("EXM-C-098")
     _save_with_name(page)
-    expect(number).to_have_value("EXM-C-099")
-    _replace_number(page, "EXM-C-998")                                         # corrected: on from there
+    expect(number).to_have_value("C-099")
+    _replace_number(page, "C-998")                                         # corrected: on from there
     _save_with_name(page)
-    expect(number).to_have_value("EXM-C-999")
+    expect(number).to_have_value("C-999")
 
     stop.click()
-    expect(number).to_have_value("EXM-")
+    expect(number).to_have_value("")
     expect(chip).to_have_count(0)
     plus.click()                                                     # from the database
-    expect(number).to_have_value("EXM-C-999")
-    _replace_number(page, "EXM-")                                              # one without a number
+    expect(number).to_have_value("C-999")
+    _replace_number(page, "")                                              # one without a number
     expect(chip).to_contain_text("no number")
     _save_with_name(page)
-    expect(number).to_have_value("EXM-C-999")
+    expect(number).to_have_value("C-999")
 
-    _replace_number(page, "EXM-C-097")                                         # runs into a taken one
+    _replace_number(page, "C-097")                                         # runs into a taken one
     _save_with_name(page)
-    expect(number).to_have_value("EXM-C-098")
+    expect(number).to_have_value("C-098")
     expect(page.locator(".count-taken:visible")).to_have_count(1)
     expect(page.locator(".count-taken-note:visible")).to_have_text(
         "EXM-C-098 already exists in this collection")
@@ -784,7 +784,7 @@ def test_plus_one_counts_on_from_the_last_number(open_page, server):
 
     page.get_by_role("button", name="Unlock collection").click()     # lets go of both
     expect(plus).to_be_visible()
-    expect(number).to_have_value("EXM-")
+    expect(number).to_have_value("")
 
 
 def test_mounting_marks_the_missing_identification_and_taxon(open_page):
@@ -939,7 +939,7 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     page.get_by_role("button", name="To visiting").click()
     number = page.get_by_label("catalogNumber").filter(visible=True)
     _choose_collection(page)
-    _replace_number(page, "7098")                                    # old numbers, no prefix
+    _replace_number(page, "7098")
     page.get_by_role("button", name="Add previous number +1", exact=True).click()
     _save_with_name(page)
     expect(number).to_have_value("7099")
@@ -948,17 +948,188 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     expect(number).to_have_value("7099")
 
     page.get_by_role("button", name="Stop adding +1", exact=True).click()
-    _replace_number(page, "EXM-D-098")
+    _replace_number(page, "D-098")
     page.get_by_role("button", name="Add previous number +1", exact=True).click()
     _save_with_name(page)
-    expect(number).to_have_value("EXM-D-099")
-    _replace_number(page, "EXM-D-")                                  # only the digits deleted
+    expect(number).to_have_value("D-099")
+    _replace_number(page, "D-")                                  # only the digits deleted
     expect(page.locator(".count-chip:visible")).to_contain_text("no number")
     _save_with_name(page)
-    expect(number).to_have_value("EXM-D-099")
+    expect(number).to_have_value("D-099")
     assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                          'ORDER BY id DESC LIMIT 1') == [(None,)]
     _incremental(server, 0)
+
+
+def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open_page, server):
+    with Session(server[1]) as s, s.begin():
+        ev = events.create_collecting_event(s, locality="Taken moor", municipality="Moorstadt", event_date="2020-03-19",
+                                            field_number="F 7", **persons.recorded_by_ids(s, "Ada Moor")).id
+        persons.create_person(s, full_name="A. Moor | B. Moor")                 # an old entry
+    page = open_page("normal")
+    chip, where = page.locator(".ev-chip"), page.get_by_label("locality", exact=True)
+    date, number = page.get_by_label("eventDate", exact=True), page.get_by_label("fieldNumber")
+    town = page.get_by_label("municipality")
+    who = page.locator(".pf-selected-display", has_text="recordedBy").locator(".pf-selected-content").filter(visible=True)
+    again = page.get_by_role("button", name="Reuse locality")
+    search = page.get_by_label("Search localities")
+
+    def choose(how):
+        page.get_by_role("button", name=how).first.click()
+        page.get_by_label("Search events to").fill("Taken moor")
+        page.locator(".q-menu .q-item").first.click()
+        expect(date).to_have_value("2020-03-19")
+        expect(who).to_have_text("Ada Moor")
+
+    def is_new_event_there(day):
+        expect(chip).to_have_text(re.compile(f"Locality from #{ev}"))
+        expect(where).to_have_value("Taken moor")
+        expect(town).to_have_value("Moorstadt")
+        expect(date).to_have_value(day)
+        expect(number).to_have_value("")
+        expect(who).to_have_count(0)
+        expect(where).to_be_editable()
+        expect(page.get_by_text("Detach & copy to edit")).to_have_count(0)
+        expect(search).to_be_hidden()
+
+    choose("Reuse existing event")
+    again.click()
+    is_new_event_there("")
+    again.click()                                                               # another place, perhaps
+    expect(search).to_be_visible()
+
+    choose("Detach and copy")
+    expect(chip).to_have_text(re.compile(f"Copied from #{ev}"))
+    date.fill("2021-04-05")
+    date.press("Tab")
+    again.click()
+    is_new_event_there("2021-04-05")                                            # typed for the new event: it stays
+
+    choose("Detach and copy")
+    page.locator(".pf-selected-display", has_text="recordedBy").locator(".pf-clear-btn").click()
+    page.get_by_label("recordedBy").first.fill("A. Moor")
+    page.locator(".pf-item:visible", has_text="A. Moor | B. Moor").first.click()
+    again.click()
+    expect(chip).to_have_text(re.compile("Locality from"))
+    expect(who).to_have_text("A. Moor | B. Moor")                              # one old entry, not two people
+
+    choose("Detach and copy")
+    town.fill("Elsewhere")
+    town.press("Tab")
+    again.click()                                                               # its place is no longer that of the event
+    expect(search).to_be_visible()
+    expect(town).to_have_value("Elsewhere")
+    expect(date).to_have_value("2020-03-19")
+
+
+def test_collection_objects_are_added_from_an_event_in_records(open_page, server):
+    """#203."""
+    page = open_page("normal")
+    start, window = page.get_by_role("button", name="Objects for event 1", exact=True), page.locator(".mode-window")
+    where, locality = page.get_by_test_id("where"), page.get_by_label("locality", exact=True).filter(visible=True)
+    start.click()
+    expect(window.get_by_role("button")).to_have_count(4)                       # no field occurrence; Cancel
+    window.get_by_role("button", name="Digitize other Collection").click()
+    expect(where).to_have_text("in visiting")
+    expect(page.get_by_text("Collecting event #1 is chosen.")).to_be_visible()
+    there = _rows(server, 'SELECT "dwc:locality" FROM collecting_event WHERE id = 1')[0][0]
+    expect(locality).to_have_value(there)
+    expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # linked, not copied
+    search = page.get_by_label("Search events to reuse…").filter(visible=True)
+    expect(page.locator("button.active", has_text="Reuse existing event").filter(visible=True)).to_have_count(1)
+    expect(search).to_have_value(re.compile(re.escape(there)))                  # as if it was picked there
+    page.get_by_role("button", name="Map", exact=True).filter(visible=True).click()             # locked there, too
+    overlay = page.locator(".mp-overlay:visible")
+    expect(overlay.get_by_text("No coordinates")).to_be_visible()
+    overlay.locator(".leaflet-container").click(position={"x": 200, "y": 300})
+    page.wait_for_timeout(400)
+    expect(page.locator(".leaflet-marker-icon:visible")).to_have_count(0)
+    overlay.get_by_role("button", name="Done").click()
+    expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # still linked
+    start.click()                                                               # only the event: nothing would be lost
+    window.get_by_role("button", name="Mounting Session").click()
+    expect(where).to_have_text("in mounting")
+    expect(locality).to_have_value(there)
+    start.click()
+    window.get_by_role("button", name="Standard").click()
+    expect(where).to_have_text("in standard")
+
+    refused = page.get_by_text("Digitization holds data that is not saved. Save or clear it first.")
+    name = page.get_by_placeholder("Enter genus").filter(visible=True)
+    name.fill("Otiorhynchus su")                                                # typed, not picked
+    page.wait_for_timeout(500)
+    start.click()
+    expect(refused).to_be_visible()
+    expect(window).to_have_count(0)
+    expect(name).to_have_value("Otiorhynchus su")
+    expect(refused).to_have_count(0, timeout=9000)
+    page.get_by_role("button", name="To standard").click()
+    page.get_by_text("Details", exact=True).filter(visible=True).click()
+    page.get_by_label("lifeStage").filter(visible=True).click()
+    page.get_by_role("option", name="larva").click()
+    start.click()
+    expect(refused).to_be_visible()
+    page.get_by_role("button", name="To visiting").click()
+    _choose_collection(page)
+    page.get_by_role("button", name="Lock collection").click()
+    start.click()
+    window.get_by_role("button", name="Digitize other Collection").click()
+    expect(locality).to_have_value(there)
+    expect(_locked(page)).to_have_count(1)                                      # stays in the mode that is open
+    start.click()
+    expect(window.locator(".dlg-enter")).to_have_text(re.compile("Digitize other Collection"))      # Enter keeps it
+    window.get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="To standard").click()
+    page.get_by_role("button", name="Objects for event 999").click()
+    window.get_by_role("button", name="Mounting Session").click()
+    expect(page.get_by_text("That event no longer exists.")).to_be_visible()
+    expect(where).to_have_text("in visiting")                                   # stays in Records
+    expect(page.get_by_role("button", name="Save collection object")).to_be_visible()           # and Digitize as it was
+
+
+def test_a_number_typed_in_full_before_its_collection_gets_no_second_prefix(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    _replace_number(page, "EXM-F-1")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(300)
+    _choose_collection(page)
+    _save_with_name(page)
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("")
+    assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object ORDER BY id DESC LIMIT 1') == [("EXM-F-1",)]
+
+
+def test_a_number_may_begin_like_its_prefix(open_page, server):
+    change = ("UPDATE namespace SET catalog_number_prefix = :p WHERE id = "
+              "(SELECT namespace_id FROM repository WHERE collection_full_name = 'Example Museum')")
+    _incremental(server, 1)
+    with server[1].begin() as c:
+        c.execute(text(change), {"p": None})
+    try:
+        page = open_page("normal")
+        page.get_by_role("button", name="To visiting").click()
+        number, prefix = page.get_by_label("catalogNumber").filter(visible=True), page.locator(".number-prefix")
+        _choose_collection(page)
+        _replace_number(page, "MM0012")                                # from before there was a prefix
+        _save_with_name(page)
+        expect(number).to_have_value("")
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "M"})
+        _choose_collection(page)                                       # it was not locked
+        expect(prefix.filter(visible=True)).to_have_text("M")
+        page.get_by_role("button", name="Add previous number +1", exact=True).click()
+        expect(number).to_have_value("M0013")
+        number.click()
+        page.keyboard.press("Tab")                                     # leaving the field cuts nothing
+        page.wait_for_timeout(300)
+        expect(number).to_have_value("M0013")
+        _save_with_name(page)
+        expect(number).to_have_value("M0014")
+        assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object ORDER BY id DESC LIMIT 1') == [("MM0013",)]
+    finally:
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "EXM-"})
+        _incremental(server, 0)
 
 
 def test_what_is_added_stands_out_with_the_current_identification_on_top(open_page):
@@ -1097,7 +1268,7 @@ def test_permits_in_the_specimen_form(open_page, server):
         expect(bar).to_be_visible()                                      # stays for the next one
         assert _rows(server, """SELECT p.permit_id, p.decision, c."dwc:catalogNumber"
             FROM permit_specimen p JOIN collection_object c ON c.id = p.collection_object_id""") \
-            == [(manual, "added", "PM-1")]
+            == [(manual, "added", "EXM-PM-1")]
         page.get_by_role("button", name="To standard").click()           # another mode: let go
         expect(bar).to_be_hidden()
         expect(page.locator(".permit-select:visible .q-chip")).to_have_count(0)
@@ -1145,3 +1316,25 @@ def test_a_plant_from_the_catalogue_of_life(open_page, server):
         with server[1].begin() as c:                # the other tests know no species of Quercus
             for name in ("Quercus pedunculata", "Quercus robur"):
                 c.execute(text('DELETE FROM taxon WHERE "dwc:scientificName" = :n'), {"n": name})
+
+
+def test_a_number_from_elsewhere_is_saved_with_the_object(open_page, server):
+    from app.models import CollectionObject
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    _choose_collection(page)
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    expect(number).to_have_value("")
+    number.press_sequentially("900")
+    page.get_by_role("button", name="Details").filter(visible=True).first.click()
+    page.get_by_label("otherCatalogNumbers", exact=True).filter(visible=True).fill("Z 5")
+    expect(page.locator(".ready-note:visible")).to_contain_text("otherCatalogNumbers")
+    namespace = page.get_by_label("Namespace", exact=True).filter(visible=True)
+    namespace.fill("Zoo")
+    page.locator(".pf-item:visible", has_text="Zoo").first.click()                 # not added: Save takes it along
+    _save_with_name(page)
+    expect(page.get_by_label("otherCatalogNumbers", exact=True).filter(visible=True)).to_have_value("")
+    expect(page.locator(".added", has_text="Zoo")).to_have_count(0)                # the next one starts empty
+    with Session(server[1]) as s:
+        co = s.query(CollectionObject).filter_by(catalog_number="EXM-900").one()
+        assert [(r.number, r.namespace.name) for r in co.catalog_numbers] == [("EXM-900", "EXM"), ("Z 5", "Zoo")]

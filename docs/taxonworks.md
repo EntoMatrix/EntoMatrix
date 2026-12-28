@@ -190,8 +190,7 @@ apart:
   the import dataset has a core-record-identifier namespace set and drops it silently
   otherwise (`:378-383`), and whether `/identifiers` returns that type usably is unprobed.
 
-All three are absolute, with **no setting**, for the same reason rule 3 (a confidential collector)
-has none: the importer is CREATE-ONLY, so a record published too early can be neither
+Certainty and identity are absolute, with **no setting** (privacy has two, about collectors): the importer is CREATE-ONLY, so a record published too early can be neither
 corrected nor deleted through the API, while a record withheld today exports fine tomorrow.
 
 **The reason travels with the specimen, not in a list of its own (decided 2026-07-29, #170).**
@@ -415,7 +414,7 @@ The identity source §5c already prescribes, now measured in detail — **do not
 | `type=` and `identifier_object_type=` filter correctly in **both** scalar and `[]` form | The whole project: 429,830 identifiers → 181 CatalogNumbers → **39 on CollectionObjects** (140 Containers, 2 Images). The entire index is **one request**, replacing one lookup per local specimen. |
 | `namespace_short_name=` / `namespace_name=` / `namespace_id[]=` all filter (`namespace_short_name=JJPC` → 28 rows, all namespace 6057) | Namespace scoping needs **no** hand-populated `repository.taxonworks_collection_id` (which is NULL). Resolve which namespace is ours *in reverse* from a catalog number known to be uploaded — the OTU-id discipline, applied again. |
 | Existence and orphans need **different scopes** | Existence is namespace-**unscoped**: a specimen filed under another namespace is still on TW, and calling it absent re-uploads it (identifier uniqueness is *per namespace*, so TW accepts that duplicate silently). The orphan sweep **is** namespace-scoped, or every other collection in the project counts as our orphan. |
-| A **local re-home never changes `catalog_number`** (only `repository_id` moves) | So "on TW under our namespace, not held here" is ambiguous: moved or deleted. A **DB-wide** catalog-number lookup separates them (`tw_compare._orphans`); scoping that lookup to the working collection reports a move as a deletion. |
+| A **local re-home never takes a number away** (it may add one) | So "on TW under our namespace, not held here" is ambiguous: moved or deleted. A **DB-wide** catalog-number lookup separates them (`tw_compare._orphans`); scoping that lookup to the working collection reports a move as a deletion. |
 
 **Annotation compare (verified @ `897f385`, 2026-10-16).** Tags and data attributes are read
 **by object**: `/tags?tag_object_type=…&tag_object_id[]=…` (`api_v1.rb:179`) and
@@ -469,6 +468,17 @@ as information; association annotations are never exported. A **term pre-flight*
 the name pre-flight (id exists on this host with this name; the name resolves to exactly this
 id under TW's own `uri`-then-`ILIKE` lookup, predicate selectors lower-cased — `darwin_core.rb:82`).
 
+### Numbers of another namespace (0091; `data_model.md` "Catalog numbers and their namespaces")
+
+- A specimen that moved and has no number there yet goes up with the one it has, in *its* namespace: the file then has a
+  column `TW:Namespace:catalogNumber` with the namespace's name. TaxonWorks reads it before its mapping by collectionCode
+  and finds the namespace by short_name; an unknown one fails the row (occurrence.rb:820-824 @ `897f385`). So a namespace
+  must be called here like its short_name there. Without such a specimen the column is not in the file.
+- `otherCatalogNumbers` is not mapped by the importer (:950): further numbers are added in TaxonWorks by hand.
+- Whether a specimen is there is asked with **any** of its numbers (`tw_compare.number_there`), else one that got a museum's
+  number after its upload would be uploaded again. An entry in the namespace of the collection that gave the number is no
+  mismatch.
+
 ### TaxonWorks namespace: institutionCode + collectionCode (verified)
 
 Verified against `occurrence.rb` in `~/Downloads/neu/software/taxonworks/`
@@ -510,7 +520,7 @@ The four-character code is the `catalogNumber` as-is; the namespace label comes 
   #83).** Exactly one `repository` row carries `is_default = 1` (partial-unique index
   `uq_repository_one_default`; service `repositories.get_default` / `set_default`). Standard
   digitize / Mounting / Import read that row and take **both** the catalog-number prefix
-  (`collection_code`) and the new specimen's `repository_id` from it — and **refuse to save
+  (that of its namespace, `docs/data_model.md` "Catalog numbers") and the new specimen's `repository_id` from it — and **refuse to save
   if none is set** ("No default collection set — open Settings"), never stubbing a placeholder.
   The Settings "Default collection" picker flags an existing repository; `config.json` stores
   **no** collection code (same DB-integrity rule as person defaults — a configurable default
@@ -520,7 +530,7 @@ The four-character code is the `catalogNumber` as-is; the namespace label comes 
   code nor an institution code, and being forced to invent them put made-up DwC values in
   the vocabulary. So `collection_full_name` is UNIQUE + never blank; `dwc:collectionCode` is
   nullable and unique only where present (partial index). The **default** collection must
-  have one (`ck_repository_default_has_code`) — it is the catalog-number prefix. The upgrade
+  have one (`ck_repository_default_has_code`). The upgrade
   refuses, rather than renames, when two existing collections share a name.
 - **Save-time resolution is by pick, never by typed code.** "Digitize other collection" and
   the Records re-home field share one widget, `app/ui/repository_field.py` — the standard

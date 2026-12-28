@@ -522,8 +522,7 @@ Three rules govern the set, and they are what keep it from growing into a row of
   sub-reasons collapses them into one glyph and lists them all in its tooltip — the
   padlock has always done this for own-vs-event confidentiality, and the question mark
   does the same for "qualified", "not to species", and "no current identification".
-- **Red is reserved for the one state no setting can resolve** — a confidential collector
-  is never exported in any form. Everything else withholding is amber ("restricted, not
+- **Red is reserved for a record withheld because its collector is confidential.** Everything else withholding is amber ("restricted, not
   wrong"), and the still-exported `redacted` state is grey: it is informational, so its
   tooltip must not read as a withholding ("exported with the collector's name removed").
 - **Every tooltip is a sentence naming its own consequence**, in `confidential_reason`'s
@@ -685,7 +684,7 @@ field is visible until one is clicked; clicking the active one again closes it.
 
 | Button | Searches | A pick |
 |---|---|---|
-| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
+| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open. An event chosen elsewhere (Records, Mounting's recent events, the check panel) is shown just the same |
 | Detach and copy | events | everything copied into a new, editable event; search closes |
 | Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
 
@@ -701,19 +700,18 @@ inside the field, so it is clear what it belongs to, and shows only once a colle
 vibrates when it is closed, after every save, and when the locked field is clicked. It opens on a
 mode change and with a new page, follows a renamed collection and lets go of a deleted one.
 
-**Catalog number prefix** (`repository.catalog_number_prefix`, Controlled Vocabularies →
-Collections). Choosing a collection in "Digitize other Collection" puts its prefix into
-catalogNumber, with the cursor behind it; it can be edited there (legacy numbers). **The prefix
-alone is no number** and saves as NULL. Another collection replaces the prefix only while
-nothing was typed. Changing it in the vocabulary never touches a record.
-The browser fills the prefix in itself, from the row that is picked, and tells the server before the pick; the
-server then writes nothing. A write from the server would replace the digits typed meanwhile (#187), so nothing
-in that path may call `update()` on the number field either. Not from an outdated list: the server drops that click.
+**Catalog number prefix** (`namespace.catalog_number_prefix`, set at the collection in Controlled Vocabularies; user,
+2026-12-28). Every field for a catalog number is `number_field.build_number_field` (Digitize, Records, "Other catalog
+numbers"): the prefix is fixed text in front and cannot be deleted, one types the rest. Pasted with the prefix, in any case,
+it does not get it twice (cut once, on leaving the field; a number the form fills in never is). **The prefix alone is no number** and saves as NULL. Choosing another collection changes the prefix, never
+what was typed. `say(why)` writes below the field, in red, why a number cannot be used, while one types.
+The prefix is an element of its own in the field's prepend slot: calling `update()` on the field itself sends its value
+along, over the digits typed meanwhile (#187). Nothing in the path of choosing a collection may do that.
 
 **"+1": previous number + 1** (`specimen_form` `_number`, `specimens.next_catalog_number`). Offered
 only for a collection set to *incremental* (`repository.catalog_number_incremental`, off by
 default: many identifiers are not consecutive, some not numerical).
-- The field starts with the prefix alone. A click fills in the number after the one **entered
+- The field starts empty behind the prefix. A click fills in the number after the one **entered
   last** in this collection with the same beginning. Not the highest: one mistyped 99999 would lead
   all later numbers astray. A number typed before the click stays and is the first.
 - On until clicked again, and it closes the collection lock; opening the lock switches it off.
@@ -725,6 +723,9 @@ default: many identifiers are not consecutive, some not numerical).
 "Reuse locality" rules:
 - It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
   has several habitats, and a wrong one is easy to miss), nor are date, collector or labels.
+- **With an event already linked or copied, a click takes the place of that event at once** (user, 2026-12-28): the form is as if
+  "Reuse locality" had been used first, with the chip "Locality from #104". A second click opens the search for another place.
+  In a copy, what was changed since stays; if its place was changed, the search opens instead.
 - Fields already entered stay. If an event was *linked*, it is let go together with its data:
   its date and collector were never entered for the new event.
 - The place of a confidential event sets **Confidential** on the new event (with a notice);
@@ -1358,12 +1359,12 @@ external-id buttons; returns `{button, refresh, has_content, commit, clear, stag
 
 ## CatalogNumber and printing workflow
 
-CatalogNumber format: `"collectionCode" + "-" + 5-digit zero-padded ascending number`
+CatalogNumber format: `prefix of the own collection's namespace + 5-digit zero-padded ascending number`
 (e.g. `JJPC-00001`, `JJPC-03963`). Generated via `id_svc.reserve_sequential_codes()`.
 
 Code label layout (a **fixed 18 × 7 mm box**; follows the user's own template): the **QR on
 the left**, and to its right a left-aligned stack — the full collection name (tiny), the
-collection-code **prefix with its hyphen** (`JJPC-`, since the DB codes are `JJPC-00304`), and
+**prefix with its separator** (`JJPC-`, since the DB codes are `JJPC-00304`), and
 the sequence **number** (large, regular weight). The QR encodes the whole `JJPC-00304`. The
 box never changes size; the text shrinks to fit it (`labels._id_layout`, from the bundled
 font's own advance widths, identical for both PDF backends and the preview):
@@ -1546,12 +1547,14 @@ not possible says why in the merge window.
 ### Form cards, headings and sections
 
 The look of the collecting event form is the look of every data-entry form (Digitize, its
-Mounting rows and "Set identification" dialog, the Records edit forms):
+Mounting rows and "Set identification" dialog, the windows of Records):
 
 - **Card heading** — `card_heading(title)` (`card_heading.py`): Specimen = `bug_report`,
   Identifications / Specimens to be labeled = `label` (all in the text colour), Collecting
   Event = `place` blue, Biological Associations = `eco` green. The leaf means associations
   only; Ecology is `forest`.
+- **A toggle is one choice.** What stands beside it, another toggle or a button, keeps clearly more distance than the halves of
+  the toggle have: one rule in `form_section.py` for the whole app (user, 2026-12-28).
 - **Framed sections** — `form_section(title, icon)` (`form_section.py`) returns
   `(header, body)`: icon, title, the section's own actions top right, a thin line, fields in a
   `field_grid`. Related fields share a section. 8 px between fields and between sections.
@@ -1559,12 +1562,27 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   and numbers, like the custom dropdowns.
 - **Actions** — `boxed_button`, blue; the one filled button is the card's or page's Save.
 - **Seldom-used fields** — `collapsed_section(title, icon, summary_fn)`: starts closed and
-  shows in its header what the hidden fields hold.
+  shows in its header what the hidden fields hold. A click anywhere on the bar opens and closes it (user, 2026-12-28);
+  the arrow is there for the keyboard.
 - **No empty space** — no "nothing here yet" lines (the check panel says what is missing).
   Hide a container that has nothing to show: empty, it still takes the parent's gap. In
   Digitize the first card and the check panel start level.
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
-  `build_association_entry` (Digitize, Records).
+  `build_association_list` (Digitize, Records), `build_specimen_form` (Digitize, Records), `build_number_field`.
+
+### A button at each card
+
+The page of a record in Records is read; each of its cards has a button that opens its own part in a window
+(`record_windows.py`; user, 2026-12-28). There is no edit page, except for a collecting event.
+
+- **Edit** at the top: the record itself. **edit** at Identifications and Life & ecology, **change** at Collecting event.
+- What stands in a window is the form of Digitize, never a copy of it. `_window` is the one shell: heading, what is
+  missing in red beside Save, Cancel and Esc (ask only after a change), Enter = Save. One window = one transaction.
+- **An empty card** says what can be added, with a boxed button in it ("Add identification", "Add biological association"),
+  and has no "edit" in its heading.
+- **change** chooses the event, it does not edit it. Before saving it says what the event was, who else has the new one and
+  which field occurrences move along. "Edit event" and "Detach and copy" lead to the event's own form and back.
+- A new part of a record gets its own button and window in the same way.
 
 ### Overview
 
@@ -1588,8 +1606,11 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   beside the main button. No Enter: it is a real either/or question.
 - **What was decided is not gone:** "… kept as you have it" / "… old identifications kept" is a closed line below
   the list, where the decision can be taken back. It does not count in the tile.
+- **Orphaned records**, only if there are any: one `form_section` for each kind, its number in the warning colour at the top
+  right and what it means behind the "?"; list rows as above, with "Open" or, for pictures and files, "Delete".
 - **Version** (`app/ui/version_card.py`), the last card: the version, one line on whether there is a newer one,
-  "Check now" at the top right, and the switch "Check once a day". A newer one has the only filled button.
+  "Check now" at the top right, and the switch "Check once a day". A newer one has the only filled button,
+  and beside it the warning to back up the data folder first (user, 2026-12-28), with "Open data folder" and "Repository".
 - **Reminder:** when the app is opened and the last comparison is over 30 days old or there is none;
   "Later" is for the rest of the day (browser storage).
 

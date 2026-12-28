@@ -52,10 +52,10 @@ def page(kind: str, record: int):
         box.clear()
         with box:
             if kind == 'specimen':
-                record_sheet.build_specimen_sheet(sf, record, on_edit=lambda: None, on_changed=load,
+                record_sheet.build_specimen_sheet(sf, record, on_edit=lambda: None, on_changed=load, on_delete=lambda: None,
                                                   on_open_event=lambda i: ui.notify(f'event {i}'))
             else:
-                record_sheet.build_event_sheet(sf, record, on_edit=lambda: None, on_changed=load,
+                record_sheet.build_event_sheet(sf, record, on_edit=lambda: None, on_changed=load, on_delete=lambda: None,
                                                on_open_specimen=lambda i: ui.notify(f'specimen {i}'))
     load()
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
@@ -263,9 +263,11 @@ def test_each_link_stands_with_its_owner(open_page):
     expect(page.locator(".rsheet-owner i, .rsheet-owner em")).to_have_text("Petasites hybridus")
 
 
-def test_a_bare_specimen_shows_no_empty_panels(open_page):
+def test_a_bare_specimen_says_what_can_be_added(open_page):
     page = open_page("/specimen/2")
-    expect(page.locator(".rsheet-hd")).to_have_text(["Collecting event", "In the collection"])
+    expect(page.locator(".rsheet-hd")).to_have_text(["Identifications", "Collecting event", "Life & ecology", "In the collection"])
+    expect(_panel(page, "Identifications").get_by_role("button")).to_have_text("addAdd identification")
+    expect(_panel(page, "Life & ecology").get_by_role("button")).to_have_text("addAdd biological association")
 
 
 def test_add_a_link_and_a_photo_on_the_page(world, open_page):
@@ -290,7 +292,7 @@ def test_add_a_link_and_a_photo_on_the_page(world, open_page):
     with Session(engine) as s:
         assert s.query(ExternalIdentifier).filter_by(collection_object_id=2).count() == 1
     page.get_by_role("dialog").locator(".q-btn").filter(has_text="delete").click()
-    page.get_by_role("button", name="Delete", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).click()
     expect(page.get_by_text("https://www.inaturalist.org/observations/12345").nth(1)).to_have_count(0)
     with Session(engine) as s:
         assert s.query(ExternalIdentifier).filter_by(collection_object_id=2).count() == 0

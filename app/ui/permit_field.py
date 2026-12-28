@@ -72,16 +72,16 @@ def _options(session_factory) -> dict[int, permits.Conditions]:
 
 
 class PermitSelect(ui.select):
-    """A choice of permits and projects in their two groups; permits say if they are valid."""
+    """Any number of permits and projects in their two groups; permits say if they are valid."""
     _info: dict = {}
 
-    def __init__(self, session_factory, *, label: str, multiple: bool = False):
+    def __init__(self, session_factory, *, label: str):
         ui.add_head_html(CSS)
         self._factory = session_factory
         self._known = _options(session_factory)
         self._describe()
         super().__init__({i: c.title for i, c in self._known.items()}, label=label,
-                         multiple=multiple, with_input=True, value=[] if multiple else None)
+                         multiple=True, with_input=True, value=[])
         self.add_slot("option", """
             <div :class="'pm-opt pm-opt--' + props.opt.kind">
               <div class="pm-kind"><span class="material-icons">{{ props.opt.icon }}</span>
@@ -94,12 +94,11 @@ class PermitSelect(ui.select):
                 </q-item-section>
               </q-item>
             </div>""")
-        if multiple:
-            # mousedown.prevent: the field taking the focus would redraw the chip between
-            # press and release, and the click on its ✕ would be lost.
-            self.add_slot("selected-item", """
-                <q-chip dense removable @mousedown.prevent :icon="props.opt.icon" :tabindex="props.tabindex"
-                        @remove="props.removeAtIndex(props.index)">{{ props.opt.label }}</q-chip>""")
+        # mousedown.prevent: the field taking the focus would redraw the chip between
+        # press and release, and the click on its ✕ would be lost.
+        self.add_slot("selected-item", """
+            <q-chip dense removable @mousedown.prevent :icon="props.opt.icon" :tabindex="props.tabindex"
+                    @remove="props.removeAtIndex(props.index)">{{ props.opt.label }}</q-chip>""")
         with self.add_slot("no-option"):
             ui.label("No such permit or project").classes("text-sm p-2")
 
@@ -118,7 +117,7 @@ class PermitSelect(ui.select):
 
     def _value_to_model_value(self, value):
         model = super()._value_to_model_value(value)
-        for chosen in model if isinstance(model, list) else [model] if model else []:
+        for chosen in model:
             chosen.update(self._info[self._values[chosen["value"]]])
         return model
 
@@ -128,13 +127,13 @@ class PermitSelect(ui.select):
         now = _options(self._factory)
         if now == self._known:
             return None
-        chosen = self.value if isinstance(self.value, list) else [self.value] if self.value else []
+        chosen = self.value or []
         gone = [self.options[i] for i in chosen if i not in now]
         self._known = now
         self._describe()
         left = [i for i in chosen if i in now]
         self.set_options({i: c.title for i, c in now.items()},
-                         value=left if self.multiple else next(iter(left), None))
+                         value=left)
         return gone
 
 
@@ -143,7 +142,7 @@ def build_permit_field(session_factory, *, lockable: bool = False, initial=()) -
     ``lockable`` also locked_names / shake / unlock."""
     lock = [False]
     with ui.element("div").classes("lock-in w-full min-w-0") as box:
-        select = PermitSelect(session_factory, label=LABEL, multiple=True) \
+        select = PermitSelect(session_factory, label=LABEL) \
             .props("outlined dense use-chips").classes("w-full permit-select")
         lock_btn = None
         if lockable:

@@ -17,9 +17,11 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from tests.helpers import renumber
 from app.models import CollectionObject, Permit, PermitSpecimen, Repository, Taxon, TaxonDetermination
 from app.services import events, field_occurrence, permits, persons
 from app.services.permits import PermitInput, TaxonRow
+from app.services.vocabularies import disposition_vocab
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -67,6 +69,17 @@ async def _nothing(term):
     return []
 taxon_search.tw_svc.search_taxon_names = _nothing        # no network
 factory = sessionmaker(create_engine(sys.argv[2]))
+explored, found = [None], [None]
+def family(name='Curculionidaea'):
+    from app.models import Taxon
+    from app.services import explore
+    with factory() as s:
+        chip = next(f for f in explore.search_facets(s, name) if f.kind == 'taxon')
+        return {'groups': [{'op': 'and', 'facets': [explore.chip_dict(chip)]}], 'id_scope': ['current']}
+def seen():
+    from app.models import FieldOccurrence
+    with factory() as s:
+        return [i for i, in s.query(FieldOccurrence.id)]
 ng_app.add_static_files('/static', 'app/static')
 
 @ui.page('/')
@@ -83,8 +96,15 @@ def page(dark: bool = False):
     opened = ui.label().props('id=opened')
     tab = permits_tab.build_permits_tab(factory, {}, on_open_specimen=lambda i: opened.set_text(f'open {i}'),
                                         on_open_observation=lambda i: opened.set_text(f'field occurrence {i}'),
-                                        on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'))
+                                        on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'),
+                                        on_export=lambda source: opened.set_text(f'export {source}'),
+                                        explore_records=lambda: explored[0],
+                                        explore_filter=lambda: found[0])
+    ui.button('filter number', on_click=lambda: found.__setitem__(0, {'id_scope': ['current'], 'groups': [
+        {'op': 'and', 'facets': [{'kind': 'catalog_numbers', 'key': ['TST-1'], 'label': 'TST-1', 'tag': 'Catalog number'}]}]}))
+    ui.button('filter family', on_click=lambda: found.__setitem__(0, family()))
     tab['on_shown']()
+    ui.button('filter Explore', on_click=lambda: explored.__setitem__(0, ([1, 2], seen())))
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
 
 @ui.page('/records')
@@ -100,20 +120,23 @@ def records():
 @ui.page('/batch')
 def batch():
     from app.ui.batch_tab import build_batch_tab
+    ui.add_head_html(f'<style>{theme_tokens.CSS}</style>')
+    ui.add_head_html(form_section.CSS)
     import logging
     logging.getLogger('app.ui.refresh_all').disabled = True     # 'broken' fails on purpose
     told = ui.label().props('id=told')
     found = [None]
     handle = build_batch_tab(factory, {'broken': lambda: 1 / 0,
                                        'twsync': lambda: told.set_text('export plan dropped')},
-                             open_explore=lambda: told.set_text('Explore'),
-                             explore_specimens=lambda: found[0])
-    ui.button('filter none', on_click=lambda: found.__setitem__(0, []))
-    ui.button('filter 1 2', on_click=lambda: found.__setitem__(0, [1, 2]))
+                             show_in_explore=lambda chips: told.set_text(str(chips)),
+                             explore_records=lambda: found[0])
+    ui.button('filter none', on_click=lambda: found.__setitem__(0, ([], [7])))
+    ui.button('filter 1 2', on_click=lambda: found.__setitem__(0, ([1, 2], [7])))
     ui.button('shown', on_click=lambda: handle['on_shown']())
-    ui.button('send 4 5', on_click=lambda: handle['set_specimens']([4, 5]))
-    ui.button('send 1 2', on_click=lambda: handle['set_specimens']([1, 2]))
-    ui.button('send all', on_click=lambda: handle['set_specimens']([1, 2, 3, 99]))
+    ui.button('send everything', on_click=lambda: handle['add'](list(range(1, 4001))))
+    ui.button('send 4 5', on_click=lambda: handle['add']([4, 5]))
+    ui.button('send 1 2', on_click=lambda: handle['add']([1, 2]))
+    ui.button('send all', on_click=lambda: handle['add']([1, 2, 3, 99]))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
@@ -183,7 +206,7 @@ def world(tmp_path):
         proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(tmp_path)],
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 120
         while True:
             with socket.socket() as sock:
                 if sock.connect_ex(("127.0.0.1", port)) == 0:
@@ -245,19 +268,62 @@ def test_page_groups_and_decisions(world):
     page.locator(".pm-row").nth(0).get_by_role("button", name="Count it").click()
     expect(page.get_by_role("button", name="To check 1")).to_be_visible()     # redrawn; still open
     page.locator(".pm-row").get_by_role("button", name="Exclude").click()
-    expect(page.get_by_role("button", name="Added by you 1")).to_be_visible()
+    expect(page.get_by_role("button", name="Covered by the permit 6")).to_be_visible()
     _expect_decisions(engine, [(3, "added"), (4, "excluded")])
     page.get_by_role("button", name="Excluded by you 1").click()
     page.get_by_role("button", name="Undo").click()
     expect(page.get_by_role("button", name="To check 1")).to_be_visible()
-    page.get_by_role("button", name="Covered 5").click()
+    page.get_by_role("button", name="Covered by the permit 6").click()
+    expect(page.locator(".pm-row", has_text="TST-3")).to_contain_text("Added by you")
+    expect(page.locator(".pm-row", has_text="TST-1")).to_contain_text("Found by the filters")
     page.locator(".pm-row .ex-spec-row").first.click()
     expect(page.locator("#opened")).to_have_text("open 1")
 
 
+def test_what_the_permit_does_not_cover_is_shown_and_removed(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        far = events.create_collecting_event(s, event_date="2024-06-15", decimal_latitude=47.5, decimal_longitude=12.5,
+                                             coordinate_uncertainty_in_meters=100, **persons.recorded_by_ids(s, "Ann Holder"))
+        s.get(CollectionObject, 2).collecting_event_id = far.id
+        s.get(CollectionObject, 5).collecting_event.decimal_latitude = 47.08       # a dot of its own
+        permits.decide(s, s.query(Permit).filter_by(title="Alps, beetles").one().id, [1], permits.ADDED)
+    page.reload()
+    _open(page, "Alps, beetles")
+    page.get_by_label(SEARCH).fill("TST-2 TST-5")
+    page.get_by_text("Add these 2 collection objects").click()
+    expect(page.locator(".pm-seg--on")).to_have_text("Not covered by the permit 4")
+    rows = page.locator(".pm-row")
+    expect(rows).to_have_count(2)
+    expect(rows.filter(has_text="TST-2")).to_contain_text("Outside the area")
+    expect(rows.filter(has_text="TST-5")).to_contain_text("Outside the time frame")
+    expect(page.locator(".pm-item--on")).to_contain_text("4 not covered")
+    expect(page.locator(".pm-lim").nth(1)).to_contain_text("0 of 4")            # they do not count
+
+    level = "Object.values(spMap.maps).at(-1).getZoom()"
+    page.locator(".pm-map .leaflet-control-zoom-in").click()
+    page.wait_for_timeout(600)
+    near = page.evaluate(level)
+    page.locator(".sp-dot--not_covered").first.click()
+    page.locator(".sp-act", has_text="Remove").click()
+    expect(rows).to_have_count(1)
+    page.locator(".pm-seg", has_text="Covered by the permit").first.click()          # drawn anew: still the same place
+    expect(rows.first).to_contain_text("TST-1")
+    page.locator(".pm-seg", has_text="Not covered").click()
+    expect(rows).to_have_count(1)
+    page.wait_for_timeout(500)
+    assert page.evaluate(level) == near
+    page.get_by_role("button", name="Remove all 1").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Remove 1 collection object from “Alps, beetles”?")
+    dialog.get_by_role("button", name="Remove").click()
+    expect(page.locator(".pm-seg--on")).to_have_text("Not covered by the permit 0")
+    _expect_decisions(engine, [(1, "added")])
+
+
 def test_manual_by_number(world):
     page, engine, _ = world
-    page.get_by_role("button", name="Weevil project").click()
+    _open(page, "Weevil project")
     search = page.get_by_label(SEARCH)
     search.fill("TST-2, TST-9 TST-5")
     expect(page.get_by_text("Add these 2 collection objects")).to_be_visible()
@@ -277,7 +343,7 @@ def test_records_are_found_by_name_place_and_number(world):
         fo = field_occurrence.create_field_occurrence(
             s, collecting_event_id=s.get(CollectionObject, 1).collecting_event_id,
             taxon_id=s.query(Taxon).filter_by(scientific_name="Otiora armadillo").one().id).id
-    page.get_by_role("button", name="Weevil project").click()
+    _open(page, "Weevil project")
     search, rows = page.get_by_label(SEARCH), page.locator(".tw-dropdown-item:visible")
     search.fill("armadillo")
     expect(page.locator(".tw-section-label:visible")).to_have_text(["Collection objects", "Field occurrences"])
@@ -297,7 +363,7 @@ def test_records_are_found_by_name_place_and_number(world):
     _expect_decisions(engine, [(2, "added")])
     expect(page.locator(".pm-row")).to_have_count(1)       # drawn anew, with an empty field
     with Session(engine) as s, s.begin():
-        s.query(CollectionObject).filter_by(catalog_number="TST-3").one().catalog_number = "TST-33"
+        renumber(s, s.query(CollectionObject).filter_by(catalog_number="TST-3").one(), "TST-33")
     search.fill("TST-3")                                # does not exist, but is part of one that does
     expect(rows).to_have_count(1)
     search.press("Enter")
@@ -310,7 +376,7 @@ def test_records_are_found_by_name_place_and_number(world):
     _expect_decisions(engine, [(2, "added"), (4, "added")])
     expect(page.locator(".pm-row")).to_have_count(2)       # drawn anew, with an empty field
     with Session(engine) as s, s.begin():
-        s.query(CollectionObject).filter_by(catalog_number="TST-5").one().catalog_number = "7"
+        renumber(s, s.query(CollectionObject).filter_by(catalog_number="TST-5").one(), "7")
     search.fill("TST-1,")                               # as pasted out of a list
     expect(rows.first).to_have_class(re.compile("dropdown-item--active"))
     search.press("Enter")
@@ -347,7 +413,7 @@ def test_new_permit_with_everything(world):
     save.click()
     expect(page.get_by_label("title *")).to_be_focused()         # Save goes to what is missing
     page.get_by_label("title *").fill("Everything")
-    expect(page.get_by_text("Without a condition nothing is found")).to_be_visible()
+    expect(page.get_by_text("Without a filter nothing is found")).to_be_visible()
     page.get_by_label("from", exact=True).fill("2024")           # a year is not a day
     page.get_by_label("to", exact=True).fill("2024-12-31")
     expect(page.get_by_text("“from” needs a full date")).to_be_visible()
@@ -426,25 +492,21 @@ def test_changes_are_not_lost_unasked_and_delete(world):
         assert [p.title for p in s.query(Permit)] == ["Alps, beetles"]
 
 
-def test_wkt_and_report(world):
-    pytest.importorskip("openpyxl")
-    page, engine, tmp = world
+def test_wkt_and_export(world):
+    page, engine, _ = world
     _open(page, "Alps, beetles")
     page.get_by_role("button", name="Edit").click()
     page.get_by_role("button", name="Remove area").click()
     page.get_by_role("button", name="Paste WKT").click()
     page.get_by_label("WKT").fill("POLYGON 1")
-    page.get_by_role("button", name="Use").click()
+    page.get_by_role("button", name="Use", exact=True).click()
     expect(page.get_by_text("This is not valid WKT")).to_be_visible()
     page.get_by_label("WKT").fill(AREA)
-    page.get_by_role("button", name="Use").click()
+    page.get_by_role("button", name="Use", exact=True).click()
     expect(page.get_by_text("pasted WKT")).to_be_visible()
     page.get_by_role("button", name="Save").click()
-    page.get_by_role("button", name="Export report").click()
-    expect(page.get_by_text("Nothing confidential here.")).to_be_visible()
     page.get_by_role("button", name="Export", exact=True).click()
-    expect(page.get_by_text("Saved as Alps, beetles")).to_be_visible()
-    assert len(list((tmp / "reports").glob("*.xlsx"))) == 1
+    expect(page.locator("#opened")).to_have_text("export permit:1")
 
 
 def test_records_shows_and_changes_permits(world):
@@ -453,32 +515,21 @@ def test_records_shows_and_changes_permits(world):
     page.get_by_role("button", name="open 5").click()
     expect(page.get_by_text("TST-5").first).to_be_visible()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_have_count(0)        # of 2019: in none
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_label("permits / projects").click()
     page.locator(".q-menu .q-item").filter(has_text="Alps, beetles").click()
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="Save changes").click()
+    page.locator(".part-window .dlg-enter").click()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_be_visible()
-    expect(page.get_by_text("Does not meet the conditions")).to_be_visible()
+    expect(page.get_by_text("added by you, not covered")).to_be_visible()
+    expect(page.get_by_text("Outside the time frame")).to_be_visible()
     _expect_decisions(engine, [(5, "added")])
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator(".permit-select .q-chip__icon--remove").click()
-    page.get_by_role("button", name="Save changes").click()
+    page.locator(".part-window .dlg-enter").click()
     expect(page.get_by_role("button", name="Reprint")).to_be_visible()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_have_count(0)
     _expect_decisions(engine, [])
-
-
-def test_batch_tools_add_to_a_permit(world):
-    page, engine, _ = world
-    page.goto(page.url + "batch")
-    page.get_by_role("button", name="send 1 2").click()
-    page.get_by_text("Add to permit / project").click()
-    page.get_by_label("Permit or project").click()
-    page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
-    page.get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("Added 2 collection object(s) to Weevil project")).to_be_visible()
-    _expect_decisions(engine, [(1, "added"), (2, "added")])
 
 
 def test_batch_tools_add_an_updated_identification(world):
@@ -498,16 +549,15 @@ def test_batch_tools_works_on_one_collection_of_the_set(world):
         s.flush()
         s.get(CollectionObject, 3).repository_id = museum.id
     page.goto(page.url + "batch")
-    expect(page.get_by_text("No collection objects in the set.")).to_be_visible()
-    page.get_by_role("button", name="Open Explore").click()
-    expect(page.locator("#told")).to_have_text("Explore")
     page.get_by_role("button", name="send all").click()
     expect(page.get_by_text("1 collection object of the set no longer exists.")).to_be_visible()
-    expect(page.get_by_text("1 collection object in Museum: left out.")).to_be_visible()
-    expect(page.locator("tbody tr")).to_have_count(2)
+    expect(page.get_by_text("1 collection object in Museum: not changed.")).to_be_visible()
+    expect(_set(page)).to_have_count(3)                                          # all are listed
+    expect(page.locator(".bt-out")).to_contain_text("TST-3")
+    expect(page.get_by_text("2 collection objects in TST — Test will be changed.")).to_be_visible()
     page.get_by_role("button", name="Work on these instead").click()
-    expect(page.locator("tbody tr")).to_have_count(1)
-    expect(page.locator("tbody")).to_contain_text("TST-3")
+    expect(page.locator(".bt-out")).to_have_count(2)
+    expect(page.get_by_text("1 collection object in Museum will be changed.")).to_be_visible()
 
     page.get_by_text("Reassign collection").click()
     page.get_by_label("Move to collection").click()
@@ -519,7 +569,7 @@ def test_batch_tools_works_on_one_collection_of_the_set(world):
         assert s.get(CollectionObject, 3).repository_id != s.get(CollectionObject, 1).repository_id
     dialog.get_by_role("button", name="Reassign").click()
     expect(page.get_by_text("Moved 1 collection object(s)")).to_be_visible()
-    expect(page.get_by_text("2 collection objects in TST — Test: left out.")).to_be_visible()  # still to do
+    expect(page.get_by_text("2 collection objects in TST — Test: not changed.")).to_be_visible()  # still to do
     with Session(engine) as s:
         assert s.get(CollectionObject, 3).repository_id == s.get(CollectionObject, 1).repository_id
 
@@ -528,7 +578,7 @@ def test_batch_tools_follow_changes_on_other_pages(world):
     page, engine, _ = world
     page.goto(page.url + "batch")
     page.get_by_role("button", name="send 1 2").click()
-    expect(page.locator("tbody tr")).to_have_count(2)
+    expect(_set(page)).to_have_count(2)
     page.get_by_text("Reassign collection").click()
     page.get_by_role("button", name="shown").click()                 # nothing new: the choice stays
     page.wait_for_timeout(400)
@@ -539,20 +589,18 @@ def test_batch_tools_follow_changes_on_other_pages(world):
         s.flush()
         s.get(CollectionObject, 2).repository_id = museum.id
     page.get_by_role("button", name="shown").click()
-    expect(page.locator("tbody tr")).to_have_count(1)
-    expect(page.get_by_text("1 collection object in Museum: left out.")).to_be_visible()
+    expect(page.locator(".bt-out")).to_have_count(1)
+    expect(page.get_by_text("1 collection object in Museum: not changed.")).to_be_visible()
 
     with Session(engine) as s, s.begin():                            # to choose from, not in the set
         s.add(Repository(collection_full_name="Zoo", is_default=0, created_at=NOW, updated_at=NOW))
-        permits.save_permit(s, None, PermitInput(title="Second project", kind="project", mode="manual"))
     page.get_by_role("button", name="shown").click()
-    for part, field, option in (("Reassign collection", "Move to collection", "Zoo"),
-                                ("Add to permit / project", "Permit or project", "Second project")):
-        page.wait_for_timeout(300)
-        page.get_by_text(part).click()
-        page.get_by_label(field).click()
-        expect(page.locator(".q-menu .q-item").filter(has_text=option)).to_be_visible()
-        page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    page.get_by_text("Reassign collection").click()
+    page.get_by_label("Move to collection").click()
+    expect(page.locator(".q-menu .q-item").filter(has_text="Zoo")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Add to")).to_have_count(0)       # on the page of the permit or loan only
 
 
 def test_batch_tools_confidential_events(world):
@@ -563,6 +611,9 @@ def test_batch_tools_confidential_events(world):
     page.get_by_role("button", name="send 1 2").click()
     page.get_by_role("button", name="Confidential", exact=True).click()
     page.get_by_role("button", name="Collecting events").click()
+    expect(page.get_by_text("Apply to:", exact=True)).to_be_visible()
+    left, right = (page.get_by_role("button", name=n).bounding_box() for n in ("Collecting events", "Mark as confidential"))
+    assert right["x"] - left["x"] - left["width"] >= 20                     # two choices, not one
 
     def flags():
         with Session(engine) as s:
@@ -576,11 +627,18 @@ def test_batch_tools_confidential_events(world):
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
     assert flags() == [(0, 0)] * 4
+    page.get_by_role("button", name="send all").click()                         # now TST-3 is in the list, but excluded
+    page.get_by_role("button", name="Included: TST-3, click to switch").click()
+    page.get_by_role("button", name="Mark as confidential").click()
+    expect(dialog).to_contain_text("And 1 that is in your list but not to be changed")
+    expect(dialog).not_to_contain_text("not in your set")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
     page.get_by_role("button", name="Mark as confidential").click()
     page.get_by_role("dialog").get_by_role("button", name="Mark as confidential").click()
     expect(page.get_by_text("Marked 2 collecting event(s) as confidential.")).to_be_visible()
     assert flags() == [(0, 1), (0, 1), (0, 1), (0, 0)]
-    expect(page.get_by_role("cell", name="collecting event", exact=True)).to_have_count(2)
+    expect(page.get_by_role("cell", name="collecting event", exact=True)).to_have_count(3)
     expect(page.locator("#told")).to_have_text("export plan dropped")    # a prepared file is outdated
     expect(page.get_by_text("not shown everywhere yet (broken)")).to_be_visible()
 
@@ -596,20 +654,20 @@ def test_records_keeps_a_mark_set_elsewhere_while_the_form_was_open(world):
 
     page.goto(page.url + "records")
     page.get_by_role("button", name="open 5").click()
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.set_default_timeout(5000)
     page.get_by_role("spinbutton", name="individuals").fill("7")
     with Session(engine) as s, s.begin():
         co = s.get(CollectionObject, 5)
         co.confidential = co.collecting_event.confidential = 1
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
     assert flags() == (1, 1, 7)
-    page.get_by_role("button", name="Edit").click()                      # changed here: written
-    page.get_by_role("checkbox", name="Confidential").last.click()
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
-    assert sum(flags()[:2]) == 1
+    page.get_by_role("button", name="Edit", exact=True).click()                      # changed here: written
+    page.get_by_role("checkbox", name="Confidential").click()
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
+    assert flags()[:2] == (0, 1)
 
 
 def test_permits_and_projects_are_told_apart(world):
@@ -622,7 +680,8 @@ def test_permits_and_projects_are_told_apart(world):
     page.get_by_role("button", name="Permit", exact=True).click()
     expect(page.get_by_text("New permit", exact=True)).to_be_visible()
     expect(page.get_by_label("title *")).to_be_focused()
-    expect(page.get_by_role("radio", name="Find automatically")).to_be_checked()
+    find = page.get_by_role("switch", name="Find collection objects by these filters")
+    expect(find).to_be_checked()
     page.get_by_label("title *").fill("Study")
     page.get_by_label("reference no.").fill("X-7")
     page.get_by_label("at most (collection objects)").fill("5")
@@ -637,14 +696,14 @@ def test_permits_and_projects_are_told_apart(world):
     expect(page.get_by_text("New project", exact=True)).to_be_visible()
     for gone in ("reference no.", "issued by", "at most (collection objects)"):
         expect(page.get_by_label(gone)).to_be_hidden()
-    expect(page.get_by_role("radio", name="Add manually")).to_be_checked()
+    expect(find).not_to_be_checked()
     expect(page.locator(".ready-note")).to_be_hidden()                    # nothing recommended
-    page.get_by_text("Find automatically", exact=True).click()
-    expect(page.locator(".ready-note")).to_contain_text("Without a condition nothing is found")
+    find.click()
+    expect(page.locator(".ready-note")).to_contain_text("Without a filter nothing is found")
     page.get_by_role("button", name="Add taxon").click()                  # a new row has no limit
     expect(page.get_by_placeholder("taxon, with everything in it")).to_have_count(2)
     expect(page.locator('[aria-label="at most (collection objects)"]:visible')).to_have_count(0)
-    page.get_by_text("Add manually", exact=True).click()
+    find.click()
     page.get_by_role("button", name="Save").click()
     expect(page.locator(".text-xl")).to_have_text("Study")
     with Session(engine) as s:
@@ -676,22 +735,298 @@ def test_an_entry_from_before_is_asked_about(world):
             "Alps, beetles": "permit", "Weevil project": "project"}
 
 
-def test_batch_tools_takes_what_is_filtered_in_explore_and_drops_it(world):
-    page, *_ = world
+def _set(page):
+    return page.locator(".bt-list tbody tr", has=page.locator("button"))
+
+
+def test_batch_tools_put_a_set_together(world):
+    """User, 2026-12-28: from Explore, exclude a few, include a few, one list, and back to Explore."""
+    page, engine, _ = world
     page.goto(page.url + "batch")
-    use = page.get_by_role("button", name="Use the filtered set from Explore")
-    page.get_by_text("Nothing is filtered in Explore yet.").wait_for()       # not the whole collection
-    assert use.is_disabled()
+    explore, dialog = page.get_by_role("button", name="Add from Explore"), page.get_by_role("dialog")
+    explore.click()
+    expect(page.get_by_text("Nothing is filtered in Explore yet.")).to_be_visible()       # not the whole collection
     page.get_by_role("button", name="filter none").click()
-    page.get_by_role("button", name="shown").click()
-    page.get_by_text("No collection object matches the filter there.").wait_for()
-    assert use.is_disabled()
+    explore.click()
+    expect(page.get_by_text("No collection object matches the filters in Explore.")).to_be_visible()
+    expect(page.locator(".bt-list")).to_have_count(0)
     page.get_by_role("button", name="filter 1 2").click()
+    explore.click()
+    expect(dialog).to_contain_text("2 collection objects filtered in Explore will be added to the set. "
+                                   "1 field occurrence found there cannot be changed here.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(_set(page)).to_have_count(2)
+    page.get_by_role("button", name="Included: TST-2, click to switch").click()
+    expect(page.locator(".bt-out")).to_contain_text("TST-2")
+    expect(page.get_by_text("2 collection objects, 1 excluded")).to_be_visible()
+    expect(page.get_by_text("1 collection object in TST — Test will be changed.")).to_be_visible()
+
+    # more of it: what is excluded stays so, unless it is picked by hand
+    page.get_by_role("button", name="send all").click()
+    expect(page.get_by_text("2 collection objects added, 2 were in the set already, 1 of them stays excluded.")).to_be_visible()
+    expect(page.locator(".bt-out")).to_have_count(1)
+    page.get_by_role("button", name="Show in Explore").click()
+    expect(page.locator("#told")).to_contain_text("'record list from Batch tools', 'key': [1, 3]")
+    page.get_by_label("Search collection objects to add").fill("TST-2")
+    page.locator(".tw-dropdown-item.dropdown-item--active").wait_for()
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("1 collection object included again.")).to_be_visible()
+    expect(page.locator(".bt-out")).to_have_count(0)
+
+    # an operation changes what is included and nothing else
+    page.get_by_role("button", name="Included: TST-3, click to switch").click()
+    expect(page.get_by_text("2 collection objects in TST — Test will be changed.")).to_be_visible()
+    page.get_by_role("button", name="Confidential", exact=True).click()
+    page.get_by_role("button", name="Mark as confidential").click()
+    dialog.get_by_role("button", name="Mark as confidential").click()
+    expect(page.get_by_text("Marked 2 collection object(s) as confidential.")).to_be_visible()
+    with Session(engine) as s:
+        assert [s.get(CollectionObject, i).confidential for i in (1, 2, 3)] == [1, 1, 0]
+    expect(page.locator(".bt-out")).to_contain_text("TST-3")
+
+    page.get_by_label("Find in the list").fill("TST-3")
+    expect(_set(page)).to_have_count(1)
+    for n in (1, 2):
+        page.get_by_label("Find in the list").fill(f"TST-{n}")
+        page.get_by_role("button", name=f"Included: TST-{n}, click to switch").click()
+    expect(page.get_by_text("Reassign collection")).to_be_hidden()               # nothing to change
+    page.get_by_role("button", name="Empty the set").click()
+    page.get_by_role("dialog").get_by_role("button", name="Empty", exact=True).click()
+    expect(page.locator(".bt-list")).to_have_count(0)
+
+
+def test_batch_tools_show_thousands_in_one_list(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        repo, had = s.get(CollectionObject, 1).repository_id, s.query(CollectionObject).count()
+        s.add_all(CollectionObject(repository_id=repo, catalog_number=f"TST-{n:05}", individual_count=1,
+                                   basis_of_record="PreservedSpecimen", created_at=NOW, updated_at=NOW)
+                  for n in range(10_000 + had + 1, 14_001))
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send everything").click()
+    expect(page.get_by_text("4,000 collection objects in TST — Test will be changed.")).to_be_visible(timeout=15_000)
+    assert _set(page).count() < 200                                               # drawn as one scrolls
+    listed = page.locator(".bt-list .q-virtual-scroll, .bt-list.q-virtual-scroll, .bt-list .scroll").first
+    for _ in range(4):
+        listed.evaluate("e => e.scrollTop = e.scrollHeight")
+        page.wait_for_timeout(250)
+    page.get_by_role("button", name="Included: TST-14000, click to switch").click()
+    expect(page.get_by_text("4,000 collection objects, 1 excluded")).to_be_visible()
+    page.wait_for_timeout(300)
+    expect(page.get_by_role("button", name="Excluded: TST-14000, click to switch")).to_be_visible()  # not back at the top
+
+
+def test_batch_tools_add_the_objects_of_a_project(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        project = s.query(Permit).filter_by(title="Weevil project").one()
+        permits.decide(s, project.id, [4, 5], permits.ADDED)
+    page.goto(page.url + "batch")
+    source = page.get_by_label("Add from permit, project or loan")
+    source.click()
+    page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
+    expect(_set(page)).to_have_count(2)
+    expect(source).to_have_value("")
+    # what is still to check is told; a loan deleted meanwhile as well
+    source.click()
+    page.locator(".q-menu .q-item").filter(has_text="Alps, beetles").click()
+    expect(page.get_by_text(re.compile("Alps, beetles”: .*still to check, not included"))).to_be_visible()
+    with Session(engine) as s, s.begin():
+        permits.delete_permit(s, s.query(Permit).filter_by(title="Weevil project").one().id)
+    source.click()
+    page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
+    expect(page.get_by_text("This permit no longer exists.")).to_be_visible()
+
+
+def test_batch_tools_forget_a_disposition_that_got_another_name(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        old = disposition_vocab.get_or_create(s, "Loand").id
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send 1 2").click()
+    field = page.get_by_label("Disposition", exact=True)
+    field.fill("Loand")
+    page.locator(".pf-item", has_text="Loand").click()
+    chosen = page.locator(".pf-selected-content", has_text="Loand")
+    expect(chosen).to_be_visible()
+    page.get_by_role("button", name="Confidential", exact=True).click()
+    with Session(engine) as s, s.begin():
+        disposition_vocab.get_or_create(s, "Another")
     page.get_by_role("button", name="shown").click()
-    page.get_by_text("2 collection objects found there").wait_for()
-    page.get_by_text("No collection objects in the set.").wait_for()                  # taken on a click only
+    page.wait_for_timeout(400)
+    expect(page.get_by_role("button", name="Confidential", exact=True)).to_have_attribute("aria-pressed", "true")    # all is kept
+    page.get_by_role("button", name="Set disposition").click()
+    expect(chosen).to_be_visible()
+    with Session(engine) as s, s.begin():
+        disposition_vocab.update(s, old, name="Loaned")
+    page.get_by_role("button", name="shown").click()
+    expect(page.get_by_text("The disposition “Loand” no longer exists under this name.")).to_be_visible()
+    expect(field).to_be_visible()
+    expect(chosen).to_have_count(0)
+    # an empty field would take the disposition away: asked first
+    with Session(engine) as s, s.begin():
+        s.get(CollectionObject, 1).disposition_id = old
+    dialog = page.get_by_role("dialog")
+    for button, left in (("Cancel", old), ("Remove", None)):
+        page.get_by_role("button", name="Apply disposition").click()
+        expect(dialog).to_contain_text("Remove the disposition from 2 collection objects?")
+        expect(dialog).to_contain_text("Now: 1 Loaned.")
+        dialog.get_by_role("button", name=button).click()
+        expect(dialog).to_have_count(0)
+        if left is None:
+            expect(page.get_by_text("Removed the disposition from 2 collection object(s).")).to_be_visible()
+        with Session(engine) as s:
+            assert s.get(CollectionObject, 1).disposition_id == left
+    # another one takes the place of what is there: told first
+    with Session(engine) as s, s.begin():
+        s.get(CollectionObject, 1).disposition_id = old
+    field.fill("Another")
+    page.locator(".pf-item", has_text="Another").click()
+    page.get_by_role("button", name="Apply disposition").click()
+    expect(dialog).to_contain_text("Set the disposition of 2 collection objects to “Another”?")
+    expect(dialog).to_contain_text("It replaces the one they have now. Now: 1 Loaned.")
+    dialog.get_by_role("button", name="Set", exact=True).click()
+    expect(page.get_by_text("Set disposition on 2 collection object(s).")).to_be_visible()
+
+
+def test_add_what_is_filtered_in_explore(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        field_occurrence.create_field_occurrence(s, collecting_event_id=1, taxon_id=5)
+    _open(page, "Weevil project")
+    add, dialog = page.get_by_role("button", name="Add from Explore"), page.get_by_role("dialog")
+    add.click()
+    expect(page.get_by_text("Nothing is filtered in Explore yet.")).to_be_visible()
+    page.get_by_role("button", name="filter Explore").click()
+    add.click()
+    expect(dialog).to_contain_text("2 collection objects and 1 field occurrence filtered in Explore will be added "
+                                   "to “Weevil project”.")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.locator(".pm-seg").first).to_have_text("Added by you 0")
+    add.click()
+    expect(dialog).to_be_visible()
+    page.wait_for_timeout(400)              # Enter counts only then (dialog_keys)
+    page.keyboard.press("Enter")
+    expect(page.get_by_text("3 records added.")).to_be_visible()
+    expect(page.locator(".pm-seg")).to_have_text(["Added by you 5", "Field occurrences 1"])
+    add.click()
+    dialog.get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("Already added.")).to_be_visible()
+
+
+def test_adding_from_explore_keeps_what_was_decided(world):
+    """The permit finds 1 and 2 by its conditions; 1 is excluded by hand."""
+    page, engine, _ = world
+    _open(page, "Alps, beetles")
+    page.locator(".pm-row", has_text="TST-1").get_by_role("button", name="Exclude").click()
+    expect(page.locator(".pm-seg", has_text="Excluded by you 2")).to_be_visible()          # each click draws the page anew
+    page.locator(".pm-seg", has_text="Not covered").click()
+    expect(page.locator(".pm-seg--on")).to_contain_text("Not covered by the permit 0")
+    page.get_by_role("button", name="filter Explore").click()
+    page.get_by_role("button", name="Add from Explore").click()
+    page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("1 collection object excluded by you: not added.")).to_be_visible()
+    with Session(engine) as s:
+        assert [(x.collection_object_id, x.decision) for x in s.query(PermitSpecimen)] == [(1, permits.EXCLUDED)]
+
+
+def test_a_taxon_is_included_or_excluded_and_a_click_on_the_box_opens_the_file_dialog(world):
+    page, engine, _ = world
+    _open(page, "Alps, beetles")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    rows = page.locator(".pm-taxon")
+    expect(rows.first).to_be_visible()
+    before = rows.count()
+    first = rows.first.get_by_role("button", name="Include, click to switch")
+    expect(first).to_have_attribute("data-help-text", re.compile("Will include a taxon and its descendants"))
+    first.click()
+    turned = rows.first.get_by_role("button", name="Exclude, click to switch")
+    expect(turned).to_have_attribute("data-help-text", re.compile("Will exclude the taxon"))
+    expect(rows.first.get_by_label("at most (collection objects)")).to_be_hidden()
+    zone = page.locator(".pm-drop", has_text="Drop PDFs or scans here or click")
+    zone.scroll_into_view_if_needed()
+    box = zone.bounding_box()
+    # One listener for all: `expect_file_chooser` turns it on for each click, and the click can be there first.
+    opened = []
+    page.on("filechooser", lambda chooser: opened.append(chooser))
+    page.wait_for_timeout(300)
+    for n, part in enumerate((0.05, 0.5, 0.95), 1):
+        page.mouse.click(box["x"] + box["width"] * part, box["y"] + box["height"] / 2)
+        for _ in range(30):
+            if len(opened) < n:
+                page.wait_for_timeout(100)
+        assert len(opened) == n, part
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".pm-kv")).to_contain_text("Except")
+    with Session(engine) as s:
+        kinds = [t.kind for t in s.query(Permit).filter_by(title="Alps, beetles").one().taxa]
+    assert len(kinds) == before and "except" in kinds
+
+
+def test_what_was_excluded_stays_so_when_nothing_is_found_by_filters(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        project = s.query(Permit).filter_by(title="Weevil project").one().id
+        permits.decide(s, project, [1], permits.EXCLUDED)
+        permits.decide(s, project, [2], permits.ADDED)
+        permits.add_field_occurrences(s, project, [field_occurrence.create_field_occurrence(
+            s, collecting_event_id=1, taxon_id=5).id])
+    page.reload()
+    _open(page, "Weevil project")
+    page.get_by_role("button", name="filter Explore").click()
+    page.get_by_role("button", name="Add from Explore").click()
+    page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("1 collection object excluded by you: not added.")).to_be_visible()
+    with Session(engine) as s:
+        assert permits.decisions(s, project) == {1: permits.EXCLUDED, 2: permits.ADDED}
+
+
+def test_a_number_is_not_lost_with_an_excluded_row_without_a_taxon(world):
+    page, *_ = world
+    _open(page, "Alps, beetles")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    expect(page.locator(".pm-taxon").first).to_be_visible()
+    before = page.locator(".pm-taxon").count()
+    page.get_by_role("button", name="Add taxon").click()
+    row = page.locator(".pm-taxon").nth(before)
+    row.get_by_label("at most (collection objects)").fill("20")
+    row.get_by_role("button", name="Include, click to switch").click()
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Pick the taxon to exclude, or remove the row").last).to_be_visible()
+
+
+def test_a_project_finds_its_objects_by_the_filter_of_explore(world):
+    page, engine, _ = world
+    _open(page, "Weevil project")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    use = page.get_by_role("button", name="Use filter set from Explore")
+    expect(use).to_have_attribute("data-help-text", re.compile("replaces the other filters"))
     use.click()
-    page.get_by_text("The set: 2 collection objects").wait_for()
-    page.get_by_role("button", name="Drop this set").click()
-    page.get_by_text("No collection objects in the set.").wait_for()
-    assert page.get_by_text("Apply to these collection objects").count() == 0
+    expect(page.get_by_text("Nothing is filtered in Explore yet.")).to_be_visible()
+    people = page.locator(".ce-title", has_text=re.compile("^People$"))
+    expect(people).to_be_visible()
+    page.get_by_role("button", name="filter number").click()
+    use.click()
+    expect(page.get_by_text("The filter “TST-1” is a fixed list of collection objects")).to_be_visible()     # at once
+    expect(people).to_be_visible()
+    page.get_by_role("button", name="filter family").click()
+    use.click()
+    expect(page.locator(".pm-form")).to_contain_text("Curculionidaea")
+    expect(people).to_be_hidden()
+    expect(page.locator(".ce-title", has_text="Time frame")).to_be_hidden()        # a project has no validity
+    expect(page.get_by_role("switch", name="Find collection objects by these filters")).to_be_checked()
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".pm-kv")).to_contain_text("From Explore")
+    with Session(engine) as s:
+        project = s.query(Permit).filter_by(title="Weevil project").one().id
+        inside = {e.facts.co_id for e in permits.view_of(s, project).group(permits.COVERED)}
+        tree = permits.TaxonTree(s)
+        root = next(i for i, n in tree.name.items() if n == "Curculionidaea")
+        assert inside and inside == {f.co_id for f in permits.load_facts(s)
+                                     if f.taxon_id and tree.place(f.taxon_id, root)[0] == permits.IN}
+
+    page.get_by_role("button", name="Edit", exact=True).click()                        # and back
+    page.get_by_role("button", name="Remove filter").click()
+    expect(people).to_be_visible()
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".pm-kv")).to_contain_text("Time frame")

@@ -57,7 +57,7 @@ def serve(tmp_path):
             proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), str(reconnect)],
                                     cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         procs.append(proc)
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 120
         while True:
             with socket.socket() as s:
                 if s.connect_ex(("127.0.0.1", port)) == 0:

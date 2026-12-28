@@ -121,7 +121,7 @@ async def page(tab: str, step: int = 0):
     elif tab == 'bulk':
         build_bulk_import_tab(factory)
     elif tab == 'batch':
-        build_batch_tab(factory, open_explore=nothing, explore_specimens=nothing)['set_specimens']([1])
+        build_batch_tab(factory, show_in_explore=nothing, explore_records=nothing)['add']([1])
     elif tab == 'taxonomy':
         handle = build_taxonomy_tab(factory, refreshers={})
         ui.timer(0.2, handle['on_shown'], once=True)
@@ -132,9 +132,9 @@ async def page(tab: str, step: int = 0):
             ui.tab('labels')
         build_labels_tab(factory, refreshers={}, records_handle={}, main_tabs=tabs)
     elif tab == 'permits':
-        build_permits_tab(factory, {}, on_open_specimen=nothing, on_open_observation=nothing, on_digitize_loan=nothing)['on_shown']()
+        build_permits_tab(factory, {}, explore_records=nothing, explore_filter=nothing, on_open_specimen=nothing, on_open_observation=nothing, on_digitize_loan=nothing, on_export=nothing)['on_shown']()
     elif tab == 'overview':
-        build_overview_tab(factory, {}, on_open_specimen=nothing, on_open_explore=nothing)
+        build_overview_tab(factory, {}, on_open_specimen=nothing, on_open_explore=nothing, on_open_event=nothing)
     client = ui.context.client
     result = ui.label().props('id=mentions')
     ui.button('look', on_click=lambda: result.set_text('found ' + repr(_mentions(client))))

@@ -19,7 +19,7 @@ def world(session):
     """Two foreign collections, five specimens: 1-3 mine, 4 of Museum, 5 of Other."""
     own = repositories.get_default(session)
     if own is None:
-        own = Repository(collection_full_name="Mine", collection_code="MNE", is_default=1,
+        own = Repository(collection_full_name="Mine", collection_code="LN", is_default=1,
                          created_at=NOW, updated_at=NOW)
         session.add(own)
         session.flush()
@@ -230,7 +230,6 @@ def test_an_incoming_loan_has_no_purpose(session, world):
 
 def test_numbers_with_a_space(session, world):
     repo = world[0]["Museum"]
-    session.get(Repository, repo).catalog_number_prefix = "NM W "
     for number in ("NM W 1", "NM W 2", "2"):
         session.add(CollectionObject(catalog_number=number, repository_id=repo, created_at=NOW,
                                      updated_at=NOW, basis_of_record="PreservedSpecimen"))

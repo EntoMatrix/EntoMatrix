@@ -1,5 +1,6 @@
 """The table export: what is in the file, who is left out, and the templates."""
 import csv
+from dataclasses import replace
 from datetime import datetime
 from io import BytesIO, StringIO
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from app.models import (
     Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Taxon,
     TaxonDetermination,
 )
-from app.services import biological, export_templates, permit_report, persons, table_export as te
+from app.services import biological, export_templates, file_names, record_values, persons, table_export as te
 from app.services.table_export import Column
 from tests.test_permits import names, world  # noqa: F401
 
@@ -19,7 +20,7 @@ from tests.test_permits import names, world  # noqa: F401
 @pytest.fixture(autouse=True)
 def consent(monkeypatch):
     """The setting on collectors nobody asked; "name_removed" as in a new installation."""
-    config = SimpleNamespace(tw_export_nonconsent="name_removed")
+    config = SimpleNamespace(tw_export_nonconsent="name_removed", export_confidential_collector="left_out")
     monkeypatch.setattr(te, "get_config", lambda: config)
     return config
 
@@ -37,8 +38,14 @@ def specimens(session, names, world):  # noqa: F811
             "taxon": world("TE-5", "Carabusa menetriesi", 5, people="Ann Holder")}
 
 
-def _table(session, ids, fields, **kw):
-    selection = te.select(session, list(ids), **kw)
+OFF = export_templates.Media()
+
+# Confidential records exported, with the collectors' names; confidential taxa exported.
+RECORDS, TAXA = te.Privacy(records=True, collectors=te.NAMED), te.Privacy(taxa=True)
+
+
+def _table(session, ids, fields, privacy=None):
+    selection = te.select(session, list(ids), privacy=privacy)
     data = te.build(session, selection, [Column(f) for f in fields], "field", "csv")
     return selection, list(csv.DictReader(StringIO(data.decode("utf-8-sig"))))
 
@@ -62,7 +69,7 @@ def test_every_field_is_known_to_the_values(session, specimens):
     co = session.get(CollectionObject, specimens["plain"])
     co.determinations[0].taxon                                                 # it has one
     filled = te._Values(session, selection).of(co, False)
-    assert set(te.FIELDS) - filled.keys() <= {"tags"}
+    assert set(te.FIELDS) - filled.keys() <= {"tags", "occurrenceID"}      # the latter: field occurrences only
 
 
 def test_who_is_left_out(session, specimens, consent):
@@ -74,18 +81,18 @@ def test_who_is_left_out(session, specimens, consent):
     assert rows[-1]["recordedBy"] == "" and "confidential" not in rows[0]
     assert (selection.left_out, selection.nameless, selection.confidential) == (2, 1, 0)
 
-    _, rows = _table(session, ids, fields, leave_out_taxa=False)               # each switch its own part
+    _, rows = _table(session, ids, fields, TAXA)               # each switch its own part
     assert [(r["catalogNumber"], r["confidential"]) for r in rows][-1] == ("TE-5", "taxon")
     assert "TE-3" not in {r["catalogNumber"] for r in rows}
-    _, rows = _table(session, ids, fields, leave_out_records=False)
+    _, rows = _table(session, ids, fields, RECORDS)
     assert {r["catalogNumber"]: r["confidential"] for r in rows}["TE-3"] == "collector"
 
     # Confidential on both grounds: only with both off.
     session.get(CollectionObject, specimens["taxon"]).confidential = 1
     session.flush()
-    for off in ({"leave_out_taxa": False}, {"leave_out_records": False}):
-        assert "TE-5" not in {r["catalogNumber"] for r in _table(session, ids, fields, **off)[1]}
-    _, rows = _table(session, ids, fields, leave_out_taxa=False, leave_out_records=False)
+    for one in (TAXA, RECORDS):
+        assert "TE-5" not in {r["catalogNumber"] for r in _table(session, ids, fields, one)[1]}
+    _, rows = _table(session, ids, fields, te.EVERYTHING)
     assert rows[-1]["confidential"] == "collection object, taxon"
 
     consent.tw_export_nonconsent = "consented_only"
@@ -105,9 +112,9 @@ def test_an_earlier_name_that_is_confidential_is_not_told(session, specimens):
     session.expire_all()
     ids = [specimens["plain"]]
     told = _table(session, ids, ["previousIdentifications"])[1][0]["previousIdentifications"]
-    assert told == f"cf. Otiora armadillo, 2021-01-01 | {permit_report.UNNAMED}, 2020-01-01"
+    assert told == f"cf. Otiora armadillo, 2021-01-01 | {record_values.UNNAMED}, 2020-01-01"
     assert "menetriesi" in _table(session, ids, ["previousIdentifications"],
-                                  leave_out_taxa=False)[1][0]["previousIdentifications"]
+                                  TAXA)[1][0]["previousIdentifications"]
 
 
 def test_attributes_tags_and_links(session, specimens):
@@ -153,11 +160,18 @@ def test_excel_keeps_text_as_text_and_numbers_as_numbers(session, specimens):
     sheet = load_workbook(BytesIO(data)).active
     assert [[c.value for c in r] for r in sheet.iter_rows()] == [
         ["locality", "individualCount"], ["Ort", None], ["=1+1", 3]]
-    assert sheet["A3"].data_type == "s" and sheet.freeze_panes == "A3"
+    assert sheet["A3"].data_type == "s" and sheet.freeze_panes == "A3" and sheet.title == "Table"
+
+
+def test_the_names_of_files_only_with_an_export_of_media(session, specimens):
+    selection = te.select(session, [specimens["plain"]])
+    with pytest.raises(ValueError, match="only there with an export of media"):
+        te.build(session, selection, [Column(te.MEDIA_FIELD)], "field", "csv")
+    assert te.MEDIA_FIELD not in te.FIELDS                                      # so not in "Everything"
 
 
 def test_file_names_windows_accepts():
-    save = lambda title: permit_report.file_name(title, datetime(2026, 1, 2), ".csv")       # noqa: E731
+    save = lambda title: record_values.file_name(title, datetime(2026, 1, 2), ".csv")       # noqa: E731
     assert save("a/b: c. ") == "a b c 2026-01-02.csv"
     assert save("Short list") == "Short list 2026-01-02.csv"
     assert save("nul") == "_nul 2026-01-02.csv"
@@ -169,24 +183,39 @@ def test_templates(session):
     session.flush()
     attribute = next(c for c in te.attributes(session) if c.name == "elytra")
     columns = [Column("catalogNumber", "Nr."), attribute]
-    one = export_templates.create(session, " Museum ", columns, "both")
-    assert one.name == "Museum" and export_templates.load(session, one.id) == (columns, "both", [])
-    two = export_templates.create(session, "Report", columns[:1], "field")
+    one = export_templates.create(session, " Museum ", columns, "both", OFF)
+    assert one.name == "Museum" and export_templates.load(session, one.id) == (columns, "both", [], OFF)
+    two = export_templates.create(session, "Report", columns[:1], "field", OFF)
     for name in ("museum", "Short list", " "):
         with pytest.raises(ValueError):
-            export_templates.create(session, name, columns, "alias")
+            export_templates.create(session, name, columns, "alias", OFF)
     export_templates.rename(session, two.id, "REPORT")                         # its own name, other case
     export_templates.set_default(session, one.id)
     export_templates.set_default(session, two.id)
     assert export_templates.get_default(session).id == two.id
-    export_templates.update(session, two.id, columns, "alias")
+    export_templates.update(session, two.id, columns, "alias", OFF)
     assert export_templates.load(session, two.id)[1] == "alias"
     # The same id, another attribute: not taken for the one that was chosen.
     term.name = "colour"
     session.flush()
-    assert export_templates.load(session, one.id) == (columns[:1], "both", ["attribute: elytra"])
+    assert export_templates.load(session, one.id) == (columns[:1], "both", ["attribute: elytra"], OFF)
     export_templates.delete(session, one.id)
     assert [t.name for t in export_templates.list_templates(session)] == ["REPORT"]
+
+
+def test_a_template_holds_the_media_too(session):
+    names = replace(file_names.USUAL, spaces="-")
+    media = export_templates.Media(True, frozenset({"collection_object", "collecting_event"}), frozenset({"Sound"}), names)
+    columns = [Column("catalogNumber"), Column(te.MEDIA_FIELD, "Bilder")]
+    one = export_templates.create(session, "With pictures", columns, "alias", media)
+    assert export_templates.load(session, one.id) == (columns, "alias", [], media)
+    export_templates.update(session, one.id, columns, "alias", replace(media, names=None))
+    assert export_templates.load(session, one.id)[3].names is None              # for TaxonWorks
+    with pytest.raises(ValueError, match="at least one field"):
+        export_templates.update(session, one.id, columns, "alias", replace(media, names=file_names.Names(())))
+    # one saved before says nothing of the media
+    one.payload = '{"header": "both", "columns": [{"field": "catalogNumber", "alias": "Nr."}]}'
+    assert export_templates.load(session, one.id) == ([Column("catalogNumber", "Nr.")], "both", [], None)
 
 
 def test_ready_made(session):
@@ -215,12 +244,12 @@ def test_what_is_named_besides_is_marked(session, specimens):
     ids, fields = [specimens["plain"], specimens["synonym"]], ["associatedTaxa", "previousIdentifications"]
 
     selection, rows = _table(session, ids, fields)
-    assert selection.confidential == 0 and permit_report.UNNAMED_HOST in rows[1]["associatedTaxa"]
-    _, rows = _table(session, ids, fields, leave_out_taxa=False)
+    assert selection.confidential == 0 and record_values.UNNAMED_HOST in rows[1]["associatedTaxa"]
+    _, rows = _table(session, ids, fields, TAXA)
     assert [r["confidential"] for r in rows] == ["taxon", ""] and "armadillo" not in rows[1]["associatedTaxa"]
-    _, rows = _table(session, ids, fields, leave_out_records=False)
+    _, rows = _table(session, ids, fields, RECORDS)
     assert [r["confidential"] for r in rows] == ["", "associated field occurrence"]
-    assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == permit_report.UNNAMED
+    assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == record_values.UNNAMED
 
 
 def test_an_earlier_identification_keeps_the_name_it_used(session, specimens):
@@ -252,3 +281,105 @@ def test_an_attribute_no_longer_offered_is_still_exported(session, specimens):
     term.allow_specimen = 0
     session.flush()
     assert "length" in {c.name for c in te.ready_made(session, "Everything")}
+
+
+def test_the_overview_counts_every_object_at_its_first_step(session, specimens):
+    before = te.privacy_steps(session)
+    assert (before["collector"], before["taxon"], before["unasked"]) == (1, 0, 1)
+    session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one().confidential = 1
+    session.get(CollectionObject, specimens["person"]).confidential = 1         # and its collector
+    session.get(CollectionObject, specimens["synonym"]).collecting_event.confidential = 1
+    session.flush()
+    session.expire_all()
+    steps = te.privacy_steps(session)
+    assert sum(steps.values()) == sum(before.values()) == session.query(CollectionObject).count()
+    assert [steps[k] for k in ("collection object", "collecting event", "collector", "taxon", "unasked")] == [1, 1, 0, 1, 1]
+    assert steps["besides"] == 0
+    selection = te.select(session, None)
+    assert (selection.left_out, len(selection.records)) == (3, steps["unasked"] + steps["full"])
+    hidden = session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one()
+    session.add(TaxonDetermination(collection_object_id=specimens["plain"], taxon_id=hidden.id, is_current=0))
+    session.flush()
+    session.expire_all()
+    assert te.privacy_steps(session) == steps | {"besides": 1, "full": steps["full"] - 1}
+
+
+def test_a_confidential_collector_without_the_name(session, specimens, consent):
+    consent.export_confidential_collector = "name_removed"
+    session.get(CollectionObject, specimens["person"]).collecting_event.event_remarks = "Con Fidential"
+    session.flush()
+    fields = ["catalogNumber", "recordedBy", "eventRemarks"]
+    selection, rows = _table(session, specimens.values(), fields)
+    row = next(r for r in rows if r["catalogNumber"] == "TE-3")
+    assert (row["recordedBy"], row["eventRemarks"]) == ("", "Con Fidential")            # only recordedBy
+    assert (selection.left_out, selection.nameless, selection.confidential) == (0, 2, 0)
+    # Switched off by hand: with the name, and marked.
+    _, rows = _table(session, specimens.values(), fields, RECORDS)
+    row = next(r for r in rows if r["catalogNumber"] == "TE-3")
+    assert (row["recordedBy"], row["confidential"]) == ("Con Fidential", "collector")
+    # A confidential taxon still keeps it out, and is where the overview counts it.
+    assert te.privacy_steps(session)["collector"] == 1
+    session.query(Taxon).filter_by(scientific_name="Carabusa auronitens").one().confidential = 1
+    session.flush()
+    session.expire_all()
+    steps = te.privacy_steps(session)
+    assert steps["collector"] == 0 and steps["taxon"] == te.select(session, None).left_out
+
+
+def test_the_records_of_a_permit(session, specimens):
+    from app.models import Permit
+    from app.services import permits
+    permit = Permit(title="Alps", kind=permits.PROJECT, mode=permits.MANUAL, created_at="x", updated_at="x")
+    session.add(permit)
+    session.flush()
+    permits.decide(session, permit.id, [specimens["plain"], specimens["person"]], permits.ADDED)
+    session.flush()
+    key = f"permit:{permit.id}"
+    assert te.sources(session) == {key: "Project: Alps"}
+    selection = te.select(session, source=key)
+    assert ([r.id for r, _, _ in selection.records], selection.left_out) == ([specimens["plain"]], 1)
+    with pytest.raises(ValueError, match="no longer exists"):
+        te.select(session, source="loan:99")
+
+    from app.models import CollectionObject
+    from app.services.field_occurrence import create_field_occurrence
+    plain = session.get(CollectionObject, specimens["plain"])
+    seen = create_field_occurrence(session, collecting_event_id=plain.collecting_event_id,
+                                   taxon_id=plain.determinations[0].taxon_id)
+    permits.add_field_occurrences(session, permit.id, [seen.id])
+    assert te.select(session, source=key).not_taken == 1 and te.not_included(0, 1) == ["1 field occurrence not included."]
+    assert te.select(session, source=key, observation_ids=None).not_taken == 0 and te.not_included(0, 0) == []
+    assert te.not_included(5, 0) == ["5 still to check, not included."]
+
+    twin = Permit(title="Alps", kind=permits.PROJECT, mode=permits.MANUAL, date_from="2026-01-01",
+                  created_at="x", updated_at="x")
+    session.add(twin)
+    session.flush()
+    assert te.sources(session) == {key: "Project: Alps", f"permit:{twin.id}": "Project: Alps, 2026-01-01"}
+
+
+def test_every_column_of_specimen_and_event_can_be_exported():
+    """A field added to the database later must not be missing here unnoticed."""
+    from sqlalchemy import inspect
+    from app.models import CollectingEvent, CollectionObject
+    for model in (CollectionObject, CollectingEvent):
+        for column in inspect(model).columns:
+            term = column.name.removeprefix("dwc:")
+            assert term == column.name or term in te.FIELDS or term == "habitatEnriched", term
+
+
+def test_each_export_has_its_own_privacy(session, specimens, consent):
+    """Everything is possible, whatever the settings say."""
+    consent.tw_export_nonconsent = "consented_only"
+    session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one().confidential = 1
+    session.flush()
+    ids, fields = specimens.values(), ["catalogNumber", "recordedBy"]
+    selection, rows = _table(session, ids, fields, te.EVERYTHING)
+    names = {r["catalogNumber"]: (r["recordedBy"], r["confidential"]) for r in rows}
+    assert len(rows) == len(ids) and names["TE-3"] == ("Con Fidential", "collector")
+    assert names["TE-4"][0] and names["TE-4"][1] == ""                                # named without having agreed
+    assert (selection.left_out, selection.no_consent, selection.nameless, selection.named_unasked) == (0, 0, 0, 1)
+    selection, rows = _table(session, ids, fields, te.Privacy(collectors=te.NAMED, unasked=te.LEFT_OUT))
+    assert {r["catalogNumber"]: r["confidential"] for r in rows} == {"TE-1": "", "TE-2": "", "TE-3": "collector"}
+    selection, rows = _table(session, ids, fields, te.Privacy(taxa=True, collectors=te.NAME_REMOVED))
+    assert (selection.nameless, selection.confidential) == (2, 1)

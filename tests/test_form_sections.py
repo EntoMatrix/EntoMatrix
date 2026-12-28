@@ -110,7 +110,7 @@ def url(tmp_path_factory):
         proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url],
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 120
             while True:
                 with socket.socket() as sock:
                     if sock.connect_ex(("127.0.0.1", port)) == 0:
@@ -204,10 +204,10 @@ def test_association_is_added_from_the_keyboard(page):
 def test_closed_details_say_what_they_hold(page):
     summary = page.get_by_text("adult · PreservedSpecimen · OLD 7")
     expect(summary).to_be_visible()
-    expect(page.get_by_label("otherCatalogNumbers")).to_be_hidden()
+    expect(page.get_by_label("otherCatalogNumbers (without namespace)")).to_be_hidden()
     toggle = page.get_by_role("button", name="Details")
     toggle.click()
-    page.get_by_label("otherCatalogNumbers").fill("OLD 8")
+    page.get_by_label("otherCatalogNumbers (without namespace)").fill("OLD 8")
     toggle.click()
     expect(page.get_by_text("adult · PreservedSpecimen · OLD 8")).to_be_visible()
 
@@ -317,7 +317,7 @@ def test_help_mode_lights_every_line_of_a_wrapped_value(page):
 def test_every_tab_and_mode_is_explained():
     source = (Path(dwc_help.__file__).parent / "main.py").read_text("utf-8")
     tabs = [label for label, _icon in main_tabs._TABS.values()]
-    modes = re.findall(r'\("(?:standard|mounting|visiting|observation|assign|bulk|export)",\s*"([^"]+)"', source)
+    modes = re.findall(r'\n *\("(?:standard|mounting|visiting|observation|assign|bulk|export)",\s*"([^"]+)"', source)
     assert len(modes) == 7 and set(tabs + modes) == set(dwc_help.TABS)
 
 

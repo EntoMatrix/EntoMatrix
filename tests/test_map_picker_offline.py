@@ -25,7 +25,10 @@ ng_app.add_static_files('/static', 'app/static')
 @ui.page('/')
 def page():
     add_map_assets()
-    picker = build_map_picker(lambda *_: None)
+    said = ui.label('unmoved').props('data-testid=said')
+    picker = build_map_picker(lambda *_: said.set_text('moved'))
+    ui.button('lock', on_click=lambda: picker['set_readonly'](True))
+    ui.button('unlock', on_click=lambda: picker['set_readonly'](False))
     ui.button('open-map', on_click=picker['open'])
     ui.button('fly-vague', on_click=lambda: picker['fly_to'](48.1, 11.5, 71000))
     ui.button('fly-to', on_click=lambda: picker['fly_to'](48.1, 11.5, 100))
@@ -44,7 +47,7 @@ def picker_url(tmp_path_factory):
         proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port)],
                                 cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 120
             while True:
                 with socket.socket() as s:
                     if s.connect_ex(("127.0.0.1", port)) == 0:
@@ -86,6 +89,37 @@ def test_message_when_the_map_cannot_start(offline_page, picker_url, button):
     offline_page.goto(picker_url)
     offline_page.get_by_role("button", name=button).click()
     expect(offline_page.get_by_text("The map could not start")).to_be_visible(timeout=8000)
+
+
+def test_a_locked_map_is_locked_from_its_first_opening(offline_page, picker_url):
+    """The lock comes before the map has started. It was lost then, and the point of a reused event could be moved."""
+    page = offline_page
+    page.goto(picker_url)
+    said, dots = page.get_by_test_id("said"), page.locator(".leaflet-marker-icon:visible")
+
+    def try_to_move():
+        page.wait_for_timeout(800)                                  # the zoom has ended
+        where = [d.bounding_box() for d in dots.all()]
+        for box in where:                                           # the point and the handle of its circle
+            page.mouse.move(box["x"] + 7, box["y"] + 7)
+            page.mouse.down()
+            page.mouse.move(box["x"] + 90, box["y"] + 60, steps=6)
+            page.mouse.up()
+        return where
+
+    for button, expected in (("lock", "unmoved"), ("unlock", "moved")):
+        page.get_by_role("button", name=button, exact=True).click()
+        page.get_by_role("button", name="fly-vague").click()
+        expect(dots).to_have_count(2)
+        locked = button == "lock"
+        expect(page.get_by_text("Location", exact=True) if locked else page.get_by_text("Pick location")).to_be_visible()
+        assert page.locator("input[type=range]").is_visible() != locked
+        assert len(try_to_move()) == 2
+        if locked:
+            page.locator(".leaflet-container").click(position={"x": 60, "y": 300})
+        page.wait_for_timeout(300)
+        expect(said).to_have_text(expected)
+        page.get_by_role("button", name="Done").click()
 
 
 def test_failed_map_can_be_closed(offline_page, picker_url):

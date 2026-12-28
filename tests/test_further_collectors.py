@@ -72,7 +72,7 @@ def test_update_replaces_and_can_promote_the_second(session):
 def test_detached_copy_keeps_all_collectors(session):
     ev = _event(session, "A Person | B Person")
     co = _specimen(session, ev, "FTC-1")
-    new = session.get(CollectingEvent, events.copy_and_relink_event(session, co.id))
+    new = session.get(CollectingEvent, events.copy_and_relink_event(session, "collection_object", co.id))
     assert new.id != ev.id and new.recorded_by == ev.recorded_by == "A Person | B Person"
 
 

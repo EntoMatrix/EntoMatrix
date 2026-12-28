@@ -123,8 +123,13 @@ async def fetch(ids: list[int]) -> tuple[list[Observation], list[int]]:
     return [found[i] for i in ids if i in found], [i for i in ids if i not in found]
 
 
+def _observer(user: dict) -> str:
+    """The name the user gives on iNaturalist, else the user name (#199)."""
+    return " ".join((user.get("name") or "").split()) or user.get("login") or ""
+
+
 def parse(raw: dict) -> Observation:
-    taxon, user = raw.get("taxon") or {}, raw.get("user") or {}
+    taxon, observer = raw.get("taxon") or {}, _observer(raw.get("user") or {})
     lat = lon = None
     if raw.get("location"):
         lat, lon = (float(x) for x in raw["location"].split(","))
@@ -133,8 +138,8 @@ def parse(raw: dict) -> Observation:
         id=int(raw["id"]), name=taxon.get("name") or "", code=_CODES.get(taxon.get("iconic_taxon_name")),
         day=raw.get("observed_on") or "", time=clock.group(1) if clock else "", lat=lat, lon=lon,
         accuracy_m=raw.get("public_positional_accuracy") or raw.get("positional_accuracy"),
-        obscured=bool(raw.get("obscured")), observer=user.get("name") or user.get("login") or "",
-        rank=taxon.get("rank") or "", files=_files(raw, user.get("name") or user.get("login") or ""))
+        obscured=bool(raw.get("obscured")), observer=observer,
+        rank=taxon.get("rank") or "", files=_files(raw, observer))
 
 
 def _files(raw: dict, observer: str) -> tuple[File, ...]:

@@ -9,8 +9,15 @@ from typing import Callable
 
 from nicegui import ui
 
+from app.ui.dwc_help import explain
+
 # Added once per page by main.py.
 CSS = """<style>
+/* Include / Exclude: a boxed button in front of a row */
+.boxed-btn.pm-in { color: var(--tp-secondary) !important; border-color: currentColor; }
+.boxed-btn.pm-ex { color: var(--tp-danger) !important; border-color: currentColor; }
+/* A toggle is one choice: what stands beside it is another one, and needs more room than its own halves. */
+.q-btn-toggle + .q-btn-toggle, .q-btn-toggle + .q-btn, .q-btn + .q-btn-toggle { margin-left: 16px; }
 .ce-form { display: grid; gap: 8px; width: 100%; }
 .ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-section {
@@ -22,6 +29,9 @@ CSS = """<style>
     margin: -6px -12px 10px; padding: 3px 12px; width: calc(100% + 24px); min-height: 37px;
     border-bottom: 1px solid var(--tp-section-border); color: var(--tp-heading);
 }
+.ce-head--fold { cursor: pointer; border-radius: 7px 7px 0 0; user-select: none; }
+.ce-section--closed > .ce-head--fold { border-radius: 7px; }
+.ce-head--fold:hover { background: var(--tp-hover); }
 .ce-section--closed { padding-bottom: 0; }
 .ce-section--closed > .ce-head { border-bottom: 0; margin-bottom: 0; }
 .ce-section--actions-last { display: flex; flex-direction: column-reverse; }
@@ -40,6 +50,7 @@ CSS = """<style>
 .ce-g212 { grid-template-columns: 2fr minmax(92px, 1fr) 2fr; }
 .ce-g32 { grid-template-columns: 3fr 2fr; }
 .ce-g11 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-g11a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .ce-g14 { grid-template-columns: minmax(92px, 1fr) 4fr; }
 .ce-g241 { grid-template-columns: 2fr 4fr 1fr; }
 .ce-name { grid-template-columns: minmax(0, 1fr) 110px; }
@@ -74,6 +85,11 @@ CSS = """<style>
 .count-on .count-tab { display: block; }
 .count-taken .q-field.q-field--outlined .q-field__control { box-shadow: 0 0 0 2px var(--tp-danger) !important; }
 .count-taken-note { color: var(--tp-danger); font-size: .8rem; font-weight: 500; padding-top: 4px; }
+.count-taken-note.count-hint { color: var(--tp-base-soft); font-weight: 400; }
+/* The fixed beginning of a catalog number, in line with what is typed behind it. */
+.q-field .q-field__prepend:has(> .number-prefix) { padding-right: 2px; }
+.q-field .number-prefix { font-size: 14px; line-height: 24px; color: var(--tp-base-soft); white-space: pre; }
+.q-field--float .number-prefix { align-self: flex-end; padding-bottom: 2px; }
 .count-chip { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important;
     font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
 .boxed-btn { flex-shrink: 0; }
@@ -84,13 +100,15 @@ CSS = """<style>
 </style>"""
 
 
-def form_section(title: str, icon: str, *, actions_last: bool = False) -> tuple:
+def form_section(title: str, icon: str, *, actions_last: bool = False, help: str | None = None) -> tuple:
     """A framed form section in the current context. Returns (header, body): the header row
     takes the section's own actions (right-aligned), the body its field grids.
 
     ``actions_last``: Tab and Enter reach the header's actions after the fields, as an
-    "Add" button needs; it looks the same."""
+    "Add" button needs; it looks the same. ``help``: the text of its heading behind the "?"."""
     header, body, frame = _build(title, icon)
+    if help:
+        explain(header.parent_slot.parent.default_slot.children[1], title, help)
     if actions_last:
         header.parent_slot.parent.move(target_index=1)
         frame.classes(add="ce-section--actions-last")
@@ -126,7 +144,8 @@ def collapsed_section(title: str, icon: str, summary_fn: Callable[[], str]) -> t
             else frame.classes(add="ce-section--closed")
         refresh()
 
-    button.on_click(lambda: show(not body.visible))
+    # The whole bar opens and closes it; a click on the arrow reaches the bar too.
+    header.parent_slot.parent.classes("ce-head--fold").on("click", lambda: show(not body.visible))
     body.set_visibility(False)
     frame.classes(add="ce-section--closed")
     return body, refresh

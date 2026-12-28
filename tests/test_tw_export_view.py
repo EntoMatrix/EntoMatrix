@@ -75,3 +75,12 @@ def test_exported_line():
 
 def test_plan_is_current_only_when_nothing_changed_during_the_check():
     assert plan_is_current(3, 3) and not plan_is_current(3, 4)
+
+
+def test_a_missing_code_is_one_problem_also_with_moved_objects():
+    own, moved = ("occurrenceID: occurrenceID cannot be formed because the collection has no institutionCode; set it",
+                  "institutionCode: the collection it is in has no institutionCode; set it")
+    first = "occurrenceID: occurrenceID cannot be formed because the collection that gave its first number has no codes; set it"
+    fixes = _all(_preview(rejected=(("A", (own,)), ("B", (moved,)), ("C", (first,)))))
+    assert "The collection has no institutionCode" in str(fixes[0]) and "2 collection objects" in str(fixes[0])
+    assert len(fixes) == 2 and "first number" in fixes[1].sub and fixes[1].action == "collection"

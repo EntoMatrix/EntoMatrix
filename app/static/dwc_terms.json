@@ -49,6 +49,12 @@
    "examples": "`Tamias minimus` (valid name for `Eutamias minimus`)",
    "issued": "2025-06-12"
   },
+  "associatedMedia": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of associated ac:Media resources.",
+   "examples": "`https://arctos.database.museum/media/10520962 | https://arctos.database.museum/media/10520964`; `https://inaturalist-open-data.s3.amazonaws.com/photos/606894376/original.jpg`",
+   "issued": "2026-10-13"
+  },
   "associatedTaxa": {
    "prefix": "dwc",
    "definition": "A list (concatenated and separated) of identifiers or names of dwc:Taxon records and the associations of this dwc:Occurrence to each of them.",
@@ -342,6 +348,12 @@
    "definition": "The nomenclatural code (or codes in the case of an ambiregnal name) under which the dwc:scientificName is constructed.",
    "examples": "`ICN`; `ICZN`; `BC`; `ICNCP`; `BioCode`",
    "issued": "2023-06-28"
+  },
+  "occurrenceID": {
+   "prefix": "dwc",
+   "definition": "An identifier for a dwc:Occurrence (as opposed to a particular digital record of a dwc:Occurrence).",
+   "examples": "`https://arctos.database.museum/guid/MSB:Mamm:231731?seid=966527`; `3854b337a-da0b-483f-a1c7-107403bdbb40`; `http://n2t.net/ark:/65665/3854b337a-da0b-483f-a1c7-107403bdbb40`",
+   "issued": "2026-05-26"
   },
   "occurrenceRemarks": {
    "prefix": "dwc",

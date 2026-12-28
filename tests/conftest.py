@@ -3,7 +3,7 @@ import tempfile
 
 import pytest
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from alembic.config import Config
 from alembic.command import upgrade
 
@@ -20,6 +20,16 @@ if os.environ.get("CI"):
         expect.set_options(timeout=20_000)
     except ImportError:
         pass
+
+
+@event.listens_for(Session, "before_flush")
+def _an_event_for_every_object(session, _context, _instances):
+    """The database refuses a collection object without a collecting event (0091). Most tests that make one are not
+    about events: they get a plain one. The app makes its objects in one place, with an event."""
+    from app.models import CollectingEvent, CollectionObject
+    for co in [x for x in session.new if isinstance(x, CollectionObject)]:
+        if co.collecting_event_id is None and co.collecting_event is None:
+            co.collecting_event = CollectingEvent(created_at=co.created_at, updated_at=co.updated_at)
 
 
 @pytest.fixture(scope="session")

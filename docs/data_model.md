@@ -20,7 +20,7 @@ attributes. Mermaid diagrams use plain camelCase. Do not deviate from this patte
 
 | Table | Purpose |
 |-------|---------|
-| `collection_object` | One physical specimen or lot. `catalog_number` is the stable, immutable sync join key — NOT NULL in effect for the own collection (triggers), nullable for a specimen held in a foreign one (migration 0072; see "Specimen workflows"). `repository_id` FK → `repository` (NOT NULL, ON DELETE RESTRICT — migration 0047, #75) is the **single source of truth for collection membership**; the old denormalised `dwc:collectionCode` + `dwc:institutionCode` text columns were dropped (codes resolve through the repository at export; `UNIQUE(repository_id, catalogNumber)`). `dwc:basisOfRecord`, `dwc:sex`, `dwc:typeStatus`, etc. `preparation_id` FK → `preparation` and `disposition_id` FK → `disposition` (controlled vocabs, not free text — migrations 0039/0048; see "Controlled vocabularies"). `dwc:otherCatalogNumbers` (free text) records prior catalog numbers from previous owning institutions (migration 0049, #77; previous institutions themselves are not recorded). |
+| `collection_object` | One physical specimen or lot. `catalog_number` is the stable, immutable sync join key — NOT NULL in effect for the own collection (triggers), nullable for a specimen held in a foreign one (migration 0072; see "Specimen workflows"). `repository_id` FK → `repository` (NOT NULL, ON DELETE RESTRICT — migration 0047, #75) is the **single source of truth for collection membership**; the old denormalised `dwc:collectionCode` + `dwc:institutionCode` text columns were dropped (codes resolve through the repository at export; `UNIQUE(repository_id, catalogNumber)`). `dwc:basisOfRecord`, `dwc:sex`, `dwc:typeStatus`, etc. `preparation_id` FK → `preparation` and `disposition_id` FK → `disposition` (controlled vocabs, not free text — migrations 0039/0048; see "Controlled vocabularies"). All its numbers: `catalog_number`, see "Catalog numbers and their namespaces". |
 | `collecting_event` | Where/when collected; shared by many specimens. Full DwC locality + coordinate block. `dwc:eventDate` supports ISO 8601 intervals (`2024-06-15/2024-06-20`). `recorded_by_id` FK → `person` is the **first** collector, further ones are in `collecting_event_collector` (see "Several collectors"). `habitat_id` + `sampling_protocol_id` (migration 0040) and the geography hierarchy `country_id` / `state_province_id` / `administrative_region_id` / `county_id` / `island_id` (migration 0041) are all controlled-vocab FKs (see "Controlled vocabularies"). `municipality` + `locality` stay free text. **No `dwc:countryCode` column** — dropped in 0057; it is derived from `country.iso_code` (a stored copy drifted: `Germany` could carry `FR`). |
 | `taxon` | Local OTU analogue. DwC parent-link model (GBIF best practices). Columns: `name_element` (atomic source of truth — this rank's own epithet/uninomial, e.g. `crypticus`; migration 0032, Epic #30), `dwc:scientificName` (the *composed* full name without authorship, e.g. `Otiorhynchus crypticus`, maintained from `name_element` + the parent chain), `dwc:taxonRank`, `dwc:scientificNameAuthorship`, `dwc:parentNameUsageID` (self-FK, encodes hierarchy), `dwc:acceptedNameUsageID` (self-FK, marks synonyms — its presence *is* synonym status; `taxonomicStatus` is derived at export, not stored, see below), `taxonworksOtuID`, `ipniID` (the IPNI id of the name a row was imported from — identity like `taxonworksOtuID`, not a `dwc:` term; migration 0053). `dwc:nomenclaturalCode` is **NOT NULL + CHECK**-constrained to the closed list (migration 0054, #96): it is a property of the source or inherited from the parent, never guessed. No denormalised rank columns. |
 | `collecting_event_collector` | Second, third … collector of an event, with `position` ≥ 2. STRICT, `UNIQUE(event, person)`, person ON DELETE RESTRICT, event CASCADE, three triggers. Migration 0077. |
@@ -150,12 +150,12 @@ event match relies on.
 - **Read `event.collectors` / `event.recorded_by`**, never `recorded_by_person` alone; filter
   with `events.collected_by(…)`. Write through `events.py` with the two keys of
   `persons.recorded_by_ids(session, "A | B")`.
-- The text form everywhere (forms, import, export, Explore's CSV) is Darwin Core's `A | B`.
+- The text form everywhere (forms, import, export) is Darwin Core's `A | B`.
   TaxonWorks splits on `|` too (`parse_people`, `occurrence.rb` @ `897f385`, `DwcAgent`). For reading and
   on labels it is "A, B & C" (`label_text.people_text`).
 - An existing person whose name contains a `|` stays one person: splitting it would leave its
   confidential flag behind.
-- **Privacy:** one confidential collector withholds the record. One who has not consented blanks
+- **Privacy:** one confidential collector withholds the record (or empties `recordedBy`, below). One who has not consented blanks
   the whole field: "A" alone would state that A collected it without anybody else.
 - Merging two people on the same event keeps one place for them.
 
@@ -169,14 +169,14 @@ on **four** tables, with **two different export semantics**:
 
 | Table | Confidential means (at DwC export — **Phase 3, contract only; not yet wired**) |
 |-------|------------------------------------------------------------------------------|
-| `person` | **Drop the record — never obscure it** (revised 2026-07-25, #149). A confidential person as the event's `recordedBy` withholds the specimen entirely, unconditionally: the flag is set on the rare person who must not be published, so it is obeyed, not weighed, and there is deliberately **no setting** that turns it into "export the record without the name". `identifiedBy` is *never* withheld or blanked — a determiner's name is a scientific attribution, not personal data the collection is asked to protect. **Superseded:** the former placeholder-substitution rule and its `config.confidential_person_label` are **gone** — a placeholder is a claim a downstream aggregator cannot tell from a real collector name, so a withheld name is written as *no value at all*. |
+| `person` | **Drop the record** of a confidential collector (default), **or export it without the name**: the choice of the user in Settings (`AppConfig.export_confidential_collector`, 2026-12-27; from 2026-07-25 until then there was no choice). Without the name means an empty `recordedBy`, nothing else, as for a collector not asked for consent: a confidential name stands only there (user, 2026-12-27). `identifiedBy` is *never* withheld or blanked — a determiner's name is a scientific attribution. No placeholder is ever written: an aggregator cannot tell it from a real name. Merging people keeps the flag and then takes the consent back; the window says so first (#201). |
 | `collection_object` | **Drop.** The specimen is omitted from the export entirely. |
 | `collecting_event` | **Drop its specimens.** A confidential event withholds *all* its specimens from the export (you cannot keep the occurrence but blank the locality — that breaks the record). |
 | `taxon` | **Drop the specimens of the taxon** (migration 0082, decided 2026-12-26): everything below the flagged name and all synonyms, the same scope as "this taxon" everywhere else (`taxa.expand_taxon_scope`). Computed by `taxa.confidential_taxa`, never copied to specimens, so a new specimen, a moved species or a new synonym is covered at once. Only the **current** identification counts: a corrected mistake must not hide a specimen for good. Except a name the type status still tells ("Holotype of <name>", `type_status.named_taxa`). Set in the taxon window, which says how many specimens it covers; a name covered by another one says by which. Merging names keeps the flag. |
 
 A person additionally carries `consent_approved` (below). The **undecided middle** — neither
-`confidential` nor `consent_approved`, i.e. nobody has asked them yet — is the *only* privacy
-choice that is configurable, via `AppConfig.tw_export_nonconsent`: `"name_removed"` (default —
+`confidential` nor `consent_approved`, i.e. nobody has asked them yet — is the other privacy
+choice, via `AppConfig.tw_export_nonconsent`: `"name_removed"` (default —
 export the record with that person's name removed) or `"consented_only"` (export only data
 whose collector has consented).
 
@@ -230,9 +230,79 @@ references a DB entity belongs in the DB, not in a flat file.
 updates the row. Push-pin `default_fn` closures in UI files open their own session and call
 `pd_svc.get_defaults(s)[0/1]`.
 
+### Catalog numbers and their namespaces (user, 2026-12-28, migration 0091)
+
+A catalog number belongs to a **namespace**, as in TaxonWorks: a series of numbers, not a collection. An object may have
+several numbers, each from its namespace. Moving it changes nothing about them.
+
+| | catalogNumber (export) | otherCatalogNumbers (export) | goes by |
+|---|---|---|---|
+| in the own collection | JJPC-00012 | | JJPC-00012 |
+| moved to a museum | | JJPC-00012 | JJPC-00012 |
+| the museum gives it MHC-0457 | MHC-0457 | JJPC-00012 | MHC-0457 |
+| comes back | JJPC-00012 | MHC-0457 | JJPC-00012 |
+
+- `namespace` + `repository.namespace_id`: every collection has one, made by a trigger with the collection. Nobody has to
+  care while adding specimens. A new collection can be given one that is there instead (its prefix then comes with it); two
+  that exist come to share one by *merging* their namespaces in Controlled Vocabularies (refused if a number is in both).
+  The own collection's cannot be chosen: its numbers are the reserved identifiers, which no other collection can use up.
+  A namespace that happens to have the name is never taken over unasked (user, 2026-12-28).
+- What belongs together is always said (user, 2026-12-28; `catalog_numbers.overview`): the list of namespaces, its windows for
+  editing and merging name the collections and the prefix, the list and window of collections the namespace. It cannot be
+  lost by deleting: a namespace in use is refused, and a collection without numbers takes along only the one made with it.
+- **Prefix** (`namespace.catalog_number_prefix`, migration 0092; user, 2026-12-28: "If a collection has a prefix, it is always at
+  the start of the catalognumber", as in TaxonWorks). A trigger refuses a new number without it, also from an import, which is
+  never completed. NULL = numbers are taken as typed. It is for new numbers only: those there are already stay, while
+  TaxonWorks would rewrite them all (`identifier/local.rb`, `build_cached` @ `897f385`). **One rule for every collection**
+  (migration 0093; user, 2026-12-28: "shouldnt it be consistent across all collections"): the own collection's reserved identifiers
+  are its prefix + number, too. It always has a prefix (triggers): one that has none when it becomes the own collection gets its
+  collectionCode + "-", once; a code changed later changes no number. It cannot end with a digit, or the label could not tell it from
+  the number. An identifier reserved before the prefix changed can still be used, as its label may be printed; the field takes one as it is typed. Settings asks before a collection gets a prefix by becoming the default one. The migration took over the prefix of the collections; where those sharing a
+  namespace had different ones, none. Merging two namespaces whose collections have different prefixes is refused; sharing one is only for collections that
+  take their numbers from one series, and the merge window warns of that (user, 2026-12-28). The same prefix in two namespaces is allowed, and said at the collection. A code that
+  differs from another only in upper and lower case is refused, as in TaxonWorks (`namespace.rb`).
+- `catalog_number`: every number there is or was, once per namespace, with the object that has it. `repository_id` = the
+  collection that gave it, NULL = entered by hand. A given number's row is never deleted; when its object is, the row
+  stays without one, so a number is **never given twice**.
+- `collection_object."dwc:catalogNumber"` stays the number the object **goes by** in the app, on labels and in file names.
+  **Triggers** enter it in the list and refuse to remove or exchange it, so nothing can write a number past the list.
+- `app/services/catalog_numbers.py` is the only owner: `place` (moving, numbering), `why_not` / `why_not_other` (may this number be used),
+  `prefix` / `full` (what is typed ↔ the number),
+  `exported` (the table above), `first_given`, `having` (search by any number), `add_other` / `remove_other`.
+- `occurrenceID` is made from the first number given in the app and the codes of the collection that gave it. It stays the
+  same whatever happens later.
+- `dwc:otherCatalogNumbers` holds only texts from before, or from an import, without a namespace. The form shows that field
+  only if it holds one.
+- What the migration did: a number that begins as those of the collection it is in, or with no collection's code, went to
+  that one's namespace; else to the collection whose code it begins with (`JJPC-`), unless that gave it to another object. Numbers deleted before are unknown.
+- Known limit: `UNIQUE(repository_id, dwc:catalogNumber)` is still there (dropping it would rebuild the table), so two
+  objects cannot go by the same text in one collection, even from two namespaces. Refused with words.
+- TaxonWorks: `taxonworks.md`, "Numbers of another namespace".
+
+### Deleting records (decided 2026-12-28, migration 0091)
+
+`app/services/deleting.py` owns deleting. `plan` says what goes along and what speaks against it; `delete` asks it again.
+
+- **Collection object:** its identifications, associations with their host records, links, tags, life stages, permit
+  decisions, print jobs and attached files go with it. Refused while it is on a loan, and while another object names it in
+  an association. A label code stays *assigned*.
+- **Collecting event:** only when no collection object and no field occurrence uses it. When the last record of an event
+  is deleted, the question offers to delete the event with it (off at first).
+- **TaxonWorks** is asked at that moment, since the app keeps no record of what is there. It cannot be deleted from here
+  (`taxonworks.md` §5); the question says so. No answer does not prevent deleting.
+- While the app runs, a new record never gets the id of a deleted one (SQLite would give the highest again): a list that is
+  still open elsewhere would hold the new record in its place.
+- There is no undo. The question says that deleting is for records entered by mistake.
+
+A collection object needs a collecting event (triggers; the column is still nullable, as changing it would rebuild the
+table). Overview shows events without records, and objects without an event, which only an older database can hold.
+The same card lists media nothing uses (`media.unused`): entries no record, permit or loan points to, and files in the store
+without an entry. Only names the store itself gives count, and only files older than ten minutes, as a save writes the file
+before the database. They are deleted one by one, after a question.
+
 ### Removed from original design
 
-- **`identifier` table** — dropped (migration 0006). `catalog_number` lives directly on
+- **`identifier` table** — dropped (migration 0006). The number an object goes by lives directly on
   `collection_object`; `occurrenceID` is not separately stored at this stage.
 - **Denormalised rank columns** — removed (migration 0012). `dwc:family`, `dwc:genus`,
   `dwc:specificEpithet`, etc. replaced by the DwC parent-link model.
@@ -253,7 +323,7 @@ history and keeps the type status; a new one never copies it. (The sex is copied
 
 Whoever tells the type status of a **specimen** asks `type_status.type_status_text`, never
 `determination.type_status` of the current one: "Holotype" if it is the type of its present name, otherwise
-"Holotype of <name>", several joined with " | ". Used by the Explore CSV, the permit report, the specimen
+"Holotype of <name>", several joined with " | ". Used by the permit report, the specimen
 sheet and the TaxonWorks export. An identification *label* prints only its own identification's.
 
 The export writes the name **without the author**. TaxonWorks attaches the type to the name after "of"

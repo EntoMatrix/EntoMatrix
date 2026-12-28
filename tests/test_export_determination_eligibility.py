@@ -190,6 +190,15 @@ def test_a_confidential_recorder_state_is_confidential(session, species):
     assert not decision.eligible
 
 
+def test_a_confidential_recorder_can_be_exported_without_the_name(session, species, monkeypatch):
+    monkeypatch.setattr(config, "_instance", config.AppConfig(
+        media_dir="unused", export_confidential_collector="name_removed"))
+    co = _specimen_with_recorder(session, "JJPC-10017", species[0], confidential=True)
+    decision = export_decision(co)
+    assert decision.eligible and decision.recorded_by_state == "redacted"
+    assert decision.blank_fields == ("recordedBy",) and "is confidential" in decision.blank_notes[0]
+
+
 def test_an_unconsented_recorder_under_the_default_policy_is_redacted_not_withheld(
     session, species, monkeypatch,
 ):

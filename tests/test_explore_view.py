@@ -40,10 +40,19 @@ def page():
         with ui.tab_panel('first'):
             ui.button('events link', on_click=lambda: (handle['open_groups']([], 'events'), tabs.set_value('explore')))
             ui.button('link', on_click=lambda: (handle['open_groups']([]), tabs.set_value('explore')))
+            ui.button('list', on_click=lambda: (handle['open_groups'](
+                [{'op': 'and', 'facets': [{'kind': 'co_ids', 'key': [2, 3], 'tag': 'Temporary filter', 'label': 'record list from X'}]}]),
+                tabs.set_value('explore')))
         with ui.tab_panel('explore'):
             sent = ui.label('-').props('id=sent')
             handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
                                          on_open_event=lambda i: None)
+            def rename():
+                from app.models import Person
+                from app.services import persons
+                with factory() as s, s.begin():
+                    persons.update_person(s, s.query(Person).filter_by(full_name='Ann Old').one().id, full_name='Ann New')
+            ui.button('rename', on_click=rename)
             ui.button('for batch', on_click=lambda: sent.set_text(str(handle['specimen_ids']())))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
@@ -59,7 +68,7 @@ def world(tmp_path_factory):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
-    from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
+    from app.models import CollectionObject, Person, Repository, Taxon, TaxonDetermination
     from app.services import events
 
     tmp = tmp_path_factory.mktemp("explore")
@@ -69,6 +78,7 @@ def world(tmp_path_factory):
     upgrade(cfg, "head")
     engine = create_engine(db_url)
     with Session(engine) as s, s.begin():
+        s.add(Person(full_name="Ann Old", created_at=NOW, updated_at=NOW))
         museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
         genus = Taxon(scientific_name="Otiorhynchus", name_element="Otiorhynchus", taxon_rank="genus",
                       nomenclatural_code="ICZN", created_at=NOW, updated_at=NOW)
@@ -130,7 +140,7 @@ def explore(world):
 
 def _open_view(page):
     """The view whose button is filled in."""
-    names = ["Taxa", "Collection objects", "Events", "Map", "Dashboard"]
+    names = ["Taxa", "Records", "Events", "Map", "Dashboard"]
     on = [n for n in names if "q-btn--flat" not in
           page.get_by_role("button", name=n, exact=True).get_attribute("class")]
     assert len(on) == 1, on
@@ -141,11 +151,11 @@ def test_the_view_picked_last_is_open_the_next_time(explore, world):
     config = world[2]
     page = explore("taxa")
     assert _open_view(page) == "Taxa"
-    page.get_by_role("button", name="Collection objects", exact=True).click()
+    page.get_by_role("button", name="Records", exact=True).click()
     page.get_by_text("Karwendel").first.wait_for()
     assert json.loads(config.read_text())["explore_view"] == "specimens"
     again = explore()
-    assert _open_view(again) == "Collection objects"
+    assert _open_view(again) == "Records"
     again.get_by_text("Karwendel").first.wait_for()
 
 
@@ -169,7 +179,7 @@ def test_each_view_is_drawn_when_explore_starts_with_it(explore, kept, name, dra
 
 def test_a_link_to_the_specimen_list_is_not_remembered(explore, world):
     page = explore("map", by="link")
-    assert _open_view(page) == "Collection objects"
+    assert _open_view(page) == "Records"
     assert json.loads(world[2].read_text())["explore_view"] == "map"
 
 
@@ -218,6 +228,7 @@ def test_a_list_of_catalog_numbers_is_pasted(explore):
     page.wait_for_function("document.querySelector('#sent').textContent.split(',').length === 2")
 
     page.get_by_role("button", name="Clear all").click()
+    page.locator(".ex-chip").wait_for(state="detached")              # the bar is drawn anew
     page.get_by_role("button", name="Catalog numbers").click()
     page.get_by_role("dialog").get_by_label("Catalog numbers").fill("MUS-99")
     page.get_by_role("dialog").get_by_role("button", name="Add filter").click()
@@ -232,7 +243,7 @@ def test_count_and_view_buttons_share_a_row_and_the_buttons_stay_put(explore):
     page = explore("taxa")
     page.set_viewport_size({"width": 1500, "height": 900})
     places = []
-    for view in ("Taxa", "Map", "Collection objects"):
+    for view in ("Taxa", "Map", "Records"):
         page.get_by_role("button", name=view, exact=True).click()
         page.wait_for_timeout(600)
         places.append(page.get_by_role("button", name="Taxa", exact=True).bounding_box())
@@ -301,7 +312,7 @@ def test_an_area_drawn_on_the_map_is_a_filter(explore, large):
     assert page.get_by_text("without coordinates").count() == 0
     page.get_by_role("button", name="for batch").click()
     page.wait_for_function("document.querySelector('#sent').textContent === '[1]'")
-    page.get_by_role("button", name="Collection objects", exact=True).click()
+    page.get_by_role("button", name="Records", exact=True).click()
     page.get_by_text("1 collection object", exact=True).wait_for()            # in every view
     page.get_by_role("button", name="NOT", exact=True).click()
     page.get_by_text("3 collection objects", exact=True).wait_for()
@@ -348,3 +359,86 @@ def test_extra_filters_have_one_apply(explore):
     dialog.wait_for(state="detached")
     page.get_by_role("button", name="for batch").click()
     page.wait_for_function("document.querySelector('#sent').textContent === '[]'")
+
+
+def test_a_list_from_another_page_is_a_temporary_filter(explore):
+    page = explore("taxa", by="tab")
+    page.get_by_placeholder("Search taxa").first.fill("Otiorhynchus")
+    page.locator(".ex-drop .ex-item").first.click()
+    chips = page.locator(".ex-chip")
+    chips.first.wait_for()
+    for _ in range(2):                                      # the second list does not hide what was before the first
+        page.get_by_role("tab", name="first").click()
+        page.get_by_role("button", name="list", exact=True).click()
+        page.get_by_text("record list from X").wait_for()
+    assert chips.count() == 1
+    page.get_by_text("2 collection objects", exact=True).wait_for()
+    page.get_by_role("button", name="Save current search").click()
+    page.get_by_role("dialog").get_by_role("textbox").fill("Mine")
+    page.get_by_role("dialog").get_by_role("button", name="Save").click()
+    page.get_by_text("is a fixed list of collection objects").wait_for()
+    page.keyboard.press("Escape")
+    page.get_by_title("Remove, and back to the filters before").click()
+    page.locator(".ex-chip", has_text="Otiorhynchus").wait_for()
+    assert chips.count() == 1
+    page.get_by_text("1 collection object", exact=True).wait_for()
+
+
+def _search(page, text):
+    page.get_by_placeholder("Search taxa").last.fill(text)
+    page.locator(".ex-drop .ex-item").first.click()
+    page.locator(".ex-chip", has_text=text).wait_for()
+
+
+def test_what_a_temporary_filter_changed_comes_back(explore):
+    from playwright.sync_api import expect
+    page = explore("specimens")
+    seen, chips = page.get_by_role("switch", name="Field occurrences"), page.locator(".ex-chip")
+
+    def _list():
+        page.get_by_role("tab", name="first").click()
+        page.get_by_role("button", name="list", exact=True).click()
+        expect(chips.first).to_contain_text("record list from X")
+        expect(seen).not_to_be_checked()
+    seen.click()
+    _search(page, "Otiorhynchus")
+    _list()
+    page.get_by_role("button", name="Add another search").click()
+    page.locator(".ex-group").first.locator("button", has_text="close").click()         # its search, not its chip
+    expect(chips).to_have_count(1)
+    expect(chips).to_contain_text("Otiorhynchus")
+    expect(seen).to_be_checked()
+    _list()
+    page.get_by_role("button", name="Clear all").click()
+    expect(chips).to_have_count(0)
+    expect(seen).to_be_checked()
+    seen.click()
+
+
+def test_past_identifications_belong_to_a_favorite_and_are_cleared(explore):
+    from playwright.sync_api import expect
+    page = explore("specimens")
+    chips, dialog = page.locator(".ex-chip"), page.get_by_role("dialog")
+    _search(page, "Otiorhynchus")
+    page.locator(".ex-group button", has_text="tune").click()
+    dialog.get_by_role("checkbox", name="Past identifications").click()
+    dialog.get_by_role("button", name="Apply").click()
+    expect(chips).to_have_count(2)
+    page.get_by_role("button", name="Save current search").click()
+    dialog.get_by_role("textbox").fill("With past")
+    dialog.get_by_role("button", name="Save").click()
+    page.locator(".ex-fav-name", has_text="With past").wait_for()
+    page.get_by_role("button", name="Clear all").click()
+    expect(chips).to_have_count(0)
+    page.locator(".ex-fav-name", has_text="With past").click()
+    expect(chips).to_have_count(2)
+    expect(chips.last).to_contain_text("past")
+
+
+def test_the_filter_shows_a_new_name(explore):
+    from playwright.sync_api import expect
+    page = explore("specimens")
+    _search(page, "Ann Old")
+    page.get_by_role("button", name="NOT", exact=True).click()
+    page.get_by_role("button", name="rename").click()
+    expect(page.locator(".ex-chip")).to_contain_text("Ann New")

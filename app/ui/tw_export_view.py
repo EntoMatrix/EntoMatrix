@@ -64,6 +64,9 @@ def _name_fix(c: NameCheck, n: int) -> Fix:
     }[c.status]
 
 
+_NO_CODE = "The collection has no "
+
+
 def problems(preview: ExportPreview, result: ExportResult) -> list[Fix]:
     """Everything that blocks the export, in the order to fix it. Empty = nothing does."""
     out = [_name_fix(c, preview.waiting.get(c.taxon_id, 0)) for c in preview.blocking_names]
@@ -73,11 +76,15 @@ def problems(preview: ExportPreview, result: ExportResult) -> list[Fix]:
     alike: dict[str, list[str]] = {}            # one line per problem, not per specimen
     for cn, messages in preview.rejected:
         for m in messages:
+            # A code this collection lacks, said of its own objects or of moved ones: one problem.
+            if " collection has no " in m or " collection it is in has no " in m:
+                m = _NO_CODE + (m.partition(" has no ")[2].partition(";")[0] or "code")
             alike.setdefault(m, []).append(cn)
     for m, cns in alike.items():
-        if m.startswith("occurrenceID: "):      # formed from the collection's code
-            lacks = m.partition(" has no ")[2].partition(";")[0] or "code"
-            out.append(Fix(f"The collection has no {html.escape(lacks)}", specimens(len(cns)), "collection"))
+        if m.startswith(_NO_CODE):
+            out.append(Fix(html.escape(m), specimens(len(cns)), "collection"))
+        elif m.startswith("occurrenceID: "):        # the collection that gave the first number lacks a code
+            out.append(Fix("Another collection has no codes", m, "collection"))
         elif len(cns) == 1:
             out.append(Fix(f'<span class="rs-cat">{html.escape(cns[0])}</span> has a value TaxonWorks would reject',
                            m, "specimen", cns[0]))
