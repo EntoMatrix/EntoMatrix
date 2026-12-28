@@ -178,3 +178,21 @@ def test_a_file_that_is_open_elsewhere_stays_and_is_named(monkeypatch, session):
         raise PermissionError(path)
     monkeypatch.setattr(media, "delete_stored_file", locked)
     assert media.delete_unused_files(lambda: nullcontext(session), ["no/such.jpg", None]) == ["no/such.jpg"]
+
+
+def test_a_file_that_is_open_for_a_moment_is_deleted(monkeypatch, tmp_path):
+    from pathlib import Path
+    from app.services import media
+    (file := tmp_path / "aa" / "x.jpg").parent.mkdir()
+    file.write_bytes(b"x")
+    real, tries = Path.unlink, []
+
+    def unlink(self, **kw):
+        tries.append(self)
+        if len(tries) < 3:
+            raise PermissionError(self)             # Windows, while a program reads it
+        real(self, **kw)
+    monkeypatch.setattr(media, "abs_path", lambda _: file)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    media.delete_stored_file("aa/x.jpg")
+    assert len(tries) == 3 and not file.exists()

@@ -13,7 +13,7 @@ import re
 from datetime import datetime
 from typing import Callable
 
-from nicegui import ui
+from nicegui import run, ui
 
 import app.services.explore as explore
 import app.services.media as media_svc
@@ -285,7 +285,7 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
                              body=f"{name} is deleted from the data folder. This cannot be undone."):
             return
         try:
-            left = media_svc.delete_unused(session_factory, path)
+            left = await run.io_bound(media_svc.delete_unused, session_factory, path)      # it may wait for the file
         except ValueError as exc:
             ui.notify(str(exc), type="warning")
         else:

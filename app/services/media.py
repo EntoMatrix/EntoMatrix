@@ -14,6 +14,7 @@ bytes and derives metadata (category, mime, size, image dimensions).
 """
 from __future__ import annotations
 
+import gc
 import hashlib
 import logging
 import mimetypes
@@ -195,7 +196,17 @@ def delete_stored_file(relative_path: str) -> None:
     media_attachment / media row references the same content (content may be shared)."""
     p = abs_path(relative_path)
     if p.is_file():
-        p.unlink()
+        for wait in (0.1, 0.3, 0.8, None):
+            try:
+                p.unlink()
+                break
+            except PermissionError:
+                # Windows, while it is open: often only by a thumbnail the browser stopped loading, whose
+                # response is still waiting to be collected.
+                if wait is None:
+                    raise
+                gc.collect()
+                time.sleep(wait)
         # Tidy the (now possibly empty) shard directory; ignore if not empty.
         try:
             p.parent.rmdir()
