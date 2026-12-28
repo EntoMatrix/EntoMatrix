@@ -93,7 +93,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             with ui.element("div").classes("ce-form"):
                 _, body = form_section("Records", "filter_alt")
                 with body:
-                    with ui.row().classes("items-center gap-3"):
+                    with ui.row().classes("items-center gap-x-7 gap-y-2"):
                         which = ui.toggle({"set": "Filtered in Explore", "source": "Permit, project or loan",
                                            "all": "All collection objects"}, value="all") \
                             .props("no-caps dense unelevated padding='4px 12px'")
