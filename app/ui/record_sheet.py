@@ -666,7 +666,8 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
         targets, hosted = [("field_occurrence", fo_id)], []
         for a in fo.object_associations:
             targets.append(("biological_association", a.id))
-            media += _media_items(s, "biological_association", a.id, "Biological association")
+            media += [m | {"host": {"relationship": a.biological_relationship.name}}
+                      for m in _media_items(s, "biological_association", a.id, "Biological association")]
             if a.subject_collection_object is not None:
                 hosted.append((a.biological_relationship.name, _co_summary(s, a.subject_collection_object)))
         media += _media_items(s, "collecting_event", fo.collecting_event_id, "Collecting event")

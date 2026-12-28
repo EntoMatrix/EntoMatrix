@@ -114,7 +114,7 @@ def _shares(sizes: list[int], room: int) -> list[int]:
     """How long each text may be so that all fit into ``room``: short ones stay whole, long ones share what is left."""
     out = [0] * len(sizes)
     for left, i in zip(range(len(sizes), 0, -1), sorted(range(len(sizes)), key=sizes.__getitem__)):
-        out[i] = min(sizes[i], max(24, room // left))
+        out[i] = min(sizes[i], max(8, room // left))
         room -= out[i]
     return out
 

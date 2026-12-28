@@ -31,7 +31,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 - The page the app opens on shows the version and looks for a newer one.
 - The pages use the words of TaxonWorks: *collection object* and *field occurrence*. The tabs are in a new order.
 
-**Repaired (hopefully, couldnt test on Windows and Mac before release**
+**Repaired** (not tested on Windows and macOS before the release)
 
 - Windows: a name could not always be chosen from its list with the mouse, and only the typed text was left in the field.
 - Windows: the app no longer stops when the computer sleeps. Only closing the window stops it.

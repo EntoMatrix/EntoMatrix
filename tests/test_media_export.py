@@ -439,6 +439,9 @@ def test_names_on_a_sheet():
     assert mx.sheet_names(files, own, USUAL) == (
         "EXC-1", ["EXC-1_1.jpg", "EXC-1_2.jpg", "EXC-1_event.jpg", "EXC-1_feeds_on_cf_Quercus_robur.jpg"])
     assert mx.sheet_names([], replace(own, number=""), LEAVE_OUT)[0] == "Curculio_nucum"
+    plant = Facts("field_occurrence", taxon="Quercus robur")                   # the sheet of the host itself
+    assert mx.sheet_names([("field_occurrence", ".jpg", {}), ("biological_association", ".jpg", {"relationship": "feeds on"})],
+                          plant, file_names.READY_MADE["Taxon name"])[1] == ["Quercus_robur.jpg", "Quercus_robur_feeds_on.jpg"]
     event = Facts("collecting_event", date="2024-05-11/2024-05-12", locality="Mittenwald, W 3")
     assert mx.sheet_names([], event, USUAL)[0] == "2024-05-11-2024-05-12_Mittenwald,_W_3_event"
 
@@ -449,6 +452,9 @@ def test_a_number_is_never_cut_and_a_sheet_opens_whatever_the_template():
     f = Facts("collection_object", number=number, taxon="Otiorhynchus " * 9, locality="ა" * 90, collection="Museum " * 20)
     [name] = _called([f], NUMBER, *fields)
     assert name.startswith("http-coll.mfn-berlin.de-u-ZMB_Coleoptera_12345Otio") and len(name.encode()) < 250
+    [name] = _called([replace(f, number="n" * 120, organism="Quercus " * 9, date="2024-05-11/2024-05-12")], NUMBER, *(
+        x for p in fields for x in (GAP, p)))                                   # the others give way
+    assert name.startswith("n" * 120 + "_Otio") and len(name.encode()) <= 240
     texts = [Piece("text", "x" * 40)] * 6
     with pytest.raises(ValueError, match="too long"):
         _called([f], NUMBER, *texts)
