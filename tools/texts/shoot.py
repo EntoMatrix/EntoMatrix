@@ -75,7 +75,7 @@ class Shot:
     def __init__(self, part: str, page, texts, folder: Path, areas):
         self.part, self.page, self.texts, self.folder, self.areas = part, page, texts, folder, areas
         self.patterns = [pattern(t) for t in texts if not extract.in_a_file(t.role)]
-        self.scenes, self.best, self.rest = [], {}, {}
+        self.scenes, self.best, self.rest, self.helped = [], {}, {}, set()
 
     def __call__(self, title: str, area: str, *, wait: int = 500, clip=None) -> None:
         self.page.wait_for_timeout(wait)
@@ -99,14 +99,15 @@ class Shot:
 
     def help(self, area: str, only: str | None = None) -> None:
         """One picture for each text of the app's own behind a "?"."""
-        page = self.page
+        page, seen = self.page, self.helped         # by the whole text: two may have the same title
         page.evaluate("dwcHelp.toggle()")
         page.wait_for_timeout(700)
         for i in range(page.locator(".dwc-bubble[data-dwc='help:']").count()):
             page.locator(".dwc-bubble[data-dwc='help:']").nth(i).dispatch_event("mouseenter")
             page.wait_for_timeout(250)
             title = page.locator("#dwc-pop b").inner_text()
-            if (only is None or title == only) and not any(s["title"] == f"“?” on {title}" for s in self.scenes):
+            if (only is None or title == only) and (told := page.locator("#dwc-pop").inner_text()) not in seen:
+                seen.add(told)
                 b = page.locator("#dwc-pop").bounding_box()
                 size = page.viewport_size
                 x, y = max(0, b["x"] - 60), max(0, b["y"] - 110)

@@ -40,7 +40,7 @@ WHEN = {
     "{number} {why}, see {list file}.": "Below the file name, with the template For TaxonWorks: e.g. “3 left out: no catalog number, see media.xlsx.”",
     "{number} without the photographer’s name in {list file} (a collector who is not to be named).":
         "Below the file name, when a photographer is confidential or has not agreed.",
-    "{number} with the name of a photographer who has not agreed.": "Below the file name, with the privacy choice With the name.",
+    "{number of files} will be exported with the name of a photographer without a recorded consent to be named.": "Below the file name, with the privacy choice Exported with name.",
     " with files": "A piece of “3 with files still to check, not included.”",
     "Folder for the pictures and files": "Title of the window of the system that asks for a folder.",
     "Copying {done} of {number of files} …": "In place of the number of files, while many are copied.",
@@ -244,7 +244,7 @@ def scenes(part, page, shot, do, session, folder) -> None:
         page.get_by_text("Also the field occurrences").click()
         shot("Privacy: everything", "table")
         fresh()
-        choose("Collectors who have not agreed to be named", "Not exported")
+        choose("Collectors without a recorded consent to be named", "Not exported")
         choose("Confidential collection objects, field occurrences and events", "Exported")
         shot("Privacy: a collector left out", "table")
         fresh()
@@ -331,6 +331,7 @@ def scenes(part, page, shot, do, session, folder) -> None:
     elif part == "saving":
         fresh(dialog="wait")
         button("Export").click()
+        page.get_by_text("Choose here instead").wait_for()
         shot("While the system asks where to save", "table")
         fresh(dialog="cancel")
         button("Export").click()
@@ -374,7 +375,7 @@ def scenes(part, page, shot, do, session, folder) -> None:
         button("Everything").first.click()
         shot("Files, privacy: everything", "files")
         files()
-        choose("Collectors who have not agreed to be named", "Not exported")
+        choose("Collectors without a recorded consent to be named", "Not exported")
         shot("Files, privacy: a collector left out", "files")
         fresh(ids="99")
         button("Pictures and files").click()

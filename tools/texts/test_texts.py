@@ -1,4 +1,5 @@
 """``python -m pytest tools/texts``: every text of a page can be replaced, and only it changes."""
+import re
 import sys
 from pathlib import Path
 
@@ -32,10 +33,12 @@ def test_every_text_can_be_replaced_and_is_found_again():
 
 
 def test_a_changing_part_can_be_moved_but_not_lost():
-    t = next(t for t in export.texts() if t.text == "{left out} confidential left out.")
-    files, _, refused = apply.plan("export", edit(t, "Left out, because confidential: {left out}"))
-    assert not refused and 'f"Left out, because confidential: {selection.left_out:,}"' in files[t.file]
-    for bad in ("Some left out.", "{left out} {left out}", "{other} {left out}", "{left out} }", " "):
+    # Any text with one changing part: the wording is the user's to change.
+    t, part = next((t, found[0]) for t in export.texts()
+                   if not t.by_hand and len(found := re.findall(r"\{[^{}]+\}", t.text)) == 1)
+    files, _, refused = apply.plan("export", edit(t, f"Moved to the end: {part}"))
+    assert not refused and re.search(r'f"Moved to the end: \{[^{}]+\}"', files[t.file])
+    for bad in ("Some left out.", f"{part} {part}", f"{{other}} {part}", f"{part} }}", " "):
         files, _, refused = apply.plan("export", edit(t, bad))
         assert refused and not files
 
