@@ -296,9 +296,14 @@ def _namespace_name(session: Session, repo: Repository) -> str:
 def number_there(co: CollectionObject, index: CatalogIndex | None) -> str | None:
     """The number TaxonWorks knows the object by, else the one it goes by here: it may have been uploaded before another
     collection gave it a number (docs/data_model.md "Catalog numbers")."""
-    if index is None or co.catalog_number is None or index.has(co.catalog_number):
-        return co.catalog_number
-    return next((r.number for r in co.catalog_numbers if index.has(r.number)), co.catalog_number)
+    return known_by(co.catalog_number, [r.number for r in co.catalog_numbers], index)
+
+
+def known_by(current: str | None, numbers, index: CatalogIndex | None) -> str | None:
+    """`number_there`, for numbers already read."""
+    if index is None or current is None or index.has(current):
+        return current
+    return next((n for n in numbers if index.has(n)), current)
 
 
 def _namespace_short_name(row: dict) -> str:
