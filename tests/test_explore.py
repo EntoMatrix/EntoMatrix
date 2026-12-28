@@ -290,12 +290,12 @@ def test_disposition_filter_include_and_exclude(session):
 
 def test_dispositions_are_suggested_in_the_search_field(session):
     from app.models import Disposition
-    loaned, sold = Disposition(name="on loan"), Disposition(name="sold")
+    loaned, sold = Disposition(name="at the framer"), Disposition(name="at the printer")
     session.add_all([loaned, sold]); session.flush()
-    found = [f for f in ex.search_facets(session, "LOAN") if f.kind == "disposition"]
-    assert [(f.label, f.key, f.tag, f.null) for f in found] == [("on loan", loaned.id, "Disposition", False)]
+    found = [f for f in ex.search_facets(session, "FRAM") if f.kind == "disposition"]
+    assert [(f.label, f.key, f.tag, f.null) for f in found] == [("at the framer", loaned.id, "Disposition", False)]
     # the same filter as the one of "Extra filters", so it is not added twice
-    assert ex.chip_dict(found[0]) == {"kind": "disposition", "key": loaned.id, "label": "on loan", "tag": "Disposition"}
+    assert ex.chip_dict(found[0]) == {"kind": "disposition", "key": loaned.id, "label": "at the framer", "tag": "Disposition"}
 
 
 def test_collection_facet_filters_by_repository(session):
