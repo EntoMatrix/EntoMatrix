@@ -79,7 +79,8 @@ def build_version_card() -> dict:
                             .classes("text-sm").style(_SOFT)
                         ui.label(str(folder)).classes("text-sm break-all").style(_SOFT)
                         # Not `media_dir()`, which creates it: the disk may not be there.
-                        if not (media := folder / (config.get_config().media_dir or "media")).is_relative_to(folder):
+                        if not (media := (folder / (config.get_config().media_dir or "media")).resolve()) \
+                                .is_relative_to(folder.resolve()):
                             ui.label(f"Copy the pictures and files, too: {media}").classes("text-sm break-all").style(_SOFT)
                 boxed_button("Open data folder", "folder_open",
                              lambda: asyncio.to_thread(file_manager.reveal, folder / paths.DB_NAME))

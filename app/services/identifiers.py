@@ -104,41 +104,37 @@ def assign_code(session: Session, code: str, collection_object_id: int) -> Label
     return lc
 
 
-_USUAL = 999_999            # catalog numbers above are the rule in a collection, or mistakes
+_USUAL_DIGITS = 6
 
 
 def _next_sequential_number(session: Session, collection_code: str) -> int:
-    """Return the next 1-based sequence number for the given collection_code prefix.
+    """The number after the highest one behind this prefix, among the labels and among the catalog numbers:
+    what came with an import or was typed never was a label (#201).
 
-    The max is computed DB-side via a single aggregate (a prefix range-scan over
-    the indexed ``code`` column) rather than loading every matching row into Python.
-
-    Suffixes are zero-padded to 5 digits but may overflow to 6+ digits past 99999,
-    so we parse the numeric value (CAST) rather than relying on lexicographic order
-    or a fixed length — ``"99999"`` sorts *after* ``"100000"`` as text, so a plain
-    ``ORDER BY code DESC`` or a ``len == 5`` filter would miss the real maximum.
+    Numbers of up to six digits count, longer ones only where they are the rule in the collection: a
+    single one is a date or a mistake ("JJPC-20190512") and would move all further numbers up, for good.
+    So the highest is asked for each length, as a number: as text "99999" sorts after "100000".
     """
-    from sqlalchemy import func, cast, Integer
+    from sqlalchemy import Integer, cast, func, union
     prefix = f"{collection_code}-"
 
-    def numbers(column):
-        """The rows with nothing but digits behind the prefix, as numbers. 16 and more digits are none."""
+    def digits(column):
         suffix = func.substr(column, len(prefix) + 1)
-        return session.query(cast(suffix, Integer).label("n")).filter(
-            column.like(f"{prefix}%"),
-            suffix != "",
-            suffix.op("NOT GLOB")("*[^0-9]*"),
-            func.length(suffix) < 16,
-        ).subquery().c.n
-
-    # Also what came with an import or was typed: such a number never was a label code (#201). A few very
-    # high ones are dates or mistakes ("JJPC-20190512"): they would move all further numbers up, for good.
-    label, own = numbers(LabelCode.code), numbers(CollectionObject.catalog_number)
-    usual, high = (session.query(func.count(), func.max(own)).filter(condition).one()
-                   for condition in (own <= _USUAL, own > _USUAL))
-    labels = session.query(func.count()).filter(label <= _USUAL).scalar()
-    in_use = high[1] if high[0] > usual[0] + labels else usual[1]
-    return max(session.query(func.max(label)).scalar() or 0, in_use or 0) + 1
+        return session.query(suffix.label("digits")).filter(
+            column.like(f"{prefix}%"), suffix != "", suffix.op("NOT GLOB")("*[^0-9]*"), func.length(suffix) < 16)
+    # A union: a label that was used is a catalog number, too, and counts once.
+    each = union(digits(LabelCode.code), digits(CollectionObject.catalog_number)).subquery().c.digits
+    size = func.length(each)
+    highest, many, longest = 0, 0, _USUAL_DIGITS
+    lengths = session.query(size, func.count(), func.max(cast(each, Integer))).group_by(size).order_by(size).all()
+    usual = sum(n for length, n, _ in lengths if length <= _USUAL_DIGITS)
+    for length, n, _ in lengths:
+        if length > _USUAL_DIGITS and n >= 3 and n > max(usual, many):
+            many, longest = n, length
+    for length, _, top in lengths:
+        if length <= longest and (length <= _USUAL_DIGITS or length == longest):
+            highest = max(highest, top)
+    return highest + 1
 
 
 # How a specimen WITHOUT a catalog number is named wherever a number would stand. Such
@@ -188,8 +184,8 @@ def reserve_sequential_codes(
     Codes are reserved; call assign_code() per specimen after creating CollectionObjects.
     """
     start = _next_sequential_number(session, collection_code)
-    taken = {n for (n,) in session.query(CollectionObject.catalog_number)
-             .filter(CollectionObject.catalog_number.like(f"{collection_code}-%"))}
+    taken = {n for column in (CollectionObject.catalog_number, LabelCode.code)
+             for (n,) in session.query(column).filter(column.like(f"{collection_code}-%"))}
     free = (code for n in itertools.count(start) if (code := f"{collection_code}-{n:05d}") not in taken)
     codes = list(itertools.islice(free, count))
 

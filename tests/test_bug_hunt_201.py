@@ -105,13 +105,23 @@ def test_new_numbers_go_on_after_those_in_the_collection(session):
     assert reserve_sequential_codes(session, "HUNT", 2)[1] == ["HUNT-1000001", "HUNT-1000002"]
 
 
-@pytest.mark.parametrize("numbers, following", [
-    (["LONG-1000001", "LONG-1004000"], "LONG-1004001"), (["LONG-0000001", "LONG-0004000"], "LONG-04001"),
-    (["LONG-1000001", "LONG-1004000", "LONG-00007"], "LONG-1004001"), (["LONG-00007", "LONG-20190512"], "LONG-00008"), ([], "LONG-00001")])
-def test_long_numbers_can_be_the_rule(session, numbers, following):
+LONG = [f"LONG-{n}" for n in (1000001, 1000002, 1003999, 1004000)]
+
+
+@pytest.mark.parametrize("numbers, labels, following", [
+    ([], 0, "LONG-00001"),
+    (LONG, 0, "LONG-1004001"),
+    ([*LONG, "LONG-00007"], 0, "LONG-1004001"),
+    ([*LONG, "LONG-20190512"], 0, "LONG-1004001"),                      # a date among long ones
+    (["LONG-20190512"], 0, "LONG-00001"),                               # nothing but one date
+    (["LONG-20190512", "LONG-00007"], 0, "LONG-00008"),
+    ([f"LONG-{n:07d}" for n in (1, 2, 4000)], 0, "LONG-04001"),
+    (LONG, 3, "LONG-1004001"),                                          # labels that were used count once
+    (LONG, 5, "LONG-00006")])
+def test_long_numbers_can_be_the_rule(session, numbers, labels, following):
     repo = _repo(session, "LONG", "Home", default=True)
     event = events.create_collecting_event(session)
-    for number in numbers:
+    for number in [*(reserve_sequential_codes(session, "LONG", labels)[1] if labels else []), *numbers]:
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
     assert reserve_sequential_codes(session, "LONG", 1)[1] == [following]
 
