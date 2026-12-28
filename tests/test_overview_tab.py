@@ -318,6 +318,11 @@ def test_the_version_card(world):
     link = card.get_by_role("link", name="What is new and download")
     assert (link.get_attribute("href"), link.get_attribute("target")) == \
         ("https://github.com/EntoMatrix/EntoMatrix/releases/tag/v0.1.0", "_blank")
+    expect(card).to_contain_text("Back up the data folder before installing updates")
+    expect(card).to_contain_text("Close the app first, then copy the whole folder to another place.")
+    expect(card).to_contain_text(str(Path(engine.url.database).parent))
+    expect(card.get_by_role("button", name="Open data folder")).to_be_visible()
+    assert card.get_by_role("link", name="Repository").get_attribute("href") == "https://github.com/EntoMatrix/EntoMatrix"
     page.get_by_role("button", name="no internet").click()
     card.get_by_role("button", name="Check now").click()
     expect(page.get_by_text("GitHub cannot be reached")).to_be_visible()
