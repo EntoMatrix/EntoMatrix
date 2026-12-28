@@ -69,7 +69,8 @@ Decided by the user, 2026-12-27.
   enough; taken out into a function of their own that both exports use.
 - **Chosen for each export** (user, 2026-12-28: "everything should be possible, perhaps an export is for own private use
   only"): the card Privacy on the Export page holds for a table and for pictures and files (`table_export.Privacy`): confidential
-  collection objects, field occurrences and events; confidential taxa; confidential collectors; collectors who have not agreed to be named. Persons
+  collection objects, field occurrences and events; confidential taxa; confidential collectors; collectors without a recorded consent to be named (never
+  asked, or said no: the app keeps only the consent). Persons
   have three answers: not exported, without the name (`recordedBy` is empty, nothing else), with the name. "Everything" sets all of
   it, "As in Settings" sets it back. It begins as in Settings at every opening and is stored in no template, so that no
   file holds more than one thinks. What is kept out for one reason stays out, whatever the others say. The numbers are always said.

@@ -330,7 +330,7 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
         for why, n in Counter(why for why, _ in {(why, i.owner) for i, why in p.left}).items():
             parts.append(f"{n:,} {why}, see {svc.LIST_NAME}.")
         if n := svc.count(found.left_out, of):
-            parts.append(f"{n:,} confidential left out.")
+            parts.append(f"{_n(n, 'record')} will not be exported (confidential).")
             calm = False
         if inside := len({i.owner for _, items in p.files for i in items if i.confidential}):
             parts.append(f"{inside:,} confidential in the folder, marked in {svc.LIST_NAME}.")
@@ -340,10 +340,12 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
                          "(a collector who is not to be named).")
             calm = False
         if n := svc.count(found.no_consent, of):
-            parts.append(f"{n:,} left out: a collector has not agreed to be named.")
+            parts.append(f"{_n(n, 'record')} will not be exported "
+                         "(a collector without a recorded consent to be named).")
             calm = False
         if n := svc.count(found.named_unasked, of):
-            parts.append(f"{n:,} with the name of a photographer who has not agreed.")
+            parts.append(f"{_n(n, 'file')} will be exported with the name of a photographer "
+                         "without a recorded consent to be named.")
             calm = False
         if missing := svc.not_included(found.to_check, found.not_taken, " with files"):
             parts += missing

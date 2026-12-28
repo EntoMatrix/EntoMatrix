@@ -38,8 +38,7 @@ _OWN_TEXT = {
     "tags": "All tags of the collection object and of its collecting event.",
 }
 KINDS = {"xlsx": "Excel", "csv": "CSV"}
-WHAT = {"table": "Writes records into a table, one row each, with the columns you choose. "
-                 "Nothing in the database is changed.",
+WHAT = {"table": "Records are exported into a table. Column headers are Darwin Core terms or custom aliases.",
         "files": "Copies pictures and other files into a folder and gives them readable names. "
                  "Nothing in the database is changed."}
 
@@ -51,12 +50,13 @@ def _n(n: int, one: str, many: str | None = None) -> str:
 _PRIVACY_HELP = ("What this one export may hold. Everything is for your own use only: what is confidential is then marked "
                  "in the file. The page begins as set in Settings each time it is opened.")
 _WHOLE = {False: "Not exported", True: "Exported"}
-_PERSON = {svc.LEFT_OUT: "Not exported", svc.NAME_REMOVED: "Without the name", svc.NAMED: "With the name"}
+_PERSON = {svc.LEFT_OUT: "Not exported", svc.NAME_REMOVED: "Exported without name",
+           svc.NAMED: "Exported with name"}
 _PRIVACY = {        # `table_export.Privacy`: its field, the question, the answers
     "records": ("Confidential collection objects, field occurrences and events", _WHOLE),
     "taxa": ("Confidential taxa", _WHOLE),
     "collectors": ("Confidential collectors", _PERSON),
-    "unasked": ("Collectors who have not agreed to be named", _PERSON),
+    "unasked": ("Collectors without a recorded consent to be named", _PERSON),
 }
 
 
@@ -87,9 +87,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                                    "items-start pt-2 pb-16"):
         with ui.card().classes("flex-1 min-w-0 w-full shadow-sm"):
             ui.label("Export").classes("text-lg font-semibold")
-            intro = ui.label(WHAT["table"]).classes("text-sm").style("color:var(--tp-base-soft)")
             what = ui.toggle({"table": "Table", "files": "Pictures and files"}, value="table") \
                 .props("no-caps dense unelevated padding='6px 14px'")
+            explain(what, what.options[what.value], WHAT[what.value])
             with ui.element("div").classes("ce-form"):
                 _, body = form_section("Records", "filter_alt")
                 with body:
@@ -137,7 +137,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                     again.set_visibility(False)
                 with ui.row().classes("w-full items-center justify-end gap-3"):
                     wrong = ui.label().classes("text-sm").style("color:var(--tp-danger)")
-                    ui.label("Header").classes("text-sm")
+                    ui.label("Column headers:").classes("text-sm")
                     header = ui.toggle(svc.HEADERS, value="alias").props("no-caps dense unelevated padding='6px 10px'")
                     kind = ui.toggle(KINDS, value="xlsx").props("no-caps dense unelevated padding='6px 14px'")
                     explain(kind, "Excel or CSV", "CSV is for other programs: columns split by commas, decimal points. "
@@ -177,15 +177,17 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         total = len(selection.records)
         parts = [f"{_n(total, 'row')}."]
         if selection.left_out:
-            parts.append(f"{selection.left_out:,} confidential left out.")
+            parts.append(f"{_n(selection.left_out, 'record')} will not be exported (confidential).")
         if selection.confidential:
             parts.append(f"{selection.confidential:,} confidential in the file, marked in a last column.")
         if selection.nameless:
-            parts.append(f"{selection.nameless:,} without the collectors’ names.")
+            parts.append(f"{_n(selection.nameless, 'record')} will be exported without the collectors’ names.")
         if selection.no_consent:
-            parts.append(f"{selection.no_consent:,} left out: a collector has not agreed to be named.")
+            parts.append(f"{_n(selection.no_consent, 'record')} will not be exported "
+                         "(a collector without a recorded consent to be named).")
         if selection.named_unasked:
-            parts.append(f"{selection.named_unasked:,} with the name of a collector who has not agreed.")
+            parts.append(f"{_n(selection.named_unasked, 'record')} will be exported with the name of a collector "
+                         "without a recorded consent to be named.")
         parts += svc.not_included(selection.to_check, selection.not_taken)
         note.set_text(" ".join(parts))
         note.style(f"color:var(--tp-{'warning' if len(parts) > 1 else 'base-soft'})")
@@ -497,7 +499,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
 
     async def _show_what() -> None:
         table_ = what.value == "table"
-        intro.set_text(WHAT[what.value])
+        explain(what, what.options[what.value], WHAT[what.value])
         for x, shown in ((as_table, table_), (rail, table_), (as_files, not table_), (files_rail, not table_)):
             x.set_visibility(shown)
         await _count()

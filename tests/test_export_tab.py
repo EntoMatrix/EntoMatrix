@@ -171,7 +171,7 @@ def test_from_the_first_field_to_the_file(page, server):
     _button(page, "Show all").click()
     expect(_columns(page)).to_have_count(9)                                    # "Short list" at first
     expect(page.get_by_role("button", name="Filtered in Explore")).to_be_disabled()
-    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("2 rows. 1 record will not be exported (confidential).")).to_be_visible()
 
     _button(page, "Clear").click()
     expect(_button(page, "Export")).to_be_disabled()
@@ -251,10 +251,10 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
     expect(said).to_be_visible()
     expect(page.get_by_text("3 rows.")).to_be_visible()
     _button(page, "As in Settings").click()
-    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("2 rows. 1 record will not be exported (confidential).")).to_be_visible()
     _button(page, "Everything").click()                                        # for one's own use
     expect(said).to_be_visible()
-    expect(page.locator('[aria-label="Confidential collectors"] [aria-pressed=true]')).to_have_text("With the name")
+    expect(page.locator('[aria-label="Confidential collectors"] [aria-pressed=true]')).to_have_text("Exported with name")
     _button(page, "Show one").click()                                          # come back later
     expect(said).to_have_count(0)
     expect(page.get_by_text("1 row.")).to_be_visible()                         # and what Explore filtered
@@ -267,7 +267,7 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
     try:
         _button(page, "Export").click()
         expect(page.get_by_text("Something changed meanwhile.")).to_be_visible()
-        expect(page.get_by_text("1 without the collectors’ names")).to_be_visible()
+        expect(page.get_by_text("1 record will be exported without the collectors’ names")).to_be_visible()
         assert _files(out) == []
         _button(page, "Export").click()
         path = _wait_for_file(page, out, 1)
@@ -339,7 +339,7 @@ def test_pictures_and_files(page, server):
     _button(page, "Pictures and files").click()
     expect(page.locator(".xt[data-row=table]")).to_be_hidden()
     expect(page.get_by_text("Also the field occurrences")).to_be_visible()
-    expect(page.get_by_text("3 files, 1 kB. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("3 files, 1 kB. 1 record will not be exported (confidential).")).to_be_visible()
     names = page.locator(".xm-ex b")
     expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "media.xlsx"])
     page.locator(".ex-fav:visible", has_text="Taxon name and catalog number").click()
@@ -445,14 +445,14 @@ def _choose(page, what, answer):
 def test_the_records_of_a_loan(page, server):
     out, before = server[2], len(_files(server[2]))
     _button(page, "Show all").click()
-    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("2 rows. 1 record will not be exported (confidential).")).to_be_visible()
     source = page.get_by_label("Permit, project or loan")
     expect(source).to_be_hidden()
     _button(page, "Permit, project or loan").click()                           # chosen here …
     expect(page.get_by_text("0 rows.")).to_be_visible()
     source.click()
     page.locator(".q-menu .q-item").filter(has_text="Loan: Bea Borrower, 7").click()
-    expect(page.get_by_text("1 row. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("1 row. 1 record will not be exported (confidential).")).to_be_visible()
     _button(page, "CSV").click()
     _button(page, "Export").click()
     path = _wait_for_file(page, out, before + 1)
@@ -460,10 +460,10 @@ def test_the_records_of_a_loan(page, server):
     with path.open(encoding="utf-8-sig", newline="") as f:
         assert [r[0] for r in csv.reader(f)][1:] == ["EXC-2"]
     _button(page, "All collection objects").click()
-    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("2 rows. 1 record will not be exported (confidential).")).to_be_visible()
     _button(page, "From the loan").click()                                     # … or on its page
     expect(source).to_have_value("Loan: Bea Borrower, 7")
-    expect(page.get_by_text("1 row. 1 confidential left out.")).to_be_visible()
+    expect(page.get_by_text("1 row. 1 record will not be exported (confidential).")).to_be_visible()
     _button(page, "Again").click()                                             # stays
     expect(source).to_have_value("Loan: Bea Borrower, 7")
     _button(page, "Pictures and files").click()
