@@ -9,7 +9,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 - **Permits, projects and loans:** *Add from Explore* adds the records you have filtered in Explore. Permits and projects can use the filter itself instead of single conditions; it stays with them as it was taken. The time frame of a permit still holds beside it. Loans have no filters, because a loan holds what really left.
 - Their pages are rearranged: adding records is at the top, and what was called conditions is one card, *Filters*. Each taxon there is included or excluded with a click.
-- **Batch tools:** put a set together from Explore, from a permit, project or loan and by searching, then exclude single ones. One list shows everything that will be changed. Every change asks first and says what it would replace or leave out. *Show in Explore* shows the set on the map and in the dashboard; your filters there come back afterwards.
+- **Batch tools:** put a set together from Explore, from a permit, project or loan and by searching, then exclude single ones. One list shows everything that will be changed. Every change asks first and says what it would replace or leave out. *Show in Explore* shows the set on the map and in the dashboard; your filters there come back afterwards. Adding to a permit, project or loan is now done on their own pages.
 - **Export** takes its records from the filter in Explore, from a permit, project or loan, or takes all. The permit report, the loan list and the CSV buttons in Explore and Batch tools are gone; the Export page does their work.
 - **Privacy** is chosen for each export and begins as in Settings. A confidential collector can be left out, exported without the name or with it. Settings show step by step what stays out of an export, with the numbers.
 - **Names of exported pictures and files** are put together from fields and your own text, like the columns of a table, and kept as templates ([#200](https://github.com/EntoMatrix/EntoMatrix/issues/200)).
@@ -29,7 +29,6 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 - Merging the default preparation into another one makes that the default.
 - An unknown country code without a country, and a coordinate that is no number, are refused instead of left out.
 - A taxon cannot be placed under one that belongs to it.
-- Batch tools: *Add to permit / project* no longer adds what you have excluded there.
 - Explore: a date filter finds events of several days that begin on that day or in that month.
 - Explore: a filter follows when a person is renamed, or names are merged. A favorite of a deleted taxon no longer shows another one.
 - Explore: the field occurrences are shown again after a link had hidden them.

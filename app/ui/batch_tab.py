@@ -3,8 +3,9 @@
 A set of collection objects is put together from what is filtered in Explore, from a permit, project or loan, and
 from the search field; single ones are excluded again in the one list that shows them all (user, 2026-12-28). "Show in
 Explore" sends the list there, for the map and the charts. Then one operation is applied to all of them: add an updated
-identification (#189), set disposition, mark as confidential (the specimens or their collecting events), add to a
-permit / project or a loan, or reassign them to another collection (give them away). ``catalog_number`` is never changed.
+identification (#189), set disposition, mark as confidential (the specimens or their collecting events), or reassign
+them to another collection (give them away). ``catalog_number`` is never changed. Adding to a permit, project or loan is
+done on their own pages only (user, 2026-12-28).
 
 Only specimens of one *working collection* are changed: the home collection (``is_default``) for every new set. Those
 in other collections are listed as not changed, with a button to work on that collection instead. The guarantee
@@ -20,8 +21,6 @@ from nicegui import ui
 
 import app.services.batch_ops as batch
 import app.services.identifiers as id_svc
-import app.services.loans as loans_svc
-import app.services.permits as permits_svc
 import app.services.repositories as repo_svc
 from app.services import table_export
 from app.services.vocabularies import disposition_vocab
@@ -30,9 +29,7 @@ from app.ui.dwc_help import explain
 from app.ui.explore import TEMPORARY
 from app.ui.form_section import boxed_button, form_section
 from app.ui.live_select import set_options_if_changed
-from app.ui.loan_field import DIRECTIONS
 from app.ui.new_identification import ADD, add_button_help, open_new_identification
-from app.ui.permit_field import PermitSelect
 from app.ui.record_search import add_assets, add_from_explore, build_record_search
 from app.ui.refresh_all import build_refresh_all
 from app.ui.vocab_field import build_vocab_field
@@ -83,15 +80,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             if r.id in found and r.id != st["repo_id"]]
             st["rows"] = batch.fetch_by_ids(s, co_ids=st["ids"])
             st["dispositions"] = {d.name.lower() for d in disposition_vocab.list(s)}
-            # What there is to add them to.
-            st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
             st["targets"] = {r.id: repo_svc.display_label(r)
                              for r in repo_svc.list_repositories(s) if r.id != st["repo_id"]}
-            found_loans = [
-                v for v in loans_svc.views(s) if v.status != loans_svc.RETURNED
-                and (v.direction == loans_svc.OUT or v.repository_id == st["repo_id"])]
-            names = loans_svc.option_names(found_loans)
-            st["loans"] = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found_loans}
 
     def _chosen() -> list[int]:
         """What an operation changes: in the set, not excluded, in the working collection."""
@@ -130,7 +120,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
     with ui.card().classes("w-full max-w-[88rem] mx-auto shadow-sm"):
         ui.label("Batch tools").classes("text-lg font-semibold")
         ui.label("Change many collection objects in one go: give them an updated identification, set a disposition, "
-                 "mark them as confidential, move them to another collection, or add them to a permit, project or loan.") \
+                 "mark them as confidential, or move them to another collection.") \
             .classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.element("div").classes("ce-form") as form:
             head, body = form_section("Add records", "playlist_add", help="Put together the set you want to change. "
@@ -189,7 +179,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
         def _render_operations() -> None:
             """Drawn anew only when something else can be chosen, or a choice made there would be lost."""
-            offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets")}
+            offered = {k: st[k] for k in ("repo_id", "targets")}
             if st.get("offered") != offered:
                 st["offered"] = offered
                 operations.clear()
@@ -277,11 +267,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             _count()
 
         def _build_operations() -> None:
-            any_permit, open_loans = bool(st["permits"]), st["loans"]
             op = ui.toggle({"ident": "Identification", "disp": "Set disposition", "move": "Reassign collection",
-                            "conf": "Confidential",
-                            **({"permit": "Add to permit / project"} if any_permit else {}),
-                            **({"loan": "Add to loan"} if open_loans else {})},
+                            "conf": "Confidential"},
                            value="disp").props("no-caps").classes("mt-1")
 
             with ui.row().classes("w-full items-center gap-2 mt-3") as ident_row:
@@ -317,21 +304,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                           on_click=lambda: _apply_confidential(conf_on.value, False)) \
                     .props("no-caps flat")
 
-            with ui.row().classes("w-full items-end gap-2 mt-3") as permit_row:
-                permit_sel = PermitSelect(session_factory, label="Permit or project") \
-                    .classes("flex-1")
-                ui.button("Add", icon="add", on_click=lambda: _apply_permit(permit_sel)) \
-                    .props("no-caps color=secondary")
-
-            with ui.row().classes("w-full items-end gap-2 mt-3") as loan_row:
-                loan_sel = ui.select(open_loans, label="Open loan", with_input=True) \
-                    .classes("flex-1")
-                ui.button("Add", icon="add", on_click=lambda: _apply_loan(loan_sel)) \
-                    .props("no-caps color=secondary")
-
             def _sync_op() -> None:
-                loan_row.set_visibility(op.value == "loan")
-                permit_row.set_visibility(op.value == "permit")
                 ident_row.set_visibility(op.value == "ident")
                 disp_row.set_visibility(op.value == "disp")
                 move_row.set_visibility(op.value == "move")
@@ -429,72 +402,6 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                       else f"Removed the confidential mark from {what}.", type="positive")
             _after_apply(); _refetch()
 
-        async def _apply_permit(permit_sel) -> None:
-            if not permit_sel.value:
-                ui.notify("Choose a permit or project.", type="warning")
-                return
-            co_ids, permit_id = _chosen(), int(permit_sel.value)
-            name = permit_sel.options[permit_sel.value]
-            try:
-                with session_factory() as s:
-                    new, excluded = permits_svc.new_of(s, permit_id, co_ids)
-                there = len(co_ids) - len(new) - len(excluded)
-                if new:
-                    body = ["They are marked as added by you, whatever its filters say."]
-                    if there:
-                        body.append(f"{there:,} {'belongs' if there == 1 else 'belong'} to it already.")
-                    if excluded:
-                        body.append(f"{len(excluded):,} excluded there by you {'stays' if len(excluded) == 1 else 'stay'} so.")
-                    if not await confirm(title=f"Add {_n(len(new))} to {name}?", body=" ".join(body), action_label="Add",
-                                         action_color="secondary"):
-                        return
-                with session_factory() as s, s.begin():
-                    new, excluded = permits_svc.new_of(s, permit_id, co_ids)
-                    permits_svc.decide(s, permit_id, new, permits_svc.ADDED)
-            except ValueError as exc:
-                ui.notify(str(exc), type="negative")
-                return
-            there = len(co_ids) - len(new) - len(excluded)
-            said = [f"{_n(len(new))} added to {name}."]
-            if there:
-                said.append(f"{there:,} {'belongs' if there == 1 else 'belong'} to it already.")
-            if excluded:
-                said.append(f"{len(excluded):,} excluded there by you: not added.")
-            ui.notify(" ".join(said), type="warning" if excluded else "positive" if new else "info",
-                      timeout=8000 if excluded else 5000)
-            if "digitize_checks" in refreshers:
-                refreshers["digitize_checks"]()          # its limits are fuller now
-
-        async def _apply_loan(loan_sel) -> None:
-            if not loan_sel.value:
-                ui.notify("Choose a loan.", type="warning")
-                return
-            co_ids, loan_id, name = _chosen(), loan_sel.value, loan_sel.options[loan_sel.value]
-            try:
-                with session_factory() as s:            # tried, not written: it says what would be refused
-                    added, problems = loans_svc.add_specimens(s, loan_id, co_ids)
-                    s.rollback()
-                if added:
-                    body = "They are then listed as part of this loan."
-                    if problems:
-                        body += (f" {len(problems):,} cannot be added: " + "; ".join(problems[:3])
-                                 + (" …" if len(problems) > 3 else "") + ".")
-                    if not await confirm(title=f"Add {_n(added)} to {name}?", body=body, action_label="Add",
-                                         action_color="secondary"):
-                        return
-                with session_factory() as s, s.begin():
-                    added, problems = loans_svc.add_specimens(s, loan_id, co_ids)
-            except ValueError as exc:
-                ui.notify(str(exc), type="negative")
-                return
-            for text in problems[:5]:
-                ui.notify(text + ".", type="warning", timeout=8000)
-            if len(problems) > 5:
-                ui.notify(f"{len(problems) - 5} more were not added.", type="warning", timeout=8000)
-            if added:
-                ui.notify(f"Added {added} collection object(s) to {name}.",
-                          type="positive")
-
         async def _apply_move(target_sel) -> None:
             co_ids = _chosen()
             if not co_ids:
@@ -530,7 +437,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             _render_results()
 
         def on_shown() -> None:
-            """Specimens, loans and permits may have been changed on other pages. Drawn anew
+            """Specimens and collections may have been changed on other pages. Drawn anew
             only then, or a choice made here would be lost."""
             _refresh_sources()
             if not st["ids"]:

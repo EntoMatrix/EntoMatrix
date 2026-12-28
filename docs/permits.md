@@ -27,7 +27,7 @@ documents and the two modes below, and one calculation (`permits.judge`).
 | Check panel | "Covered by: …", "… 13 of 20" | "Part of: …" |
 
 - **New** asks first and preselects nothing; then the form shows only what fits. The list, the
-  field in the forms and Batch tools keep the two in separate groups, valid permits first.
+  field in the forms keeps the two in separate groups, valid permits first.
 - **A project cannot hold what only a permit has** (service, and for the texts a CHECK). Turning
   a permit into a project names what would be removed and asks.
 - **Entries from before 0079 have no kind.** The app does not guess it from the old free text:
@@ -90,7 +90,7 @@ unclear the others are.
 ## Where specimens are put to a permit
 
 Besides the permit's own page: the field **permits / projects** in Digitize, in a Mounting
-session (for all its rows) and in Records, and "Add to permit / project" in Batch tools. The
+session (for all its rows) and in Records; not Batch tools (user, 2026-12-28). The
 field is hidden until there is a permit. In Digitize it can be locked for the next specimens
 like the collection field; a change of mode opens the lock. All of them write a decision
 *added* through `permits.decide` / `set_added`; the create paths do so in
@@ -100,7 +100,7 @@ The check panel says while typing what the specimens belong to, what is to check
 their limits are with them (`permits.Checker`). What is only not entered yet is not reported there: the
 form already says it is missing. The specimen's page in Records lists its permits.
 
-Many added at once, by "Add from Explore" or from Batch tools, change nothing that is decided: what the user excluded stays so, and what is covered is not marked as added (`permits.new_of`).
+Many added at once, by "Add from Explore", change nothing that is decided: what the user excluded stays so, and what is covered is not marked as added (`permits.new_of`).
 "Add from Explore" on the page adds all records filtered in Explore, as shown there (field occurrences only if switched on), after
 asking with the numbers; loans have it too, for collection objects only. The page itself has one search field (`app/ui/record_search.py`, finding: `app/services/record_find.py`),
 the same as in loans: every word must be found in the record (number, name or host, place, date,
