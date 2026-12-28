@@ -79,3 +79,8 @@ Here:
 
 Also: a code or namespace that differs from another only in upper and lower case is refused. The same prefix in two collections is
 allowed, with a note at the collection. While a new number is typed: "Can't be changed after saving."
+
+## Folded sections open with a click anywhere on their bar (user)
+
+In the shared `form_section.collapsed_section`, so everywhere it is used (Details, taxon editor). The bar has the colour of a row under the mouse;
+the arrow stays, for the keyboard.
