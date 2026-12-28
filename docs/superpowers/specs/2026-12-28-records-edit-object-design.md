@@ -1,6 +1,7 @@
 # Records: editing a collection object
 
-Asked for by the user, 2026-12-28. Mockups: `data/mockups/records_edit.png`, `records_edit_namespace.png`. **Not approved yet.**
+Asked for by the user, 2026-12-28. Mockups: `data/mockups/records_edit.png`, `records_edit_namespace.png`,
+`records_edit_per_card.png`. **Approved by the user, 2026-12-28**, with "a button at each card" below in place of one long edit page.
 
 ## Why
 
@@ -43,11 +44,11 @@ Not touched: editing an event in Records (liked as it is), Digitize, the rules f
 2. One list of all numbers, the present one marked. Shorter, but unlike Digitize, and "which one is the catalogNumber" needs explaining.
 3. As now, but with "Details" open. Least work; the number stays far from its collection.
 
-## Open for the user
+## Field occurrences
 
-- The form of a field occurrence has the same event card. Proposal: the same change there, except for the host of an object, whose event is its object's.
+- The same there, except for the host of an object, whose event is its object's.
 
-## Alternative: a button at each card (the user's idea; not decided)
+## A button at each card (the user's idea; this is what is built)
 
 Mockup: `data/mockups/records_edit_per_card.png`. Instead of one long edit page, the overview stays and each card opens its own
 part in a window with Cancel and Save:
