@@ -19,8 +19,12 @@ def _open(page, panel, button):
 
 
 def _specimen(page):
+    row = page.locator(".tp-recent-row", has_text="EXC-1")
+    old = row.element_handle(timeout=300) if row.count() else None
     page.get_by_role("button", name="Collection objects").click()
-    page.locator(".tp-recent-row", has_text="EXC-1").click()
+    if old:                                     # the button draws the list anew: a click on the old row is lost
+        page.wait_for_function("row => !row.isConnected", arg=old)
+    row.click()
     expect(page.locator(".rsheet-hero")).to_contain_text("Aus bus")
 
 
