@@ -97,7 +97,7 @@ class TestDeterminationWithoutACurrentIdentification:
         left when the identification is deleted after queueing. (An unidentified specimen
         gets no such row in the first place — finalize_specimen.)"""
         ce = _event(session)
-        _b, codes = reserve_sequential_codes(session, code_prefix, 1)
+        _b, codes = reserve_sequential_codes(session, f"{code_prefix}-", 1)
         code = codes[0]
         co = create_collection_object(
             session, collecting_event_id=ce.id, catalog_number=code,
@@ -181,7 +181,7 @@ class TestIdenticalLabelsStillEditTogether:
     def test_two_specimens_on_one_event_share_a_data_override(self, session):
         t = _taxon(session)
         ce = _event(session)
-        _b, codes = reserve_sequential_codes(session, "TEST", 2)
+        _b, codes = reserve_sequential_codes(session, "TEST-", 2)
         gid = pq.next_print_group_id(session)
         for code in codes:
             co = save_specimen_entry(

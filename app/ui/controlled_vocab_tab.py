@@ -183,11 +183,11 @@ def _build_people_section(session_factory, on_changed) -> None:
 
 # ── Collections / institutions ───────────────────────────────────────────────
 
-async def label_fit_ok(name: str | None, code: str | None) -> bool:
+async def label_fit_ok(name: str | None, prefix: str | None) -> bool:
     """True to go on saving a collection. A name its identifier labels cannot fit is
     allowed (the name is a record, not a label) but only after the user has seen that
     those labels will be refused until it is shortened (labels._id_layout)."""
-    problem = lbl_svc.identifier_name_problem((name or "").strip(), (code or "").strip() or None)
+    problem = lbl_svc.identifier_name_problem((name or "").strip(), (prefix or "").strip() or None)
     if problem is None:
         return True
     problem = problem.split(" — shorten it")[0]     # the hint points at this very dialog
@@ -213,12 +213,10 @@ def _build_repository_section(session_factory) -> None:
             people = {p.id: p.full_name for p in persons_svc.list_persons(s)}
             spaces = catalog_numbers.overview(s)
             names = {n.id: n.name for n in s.query(Namespace)}
-            own_name = next((r.collection_full_name for r in repo_svc.list_repositories(s) if r.is_default), None)
-            return [{"id": str(r.id), "namespace": names[r.namespace_id], "own_name": own_name,
+            return [{"id": str(r.id), "namespace": names[r.namespace_id],
                      "sharing": [c for c in _collections(spaces[r.namespace_id]) if c != r.collection_full_name],
                      "ccode": r.collection_code or "", "cname": r.collection_full_name,
-                     "prefix": s.get(Namespace, r.namespace_id).catalog_number_prefix or "",
-                     "begins": catalog_numbers.prefix(s, r.namespace_id, r.id),
+                     "prefix": spaces[r.namespace_id]["prefix"],
                      "incr": "yes" if r.catalog_number_incremental else "", "own": bool(r.is_default),
                      "icode": r.institution_code or "", "iname": r.institution_full_name or "",
                      "person": people.get(r.person_id, ""),
@@ -246,8 +244,8 @@ def _build_repository_section(session_factory) -> None:
                 .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
                          "add previous number +1. Leave it off for identifiers that are not "
                          "consecutive or not numerical.")
-            own = _hint("Your own collection takes its numbers from the reserved identifiers, so it "
-                        "needs no prefix here.")
+            own = _hint("The reserved identifiers of your own collection begin with this prefix. After a change, those "
+                        "already reserved stay as they are and can still be used.")
         _, body = form_section("Institution", "account_balance")
         with body, field_grid("ce-g32"):
             inst_name = text_field("Institution full name")
@@ -264,7 +262,7 @@ def _build_repository_section(session_factory) -> None:
         def say_who_else() -> None:
             """Both can then have the same number, which is no mistake but good to know."""
             with session_factory() as s:
-                others = repo_svc.same_prefix(s, prefix.value, shown["id"], choose.value or None) if prefix.visible else []
+                others = repo_svc.same_prefix(s, prefix.value, shown["id"], choose.value or None) if prefix.value else []
             also.set_visibility(bool(others))
             also.set_text(f"{' and '.join(others)} also use{'s' * (len(others) == 1)} {(prefix.value or '').strip()}. "
                           f"Each of them can have a {(prefix.value or '').strip()}1.")
@@ -317,7 +315,6 @@ def _build_repository_section(session_factory) -> None:
             incremental.value = bool(row.get("incr"))
             person["set_value"](row.get("person") or None)
             is_own = bool(row.get("own"))
-            prefix.set_visibility(not is_own)
             incremental.set_visibility(not is_own)
             own.set_visibility(is_own)
             sharing = row.get("sharing") or []
@@ -329,9 +326,8 @@ def _build_repository_section(session_factory) -> None:
                 space.set_visibility(True)
                 space.set_text(f"Namespace: {row['namespace']}" + (
                     f", shared with {' and '.join(sharing)}." if sharing else ""))
-                # The own collection has its code instead.
-                if not is_own and row["prefix"] and (same := [c for c in sharing if c != row["own_name"]]):
-                    space.set_text(f"{space.text} The prefix is also that of {' and '.join(same)}.")
+                if row["prefix"] and sharing:
+                    space.set_text(f"{space.text} The prefix is also that of {' and '.join(sharing)}.")
             else:
                 namespaces_to_choose()
                 space.set_visibility(False)
@@ -355,7 +351,8 @@ def _build_repository_section(session_factory) -> None:
             repo_svc.update_repository(s, repo_id, **values)
 
     async def fits_the_label(values: dict) -> bool:
-        return await label_fit_ok(values["collection_full_name"], values["collection_code"])
+        return await label_fit_ok(
+            values["collection_full_name"], values["catalog_number_prefix"] or f"{values['collection_code']}-" * bool(values["collection_code"]))
 
     with ui.card().classes("w-full shadow-sm"):
         open_entry = build_entry_window(session_factory, "collection", build=form, save=save,
@@ -363,12 +360,12 @@ def _build_repository_section(session_factory) -> None:
         table, refresh = vocab_list(
             "Collections / Institutions",
             "A collection needs only a name; codes are optional (many private collections have none). "
-            "Your own collection needs a collectionCode: it begins the catalog numbers.",
+            "Your own collection needs a collectionCode and a catalog number prefix.",
             "Add collection", load_rows=load_rows, actions=ROW_EDIT + ROW_DELETE, on_add=lambda: open_entry(),
             columns=[
                 {"name": "cname", "label": "Collection name", "field": "cname", "align": "left", "sortable": True},
                 {"name": "ccode", "label": "collectionCode", "field": "ccode", "align": "left", "sortable": True},
-                {"name": "prefix", "label": "Number prefix", "field": "begins", "align": "left"},
+                {"name": "prefix", "label": "Number prefix", "field": "prefix", "align": "left"},
                 {"name": "namespace", "label": "Namespace", "field": "namespace", "align": "left"},
                 {"name": "incr", "label": "Incremental", "field": "incr", "align": "left"},
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},

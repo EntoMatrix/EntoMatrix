@@ -19,16 +19,8 @@ def namespace_id(session: Session, repository_id: int) -> int:
     return session.scalar(select(Repository.namespace_id).where(Repository.id == repository_id))
 
 
-def prefix(session: Session, namespace: int | None, repository_id: int | None = None) -> str:
-    """What every new number begins with, "" if nothing. In the own collection: its code, from which the identifiers are
-    reserved; another collection that shares its namespace has a prefix of its own. Without ``repository_id``: of whichever
-    collection has the namespace; "" if the own one shares it, for then its numbers may begin either way."""
-    there = session.query(Repository).filter_by(namespace_id=namespace).all() if namespace is not None else []
-    asked = [r for r in there if r.id == repository_id] or there
-    if len(asked) == 1 and asked[0].is_default:
-        return f"{asked[0].collection_code}-"
-    if any(r.is_default for r in asked):
-        return ""
+def prefix(session: Session, namespace: int | None) -> str:
+    """What every new number begins with, "" if nothing. The same rule for every collection, the own one included."""
     return session.scalar(select(Namespace.catalog_number_prefix).where(Namespace.id == namespace)) or ""
 
 
@@ -50,13 +42,13 @@ def full(prefix: str, typed: str | None) -> str:
 
 
 def prefix_missing(session: Session, namespace: int, number: str) -> str | None:
-    """Why a new number cannot be written like that, None if it can (trg_catalog_number_prefix). The own collection's come
-    from its reserved identifiers."""
-    if session.query(Repository.id).filter_by(namespace_id=namespace, is_default=1).first():
-        return None
-    row = session.get(Namespace, namespace)
-    begins = row.catalog_number_prefix if row is not None else None
+    """Why a new number cannot be written like that, None if it can (trg_catalog_number_prefix). An identifier that the own
+    collection reserved before its prefix changed can still be used: its label may be printed."""
+    row, begins = session.get(Namespace, namespace), prefix(session, namespace)
     if not begins or (number.startswith(begins) and number[len(begins):].strip()):
+        return None
+    if session.query(Repository.id).filter_by(namespace_id=namespace, is_default=1).first() \
+            and session.query(LabelCode.id).filter_by(code=number).first():
         return None
     return f"{number} does not begin with {begins.strip()}, as every number of {row.name} does" if not number.startswith(begins) \
         else f"{number} is only the prefix of the numbers of {row.name}"
@@ -85,24 +77,19 @@ def name_of_new(session: Session, code: str | None, collection: str | None) -> s
 
 def fixed_prefix(session: Session, namespace: int) -> str | None:
     """The prefix a collection has to take over if it joins this namespace, "" if none; None: nobody else goes by it."""
-    if not session.query(Repository.id).filter_by(namespace_id=namespace, is_default=0).first():
+    if not session.query(Repository.id).filter_by(namespace_id=namespace).first():
         return None
-    return session.get(Namespace, namespace).catalog_number_prefix or ""
+    return prefix(session, namespace)
 
 
 def overview(session: Session) -> dict[int, dict[str, str]]:
-    """Of every namespace: the ``collections`` whose numbers are in it ("A | B", "" if none) and the ``prefix`` of new ones
-    (two, if the own collection shares it with another)."""
-    found = {n.id: ([], [n.catalog_number_prefix] if n.catalog_number_prefix else []) for n in session.query(Namespace)}
-    for r in session.query(Repository).order_by(Repository.collection_full_name):
-        collections, prefixes = found[r.namespace_id]
-        collections.append(r.collection_full_name)
-        begins = prefix(session, r.namespace_id, r.id)
-        if r.is_default and len(collections) == 1 and session.query(Repository.id).filter_by(namespace_id=r.namespace_id).count() == 1:
-            prefixes.clear()                                                    # its own code alone counts
-        if begins and begins not in prefixes:
-            prefixes.append(begins)
-    return {i: {"collections": SEPARATOR.join(c), "prefix": SEPARATOR.join(p)} for i, (c, p) in found.items()}
+    """Of every namespace: the ``collections`` whose numbers are in it ("A | B", "" if none) and the ``prefix`` of new ones."""
+    found: dict[int, list[str]] = {}
+    for namespace, name in session.query(Repository.namespace_id, Repository.collection_full_name).order_by(
+            Repository.collection_full_name):
+        found.setdefault(namespace, []).append(name)
+    return {i: {"collections": SEPARATOR.join(found.get(i, [])), "prefix": begins or ""}
+            for i, begins in session.query(Namespace.id, Namespace.catalog_number_prefix)}
 
 
 def of(session: Session, co_id: int) -> list[CatalogNumber]:

@@ -177,7 +177,6 @@ def add_map_assets() -> None:
 def build_map_picker(
     on_change: Callable[[float, float, float | None], None],
     default_layer: str = "street",
-    read_only: bool = False,
 ) -> dict:
     """
     Build the map-picker and return an API dict::
@@ -189,8 +188,8 @@ def build_map_picker(
           'set_uncertainty': fn(unc)            → resize circle only,
           'clear':           fn()               → remove marker + circle,
           'set_readonly':    fn(bool)           → view-only: pan/zoom + view
-                                                  only; marker/handle snap back,
-                                                  clicks + slider inert,
+                                                  only; marker/handle cannot be
+                                                  dragged, clicks inert, no slider,
         }
 
     ``on_change(lat, lon, uncertainty_m)`` fires on every marker move /
@@ -204,7 +203,6 @@ def build_map_picker(
     # uid is the HTML id prefix for this instance's raw-HTML elements.
     # Derived from sink_id which is unique per NiceGUI client session.
     uid = f"mp{sink_id}"
-    _RO_INIT = "true" if read_only else "false"   # initial value of the JS `ro` flag
 
     _zoom_buttons = "".join(
         f"""<button class="_mp-btn" title="{tip}" data-zoom="{level}" aria-pressed="false"
@@ -385,11 +383,9 @@ def build_map_picker(
         }}
 
         /* ── State ───────────────────────────────────────────────────────── */
-        /* ro (read-only) is baked in at build time so a map that opens later (e.g. the
-           read-only record sheet) is locked from init — toggling it around an async
-           open() otherwise races init(), which resets ro here. */
-        var marker = null, circle = null, handle = null, unc = 0, ro = {_RO_INIT};
-        var savedMarkerLatLng = null;   // official position (snap-back when read-only)
+        /* ro (read-only) is kept outside: the first opening starts the map after the lock was set, which
+           was lost then, and the point of a locked event could be moved. */
+        var marker = null, circle = null, handle = null, unc = 0, ro = !!window['_mplock_' + uid];
 
         var coordEl   = document.getElementById(uid + 'coord');
         var uncRow    = document.getElementById(uid + 'uncrow');
@@ -400,18 +396,24 @@ def build_map_picker(
         var recenterBtn = document.getElementById(uid + 'recenter');
         var titleEl   = document.getElementById(uid + 'title');
 
-        // Read-only mode: no slider / no editable radius field — the radius is plain text
-        // beside the coordinates; expose a re-center button; relabel the header.
-        if (ro) {{
-            if (uncInput)    uncInput.style.display    = 'none';
-            if (uncSlider)   uncSlider.style.display   = 'none';
-            if (uncText)     uncText.style.display     = 'inline';
-            if (recenterBtn) recenterBtn.style.display = 'inline-flex';
-            if (titleEl)     titleEl.textContent       = 'Location';
+        /* Read-only: nothing can be dragged; no slider and no field for the radius, which is plain text beside the
+           coordinates; a button back to the point; another title. */
+        function applyLock() {{
+            [marker, handle].forEach(function(m) {{
+                if (!m) return;
+                if (ro) m.dragging.disable(); else m.dragging.enable();
+                m.getElement().firstChild.style.cursor = ro ? 'default' : (m === marker ? 'move' : 'ew-resize');
+            }});
+            if (uncInput)    uncInput.style.display    = ro ? 'none' : '';
+            if (uncSlider)   uncSlider.style.display   = ro ? 'none' : '';
+            if (uncText)     uncText.style.display     = ro ? 'inline' : 'none';
+            if (recenterBtn) recenterBtn.style.display = ro ? 'inline-flex' : 'none';
+            if (!marker && coordEl) coordEl.textContent = ro ? 'No coordinates' : 'Click the map to set a point';
+            if (titleEl)     titleEl.textContent       = ro ? 'Location' : 'Pick location';
             // With no slider to fill, size the uncertainty row to its content ('none' =
             // 0 0 auto). Plain flex:0 collapses its box to 0 width (min-width:0) so the
             // "± N m" text overflows onto the Copy button; 'none' keeps them apart.
-            if (uncRow)      uncRow.style.flex         = 'none';
+            if (uncRow)      uncRow.style.flex         = ro ? 'none' : '1';
         }}
 
         /* Round radii only: an odd one (62500, 1923) says more than is known and takes
@@ -445,7 +447,6 @@ def build_map_picker(
         }}
 
         function resetDisplay() {{
-            if (coordEl)   coordEl.textContent  = 'Click the map to set a point';
             if (uncRow)    uncRow.style.display = 'none';
             if (uncInput)  uncInput.value       = '';
             if (uncSlider) uncSlider.value      = 0;
@@ -478,14 +479,12 @@ def build_map_picker(
                 marker = L.marker(latlng,
                     {{icon:mkIcon, draggable:true, zIndexOffset:100}}).addTo(map);
                 marker.on('drag', function(ev) {{
-                    if (ro) {{ marker.setLatLng(savedMarkerLatLng); return; }}
                     var p = ev.target.getLatLng();
                     if (circle) circle.setLatLng(p);
                     if (handle && unc) handle.setLatLng(eastOf(p, unc));
                     updateDisplay(p.lat, p.lng, unc);
                 }});
                 marker.on('dragend', function(ev) {{
-                    if (ro) {{ marker.setLatLng(savedMarkerLatLng); return; }}
                     var p = ev.target.getLatLng();
                     emitCoords(p.lat, p.lng, unc || null);
                 }});
@@ -509,14 +508,12 @@ def build_map_picker(
                     handle.on('dragstart', function() {{ dragFrom = unc; }});
                     handle.on('drag', function(ev) {{
                         if (!marker) return;
-                        if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
                         unc = snapDrag(map.distance(marker.getLatLng(), ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
                         updateDisplay(marker.getLatLng().lat, marker.getLatLng().lng, unc);
                     }});
                     handle.on('dragend', function(ev) {{
                         if (!marker) return;
-                        if (ro) {{ handle.setLatLng(eastOf(marker.getLatLng(), unc)); return; }}
                         var c = marker.getLatLng();
                         unc = snapDrag(map.distance(c, ev.target.getLatLng()));
                         if (circle) circle.setRadius(unc);
@@ -532,7 +529,7 @@ def build_map_picker(
             }}
 
             updateDisplay(latlng.lat, latlng.lng, unc);
-            if (marker) savedMarkerLatLng = marker.getLatLng();
+            applyLock();
         }}
 
         /* zoom-based default radius on first click (iNaturalist formula) */
@@ -588,11 +585,11 @@ def build_map_picker(
                 if (handle) {{ handle.remove(); handle = null; }}
                 unc = 0;
                 resetDisplay();
+                applyLock();
             }},
             setReadonly: function(v) {{
                 ro = v;
-                if (uncInput)  uncInput.disabled  = v;
-                if (uncSlider) uncSlider.disabled = v;
+                applyLock();
             }},
             zoomTo: function(level, group) {{     // on the point; without one, where the map is
                 tpZoomTo(map, marker ? marker.getLatLng() : map.getCenter(), level,
@@ -603,6 +600,7 @@ def build_map_picker(
             }}
         }};
 
+        applyLock();
         document.getElementById(uid + 'err').style.display = 'none';
 
         /* "Copy" button — lat, lon, radius (tab-separated) to the clipboard */
@@ -698,9 +696,10 @@ def build_map_picker(
         _run(f"window['_mpapi_{uid}']?.clear();")
 
     def set_readonly(read_only: bool) -> None:
-        """View-only mode: marker/handle not draggable, map clicks and the
-        uncertainty input/slider inert. The map stays viewable."""
-        _run(f"window['_mpapi_{uid}']?.setReadonly({str(bool(read_only)).lower()});")
+        """View-only mode: marker/handle not draggable, map clicks inert, no uncertainty
+        input/slider. The map stays viewable. Also before the map has started."""
+        lock = str(bool(read_only)).lower()
+        _run(f"window['_mplock_{uid}']={lock};window['_mpapi_{uid}']?.setReadonly({lock});")
 
     return {
         "open":            open_map,

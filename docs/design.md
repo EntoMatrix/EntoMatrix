@@ -684,7 +684,7 @@ field is visible until one is clicked; clicking the active one again closes it.
 
 | Button | Searches | A pick |
 |---|---|---|
-| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
+| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open. An event chosen elsewhere (Records, Mounting's recent events, the check panel) is shown just the same |
 | Detach and copy | events | everything copied into a new, editable event; search closes |
 | Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
 
@@ -1356,12 +1356,12 @@ external-id buttons; returns `{button, refresh, has_content, commit, clear, stag
 
 ## CatalogNumber and printing workflow
 
-CatalogNumber format: `"collectionCode" + "-" + 5-digit zero-padded ascending number`
+CatalogNumber format: `prefix of the own collection's namespace + 5-digit zero-padded ascending number`
 (e.g. `JJPC-00001`, `JJPC-03963`). Generated via `id_svc.reserve_sequential_codes()`.
 
 Code label layout (a **fixed 18 × 7 mm box**; follows the user's own template): the **QR on
 the left**, and to its right a left-aligned stack — the full collection name (tiny), the
-collection-code **prefix with its hyphen** (`JJPC-`, since the DB codes are `JJPC-00304`), and
+**prefix with its separator** (`JJPC-`, since the DB codes are `JJPC-00304`), and
 the sequence **number** (large, regular weight). The QR encodes the whole `JJPC-00304`. The
 box never changes size; the text shrinks to fit it (`labels._id_layout`, from the bundled
 font's own advance widths, identical for both PDF backends and the preview):

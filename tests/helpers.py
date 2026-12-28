@@ -44,7 +44,8 @@ def take_event_away(session, co) -> None:
 def renumber(session, co, number: str) -> None:
     """Another number in the same namespace, which the app refuses."""
     from app.models import CatalogNumber
-    with without_trigger(session, "trg_co_number_stays"), without_trigger(session, "trg_catalog_number_stays"):
+    with without_trigger(session, "trg_co_number_stays"), without_trigger(session, "trg_catalog_number_stays"), \
+            without_trigger(session, "trg_catalog_number_prefix"):              # as numbers from before have none
         old, co.catalog_number = co.catalog_number, number
         session.flush()
         session.query(CatalogNumber).filter_by(collection_object_id=co.id, number=old).delete()

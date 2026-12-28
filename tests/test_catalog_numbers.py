@@ -93,9 +93,9 @@ def test_a_number_cannot_be_exchanged_past_the_app(session, repos, value):
 
 def test_a_move_that_would_give_a_number_twice_moves_nothing(session, repos):
     own, museum = repos
-    a, b = _object(session, own, "77"), _object(session, own, "78")
-    _object(session, museum, "77")
-    with pytest.raises(ValueError, match="1 of these catalog numbers cannot be used there: 77 already exists"):
+    a, b = _object(session, own, "NOW-77"), _object(session, own, "NOW-78")
+    _object(session, museum, "NOW-77")
+    with pytest.raises(ValueError, match="1 of these catalog numbers cannot be used there: NOW-77 already exists"):
         batch_ops.apply_repository(session, source_repository_id=own.id, co_ids=[b.id, a.id], target_repository_id=museum.id)
     session.expire_all()
     assert a.repository_id == b.repository_id == own.id
@@ -222,10 +222,10 @@ def test_the_next_number_passes_over_what_was_used(session, repos):
 
 def test_two_collections_share_a_namespace_after_merging(session, repos):
     own, museum = repos
-    _object(session, own, "5")
-    mine = _object(session, museum, "5")
+    _object(session, own, "NOW-5")
+    mine = _object(session, museum, "NOW-5")
     ids = own.namespace_id, museum.namespace_id
-    with pytest.raises(ValueError, match="1 number is in both: 5"):
+    with pytest.raises(ValueError, match="1 number is in both: NOW-5"):
         namespace_vocab.merge(session, *ids)
     third = repositories.create_repository(session, collection_full_name="Num Third", collection_code="NTH")
     _object(session, third, "6")
@@ -294,16 +294,18 @@ def test_taxonworks_knows_it_by_an_earlier_number(session, repos):
 def test_a_shared_namespace_is_no_wrong_collection(session, repos):
     from app.services import tw_compare
     own, museum = repos
-    here, there = _object(session, own, "S-1"), _object(session, museum, "S-2")
+    here, there = _object(session, own, "NOW-1"), _object(session, museum, "NOW-2")
+    repositories.update_repository(session, museum.id, collection_full_name="Num Museum", collection_code="NMU",
+                                   institution_code="NM", catalog_number_prefix="NOW-")
     namespace_vocab.merge(session, own.namespace_id, museum.namespace_id)
     session.expire_all()
-    entries = tuple(tw_compare.TwCatalogEntry(catalog_number=f"S-{i}", identifier=str(i), tw_object_id=i, namespace_id=1,
+    entries = tuple(tw_compare.TwCatalogEntry(catalog_number=f"NOW-{i}", identifier=str(i), tw_object_id=i, namespace_id=1,
                                               namespace_short_name="NOW") for i in (1, 2, 3))
     index = tw_compare.CatalogIndex(entries=entries, by_catalog_number={e.catalog_number: (e,) for e in entries})
     for repo in repos:
         found = tw_compare.compare_repository(session, {}, repository_id=repo.id, index=index)
         assert not found.collection_mismatch and not found.moved
-        assert [r.catalog_number for r in found.orphaned] == ["S-3"]
+        assert [r.catalog_number for r in found.orphaned] == ["NOW-3"]
 
 
 def test_the_numbers_there_were_before(tmp_path):

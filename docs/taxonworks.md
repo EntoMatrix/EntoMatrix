@@ -520,7 +520,7 @@ The four-character code is the `catalogNumber` as-is; the namespace label comes 
   #83).** Exactly one `repository` row carries `is_default = 1` (partial-unique index
   `uq_repository_one_default`; service `repositories.get_default` / `set_default`). Standard
   digitize / Mounting / Import read that row and take **both** the catalog-number prefix
-  (`collection_code`) and the new specimen's `repository_id` from it — and **refuse to save
+  (that of its namespace, `docs/data_model.md` "Catalog numbers") and the new specimen's `repository_id` from it — and **refuse to save
   if none is set** ("No default collection set — open Settings"), never stubbing a placeholder.
   The Settings "Default collection" picker flags an existing repository; `config.json` stores
   **no** collection code (same DB-integrity rule as person defaults — a configurable default
@@ -530,7 +530,7 @@ The four-character code is the `catalogNumber` as-is; the namespace label comes 
   code nor an institution code, and being forced to invent them put made-up DwC values in
   the vocabulary. So `collection_full_name` is UNIQUE + never blank; `dwc:collectionCode` is
   nullable and unique only where present (partial index). The **default** collection must
-  have one (`ck_repository_default_has_code`) — it is the catalog-number prefix. The upgrade
+  have one (`ck_repository_default_has_code`). The upgrade
   refuses, rather than renames, when two existing collections share a name.
 - **Save-time resolution is by pick, never by typed code.** "Digitize other collection" and
   the Records re-home field share one widget, `app/ui/repository_field.py` — the standard

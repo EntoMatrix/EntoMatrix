@@ -3,7 +3,8 @@
 import pytest
 
 from tests.helpers import renumber
-from app.models import CollectionObject, PermitFieldOccurrence, Repository, Taxon, TaxonDetermination
+from sqlalchemy import update
+from app.models import Namespace, CollectionObject, PermitFieldOccurrence, Repository, Taxon, TaxonDetermination
 from app.services import biological, events, identifiers, field_occurrence, permits, persons, record_find
 from app.services.permits import MANUAL, PermitInput
 
@@ -26,6 +27,7 @@ def world(session):
     other = Repository(collection_full_name="Other", created_at=NOW, updated_at=NOW)
     session.add_all([own, other])
     session.flush()
+    session.execute(update(Namespace).where(Namespace.id == own.namespace_id).values(catalog_number_prefix="RF-"))
     ids = {}
     for number, repo, locality, person, day in (("RF-1", own, "Österberg", "Ada Finder", "2024-05-01"),
                                                 ("RF-12", own, "Mill pond", "Bob Finder | Ada Finder", "2023-05-01"),

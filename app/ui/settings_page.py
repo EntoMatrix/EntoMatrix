@@ -111,7 +111,7 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
 
     # ── the default collection: a flag in the database, not in config.json (#83) ─
     def collection_options() -> dict[int, str]:
-        with session_factory() as s:        # its code is the prefix of the catalog numbers
+        with session_factory() as s:        # the own collection needs a code
             return {r.id: repo_svc.display_label(r)
                     for r in repo_svc.list_repositories(s) if r.collection_code}
 

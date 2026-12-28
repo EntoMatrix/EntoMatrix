@@ -36,7 +36,7 @@ def test_a_deleted_number_is_never_used_again(session, own):
     assert session.get(CollectionObject, co_id) is None
     with pytest.raises(ValueError, match="DEL-00007 belonged to a collection object that was deleted"):
         _object(session, repo, "DEL-00007")
-    assert identifiers.reserve_sequential_codes(session, "DEL", 1)[1] == ["DEL-00008"]       # it never was a label
+    assert identifiers.reserve_sequential_codes(session, "DEL-", 1)[1] == ["DEL-00008"]       # it never was a label
     assert _object(session, museum, "DEL-00007")                                             # another museum may have it
     ev = events.create_collecting_event(session, event_date="2024")
     with pytest.raises(IntegrityError, match="UNIQUE constraint failed: catalog_number"), session.begin_nested():           # nor past the app
@@ -103,7 +103,7 @@ def test_not_while_it_is_lent(session, own):
 
 def test_a_label_of_a_deleted_object_stays_given_out(session, own):
     repo, _ = own
-    _, (code,) = identifiers.reserve_sequential_codes(session, "DEL", 1)
+    _, (code,) = identifiers.reserve_sequential_codes(session, "DEL-", 1)
     co = _object(session, repo, code)
     identifiers.assign_code(session, code, co.id)
     deleting.delete(session, deleting.OBJECT, co.id)
@@ -133,7 +133,7 @@ def test_a_new_record_never_gets_the_id_of_a_deleted_one(session, own):
 def test_the_number_label_in_the_print_queue_goes_too(session, own):
     from app.models import PrintQueue
     repo, _ = own
-    _, (code,) = identifiers.reserve_sequential_codes(session, "DEL", 1)
+    _, (code,) = identifiers.reserve_sequential_codes(session, "DEL-", 1)
     co = _object(session, repo, code)
     identifiers.assign_code(session, code, co.id)
     label = session.query(LabelCode).filter_by(code=code).one()

@@ -25,6 +25,7 @@ import app.services.annotations as ann_svc
 import app.services.identifiers as id_svc
 import app.services.print_queue as pq_svc
 import app.services.repositories as repo_svc
+from app.services import catalog_numbers
 from app.services.dates import parse_dwc_date
 from app.services.biological import check_staged_relationships
 from app.services.validation import validate_event_fields
@@ -412,7 +413,7 @@ def build_mounting_session_section(
 
                     # Generate all sequential codes in one batch
                     _batch_id, codes = id_svc.reserve_sequential_codes(
-                        s, default_repo.collection_code, len(rows)
+                        s, catalog_numbers.prefix(s, default_repo.namespace_id), len(rows)
                     )
 
                     # One print group for the whole session → the sheet prints

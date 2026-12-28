@@ -392,14 +392,14 @@ def test_objects_added_elsewhere_are_on_the_sheet_when_one_comes_back(world):
     before = title.inner_text()
     with Session(engine) as s, s.begin():
         first = s.get(CollectionObject, 1)
-        s.add(CollectionObject(catalog_number="TST-99", repository_id=first.repository_id, collecting_event_id=1,
+        s.add(CollectionObject(catalog_number="EXC-99", repository_id=first.repository_id, collecting_event_id=1,
                                created_at="x", updated_at="x"))
     page.get_by_role("button", name="come back").click()
     expect(title).to_have_text(before)                                          # nothing was said to have changed
     page.get_by_role("button", name="saved elsewhere").click()
     page.get_by_role("button", name="come back").click()
     expect(title).not_to_have_text(before)
-    expect(page.get_by_text("TST-99")).to_be_visible()
+    expect(page.get_by_text("EXC-99")).to_be_visible()
 
 
 def test_an_event_leads_to_adding_collection_objects(world):

@@ -426,13 +426,16 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 _set_search(None)
                 _show_search_mode(None)
 
+            def _open_search(mode: str) -> None:
+                _show_search_mode(mode)
+                event_sel.set_label(_REUSE_MODES[mode][3])
+                _set_search(state["event_id"] if mode == "reuse" else None)
+
             def _toggle_search(mode: str) -> None:
                 if _search["mode"] == mode:
                     _close_search()
                     return
-                _show_search_mode(mode)
-                event_sel.set_label(_REUSE_MODES[mode][3])
-                _set_search(state["event_id"] if mode == "reuse" else None)
+                _open_search(mode)
                 # Cursor and list as soon as the box is on the page. A fixed delay here lost
                 # the first letters typed.
                 ui.run_javascript(f"""(function go(n) {{
@@ -571,7 +574,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 return True
 
             def _use_event(eid: int) -> bool:
-                """Reuse an existing event (check-panel suggestion, Mounting's recent events, Records). False: it is gone."""
+                """Reuse an existing event (check-panel suggestion, Mounting's recent events, Records). It looks as if it was
+                picked under "Reuse existing event" (user, 2026-12-28). False: it is gone."""
                 _close_search()
                 _select_event(eid)
                 if state["event_id"] != eid:
@@ -580,6 +584,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     ui.notify("That event no longer exists.", type="warning")
                     _refresh_checks()
                     return False
+                _open_search("reuse")
                 return True
 
         # ── BIOLOGICAL ASSOCIATIONS ───────────────────────────────

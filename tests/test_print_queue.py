@@ -10,7 +10,7 @@ from tests.helpers import ensure_repo
 
 
 def _enqueue_identifier_batch(session, n, *, group_id, source):
-    batch_id, _codes = reserve_sequential_codes(session, "TEST", n)
+    batch_id, _codes = reserve_sequential_codes(session, "TEST-", n)
     for lc in session.query(LabelCode).filter(LabelCode.batch_id == batch_id).all():
         pq.enqueue_identifier(session, lc.id, print_group_id=group_id, source=source)
     session.flush()
@@ -27,7 +27,7 @@ def test_queued_groups_mounting_aligns_columns(session):
     data, determination and its own identifier code (aligned)."""
     t = _taxon(session)
     ce = _event(session)
-    _batch, codes = reserve_sequential_codes(session, "TEST", 2)
+    _batch, codes = reserve_sequential_codes(session, "TEST-", 2)
     gid = pq.next_print_group_id(session)
     for code in codes:
         co = save_specimen_entry(
@@ -87,7 +87,7 @@ def test_build_pdf_smoke(session):
 
 def test_requeue_after_clear_recovers_codes(session):
     """Generate → clear queue → re-queue: reserved codes are never lost (user req)."""
-    batch_id, codes = reserve_sequential_codes(session, "TEST", 4)
+    batch_id, codes = reserve_sequential_codes(session, "TEST-", 4)
     for lc in session.query(LabelCode).filter(LabelCode.batch_id == batch_id).all():
         pq.enqueue_identifier(session, lc.id, print_group_id=1,
                               source=pq.SOURCE_IDENTIFIERS)
@@ -108,7 +108,7 @@ def test_requeue_after_clear_recovers_codes(session):
 
 def test_requeue_is_dedup_safe(session):
     """Re-queuing a batch that's already queued adds nothing (no duplicates)."""
-    batch_id, _ = reserve_sequential_codes(session, "TEST", 3)
+    batch_id, _ = reserve_sequential_codes(session, "TEST-", 3)
     first = pq.requeue_batch_identifiers(session, batch_id)
     assert first == 3
     again = pq.requeue_batch_identifiers(session, batch_id)

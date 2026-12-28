@@ -123,7 +123,7 @@ class TestSchema:
     def test_an_identifier_row_cannot_carry_an_event(self, session):
         from app.models import LabelCode
         from app.services.identifiers import reserve_sequential_codes
-        reserve_sequential_codes(session, "TEST", 1)
+        reserve_sequential_codes(session, "TEST-", 1)
         lc = session.query(LabelCode).order_by(LabelCode.id.desc()).first()
         self._raw(session, label_type="identifier", label_code_id=lc.id,
                   collecting_event_id=_event(session).id)

@@ -533,6 +533,6 @@ def test_identifier_refuses_what_cannot_fit():
 
 def test_identifier_name_problem_for_the_collections_dialog():
     from app.services import labels as L
-    assert L.identifier_name_problem("Jakob Jilg Personal Collection", "JJPC") is None
-    assert "Natural History Museum London" in L.identifier_name_problem(_TOO_LONG, "NHMUK")
-    assert L.identifier_name_problem(_TOO_LONG, None) is None   # codeless: no identifier labels
+    assert L.identifier_name_problem("Jakob Jilg Personal Collection", "JJPC-") is None
+    assert "Natural History Museum London" in L.identifier_name_problem(_TOO_LONG, "NHMUK-")
+    assert L.identifier_name_problem(_TOO_LONG, None) is None   # no prefix: no identifier labels

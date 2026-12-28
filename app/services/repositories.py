@@ -2,8 +2,8 @@
 
 A collection is identified by its **name** (``collection_full_name``, UNIQUE —
 migration 0072): a private collection often has no code at all. ``collection_code`` is
-optional and unique where present; it is the prefix in the own collection's catalog
-numbers, which the identifier label resolves → ``collection_full_name`` via ``name_map``.
+optional and unique where present. What its catalog numbers begin with is the prefix of its
+namespace; the identifier label resolves it → ``collection_full_name`` via ``name_map``.
 """
 from __future__ import annotations
 
@@ -78,15 +78,32 @@ def _clean_prefix(prefix: str | None) -> str | None:
 
 def catalog_number_settings(session: Session, name: str | None) -> tuple[str, bool]:
     """(prefix, "" if none; whether the numbers are counted up) of the collection ``name``."""
-    row = session.query(Repository.namespace_id, Repository.catalog_number_incremental, Repository.id) \
+    row = session.query(Repository.namespace_id, Repository.catalog_number_incremental) \
         .filter(Repository.collection_full_name == name).first()
-    return (catalog_numbers.prefix(session, row[0], row[2]), bool(row[1])) if row else ("", False)
+    return (catalog_numbers.prefix(session, row[0]), bool(row[1])) if row else ("", False)
+
+
+def _namespace_of(session: Session, r: Repository) -> Namespace:
+    """Read anew: a trigger gives the own collection its prefix (migration 0093)."""
+    return session.get(Namespace, catalog_numbers.namespace_id(session, r.id), populate_existing=True)
+
+
+def _check_own_prefix(prefix: str | None) -> None:
+    """The identifiers that are reserved for labels are made of it and a number, which are told apart again on the label."""
+    if not prefix:
+        raise ValueError("Your own collection needs a catalog number prefix, e.g. “JJPC-”: its reserved identifiers begin "
+                         "with it.")
+    if prefix[-1].isdigit():
+        raise ValueError(f"The prefix of your own collection cannot end with a digit: behind “{prefix}”, nobody can tell "
+                         "where the number begins. Add a separator, e.g. a hyphen.")
 
 
 def _set_prefix(session: Session, r: Repository, prefix: str | None) -> None:
     """For new numbers only, those there are stay. Collections that share a namespace share its prefix."""
-    namespace = session.get(Namespace, catalog_numbers.namespace_id(session, r.id))
-    if (prefix := _clean_prefix(prefix)) != namespace.catalog_number_prefix:
+    namespace, prefix = _namespace_of(session, r), _clean_prefix(prefix)
+    if prefix != namespace.catalog_number_prefix:
+        if session.query(Repository.id).filter_by(namespace_id=namespace.id, is_default=1).first():
+            _check_own_prefix(prefix)
         namespace.catalog_number_prefix = prefix
         namespace.updated_at = _utcnow()
 
@@ -98,7 +115,7 @@ def same_prefix(session: Session, prefix: str, repo_id: int | None, joins: int |
     mine = catalog_numbers.namespace_id(session, repo_id) if repo_id is not None else joins
     return [r.collection_full_name for r in list_repositories(session)
             if prefix and r.id != repo_id and r.namespace_id != mine
-            and catalog_numbers.prefix(session, r.namespace_id, r.id).casefold() == prefix]
+            and catalog_numbers.prefix(session, r.namespace_id).casefold() == prefix]
 
 
 def create_repository(
@@ -173,8 +190,7 @@ def update_repository(
                                  exclude_id=repo_id)
     if code is None and r.is_default:
         raise ValueError(
-            "The default collection needs a collection code — it is the prefix of "
-            "your catalog numbers.")
+            "Your own collection needs a collectionCode.")
     r.collection_code = code
     r.collection_full_name = name
     r.institution_code = (institution_code or "").strip() or None
@@ -290,25 +306,40 @@ def set_default(session: Session, repo_id: int) -> None:
     if not r.collection_code:
         raise ValueError(
             f"{r.collection_full_name!r} has no collection code, so it cannot be the "
-            "default collection — the code is the prefix of your catalog numbers.")
+            "default collection.")
     n = count_without_catalog_number(session, repo_id)
     if n:
         raise ValueError(
             f"{display_label(r)!r} holds {n} collection object(s) without a catalog number, so "
             "it cannot be the default collection — every collection object in your own "
             "collection must have one.")
+    namespace = _namespace_of(session, r)
+    if namespace.catalog_number_prefix:
+        _check_own_prefix(namespace.catalog_number_prefix)
+    elif sharing := [n for (n,) in session.query(Repository.collection_full_name).filter(
+            Repository.namespace_id == namespace.id, Repository.id != repo_id)]:
+        raise ValueError(f"Its numbers need a prefix, which would then also be that of {' and '.join(sharing)}, because they "
+                         "share a namespace. Enter it at the collection first.")
     now = _utcnow()
     session.query(Repository).filter(Repository.is_default == 1).update(
         {"is_default": 0, "updated_at": now})
     session.query(Repository).filter(Repository.id == repo_id).update(
         {"is_default": 1, "updated_at": now})
     session.flush()
+    session.refresh(namespace)              # without a prefix it got one from the code, by a trigger
 
 
 def name_map(session: Session) -> dict[str, str]:
-    """``{collection_code: collection_full_name}`` for the label resolver. Codeless
-    collections have no prefix to resolve, so they are not in the map."""
-    return {
-        r.collection_code: r.collection_full_name
-        for r in session.query(Repository).filter(Repository.collection_code.isnot(None)).all()
-    }
+    """``{code or prefix: collection_full_name}`` for the label resolver: whose identifier it is, by its beginning. The
+    prefix of the own collection counts most; one that two others have names nobody."""
+    names: dict[str, str] = {}
+    found = session.query(Repository, Namespace.catalog_number_prefix).join(
+        Namespace, Namespace.id == Repository.namespace_id).order_by(Repository.is_default).all()
+    begins = [p for r, p in found if p and not r.is_default]
+    for r, p in found:
+        if r.collection_code:
+            names[r.collection_code] = r.collection_full_name
+    for r, p in found:
+        if p and (r.is_default or begins.count(p) == 1):
+            names[p] = r.collection_full_name
+    return names

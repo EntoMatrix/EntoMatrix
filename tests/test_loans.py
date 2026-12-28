@@ -19,7 +19,7 @@ def world(session):
     """Two foreign collections, five specimens: 1-3 mine, 4 of Museum, 5 of Other."""
     own = repositories.get_default(session)
     if own is None:
-        own = Repository(collection_full_name="Mine", collection_code="MNE", is_default=1,
+        own = Repository(collection_full_name="Mine", collection_code="LN", is_default=1,
                          created_at=NOW, updated_at=NOW)
         session.add(own)
         session.flush()

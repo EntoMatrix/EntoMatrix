@@ -97,7 +97,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0092). Rules that apply everywhere:
+Schema is in production use (migrations through 0093). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -108,7 +108,8 @@ Schema is in production use (migrations through 0092). Rules that apply everywhe
 - **Numbers belong to a namespace, not to a collection** (0091): an object keeps every number it was given, a number is
   never given twice, also not after deleting. `catalog_numbers.py` is the only owner; triggers keep the list. Which one is
   `catalogNumber` and which `otherCatalogNumbers` is computed at export. Deleting goes only through `deleting.py`.
-  A namespace may have a prefix (0092): every new number begins with it, one types only the rest (`number_field.py`).
+  A namespace may have a prefix (0092), the own collection's always has (0093): every new number begins with it, never
+  with the code; one types only the rest (`number_field.py`).
 - **Collection membership is `collection_object.repository_id`** (NOT NULL FK), the single
   source of truth. Never re-introduce `dwc:collectionCode` / `dwc:institutionCode` columns on
   `collection_object`; codes resolve through the repository at export. A collection is

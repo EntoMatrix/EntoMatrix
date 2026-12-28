@@ -199,7 +199,7 @@ def server(tmp_path_factory):
         s.add(Repository(collection_code="TEST", collection_full_name="Test Collection",
                          is_default=1, created_at=now, updated_at=now))
         s.flush()
-        reserve_sequential_codes(s, "TEST", 5)
+        reserve_sequential_codes(s, "TEST-", 5)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -973,6 +973,17 @@ def test_collection_objects_are_added_from_an_event_in_records(open_page, server
     there = _rows(server, 'SELECT "dwc:locality" FROM collecting_event WHERE id = 1')[0][0]
     expect(locality).to_have_value(there)
     expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # linked, not copied
+    search = page.get_by_label("Search events to reuse…").filter(visible=True)
+    expect(page.locator("button.active", has_text="Reuse existing event").filter(visible=True)).to_have_count(1)
+    expect(search).to_have_value(re.compile(re.escape(there)))                  # as if it was picked there
+    page.get_by_role("button", name="Map", exact=True).filter(visible=True).click()             # locked there, too
+    overlay = page.locator(".mp-overlay:visible")
+    expect(overlay.get_by_text("No coordinates")).to_be_visible()
+    overlay.locator(".leaflet-container").click(position={"x": 200, "y": 300})
+    page.wait_for_timeout(400)
+    expect(page.locator(".leaflet-marker-icon:visible")).to_have_count(0)
+    overlay.get_by_role("button", name="Done").click()
+    expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # still linked
     start.click()                                                               # only the event: nothing would be lost
     window.get_by_role("button", name="Mounting Session").click()
     expect(where).to_have_text("in mounting")
