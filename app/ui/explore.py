@@ -359,7 +359,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
              "before": None,              # what was set when a temporary filter came
              "dash_compare": False, "dash_dates": None, "id_scope": {"current"},
              "observations": remembered("explore_observations", ("off", "on")) == "on"})
-    _PLACEHOLDER = "Search taxa, localities, collectors, collections, tags, catalog numbers — or type NULL for missing values…"
+    _PLACEHOLDER = "Search taxa, localities, collectors, collections, dispositions, tags, catalog numbers — or type NULL for missing values…"
 
     def _all_facets():
         return [f for g in state["groups"] for f in g["facets"]]

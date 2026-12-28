@@ -23,7 +23,7 @@ from app.services.type_status import type_status_text, typed_determinations
 from app.models import (
     CatalogNumber,
     CollectionObject, CollectingEvent, TaxonDetermination, Taxon, Person,
-    Country, StateProvince, County, Island, AdministrativeRegion, Repository,
+    Country, StateProvince, County, Island, AdministrativeRegion, Repository, Disposition,
     Annotation, AnnotationTerm, BiologicalAssociation, BiologicalRelationship, FieldOccurrence,
 )
 from app.services import catalog_numbers, dwc_export, permit_area, regions, repositories
@@ -187,6 +187,12 @@ def search_facets(session: Session, term: str, limit: int = 25) -> list[Facet]:
             | Repository.institution_full_name.ilike(f"%{tok}%"))
     for r in rq.order_by(Repository.collection_full_name).limit(limit).all():
         out.append(Facet("collection", repositories.display_label(r), r.id, "Collection"))
+
+    dq = session.query(Disposition)
+    for tok in toks:
+        dq = dq.filter(Disposition.name.ilike(f"%{tok}%"))
+    for d in dq.order_by(Disposition.name).limit(limit).all():
+        out.append(Facet("disposition", d.name, d.id, "Disposition"))
 
     # Annotation terms (tags, data attributes = "has this attribute, any value") and the
     # distinct STORED data-attribute values ("Altitude = 350 m") — never free text.
