@@ -49,8 +49,10 @@ def not_to_be_named(event) -> re.Pattern | None:
         if p.confidential or not p.consent_approved:
             last, comma, _ = p.full_name.partition(",")
             usable = [w for w in last.split() if len(w.strip(".")) > 1 and w.strip(".").casefold() not in _NO_NAME]
-            first = not comma and usable[:1] == last.split()[:1]
-            words.update(usable[1:] if first and len(usable) > 1 else usable or last.split()[-1:])
+            if not comma and usable[:1] == last.split()[:1]:
+                # "Müller K.", "Müller jun.": the first word. "Amartya Sen", "Karl Le": also the last one.
+                usable = usable[1:] or usable + [w for w in last.split()[-1:] if len(w) > 1 and not w.endswith(".")]
+            words.update(usable or last.split()[-1:])
     letter = r"[^\W\d_]"
     return re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, sorted(words)))})(?!{letter})", re.IGNORECASE) if words else None
 

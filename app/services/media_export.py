@@ -96,6 +96,7 @@ class Item:
     date: str = ""
     place: str = ""
     locality: str = ""
+    hidden_name: re.Pattern | None = None       # finds the name of a collector that is taken out
 
     @property
     def ending(self) -> str:
@@ -114,7 +115,6 @@ class Found:
     left_files: frozenset = frozenset()     # confidential, although their record is not
     unnamed: frozenset = frozenset()        # without the photographer's name: a collector who is not to be named
     named_unasked: frozenset = frozenset()  # with a photographer who has not agreed to be named
-    still_named: frozenset = frozenset()    # … whose name may still be in the caption, the place, the source or, spelled otherwise, as the photographer
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
 
 
@@ -135,9 +135,12 @@ def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
             len(_paths(found.named_unasked, sources, kinds) & exported))
 
 
-def named_in_text(found: Found, p: Plan, sources, kinds) -> int:
-    """How many exported files have a text beside them that may name a collector who is not to be named."""
-    return len(_paths(found.still_named, sources, kinds) & {items[0].path for _, items in p.files})
+def named_in_text(p: Plan) -> int:
+    """How many files have a name, or a text beside them in the list, that may name a collector who is not to be named."""
+    def says(i: Item, name: str = "") -> bool:
+        return i.hidden_name is not None and any(
+            i.hidden_name.search(text) for text in (name, i.caption, i.source, i.photographer, i.place) if text)
+    return len({i.path for name, items in p.files for i in items if says(i, name)} | {i.path for i, _ in p.left if says(i)})
 
 
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
@@ -177,7 +180,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     hidden_people = {p.full_name for p in people.values() if p.confidential}
     hidden_taxa = taxa.confidential_taxa(session)
     out: list[Item] = []
-    left_files, unnamed, named_unasked, still_named = set(), set(), set(), set()
+    left_files, unnamed, named_unasked = set(), set(), set()
 
     def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
         # The names the table leaves out are not told here either.
@@ -197,15 +200,13 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 unnamed.add(this)
             elif event is not None and photographer in {p.full_name for p in event.collectors if not (p.confidential or p.consent_approved)}:
                 named_unasked.add(this)
-            locality = (event.locality or event.municipality or event.verbatim_locality or "") if event is not None else ""
-            if name and any(name.search(t) for t in (x.caption, media.source, photographer, format_place(event), locality) if t):
-                still_named.add(this)
             out.append(Item(
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
                 photographer=photographer, licence=media.license or "", source=media.source or "",
                 confidential=", ".join(dict.fromkeys(why)), of=of, record=target,
                 date=(event.event_date if event is not None else "") or "", place=format_place(event),
-                locality=locality,
+                locality=(event.locality or event.municipality or event.verbatim_locality or "") if event is not None else "",
+                hidden_name=name,
                 **values))
 
     def named(determination) -> dict:
@@ -264,8 +265,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
     left_files -= {(i.of, i.kind, i.path) for i in out}         # there with another record
-    return Found(tuple(out), frozenset(left_files), frozenset(unnamed), frozenset(named_unasked), frozenset(still_named),
-                 frozenset(repeated))
+    return Found(tuple(out), frozenset(left_files), frozenset(unnamed), frozenset(named_unasked), frozenset(repeated))
 
 
 # ── which file gets which name ───────────────────────────────────────────────

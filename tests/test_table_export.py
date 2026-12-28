@@ -415,14 +415,15 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
     ("Müller, Karl", "leg. Müller", True), ("Müller, Karl", "Karl’s garden", False), ("K. A. Berg", "Bergen", False), ("Ku", "coll. Ku", True),
     ("Anna von der Au", "von der Alm", False), ("Juan de la Cruz", "Sierra de la Nieves", False), ("Juan de la Cruz", "leg. Cruz", True),
     ("Müller K.", "leg. Müller", True), ("Müller jun.", "leg. Müller", True), ("Müller jun.", "3. jun. 2020", False),
-    ("C. Fidential", "2019_Fidential_garden.jpg", True), ("Karl Müller III", "K. Müller", True)])
+    ("C. Fidential", "2019_Fidential_garden.jpg", True), ("Karl Müller III", "K. Müller", True), ("Amartya Sen", "leg. A. Sen", True),
+    ("Karl Le", "leg. Le", True)])
 def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
     person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
     assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
 
 
 def test_a_name_in_an_attribute_a_remark_or_a_caption(session, specimens, consent):
-    from app.models import Annotation, AnnotationTerm, Media, MediaAttachment
+    from app.models import Annotation, AnnotationTerm, Media, MediaAttachment, StateProvince
     from app.services import media_export
     consent.export_confidential_collector = "name_removed"
     co = session.get(CollectionObject, specimens["person"])
@@ -442,10 +443,17 @@ def test_a_name_in_an_attribute_a_remark_or_a_caption(session, specimens, consen
     session.expire_all()
     selection = te.select(session, [co.id])
     assert set(selection.still_named) == {f"attribute:{term.id}", "identificationRemarks", "tags"}
-    found = media_export.gather(session, [co.id])
-    assert {path for *_, path in found.still_named} == {"77/7.jpg", "88/8.jpg"}
-    co.collecting_event.verbatim_locality = "Garten Fidential"                  # in a file name, not in the place
+    def named(*fields) -> int:
+        names = file_names.Names(tuple(file_names.Piece("field", f) for f in fields or ("catalogNumber",)))
+        return media_export.named_in_text(media_export.plan(media_export.gather(session, [co.id]), names, ["Image"]))
+    assert named() == 2
+    co.collecting_event.verbatim_locality = "Garten Fidential"                  # not in the list, only in some file names
     co.collecting_event.locality = co.collecting_event.municipality = None
+    state = StateProvince(name="Nameless State", **now)                        # without one, the place would be the verbatim text
+    session.add(state)
+    session.flush()
+    co.collecting_event.state_province_id = state.id
     session.query(MediaAttachment).filter_by(media_id=picture.id).one().caption = None
     session.flush()
-    assert {path for *_, path in media_export.gather(session, [co.id]).still_named} == {"77/7.jpg", "88/8.jpg"}
+    session.expire_all()
+    assert (named(), named("locality")) == (1, 2)
