@@ -269,14 +269,31 @@ def test_deleting_a_collection_takes_its_empty_namespace_along(museum):
     assert catalog_numbers.overview(s)[r.namespace_id] == {"collections": "Museum", "prefix": "MUS-"}
 
 
-@pytest.mark.parametrize("code, name, called, there", [
-    (None, "New one", "New one", False), ("NEW", "New one", "NEW", False), (None, "Ledger", "Ledger", True),
-    (None, "MUSEUM X", "MUSEUM X (numbers)", False)])
-def test_the_namespace_said_beforehand_is_the_one_that_is_made(museum, code, name, called, there):
+@pytest.mark.parametrize("code, name, called", [
+    (None, "New one", "New one"), ("NEW", "New one", "NEW"), (None, "Ledger", "Ledger (numbers)"),
+    (None, "MUSEUM X", "MUSEUM X (numbers 2)")])
+def test_the_namespace_said_beforehand_is_the_one_that_is_made(museum, code, name, called):
     s, r, ev = museum
     namespace_vocab.get_or_create(s, "Ledger")
-    namespace_vocab.update(s, r.namespace_id, name="MUSEUM X")                  # taken by another collection
-    assert catalog_numbers.name_with(s, code, name) == (called, there)
+    namespace_vocab.get_or_create(s, "MUSEUM X (numbers)")
+    namespace_vocab.update(s, r.namespace_id, name="MUSEUM X")
+    assert catalog_numbers.name_of_new(s, code, name) == called
     new = repo_svc.create_repository(s, collection_full_name=name, collection_code=code)
-    s.refresh(new)
     assert s.get(Namespace, new.namespace_id).name == called
+
+
+def test_a_new_collection_can_take_its_numbers_from_a_series_that_is_there(museum):
+    s, r, ev = museum
+    for wrong in ("", "OTHER-"):
+        with pytest.raises(ValueError, match="have the prefix “MUS-”, so this one has to have the same"):
+            repo_svc.create_repository(s, collection_full_name="Wet", catalog_number_prefix=wrong, namespace_id=r.namespace_id)
+    wet = repo_svc.create_repository(s, collection_full_name="Wet", catalog_number_prefix="MUS-", namespace_id=r.namespace_id)
+    assert wet.namespace_id == r.namespace_id and repo_svc.same_prefix(s, "MUS-", None, r.namespace_id) == []
+    _new(s, r, ev, "MUS-77")
+    with pytest.raises(ValueError):
+        _new(s, wet, ev, "MUS-77")
+    ledger = namespace_vocab.get_or_create(s, "Ledger")
+    repo_svc.create_repository(s, collection_full_name="Heir", catalog_number_prefix="L-", namespace_id=ledger.id)
+    assert catalog_numbers.overview(s)[ledger.id] == {"collections": "Heir", "prefix": "L-"}
+    with pytest.raises(ValueError, match="no longer there"):
+        repo_svc.create_repository(s, collection_full_name="Late", namespace_id=9999)

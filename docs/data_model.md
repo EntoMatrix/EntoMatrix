@@ -243,8 +243,9 @@ several numbers, each from its namespace. Moving it changes nothing about them.
 | comes back | JJPC-00012 | MHC-0457 | JJPC-00012 |
 
 - `namespace` + `repository.namespace_id`: every collection has one, made by a trigger with the collection. Nobody has to
-  care while adding specimens. Collections share one after *merging* two in Controlled Vocabularies (refused if a number is
-  in both).
+  care while adding specimens. A new collection can be given one that is there instead (its prefix then comes with it); two
+  that exist come to share one by *merging* their namespaces in Controlled Vocabularies (refused if a number is in both).
+  A namespace that happens to have the name is never taken over unasked (user, 2026-12-28).
 - What belongs together is always said (user, 2026-12-28; `catalog_numbers.overview`): the list of namespaces, its windows for
   editing and merging name the collections and the prefix, the list and window of collections the namespace. It cannot be
   lost by deleting: a namespace in use is refused, and a collection without numbers takes its own along.

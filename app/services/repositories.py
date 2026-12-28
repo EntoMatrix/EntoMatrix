@@ -91,10 +91,11 @@ def _set_prefix(session: Session, r: Repository, prefix: str | None) -> None:
         namespace.updated_at = _utcnow()
 
 
-def same_prefix(session: Session, prefix: str, repo_id: int | None) -> list[str]:
-    """Other collections whose numbers begin alike, but in a namespace of their own: both can have the same number."""
+def same_prefix(session: Session, prefix: str, repo_id: int | None, joins: int | None = None) -> list[str]:
+    """Other collections whose numbers begin alike, but in a namespace of their own: both can have the same number.
+    ``joins``: the namespace a new collection is to have."""
     prefix = (_clean_prefix(prefix) or "").casefold()
-    mine = catalog_numbers.namespace_id(session, repo_id) if repo_id is not None else None
+    mine = catalog_numbers.namespace_id(session, repo_id) if repo_id is not None else joins
     return [r.collection_full_name for r in list_repositories(session)
             if prefix and r.id != repo_id and r.namespace_id != mine
             and catalog_numbers.prefix(session, r.namespace_id, r.id).casefold() == prefix]
@@ -112,9 +113,23 @@ def create_repository(
     person_id: int | None = None,
     catalog_number_prefix: str | None = None,
     catalog_number_incremental: bool = False,
+    namespace_id: int | None = None,
 ) -> Repository:
+    """``namespace_id``: to take its numbers from a series that is there; else it gets a namespace of its own."""
     code, name = _clean_identity(session, collection_code, collection_full_name)
+    if namespace_id is None:
+        own = Namespace(name=catalog_numbers.name_of_new(session, code, name), created_at=_utcnow(), updated_at=_utcnow())
+        session.add(own)
+        session.flush()
+        namespace_id = own.id
+    elif (space := session.get(Namespace, namespace_id)) is None:
+        raise ValueError("The namespace is no longer there. Choose another one.")
+    elif (fixed := catalog_numbers.fixed_prefix(session, namespace_id)) is not None \
+            and fixed != (_clean_prefix(catalog_number_prefix) or ""):
+        raise ValueError(f"The collections of the namespace “{space.name}” have " +
+                         (f"the prefix “{fixed.strip()}”" if fixed else "no prefix") + ", so this one has to have the same.")
     r = Repository(
+        namespace_id=namespace_id,
         collection_code=code,
         collection_full_name=name,
         institution_code=(institution_code or "").strip() or None,

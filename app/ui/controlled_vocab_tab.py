@@ -81,6 +81,16 @@ def _hint(text: str):
     return ui.label(text).classes("text-xs").style("color:var(--tp-base-soft)")
 
 
+def _with_details(spec, label: str, more: dict) -> str:
+    """An entry where one is picked: what it is called, and whose it is."""
+    said = [more[key] for key, _ in spec.columns if more[key] and more[key] != label]
+    return f"{label} ({', '.join(said)})" if said else label
+
+
+def _collections(more: dict) -> list[str]:
+    return [c for c in more["collections"].split(catalog_numbers.SEPARATOR) if c]
+
+
 # ── People ───────────────────────────────────────────────────────────────────
 
 # The two flags of a person exclude each other (ck_person_consent_xor_confidential), so the
@@ -204,8 +214,7 @@ def _build_repository_section(session_factory) -> None:
             spaces = catalog_numbers.overview(s)
             names = {n.id: n.name for n in s.query(Namespace)}
             return [{"id": str(r.id), "namespace": names[r.namespace_id],
-                     "sharing": [c for c in spaces[r.namespace_id]["collections"].split(catalog_numbers.SEPARATOR)
-                                 if c != r.collection_full_name],
+                     "sharing": [c for c in _collections(spaces[r.namespace_id]) if c != r.collection_full_name],
                      "ccode": r.collection_code or "", "cname": r.collection_full_name,
                      "prefix": s.get(Namespace, r.namespace_id).catalog_number_prefix or "",
                      "begins": catalog_numbers.prefix(s, r.namespace_id, r.id),
@@ -226,6 +235,7 @@ def _build_repository_section(session_factory) -> None:
                                         classes="w-full")
         _, body = form_section("Namespace for catalog numbers", "tag")
         with body:
+            choose = ui.select({0: ""}, value=0, label="Namespace").props("outlined dense").classes("w-full")
             space = _hint("")
             prefix = text_field("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
                 .tooltip("Every new catalog number of this collection begins with it. It stands in front of "
@@ -248,29 +258,51 @@ def _build_repository_section(session_factory) -> None:
                 tw_coll = text_field("TW collection id")
         tw_only(tw_box)
 
-        shown: dict = {"id": None}
+        shown: dict = {"id": None, "fixed": False}
 
         def say_who_else() -> None:
             """Both can then have the same number, which is no mistake but good to know."""
             with session_factory() as s:
-                others = repo_svc.same_prefix(s, prefix.value, shown["id"]) if prefix.visible else []
+                others = repo_svc.same_prefix(s, prefix.value, shown["id"], choose.value or None) if prefix.visible else []
             also.set_visibility(bool(others))
             also.set_text(f"{' and '.join(others)} also use{'s' * (len(others) == 1)} {(prefix.value or '').strip()}. "
                           f"Each of them can have a {(prefix.value or '').strip()}1.")
 
         prefix.on_value_change(lambda _: say_who_else())
 
-        def say_new_namespace() -> None:
-            if shown["id"] is not None:
-                return
-            space.set_visibility(bool((name.value or "").strip()))
+        def namespaces_to_choose() -> None:
+            """For a new collection: one of its own, or one that is there, said with whose it is."""
             with session_factory() as s:
-                called, there = catalog_numbers.name_with(s, code.value, name.value)
-            space.set_text(f"Uses the namespace “{called}”, which is there already." if there else
-                           f"Creates the namespace “{called}”.")
+                new = catalog_numbers.name_of_new(s, code.value, name.value)
+                more = catalog_numbers.overview(s)
+                there = {n.id: n.name for n in s.query(Namespace).order_by(Namespace.name)}
+            choose.set_options({0: f"New: {new}" if new else "New, called like the collection",
+                                **{i: _with_details(NAMESPACE, n, more[i]) for i, n in there.items()}},
+                               value=choose.value if choose.value in there else 0)
+
+        def namespace_chosen() -> None:
+            sharing, fixed = [], None
+            with session_factory() as s:
+                if choose.value:
+                    sharing = _collections(catalog_numbers.overview(s)[choose.value])
+                    fixed = catalog_numbers.fixed_prefix(s, choose.value)
+                    began = s.get(Namespace, choose.value).catalog_number_prefix
+            if fixed is not None or (choose.value and began):
+                prefix.value = fixed or began or ""
+            elif shown["fixed"]:
+                prefix.value = ""                       # it was that of the others
+            shown["fixed"] = fixed is not None
+            prefix.set_enabled(fixed is None)
+            space.set_visibility(bool(choose.value))
+            space.set_text(f"Shared with {' and '.join(sharing)}" + (", also the prefix" if fixed is not None else "")
+                           + ". Only for collections that take their numbers from one series: a number can exist only once "
+                           "in all of them together." if sharing else
+                           "No collection has it yet. Numbers that are in it already stay used.")
+            say_who_else()
 
         for field in (name, code):
-            field.on_value_change(lambda _: say_new_namespace())
+            field.on_value_change(lambda _: namespaces_to_choose() if shown["id"] is None else None)
+        choose.on_value_change(lambda _: namespace_chosen() if shown["id"] is None else None)
 
         def show(row: dict | None) -> None:
             row = row or {}
@@ -285,19 +317,25 @@ def _build_repository_section(session_factory) -> None:
             incremental.set_visibility(not is_own)
             own.set_visibility(is_own)
             sharing = row.get("sharing") or []
+            choose.set_visibility(not row)
+            shown["fixed"] = False
+            prefix.set_enabled(True)
+            choose.value = 0
             if row:
                 space.set_visibility(True)
                 space.set_text(f"Namespace: {row['namespace']}" + (
                     f", shared with {' and '.join(sharing)}." + ("" if is_own else " They also share the prefix.")
                     if sharing else ""))
-            say_new_namespace()
+            else:
+                namespaces_to_choose()
+                space.set_visibility(False)
             say_who_else()
 
         return {"name": name, "show": show, "values": lambda: dict(
             collection_full_name=name.value, collection_code=code.value or None,
             institution_code=inst_code.value or None, institution_full_name=inst_name.value or None,
             catalog_number_prefix=prefix.value, catalog_number_incremental=incremental.value,
-            person=person, tw=(tw_inst, tw_coll))}
+            person=person, tw=(tw_inst, tw_coll), namespace_id=choose.value or None)}
 
     def save(s, repo_id, values) -> None:
         tw_inst, tw_coll = values.pop("tw")
@@ -307,6 +345,7 @@ def _build_repository_section(session_factory) -> None:
         if repo_id is None:
             repo_svc.create_repository(s, **values)
         else:
+            values.pop("namespace_id")                  # its numbers are in it: merging is the way to share one
             repo_svc.update_repository(s, repo_id, **values)
 
     async def fits_the_label(values: dict) -> bool:
@@ -394,8 +433,7 @@ def _build_vocab_section(session_factory, spec) -> None:
             labels = {o.id: vocab.merge_label(o) for o in rows}
             if spec.details:                    # what one must not mix up: whose entry it is
                 for i, more in spec.details(s).items():
-                    said = [more[key] for key, _ in spec.columns if more[key] and more[key] != labels[i]]
-                    labels[i] += f" ({', '.join(said)})" if said else ""
+                    labels[i] = _with_details(spec, labels[i], more)
             names = {o.id: vocab.display(o) for o in rows}
             codes = {o.id: getattr(o, code_attr) if code_attr else None for o in rows}
         others = {i: label for i, label in labels.items() if i != absorb_id}

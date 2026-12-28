@@ -72,14 +72,22 @@ def collections_of(session: Session) -> dict[str, str]:
     return {name: SEPARATOR.join(names) for name, names in found.items() if names != [name]}
 
 
-def name_with(session: Session, code: str | None, collection: str | None) -> tuple[str, bool]:
-    """(name of the namespace a new collection gets, whether it is there already, without a collection). The same rule as
-    trg_repository_namespace, which gives it."""
+def name_of_new(session: Session, code: str | None, collection: str | None) -> str:
+    """What the namespace of a new collection is called: like its code, else its name. One that is there already is never
+    taken over unasked (user, 2026-12-28), so "(numbers)" is added then."""
     code, collection = (code or "").strip(), (collection or "").strip()
-    name = code or collection
-    if session.query(Repository.id).join(Namespace, Repository.namespace_id == Namespace.id).filter(Namespace.name == name).first():
-        name = f"{collection} (numbers)"
-    return name, session.query(Namespace.id).filter_by(name=name).first() is not None
+    taken = {n for (n,) in session.query(Namespace.name)}
+    name, i = code or collection, 1
+    while name in taken:
+        name, i = f"{collection} (numbers{f' {i}' if i > 1 else ''})", i + 1
+    return name
+
+
+def fixed_prefix(session: Session, namespace: int) -> str | None:
+    """The prefix a collection has to take over if it joins this namespace, "" if none; None: nobody else goes by it."""
+    if not session.query(Repository.id).filter_by(namespace_id=namespace, is_default=0).first():
+        return None
+    return session.get(Namespace, namespace).catalog_number_prefix or ""
 
 
 def overview(session: Session) -> dict[int, dict[str, str]]:
