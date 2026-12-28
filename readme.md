@@ -66,7 +66,7 @@ Download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.c
 ### macOS (Apple silicon, not tested at all)
 Not tested: Download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
 
-### Linux, or from the source
+### Linux, or from the source (thats how I run it)
 You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Pango, which most desktops have already:
 
 | System | Pango |
