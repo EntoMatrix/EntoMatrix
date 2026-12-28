@@ -21,6 +21,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 **Repaired**
 
 - Batch tools: *Add to permit / project* no longer adds what you have excluded there.
+- Batch tools: *Apply disposition* with an empty field asks before it takes the disposition away.
 - Explore: a date filter finds events of several days that begin on that day or in that month.
 - Explore: a filter follows when a person is renamed, or names are merged. A favorite of a deleted taxon no longer shows another one.
 - Explore: the field occurrences are shown again after a link had hidden them.

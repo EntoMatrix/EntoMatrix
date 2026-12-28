@@ -825,8 +825,22 @@ def test_batch_tools_forget_a_disposition_that_got_another_name(world):
     with Session(engine) as s, s.begin():
         disposition_vocab.update(s, old, name="Loaned")
     page.get_by_role("button", name="shown").click()
+    expect(page.get_by_text("The disposition “Loand” no longer exists under this name.")).to_be_visible()
     expect(field).to_be_visible()
     expect(chosen).to_have_count(0)
+    # an empty field would take the disposition away: asked first
+    with Session(engine) as s, s.begin():
+        s.get(CollectionObject, 1).disposition_id = old
+    dialog = page.get_by_role("dialog")
+    for button, left in (("Cancel", old), ("Remove", None)):
+        page.get_by_role("button", name="Apply disposition").click()
+        expect(dialog).to_contain_text("Remove the disposition from 2 collection objects?")
+        dialog.get_by_role("button", name=button).click()
+        expect(dialog).to_have_count(0)
+        if left is None:
+            expect(page.get_by_text("Removed the disposition from 2 collection object(s).")).to_be_visible()
+        with Session(engine) as s:
+            assert s.get(CollectionObject, 1).disposition_id == left
 
 
 def test_batch_tools_keep_what_was_decided_in_a_permit(world):

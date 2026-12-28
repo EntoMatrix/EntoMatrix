@@ -82,7 +82,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             for r in repo_svc.list_repositories(s)
                             if r.id in found and r.id != st["repo_id"]]
             st["rows"] = batch.fetch_by_ids(s, co_ids=st["ids"])
-            st["dispositions"] = {d.name for d in disposition_vocab.list(s)}
+            st["dispositions"] = {d.name.casefold() for d in disposition_vocab.list(s)}
             # What there is to add them to.
             st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
             st["targets"] = {r.id: repo_svc.display_label(r)
@@ -193,8 +193,12 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                     _build_operations()
             # A disposition renamed or merged elsewhere: applying its old name would create it again.
             gone, st["offered_dispositions"] = st.get("offered_dispositions", set()) - st["dispositions"], st["dispositions"]
-            if st["disposition"]["get_value"]() in gone:
-                st["disposition"]["set_value"](None)
+            field = st["disposition"]
+            field["refresh"]()                  # its list, which follows by itself only later
+            if (name := field["get_value"]()) and name.casefold() in gone:
+                field["set_value"](None)
+                ui.notify(f"The disposition “{name}” no longer exists under this name. Choose it again.",
+                          type="warning", timeout=8000)
 
         def _render_results() -> None:
             searched = st["find"].value if st.get("find") else None
@@ -330,10 +334,14 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             op.on_value_change(lambda _: _sync_op())
             _sync_op()
 
-        def _apply_disposition(disp_field) -> None:
-            if not _chosen():
-                return
+        async def _apply_disposition(disp_field) -> None:
             co_ids = _chosen()
+            if not co_ids:
+                return
+            if not disp_field["get_value"]() and not await confirm(
+                    title=f"Remove the disposition from {_n(len(co_ids))}?", action_label="Remove", action_color="negative",
+                    body="No disposition is chosen, so the one they have now is taken away."):
+                return
             try:
                 with session_factory() as s:
                     with s.begin():
@@ -344,7 +352,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
                 return
-            ui.notify(f"Set disposition on {n} collection object(s).", type="positive")
+            ui.notify(f"{'Set' if disp_id else 'Removed the'} disposition {'on' if disp_id else 'from'} "
+                      f"{n} collection object(s).", type="positive")
             _after_apply(); _refetch()
 
         async def _apply_confidential(on: str, value: bool) -> None:
