@@ -156,14 +156,15 @@ Schema is in production use (migrations through 0091). Rules that apply everywhe
 - **Media** is copied into a content-addressed store; asset metadata is applied only when the
   `media` row is created; commit first, unlink second.
 - **Exporting has one place, the Export page** (user, 2026-12-27): other pages open it with their records
-  (`export_tab.take`), never with a file button of their own; always the table of chosen columns, or the files.
+  (`export_tab.take`), never with a file button of their own; always the table of chosen columns, with the media if ticked.
+  More than one file always goes into a new folder.
 - **Nothing exported lands in the data folder by itself:** every export asks where, through `app/ui/save_to.py` (the
   system's own dialog). Media leave the app only as copies under readable names, through `media_export.py` (`docs/export.md`).
 - **Privacy:** `confidential` on person / specimen / event / taxon (with everything below it and its
   synonyms, computed by `taxa.confidential_taxa`) means **drop the record**. Only for a
   confidential collector Settings can say "without the name" instead (`export_confidential_collector`): an empty
   `recordedBy`, nothing else; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
-  For TaxonWorks Settings decide (`tw_export_nonconsent`); a table, or pictures and files, have their own choice for each export
+  For TaxonWorks Settings decide (`tw_export_nonconsent`); the Export page has its own choice for each export
   (`table_export.Privacy`): it begins as in Settings, and what is confidential in a file is marked.
 
 ## Specimen workflows → `docs/workflows.md`

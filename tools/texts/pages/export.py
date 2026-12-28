@@ -16,16 +16,16 @@ SKIP = ("confidential_reasons", "privacy_steps", "_REPORT_NAME", "select", "gath
         "__post_init__",
         "No such header or file: {header}, {kind}", "No such header: {header}")
 HAND = ("Short list",)
-ROLES = {**dict.fromkeys(("_OWN_TEXT", "_PRIVACY_HELP", "_TAXONWORKS", "_OWN_FIELDS", "_HELP", "TABS"), "help"),
+ROLES = {**dict.fromkeys(("_OWN_TEXT", "_PRIVACY_HELP", "_TAXONWORKS", "_OWN_FIELDS", "_HELP", "_HELP_MEDIA", "WHAT", "TABS"), "help"),
          **dict.fromkeys(("KINDS", "_WHOLE", "_PERSON", "SOURCES", "WITHOUT_NUMBER", "HEADERS", "SPACES"), "choice"),
-         **dict.fromkeys(("_ONLY", "_TITLES", "_OFFERED", "GROUPS", "WHAT", "_PRIVACY", "READY_MADE", "_examples", "_LIST", "TAXONWORKS", "_mark",
+         **dict.fromkeys(("_ONLY", "_TITLES", "_OFFERED", "GROUPS", "_PRIVACY", "READY_MADE", "_examples", "_LIST", "TAXONWORKS", "_mark", "_show_saved",
                           "Column.title", "sources", "not_included", "size_text", "_count"), "label"),
          "_template_name": "name of the file", "build": "name of the sheet in the file", "write": "name of the folder",
          **dict.fromkeys(("problem", "not_there", "refuse"), "message"),
-         **dict.fromkeys(("_HEAD", "_BELONGS", "_list", "NO_NUMBER", "_plan_for_taxonworks"), "in the file media.xlsx")}
+         **dict.fromkeys(("_HEAD", "_BELONGS", "list_rows", "NO_NUMBER", "_plan_for_taxonworks"), "in the list of files")}
 
 
-_LIST_WHEN = "In the list media.xlsx that is written beside the files."
+_LIST_WHEN = "In the list of files: the sheet Media, or media.csv."
 WHEN = {
     "Not exported: {error}": "Message when writing fails, e.g. the disk is full.",
     "No record to export.": "Message after Export, when the last record was deleted or made confidential meanwhile.",
@@ -34,15 +34,18 @@ WHEN = {
     "one file of several objects": "Beside an example of a file name: one picture belongs to several collection objects.",
     "without a catalog number": "Beside an example of a file name: the collection object has no number.",
     "a field occurrence": "Beside an example of a file name.",
-    "{by taxon} without a catalog number {is/are} named after the taxon.": "Below the file name, beside the number of files.",
-    "{number} of several objects: TaxonWorks shows {it/them} with the first only, see {list file}.":
-        "Below the file name, with the template For TaxonWorks.",
-    "{number} {why}, see {list file}.": "Below the file name, with the template For TaxonWorks: e.g. “3 left out: no catalog number, see media.xlsx.”",
-    "{number} without the photographer’s name in {list file} (a collector who is not to be named).":
-        "Below the file name, when a photographer is confidential or has not agreed.",
-    "{number of files} will be exported with the name of a photographer without a recorded consent to be named.": "Below the file name, with the privacy choice Exported with name.",
-    " with files": "A piece of “3 with files still to check, not included.”",
-    "Folder for the pictures and files": "Title of the window of the system that asks for a folder.",
+    "{by taxon} without a catalog number {is/are} named after the taxon.": "Below the cards, beside the number of files.",
+    "{number} of several objects: TaxonWorks shows {it/them} with the first only, see {where}.":
+        "Below the cards, with the file name For TaxonWorks.",
+    "{number} {why}, see {where}.": "Below the cards: e.g. “3 left out: no catalog number, see the list of files.”",
+    "{number of files} will be exported without the photographer’s name (a collector who is not to be named).":
+        "Below the cards, when a photographer is confidential or has not agreed.",
+    "{number of files} will be exported with the name of a photographer without a recorded consent to be named.": "Below the cards, with the privacy choice Exported with name.",
+    "{number of files} will not be exported (confidential).": "Below the cards, when a photographer or a host is confidential, but not the record.",
+    "{marked} confidential in the folder. A column to mark confidential records was added to {where}.":
+        "Below the cards, when only files are confidential, e.g. for their photographer.",
+    "The files are named for TaxonWorks, which is switched off in Settings. Choose a file name.": "Message after choosing such a template.",
+    "Folder for the table and the files": "Title of the window of the system that asks for a folder.",
     "Copying {done} of {number of files} …": "In place of the number of files, while many are copied.",
     "{number of files} could not be copied: missing in the media folder. See {list file}.": "Message after Export.",
     "Field occurrences": "A choice under Files, when a field occurrence has pictures.",
@@ -52,13 +55,13 @@ WHEN = {
     "Saved as {name} in {parent}": "Message after saving a small file, e.g. on other pages.",
     "Not saved: {error}": "Message when a small file could not be written.",
     "This folder is not there.": "Message when the app itself asks where to save.",
-    "{number}{which} still to check, not included.": "Beside the number of rows, with a permit or project chosen.",
-    "{number} field occurrence{/s}{which} not included.": "Beside the number of rows, with a permit, project or loan chosen.",
+    "{number} still to check, not included.": "Beside the number of rows, with a permit or project chosen.",
+    "{number} field occurrence{/s} not included.": "Beside the number of rows, with a permit, project or loan chosen.",
     **{t.replace("_", " "): _LIST_WHEN for t in ("place", "kind", "caption", "licence", "source", "note", "file")},
     **dict.fromkeys(("left out: no catalog number", "left out: confidential", "left out: this number stands in several collections",
                      "left out: this number cannot be a file name", "not copied: the file is missing in the media folder",
                      "TaxonWorks shows it with {number} only: add it to this one there by hand"), _LIST_WHEN + " Column note."),
-    "Media": "Name of the sheet in media.xlsx.",
+    "Media": "Heading of the card, and name of the sheet with the list of files.",
     "Not enough space: {size} are needed in {parent}": "Message after Export, behind “Not exported: ”.",
     "The file is missing in the media folder.": "Message when a file is to be opened or copied.",
     "0 kB": "The size, when there is no file.",
@@ -219,8 +222,17 @@ def scenes(part, page, shot, do, session, folder) -> None:
 
     def files(**state):
         fresh(**state)
-        button("Pictures and files").click()
-        page.get_by_text(re.compile(r"^\d+ files?, ")).filter(visible=True).wait_for()
+        page.set_viewport_size({"width": 1300, "height": 2150})
+        page.get_by_text("Export media", exact=True).click()
+        page.get_by_text(re.compile(r"^\d+ rows?\. \d+ files?, ")).filter(visible=True).wait_for()
+
+    def pick(name):
+        page.get_by_label("Saved file names").click()
+        page.locator(".q-menu .q-item").get_by_text(name, exact=True).click()
+
+    def menu(entry):
+        button("Menu of the file name").click()
+        page.get_by_text(entry, exact=True).click()
 
     def choose(question, answer):
         page.get_by_role("group", name=question, exact=True).or_(page.locator(f'[aria-label="{question}"]')).first \
@@ -309,9 +321,6 @@ def scenes(part, page, shot, do, session, folder) -> None:
         button("Menu of For the museum").click()
         shot("The menu of a template", "table")
         page.get_by_text("Rename", exact=True).click()
-        page.wait_for_timeout(600)
-        if not page.locator(".q-dialog").count():      # its window comes only with the menu opened again (2026-12-28)
-            button("Menu of For the museum").click()
         page.locator(".q-dialog").get_by_role("button", name="Cancel").wait_for()
         shot("Renaming a template", "table")
         page.locator(".q-dialog").get_by_role("button", name="Cancel").click()
@@ -349,7 +358,7 @@ def scenes(part, page, shot, do, session, folder) -> None:
         shot("The file exists", "table")
     elif part == "files":
         files()
-        shot("Pictures and files", "files")
+        shot("With media", "files")
         for kind in ("Associated organisms (1)", "Collecting events (1)"):
             page.get_by_text(kind).click()
         shot("Files of every kind", "files")
@@ -359,17 +368,17 @@ def scenes(part, page, shot, do, session, folder) -> None:
             page.wait_for_timeout(250)
         shot("All sorts of cells", "files")
         files()
-        button("Clear").click()
+        button("Clear").last.click()
         shot("No field in the file name", "files")
-        page.locator(".xa-f:visible").get_by_text("catalogNumber", exact=True).click()
+        page.locator(".xm-name .xa-f:visible").get_by_text("catalogNumber", exact=True).click()
         page.locator(".xa-f:visible").get_by_text("if collecting event", exact=True).click()
         shot("A text is missing", "files")
         page.get_by_label("Text of if collecting event").fill("a/b")
         shot("A forbidden character", "files")
         files()
-        page.locator(".ex-fav:visible", has_text="For TaxonWorks").click()
+        pick("For TaxonWorks")
         shot("Files for TaxonWorks", "files")
-        button("Save as a new template").click()
+        menu("Save this file name")
         shot("Nothing to save for TaxonWorks", "files")
         files()
         button("Everything").first.click()
@@ -377,8 +386,11 @@ def scenes(part, page, shot, do, session, folder) -> None:
         files()
         choose("Collectors without a recorded consent to be named", "Not exported")
         shot("Files, privacy: a collector left out", "files")
+        files(ids="1,2,3")
+        page.get_by_text("Collection objects (", exact=False).last.click()
+        shot("No file chosen", "files")
         fresh(ids="99")
-        button("Pictures and files").click()
+        page.get_by_text("Export media", exact=True).click()
         shot("No files", "files")
         files()
         do(broken=1)
@@ -390,16 +402,25 @@ def scenes(part, page, shot, do, session, folder) -> None:
         page.get_by_text(re.compile(" saved (as|in) ")).wait_for()
         shot("Files exported", "files")
         files()
-        save_as("With place")
-        shot("A file name as a template", "files")
+        button("CSV").click()
+        shot("Media with a CSV", "files")
+        files()
+        menu("Save this file name")
+        page.locator(".q-dialog input").fill("With place")
+        shot("Saving a file name", "files")
         page.locator(".q-dialog").get_by_role("button", name="Save").click()
+        shot("The file name saved", "files", wait=300)
+        page.locator(".xm-name .xa-f:visible").get_by_text("locality", exact=True).click()
         page.wait_for_timeout(300)
-        page.locator(".xa-f:visible").get_by_text("locality", exact=True).click()
-        shot("A file name template that was changed", "files")
-        button("Save the changes").click()
-        shot("The file name template saved", "files")
-        button("Menu of With place").click()
-        page.get_by_text("Set as default").click()
+        button("Menu of the file name").click()
+        shot("The menu of a file name", "files")
+        page.get_by_text("Rename", exact=True).click()
+        shot("Renaming a file name", "files")
+        page.locator(".q-dialog").get_by_role("button", name="Cancel").click()
+        menu("Set as default")
+        page.wait_for_timeout(300)
+        button("Menu of the file name").click()
+        page.get_by_text("Unset default").hover()
         shot("The default for file names", "files")
     elif part == "help":
         fresh()
@@ -407,7 +428,7 @@ def scenes(part, page, shot, do, session, folder) -> None:
         files()
         page.locator(".xa-f:visible").get_by_text("separator", exact=True).click()
         shot.help("files")
-        page.locator(".ex-fav:visible", has_text="For TaxonWorks").click()
+        pick("For TaxonWorks")
         shot.help("files", only="For TaxonWorks")
 
 
