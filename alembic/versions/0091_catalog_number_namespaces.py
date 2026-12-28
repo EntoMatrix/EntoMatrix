@@ -85,9 +85,10 @@ _TRIGGERS = {
 
 
 def _enter_existing(connection) -> None:
-    """Whose number is it? That of the collection it is in. Of the own collection only what the app gave out for it (an
-    identifier, `label_code`) and what moved on since. A code at the beginning alone proves nothing: "ZSM-Lep-0001" may be a
-    number of "ZSM Lepidoptera", and would be exported as one from elsewhere (review of 0.2.1)."""
+    """Whose number is it? That of the collection it is in. Only one that looks as the app
+    itself gives them for the own collection (code, "-", digits; or an identifier in `label_code`) is the own one's, and was
+    given away. A code at the beginning alone proves nothing: "ZSM-Lep-0001" may be a number of "ZSM Lepidoptera", and would be
+    exported as one from elsewhere (review of 0.2.1)."""
     repos = connection.exec_driver_sql(
         'SELECT id, namespace_id, "dwc:collectionCode", catalog_number_prefix, is_default FROM repository ORDER BY id').fetchall()
     given_out = {code for (code,) in connection.exec_driver_sql("SELECT code FROM label_code")}
@@ -97,7 +98,8 @@ def _enter_existing(connection) -> None:
         'WHERE "dwc:catalogNumber" IS NOT NULL ORDER BY id').fetchall()
     home, elsewhere = {}, []
     for co_id, repo_id, number in objects:
-        coded = sorted((r for r in repos if r[2] and r[4] and number in given_out and number.startswith(f"{r[2]}-")), key=lambda r: (-len(r[2]), r[0]))
+        coded = sorted((r for r in repos if r[2] and r[4] and number.startswith(f"{r[2]}-")
+                        and (number in given_out or number[len(r[2]) + 1:].isdigit())), key=lambda r: (-len(r[2]), r[0]))
         prefix = next(r[3] for r in repos if r[0] == repo_id)
         if not coded or (prefix and number.startswith(prefix)) or repo_id in [r[0] for r in coded]:
             home[co_id] = repo_id

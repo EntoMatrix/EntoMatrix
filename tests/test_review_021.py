@@ -74,7 +74,7 @@ def test_only_a_number_the_app_gave_out_is_filed_with_another_collection(tmp_pat
                            "VALUES (:i, :n, :c, :o, :t, :t)"), {"i": i, "n": name, "c": code, "o": own, **stamps})
         c.execute(text("INSERT INTO collecting_event (id, created_at, updated_at) VALUES (901, :t, :t)"), stamps)
         for i, repo, number in ((901, 903, "ZSM-Lep-0001"), (902, 903, "OWN-00001"), (903, 903, "OWN-Lep-2"),
-                                (904, 901, "ZSM-7")):
+                                (904, 901, "ZSM-7"), (905, 902, "OWN-00012")):
             c.execute(text('INSERT INTO collection_object (id, repository_id, collecting_event_id, "dwc:catalogNumber", '
                            "created_at, updated_at) VALUES (:i, :r, 901, :n, :t, :t)"), {"i": i, "r": repo, "n": number, **stamps})
         c.execute(text("INSERT INTO label_code (code, status, collection_object_id, created_at, updated_at) "
@@ -84,7 +84,7 @@ def test_only_a_number_the_app_gave_out_is_filed_with_another_collection(tmp_pat
     with engine.connect() as c:
         given = dict(tuple(r) for r in c.execute(text(
             'SELECT "dwc:catalogNumber", repository_id FROM catalog_number WHERE collection_object_id > 900')))
-    assert given == {"ZSM-Lep-0001": 903, "OWN-00001": 901, "OWN-Lep-2": 903, "ZSM-7": 901}
+    assert given == {"ZSM-Lep-0001": 903, "OWN-00001": 901, "OWN-Lep-2": 903, "ZSM-7": 901, "OWN-00012": 901}      # the last: imported, not reserved
 
 
 # ── what a batch move does to the numbers ────────────────────────────────────

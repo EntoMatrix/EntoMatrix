@@ -408,3 +408,33 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
     session.flush()
     result = dwc_export.export_occurrences(session, [co], host="")
     assert result.still_named == (("eventRemarks", 1),)                         # the label is not in this file
+
+
+@pytest.mark.parametrize("full_name, text, there", [
+    ("Karl Müller jun.", "leg. K. Müller", True), ("Maria Lopez Garcia", "leg. LOPEZ", True), ("Maria Lopez Garcia", "Santa Maria", False),
+    ("Müller, Karl", "leg. Müller", True), ("Müller, Karl", "Karl’s garden", False), ("K. A. Berg", "Bergen", False), ("Ku", "coll. Ku", True),
+    ("Anna von der Au", "von der Alm", False)])
+def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
+    person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
+    assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
+
+
+def test_a_name_in_an_attribute_a_remark_or_a_caption(session, specimens, consent):
+    from app.models import Annotation, AnnotationTerm, Media, MediaAttachment
+    from app.services import media_export
+    consent.export_confidential_collector = "name_removed"
+    co = session.get(CollectionObject, specimens["person"])
+    now = {"created_at": "2026", "updated_at": "2026"}
+    term = AnnotationTerm(kind="data_attribute", name="Told by", allow_specimen=1, **now)
+    picture = Media(sha256="7" * 64, relative_path="77/7.jpg", category="Image", **now)
+    session.add_all([term, picture])
+    session.flush()
+    session.add_all([Annotation(term_id=term.id, term_kind="data_attribute", value="C. Fidential", collection_object_id=co.id, **now),
+                     MediaAttachment(media_id=picture.id, collection_object_id=co.id, caption="Fidential with net", **now)])
+    co.determinations[0].identification_remarks = "seen by Fidential"
+    session.flush()
+    session.expire_all()
+    selection = te.select(session, [co.id])
+    assert set(selection.still_named) == {f"attribute:{term.id}", "identificationRemarks"}
+    found = media_export.gather(session, [co.id])
+    assert {path for *_, path in found.still_named} == {"77/7.jpg"}

@@ -355,8 +355,8 @@ DWC_COLUMNS: tuple[str, ...] = (
 NUMBER_NAMESPACE = "TW:Namespace:catalogNumber"
 
 
-# `record_values.still_named` → the column its text is in here.
-_IN_THIS_FILE = {"locality": "verbatimLocality", "materialEntityRemarks": "occurrenceRemarks"}
+# Text that may name a collector whose name is taken out of recordedBy; tags and data attributes besides.
+_FREE_TEXT = ("occurrenceRemarks", "verbatimEventDate", "verbatimLocality", "eventRemarks", "fieldNumber")
 
 
 def namespaces_needed(rows: list[dict]) -> tuple[tuple[str, int], ...]:
@@ -750,8 +750,6 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
             continue
 
         if decision.blank_notes:
-            still_named.update({_IN_THIS_FILE.get(t, t) for t in record_values.still_named(co)
-                                if row.get(_IN_THIS_FILE.get(t, t))})
             redacted.append((co.catalog_number, decision.blank_notes))
         if row["preparations"]:
             preparations_used.add(row["preparations"])
@@ -768,6 +766,8 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
         for c in plan.columns:
             row[c.header] = ""
         row.update(plan.cells.get(co.id, {}))
+        if not row["recordedBy"] and (name := record_values.not_to_be_named(co.collecting_event)):
+            still_named.update(c for c, text in row.items() if text and name.search(text) and (c in _FREE_TEXT or c not in DWC_COLUMNS))
 
     return ExportResult(
         tsv="" if plan.blocked else _write_tsv(rows, headers),

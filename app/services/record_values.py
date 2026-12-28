@@ -36,20 +36,31 @@ _FREE = {t: _EVENT[t] for t in ("verbatimLabel", "georeferencedBy", "fieldNumber
 UNNAMED = "(a confidential taxon, not named)"
 UNNAMED_HOST = "(a confidential field occurrence, not named)"
 
+_NO_NAME = {"jun", "jr", "sen", "sr", "dr", "prof", "von", "van", "der", "den", "del"}
 
 
-def still_named(record) -> tuple[str, ...]:
-    """The terms whose text holds the last name of a collector who is confidential or was not asked. Only told, as a warning:
-    without the name means an empty recordedBy (user, 2026-12-27), and "Berg" in a text may be the mountain."""
-    event = record.collecting_event
-    if event is None:
-        return ()
-    last = {p.full_name.split(",")[0].split()[-1] for p in event.collectors
-            if (p.confidential or not p.consent_approved) and p.full_name.split(",")[0].split()}
-    texts = {term: getattr(event, attribute) for term, attribute in _FREE.items()}
-    texts["materialEntityRemarks"] = record.occurrence_remarks
-    return tuple(term for term, value in texts.items() if value and any(
-        re.search(rf"(?<!\w){re.escape(name)}(?!\w)", value, re.IGNORECASE) for name in last))
+def not_to_be_named(event) -> re.Pattern | None:
+    """Finds the last name of a collector of this event who is confidential or was not asked, None if there is none: every
+    word but the first name, initials and "jun.", as "Maria Lopez Garcia" may be called Lopez on a label."""
+    words: set[str] = set()
+    for p in event.collectors if event is not None else ():
+        if p.confidential or not p.consent_approved:
+            last, comma, _ = p.full_name.partition(",")
+            parts = last.split()
+            words.update([w for w in (parts if comma or len(parts) == 1 else parts[1:])
+                          if len(w.strip(".")) > 1 and w.strip(".").casefold() not in _NO_NAME] or parts[-1:])
+    return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, sorted(words)))})(?!\w)", re.IGNORECASE) if words else None
+
+
+def still_named(record, attributes=()) -> set[str]:
+    """The terms whose text holds such a name. ``attributes``: more of them, (field, text). Only told, as a warning: without
+    the name means an empty recordedBy (user, 2026-12-27), and "Berg" in a text may be the mountain."""
+    if (name := not_to_be_named(event := record.collecting_event)) is None:
+        return set()
+    texts = [(term, getattr(event, attribute)) for term, attribute in _FREE.items()]
+    texts.append(("materialEntityRemarks", record.occurrence_remarks))
+    texts += [("identificationRemarks", d.identification_remarks) for d in record.determinations if d.is_current]
+    return {term for term, value in (*texts, *attributes) if value and name.search(value)}
 
 
 def _lineage(taxon: Taxon | None, index: dict[int, Taxon]) -> dict[str, str]:

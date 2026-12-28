@@ -184,8 +184,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                          "A column to mark confidential records was added to the file.")
         if nameless:
             parts.append(f"{_n(nameless, 'record')} will be exported without the collectors’ names.")
-        chosen = {c.field for c in st["columns"]}
-        if told := [f"{term} ({n:,})" for term, n in still_named if term in chosen]:
+        chosen = {c.field: c.title for c in st["columns"]}
+        if told := [f"{chosen[term]} ({n:,})" for term, n in still_named if term in chosen]:
             parts.append(f"Such a name may still be in the text of {', '.join(told)}: look there, or leave the column out.")
         if no_consent:
             parts.append(f"{_n(no_consent, 'record')} will not be exported "

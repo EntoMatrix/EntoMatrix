@@ -114,6 +114,7 @@ class Found:
     left_files: frozenset = frozenset()     # confidential, although their record is not
     unnamed: frozenset = frozenset()        # without the photographer's name: a collector who is not to be named
     named_unasked: frozenset = frozenset()  # with a photographer who has not agreed to be named
+    still_named: frozenset = frozenset()    # … whose name may still be in the caption, the place or the source
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
 
 
@@ -132,6 +133,11 @@ def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
     exported = {items[0].path for _, items in p.files}
     return (len(_paths(found.left_files, sources, kinds) - exported), len(_paths(found.unnamed, sources, kinds) & exported),
             len(_paths(found.named_unasked, sources, kinds) & exported))
+
+
+def named_in_text(found: Found, p: Plan, sources, kinds) -> int:
+    """How many exported files have a text beside them that may name a collector who is not to be named."""
+    return len(_paths(found.still_named, sources, kinds) & {items[0].path for _, items in p.files})
 
 
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
@@ -171,11 +177,12 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     hidden_people = {p.full_name for p in people.values() if p.confidential}
     hidden_taxa = taxa.confidential_taxa(session)
     out: list[Item] = []
-    left_files, unnamed, named_unasked = set(), set(), set()
+    left_files, unnamed, named_unasked, still_named = set(), set(), set(), set()
 
     def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
         # The names the table leaves out are not told here either.
         unasked = {p.full_name for p in event.collectors} if blank_name and event is not None else set()
+        name = record_values.not_to_be_named(event) if blank_name else None
         for x in files.get(target, ()):
             media, holder, why = x.media, people.get(x.media.rights_holder_id), reasons
             this = (of, media.category, media.relative_path)
@@ -184,6 +191,8 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                     left_files.add(this)
                     continue
                 why = (*reasons, "photographer")
+            if name and any(name.search(t) for t in (x.caption, media.source, format_place(event)) if t):
+                still_named.add(this)
             photographer = media.creator or (holder.full_name if holder else "")
             if photographer in unasked:
                 photographer = ""
@@ -254,7 +263,8 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
     left_files -= {(i.of, i.kind, i.path) for i in out}         # there with another record
-    return Found(tuple(out), frozenset(left_files), frozenset(unnamed), frozenset(named_unasked), frozenset(repeated))
+    return Found(tuple(out), frozenset(left_files), frozenset(unnamed), frozenset(named_unasked), frozenset(still_named),
+                 frozenset(repeated))
 
 
 # ── which file gets which name ───────────────────────────────────────────────

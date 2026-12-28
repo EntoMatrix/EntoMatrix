@@ -273,8 +273,8 @@ several numbers, each from its namespace. Moving it changes nothing about them.
   same whatever happens later.
 - `dwc:otherCatalogNumbers` holds only texts from before, or from an import, without a namespace. The form shows that field
   only if it holds one.
-- What the migration did: a number went to the namespace of the collection the object is in. Only an identifier the app had given out for
-  the own collection (`label_code`) went to the own one's, wherever its object is now. Another collection's code at the beginning proves nothing. Numbers deleted before are unknown.
+- What the migration did: a number went to the namespace of the collection the object is in. Only one that looks as the
+  app gives them for the own collection (code, `-`, digits; or an identifier in `label_code`) went to the own one's, wherever its object is now. Another collection's code at the beginning proves nothing. (Corrected before 0.2.1 was released; the one database that had been updated before was checked.) Numbers deleted before are unknown.
 - Known limit: `UNIQUE(repository_id, dwc:catalogNumber)` is still there (dropping it would rebuild the table), so two
   objects cannot go by the same text in one collection, even from two namespaces. Refused with words.
 - TaxonWorks: `taxonworks.md`, "Numbers of another namespace".
