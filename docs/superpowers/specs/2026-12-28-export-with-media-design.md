@@ -40,6 +40,9 @@ Records, Privacy, Table, Add a field, **Media**, then the message and the button
 
 ## What is saved
 
+**The rule (user, 2026-12-28): an export of more than one file always makes a folder of its own** where the user saves it;
+loose files would make a mess there. Only a single file is saved without one.
+
 - **Without media:** one file, as now.
 - **With media:** a new folder in the place the user chooses, named like the table file (template, permit, project or loan, and
   date), never one that exists. In it the files and the table.
