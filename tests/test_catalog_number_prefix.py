@@ -109,7 +109,7 @@ def test_a_running_series_ignores_other_numbers(migrated, numbers, stem, expecte
 @pytest.mark.parametrize("prefix, typed, number", [
     ("MHC-", "0457", "MHC-0457"), ("MHC-", " MHC-0457 ", "MHC-0457"), ("MHC-", "mhc-0457", "MHC-0457"),
     ("MHC-", "", ""), ("MHC-", "MHC-", ""), ("NHMW ", "NHMW", ""), ("NHMW ", "NHMW 12", "NHMW 12"), ("NHMW ", "12", "NHMW 12"),
-    ("20", "2002", "202002"), ("M", "m12", "Mm12"), ("20", "", ""), ("", "abcd", "abcd"), ("", None, "")])
+    ("20", "2002", "202002"), ("M", "m12", "M12"), ("NHMW", "NHMW12345", "NHMW12345"), ("NHMW", "12345", "NHMW12345"), ("NHM", "NHMW 5", "NHMNHMW 5"), ("20", "", ""), ("", "abcd", "abcd"), ("", None, "")])
 def test_the_prefix_stands_there_once(prefix, typed, number):
     assert catalog_numbers.full(prefix, typed) == number
 
@@ -215,6 +215,7 @@ def test_who_shares_the_namespace_of_the_own_collection_has_a_prefix_of_its_own(
     assert repo_svc.catalog_number_settings(s, "Museum")[0] == "MUS-"
     assert repo_svc.catalog_number_settings(s, own.collection_full_name)[0] == f"{own.collection_code}-"
     assert _new(s, own, ev, f"{own.collection_code}-00001")
+    assert catalog_numbers.prefix(s, own.namespace_id) == ""                    # as another number: of either of them
 
 
 def test_an_import_row_without_the_prefix_is_refused(museum):

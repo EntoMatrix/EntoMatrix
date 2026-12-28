@@ -22,19 +22,21 @@ def namespace_id(session: Session, repository_id: int) -> int:
 def prefix(session: Session, namespace: int | None, repository_id: int | None = None) -> str:
     """What every new number begins with, "" if nothing. In the own collection: its code, from which the identifiers are
     reserved; another collection that shares its namespace has a prefix of its own. Without ``repository_id``: of whichever
-    collection has the namespace."""
+    collection has the namespace; "" if the own one shares it, for then its numbers may begin either way."""
     there = session.query(Repository).filter_by(namespace_id=namespace).all() if namespace is not None else []
     asked = [r for r in there if r.id == repository_id] or there
     if len(asked) == 1 and asked[0].is_default:
         return f"{asked[0].collection_code}-"
+    if any(r.is_default for r in asked):
+        return ""
     return session.scalar(select(Namespace.catalog_number_prefix).where(Namespace.id == namespace)) or ""
 
 
 def without_prefix(prefix: str, typed: str | None) -> str:
-    """What was typed behind the prefix. Pasted with it, in whatever case, it does not get it twice; only after one that
-    ends in a separator, for behind "20" a number may well begin with 20 itself."""
+    """What was typed behind the prefix. Pasted with it, in whatever case, it does not get it twice. Not
+    cut: behind "20", a number may well begin with 20 itself; behind "NHM", "NHMW 5" is not the prefix."""
     typed = (typed or "").strip()
-    if not prefix or prefix[-1].isalnum():
+    if not prefix or prefix[-1].isdigit() or (prefix[-1].isalpha() and typed[len(prefix):][:1].isalpha()):
         return typed
     if (typed.casefold() + " ").startswith(prefix.casefold()):                  # " ": one that is only the prefix "NHMW "
         typed = typed[len(prefix):]
