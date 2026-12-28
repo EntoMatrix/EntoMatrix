@@ -387,6 +387,14 @@ def test_a_file_name_put_together(page, server):
     expect(cells.nth(0).locator(".xt-e")).to_have_text(re.compile("e.g. EXC-"))
     page.locator(".xa-f:visible", has_text="relationship").click()                                             # no file of a host
     expect(cells.nth(4).locator(".xt-e")).to_have_text("empty here")
+    for n in range(4):                                                         # nothing left: what stands in for it
+        page.get_by_role("button", name=re.compile("^Leave out ")).first.click()
+        expect(cells).to_have_count(4 - n)
+    expect(cells.nth(0).locator(".xt-e")).to_have_text(re.compile("e.g. "))
+    for n, name in enumerate(("catalogNumber", "separator if needed", "if collecting event", "increment"), 2):
+        pill(name).click()
+        expect(cells).to_have_count(n)
+    page.get_by_label("Text of if collecting event").fill("Habitat")
     _button(page, "Leave out relationship").click()
     expect(cells).to_have_count(4)
     page.get_by_label("Text of separator if needed").press("Alt+ArrowLeft")

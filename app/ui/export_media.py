@@ -255,7 +255,10 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
                 continue
             has = _HAS[piece.value or piece.kind]
             first = next((f for f in (about(items) for _, items in p.files) if getattr(f, has)), None)
-            shown.set_text(f"e.g. {values(first, st['names'])[at]}" if first else "empty here" if p.files else "")
+            # None has it: something may stand in for it, the taxon for a missing number.
+            tried = [first] if first else [about(items) for _, items in p.files[:200]]
+            text = next((v[at] for f in tried if (v := values(f, st["names"])) and v[at]), "")
+            shown.set_text(f"e.g. {text}" if text else "empty here" if p.files else "")
 
     def _say(text: str, colour: str = "base-soft") -> None:
         note.set_text(text)
