@@ -13,12 +13,18 @@ from sqlalchemy.orm import Session
 from app.models import Permit, SavedSearch
 
 # table → the facets that name its rows: by id, a person by the full name
+# REVIEW 0.2.1: Is any facet kind missing that stores an id or a name (see _resolve_facet in saved_searches.py
+# and _apply_filters in explore.py)? A missing one would silently point to another row once SQLite reuses the
+# id.
 _FACETS = {"taxon": ("taxon",), "person": ("collector", "identified_by"), "repository": ("collection",),
            "annotation_term": ("annotation_term", "annotation_value"),
            **{t: (t,) for t in ("country", "state_province", "administrative_region", "county", "island", "disposition")}}
 NOBODY = -1                         # the id of what was deleted
 
 
+# REVIEW 0.2.1: Filters live in four places: open in Explore, set aside behind a temporary filter, in
+# favorites, in a permit or project. After a rename, merge or delete, does every one of them still mean the
+# same rows? Try a second window, a rollback, and two renames in one transaction.
 class OpenFilter(dict):
     """The filter set in Explore on one page, no matter what else is in it: "groups", and "before" with those that come back
     (None: none). It is known here as long as the page has it, and follows a new name like the stored ones. "changed" says that it did: then the page has to show it."""
@@ -79,6 +85,8 @@ def used_by(session: Session, table: str, key) -> list[str]:
             if any(_facets(json.loads(p.explore_filter), table, key))]
 
 
+# REVIEW 0.2.1: Is every path that deletes or merges one of these rows covered, also bulk deletes and services
+# that do not call this?
 def before_delete(session: Session, table: str, key, name: str) -> None:
     """Refused if a permit or project finds its records by it."""
     if titles := used_by(session, table, key):

@@ -45,6 +45,8 @@ def get_default(session: Session) -> SavedSearch | None:
     return session.query(SavedSearch).filter(SavedSearch.is_default == 1).first()
 
 
+# REVIEW 0.2.1: A favorite must find the same records when it is opened again, or say that it cannot. Look for
+# any state of Explore that is not stored, and for payloads from 0.2.0 (a plain list).
 def create(session: Session, name: str, groups: list[dict], id_scope=("current",)) -> SavedSearch:
     """Save the current search ``groups`` under ``name`` (unique, non-empty)."""
     name = (name or "").strip()
@@ -217,6 +219,8 @@ def resolve_by_id(session: Session, search_id: int) -> dict | None:
     return resolve(session, fav) if fav is not None else None
 
 
+# REVIEW 0.2.1: Dropping a stale facet widens the search. Is the user always told, in every caller? What
+# becomes of a NOT group that loses its only facet?
 def apply_groups(resolved_groups: list[dict]) -> list[dict]:
     """Strip a resolved favorite down to what can actually be applied: drop stale facets,
     then drop any group left empty. Returns clean ``groups`` for the Explore state."""

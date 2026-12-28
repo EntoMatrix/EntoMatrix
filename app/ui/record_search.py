@@ -35,6 +35,8 @@ def add_from_explore(explore_records, on_add, *, to: str, observations: bool = F
     def many(n: int, what: str) -> str:
         return f"{n:,} {what}{'' if n == 1 else 's'}"
 
+    # REVIEW 0.2.1: Takes what Explore shows at this moment. What if the filter there is empty, temporary, or
+    # finds field occurrences only?
     async def _ask() -> None:
         found = explore_records()
         if found is None:

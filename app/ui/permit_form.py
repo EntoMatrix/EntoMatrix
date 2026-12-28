@@ -301,6 +301,8 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             _show_row(row)
         _show_filters()
 
+    # REVIEW 0.2.1: Replaces all other conditions by the filter from Explore. Is anything lost without a word,
+    # or saved although it no longer shows (kind changed, Cancel, switching back)?
     def _use_explore() -> None:
         new = explore_filter()
         if new is None:
@@ -401,6 +403,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         note(save, look, text, False)
         outlines([b["what"] for b in blockers if b["what"] in ("title", "from", "to")], empty)
 
+    # REVIEW 0.2.1: What is hidden for the chosen kind must not be stored, and what is stored must be visible.
     def _save() -> None:
         problem = next(iter(_blockers()), None)
         if problem:

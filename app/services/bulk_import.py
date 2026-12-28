@@ -533,6 +533,10 @@ def set_dataset_code(session: Session, dataset_id: int, code: str | None) -> dic
     return restage(session, dataset_id)
 
 
+# REVIEW 0.2.1: Each row is written in a savepoint of its own: a bad one is reported and takes nothing of the
+# others back. Is this also true with SQLite's own handling of transactions, after a commit between two
+# batches, and for vocabulary entries, people and taxa that a bad row created? Can the loop in
+# bulk_import_tab.py still run forever?
 def import_ready(session: Session, dataset_id: int, *, max_records: int = 500) -> dict[str, int]:
     """Import up to `max_records` `ready` records from the resume cursor onward.
 

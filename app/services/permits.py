@@ -205,11 +205,16 @@ class Conditions:
         return NOT_YET if (self.date_from or "") > date.today().isoformat() else ACTIVE
 
 
+# REVIEW 0.2.1: Intended: the time frame of a permit always holds, also beside a filter from Explore; an
+# unclear date is "to check"; a project has no time frame then. Can a record be counted or dropped without a
+# reason being shown?
 def _judge_explore_date(c: Conditions, f: Facts) -> tuple[str, str]:
     """The time frame of a permit holds beside a filter from Explore, too; the form of a project does not show one then."""
     return (IN, "") if c.kind == PROJECT else _judge_date(c, f)
 
 
+# REVIEW 0.2.1: A filter that names something deleted must find nothing and say so, never everything. Do all
+# readers check `broken`?
 def explore_filter(session: Session, permit: Permit) -> ExploreFilter | None:
     if permit.explore_filter is None:
         return None
@@ -477,6 +482,8 @@ def view_of(session: Session, permit_id: int) -> PermitView:
     return view(ready(session, permit), decisions(session, permit_id), load_facts(session), TaxonTree(session))
 
 
+# REVIEW 0.2.1: Export, Batch tools and Explore take their records from here. Do they and the page of the
+# permit always agree on which records belong to it, and is the number still to check always told?
 def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], list[int]]:
     """(collection objects, field occurrences) that belong to it, and the objects still to check: how many
     is to be told."""
@@ -768,6 +775,8 @@ def decide(session: Session, permit_id: int, co_ids, decision: str | None) -> No
     session.flush()
 
 
+# REVIEW 0.2.1: What the user excluded must stay excluded when many records are added at once. Is there any
+# way of adding that goes around this?
 def new_of(session: Session, permit_id: int, co_ids) -> tuple[list[int], list[int]]:
     """(to be added, excluded by the user) of many added at once, not looked at one by one: what belongs to it already
     stays as it is, and so does what the user excluded."""

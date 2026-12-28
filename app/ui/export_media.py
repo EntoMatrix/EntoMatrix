@@ -119,6 +119,8 @@ def _examples(p: svc.Plan, names: Names | None) -> list[tuple[str, str]]:
     return out + [(svc.LIST_NAME, _LIST)]
 
 
+# REVIEW 0.2.1: The examples must be named exactly as the exported files. Look at templates that name a field
+# which no longer exists, and at unsaved changes when another template is chosen.
 def build_export_media(session_factory, rail: ui.element) -> dict:
     """The sections and the button, in the current context; the templates of file names go into ``rail``. Returns
     ``count(choice)``, to call when the specimens changed (``choice``: the arguments of `media_export.gather`)."""

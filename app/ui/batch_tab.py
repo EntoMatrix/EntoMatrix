@@ -93,6 +93,9 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             names = loans_svc.option_names(found_loans)
             st["loans"] = {v.id: f"{DIRECTIONS[v.direction][0]}: {names[v.id]}" for v in found_loans}
 
+    # REVIEW 0.2.1: Everything on this page changes many records at once. Is what gets changed always exactly
+    # what the list shows as included, also after records were deleted, moved to another collection or changed
+    # in a second window?
     def _chosen() -> list[int]:
         """What an operation changes: in the set, not excluded, in the working collection."""
         return [m.co_id for m in st["rows"] if m.repository_id == st["repo_id"] and m.co_id not in st["out"]]
@@ -187,6 +190,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 return
             show_in_explore([EXPLORE_CHIP | {"key": ids}])
 
+        # REVIEW 0.2.1: Choices made here are kept while the page is redrawn. Which of them can be out of date
+        # when Apply is pressed?
         def _render_operations() -> None:
             """Drawn anew only when something else can be chosen, or a choice made there would be lost."""
             offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets")}
@@ -338,6 +343,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             op.on_value_change(lambda _: _sync_op())
             _sync_op()
 
+        # REVIEW 0.2.1: An empty field takes the disposition away; it asks first. Does any other operation
+        # here change or empty something without asking or telling?
         async def _apply_disposition(disp_field) -> None:
             co_ids = _chosen()
             if not co_ids:

@@ -43,6 +43,7 @@ def _lineage(taxon: Taxon | None, index: dict[int, Taxon]) -> dict[str, str]:
     return out
 
 
+# REVIEW 0.2.1: Is the host hidden in every column and file name that could tell it?
 def host_is_confidential(a) -> bool:
     """The field observation this host was recorded as is flagged itself."""
     return a.object_field_occurrence is not None and bool(a.object_field_occurrence.confidential)
@@ -106,6 +107,8 @@ def event_values(ev) -> dict:
     }
 
 
+# REVIEW 0.2.1: Values must be right for records without an event, without an identification, and with several
+# collectors.
 def record_row(session: Session, co: CollectionObject, index: dict[int, Taxon], unnamed,
                hide_hosts: bool = False) -> dict:
     """Every value of a specimen by its term; also for the table export (`table_export`).

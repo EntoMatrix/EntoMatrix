@@ -128,6 +128,8 @@ def count(marked: frozenset, sources) -> int:
     return len({record for of, record in marked if of in sources})
 
 
+# REVIEW 0.2.1: Must leave out exactly the records that the table export leaves out for the same Privacy. A
+# file can belong to several records of which only some are confidential: what happens to it?
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
            privacy: table_export.Privacy | None = None) -> Found:
     """The files of the collection objects, their associated organisms and collecting events, and of the field
@@ -288,6 +290,7 @@ class Plan:
 NO_NUMBER = "left out: no catalog number"
 
 
+# REVIEW 0.2.1: Every file is exported once; nothing may be skipped without being told.
 def plan(found: Found, names: Names | None, kinds, sources=("collection_object",)) -> Plan:
     """Every file once, however many records it belongs to. ``names`` None: for TaxonWorks."""
     if names is None:

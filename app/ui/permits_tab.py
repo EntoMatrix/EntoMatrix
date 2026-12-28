@@ -549,6 +549,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         refresh()
         _others_changed()
 
+    # REVIEW 0.2.1: "Add from Explore" for permits and projects. Compare with the same button of loans
+    # (loan_page.py): same meaning, same messages?
     def _add_all(co_ids: list[int], fo_ids: list[int]) -> None:
         """From Explore: what belongs to it already stays as it is, and so does what the user excluded."""
         try:

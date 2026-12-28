@@ -462,6 +462,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     async def _changed_privacy() -> None:
         await _count()
 
+    # REVIEW 0.2.1: The privacy shown must be the privacy used, for the table and for the files, also after
+    # changing the source or coming back to the page.
     def _set_privacy(privacy: svc.Privacy, count: bool = False):
         for name, toggle in private.items():
             toggle.value = getattr(privacy, name)
@@ -470,6 +472,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     def _refresh_sources() -> None:
         set_options_if_changed(source, _with(svc.sources))
 
+    # REVIEW 0.2.1: Other pages open Export with their records. Can the page show one source and export
+    # another, for instance after the filter in Explore changed or a permit was deleted?
     def _take(key: str) -> None:
         _refresh_sources()
         st["taken"], which.value = True, "source"

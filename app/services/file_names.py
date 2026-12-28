@@ -119,6 +119,8 @@ def _shares(sizes: list[int], room: int) -> list[int]:
     return out
 
 
+# REVIEW 0.2.1: Catalog numbers and dates are never cut; other parts give way. Can a long name lead to a cut
+# number, or to two files with one name?
 def _cut(text: str, size: int) -> str:
     return text.encode()[:size].decode(errors="ignore").strip(". ")
 
@@ -181,6 +183,8 @@ def join(pieces: tuple[Piece, ...], texts: list[str], number: str = "") -> str:
 
 # ── many names ───────────────────────────────────────────────────────────────
 
+# REVIEW 0.2.1: Names must be unique on Windows and macOS too (capitals, composed and decomposed umlauts,
+# reserved names, trailing dots) and must never overwrite a file that is already there.
 def all_names(files: list[tuple[Facts, str]], names: Names, taken: set[str] = frozenset()) -> list[str | None]:
     """The file names for (facts, ending) in the given order; None: left out. One file of a name has just that,
     several are numbered 1, 2 … (01, 02 … from ten on, to sort well), whatever their ending is. No name

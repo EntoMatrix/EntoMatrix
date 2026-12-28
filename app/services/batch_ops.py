@@ -222,6 +222,8 @@ def dispositions_now(session: Session, *, source_repository_id: int, co_ids: lis
     return Counter(co.disposition_id for co in _load_in_scope(session, source_repository_id, co_ids))
 
 
+# REVIEW 0.2.1: A collecting event can be shared by records outside the set and in other collections. Is the
+# user told about every record that a change to the event reaches, with the right numbers?
 def event_reach(
     session: Session, *, source_repository_id: int, co_ids: list[int], listed=()
 ) -> EventReach:

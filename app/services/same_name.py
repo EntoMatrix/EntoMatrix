@@ -6,6 +6,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Query
 
 
+# REVIEW 0.2.1: Names with umlauts must be found whatever their capitals, never merged with a different name.
+# Is there still a comparison elsewhere that uses SQLite's lower() or LIKE against Python's lower()?
 def by_name(query: Query, column, name: str) -> Query:
     """``query``, only the rows with this name in ``column``; the one written exactly so first."""
     name = name.strip()

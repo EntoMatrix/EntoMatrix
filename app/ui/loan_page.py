@@ -166,6 +166,8 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                         ui.notify(f"{added} added.", type="positive")
                         on_changed()
 
+                # REVIEW 0.2.1: A collection object is out on one loan at a time, and an incoming loan holds
+                # only its own collection. When only some of many can be added, are the others told?
                 def _add_all(found: list[int], _) -> None:
                     """From Explore: only what is refused is told singly, not what is there already."""
                     there = {co_id for co_id, _, returned, *_ in rows if not returned}      # one that came back is told

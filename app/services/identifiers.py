@@ -107,6 +107,8 @@ def assign_code(session: Session, code: str, collection_object_id: int) -> Label
 _USUAL_DIGITS = 6
 
 
+# REVIEW 0.2.1: Catalog numbers cannot be changed later: no number may be given out twice, and one odd number
+# must not move all others up for good.
 def _next_sequential_number(session: Session, collection_code: str) -> int:
     """The number after the highest one behind this prefix: among the labels, which the app gave out itself,
     and among the catalog numbers, as what came with an import or was typed never was a label (#201).

@@ -170,6 +170,10 @@ class Selection:
 LEFT_OUT, NAME_REMOVED, NAMED = "left_out", "name_removed", "named"
 
 
+# REVIEW 0.2.1: PRIVACY. The choice is made for each export and begins as in Settings. Can a confidential
+# record, taxon, host or collector get into a file by any way that was not chosen: hosts, synonyms, taxa below
+# a confidential one, file names, a permit or loan as the source? "Without the name" empties recordedBy only;
+# identifiedBy is never withheld, on purpose.
 @dataclass(frozen=True)
 class Privacy:
     """What one export may hold; the user chooses it for each (docs/export.md "Privacy"). As it stands
@@ -278,6 +282,8 @@ def source_ids(session: Session, source: str) -> tuple[list[int], list[int], lis
     return {"permit": permits, "loan": loans}[kind].record_ids(session, int(key))
 
 
+# REVIEW 0.2.1: Whatever is left out must be counted and told. Compare the numbers on the page with what is
+# written.
 def select(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
            privacy: Privacy | None = None) -> Selection:
     """``co_ids`` None: every specimen. ``observation_ids`` None: every field observation.

@@ -573,6 +573,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
+    # REVIEW 0.2.1: A link from another page opens as a temporary filter; the user's own filters come back
+    # when it is removed. Find a sequence of links, "Clear all", favorites and "Remove this search" that loses
+    # them or brings back the wrong ones.
     def _is_temporary(f) -> bool:
         """From another page (`_show_there`), instead of the filters in ``before``."""
         return bool(state["before"] and f.get("temporary"))
@@ -1164,6 +1167,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                 for g in state["groups"] if g["facets"]]
 
     # ── favorites (saved searches) ────────────────────────────────────────
+    # REVIEW 0.2.1: Shows a new name in the open filter. Can it redraw or reset something while the user is
+    # typing or choosing?
     def _follow() -> None:
         """What is set was renamed or merged on another page: show the names and records of now."""
         if not state.pop("changed", False):
@@ -1177,6 +1182,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _refresh()
     ui.timer(1.0, _follow)
 
+    # REVIEW 0.2.1: The one way of opening filters. Is the state complete afterwards: groups, identifications
+    # searched, field occurrences shown, what comes back later?
     def _load_search(groups, id_scope=("current",)):
         """Replace all that is set with ``groups``. What a temporary filter had changed besides is as it was."""
         before, state["before"] = state["before"], None

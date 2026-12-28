@@ -229,6 +229,8 @@ def merge_preview(session: Session, keep_id: int, absorb_id: int) -> MergePrevie
     )
 
 
+# REVIEW 0.2.1: PRIVACY. After a merge nothing may be exported that was withheld before. Look at collectors,
+# photographers by id and by name, stored filters, and the consent of either person.
 def merge_persons(session: Session, keep_id: int, absorb_id: int) -> None:
     """Re-point every FK reference from absorb → keep, then delete absorb.
 

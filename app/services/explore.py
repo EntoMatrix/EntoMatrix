@@ -329,6 +329,9 @@ def _as_groups(filters: list[dict] | None, combine: str) -> list[dict]:
     return [{"op": combine, "facets": list(filters)}]
 
 
+# REVIEW 0.2.1: Dates are ISO 8601, may be partial (2024, 2024-06) and may be intervals. Are the bounds right
+# for every mix of partial filter and partial or interval date? Is the NOT of a filter exactly its opposite,
+# also for records without a date?
 def _start(col):
     """An interval counts by its start: "2024-06/2024-08" as "2024-06". As a whole it sorts after "2024-06-30"."""
     return func.substr(col + "/", 1, func.instr(col + "/", "/") - 1)
@@ -642,6 +645,7 @@ def _matching(session: Session, record, filters, idx, *, combine: str, id_scope)
     return q
 
 
+# REVIEW 0.2.1: Must find exactly the collection objects that Explore shows for the same filter.
 def specimen_ids(session: Session, filters: list[dict], *, id_scope=("current",)) -> set[int]:
     """Only which ones, for a stored filter."""
     return {co.id for co, *_ in _matching(session, CollectionObject, filters, _taxon_index(session), combine="and",
