@@ -10,9 +10,10 @@ with the reason: it is never silently counted and never silently left out.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from sqlalchemy.orm import Session
@@ -23,7 +24,9 @@ from app.models import (CollectingEvent, CollectingEventCollector, CollectionObj
 from app.models.base import _utcnow
 from app.services import batch_ops
 from app.services import documents
+from app.services import explore
 from app.services import persons
+from app.services import saved_searches
 from app.services import taxa as taxa_svc
 from app.services.dates import day_span
 from app.services.permit_area import area_for
@@ -40,6 +43,7 @@ COVERED, CHECK, ADDED, EXCLUDED = "covered", "check", "added", "excluded"
 NO_UNCERTAINTY_REACH_M = 10_000
 
 
+NO_MATCH = "Does not match the filters"
 # Reasons for "to check" that only say something is not there (yet).
 NO_DATE, NO_COLLECTOR = "No collecting date", "No collector"
 NO_COORDINATES, NO_IDENTIFICATION = "No coordinates", "No identification"
@@ -154,6 +158,14 @@ class TaxonRow:
 
 
 @dataclass(frozen=True)
+class ExploreFilter:
+    """A filter that was set in Explore, asked anew each time: ``co_ids`` is what it finds now."""
+    words: str
+    broken: bool                        # it names something that no longer exists: finds nothing
+    co_ids: frozenset[int]
+
+
+@dataclass(frozen=True)
 class Conditions:
     """A permit as ``judge`` needs it."""
     id: int
@@ -168,6 +180,7 @@ class Conditions:
     area_wkt: str | None = None
     include: tuple[TaxonRow, ...] = ()
     excepted: tuple[int, ...] = ()
+    explore: ExploreFilter | None = None       # instead of all the others
 
     @property
     def taxa(self) -> list[int]:
@@ -175,7 +188,7 @@ class Conditions:
 
     @property
     def any_condition(self) -> bool:
-        return bool(self.date_from or self.date_to or self.people or self.area_wkt
+        return bool(self.explore or self.date_from or self.date_to or self.people or self.area_wkt
                     or self.taxa or self.excepted)
 
     @property
@@ -192,7 +205,23 @@ class Conditions:
         return NOT_YET if (self.date_from or "") > date.today().isoformat() else ACTIVE
 
 
+def explore_filter(session: Session, permit: Permit) -> ExploreFilter | None:
+    if permit.explore_filter is None:
+        return None
+    stored = json.loads(permit.explore_filter)
+    words, broken = explore_words(session, stored)
+    return ExploreFilter(words, broken, frozenset(() if broken else explore.specimen_ids(
+        session, stored["groups"], id_scope=stored["id_scope"])))
+
+
+def explore_words(session: Session, stored: dict) -> tuple[str, bool]:
+    """What it says, and whether it names something that no longer exists."""
+    groups, stale = saved_searches.resolve_groups(session, stored["groups"])
+    return saved_searches.in_words(groups, stored["id_scope"]), bool(stale)
+
+
 def conditions(permit: Permit) -> Conditions:
+    """Without its filter from Explore, which only `ready` asks: that takes a query."""
     return Conditions(
         id=permit.id, title=permit.title, kind=permit.kind, mode=permit.mode,
         type=permit.type, reference_number=permit.reference_number,
@@ -200,6 +229,10 @@ def conditions(permit: Permit) -> Conditions:
         people=frozenset(p.person_id for p in permit.people),
         include=tuple(TaxonRow(t.taxon_id, t.maximum) for t in permit.taxa if t.kind == "include"),
         excepted=tuple(t.taxon_id for t in permit.taxa if t.kind == "except"))
+
+
+def ready(session: Session, permit: Permit) -> Conditions:
+    return replace(conditions(permit), explore=explore_filter(session, permit))
 
 
 def _judge_date(c: Conditions, f: Facts, tree=None) -> tuple[str, str]:
@@ -294,6 +327,8 @@ def judge(c: Conditions, f: Facts, tree: TaxonTree) -> tuple[str, list[str]]:
     """(IN | OUT | UNSURE, the reasons for UNSURE) by the conditions alone.
 
     One condition clearly not met means OUT, however unclear the others are."""
+    if c.explore:                       # finds or does not find, as in Explore
+        return (IN if f.co_id in c.explore.co_ids else OUT), []
     reasons = []
     for one in (_judge_date, _judge_people, _judge_taxa, _judge_area):      # the area costs most
         state, why = one(c, f, tree)
@@ -307,6 +342,8 @@ def judge(c: Conditions, f: Facts, tree: TaxonTree) -> tuple[str, list[str]]:
 def misfits(c: Conditions, f: Facts, tree: TaxonTree) -> list[str]:
     """For a specimen added by hand: what speaks against it. Only area and taxa; time frame and
     people of such a permit are information (when one may export, who may)."""
+    if c.explore:                       # one still being entered cannot be asked for yet
+        return [] if f.co_id is None or f.co_id in c.explore.co_ids else [NO_MATCH]
     out = []
     for judge_one, text in ((lambda: _judge_area(c, f), "Outside the area"),
                             (lambda: _judge_taxa(c, f, tree), "Not one of the taxa")):
@@ -395,7 +432,7 @@ def view(c: Conditions, decisions: dict[int, str], facts: list[Facts],
         if decision == EXCLUDED:
             entries.append(Entry(f, EXCLUDED, tuple(reasons)))
         elif decision == ADDED:
-            why = reasons or ([] if state == IN else ["Does not match the filters"])
+            why = reasons or ([] if state == IN else [NO_MATCH])
             entries.append(Entry(f, ADDED, tuple(why)))
         elif state != OUT:
             entries.append(Entry(f, COVERED if state == IN else CHECK, tuple(reasons)))
@@ -413,7 +450,7 @@ def views(session: Session) -> list[PermitView]:
     if not permits:
         return []
     facts, tree = load_facts(session), TaxonTree(session)
-    out = [view(conditions(p), decisions(session, p.id), facts, tree) for p in permits]
+    out = [view(ready(session, p), decisions(session, p.id), facts, tree) for p in permits]
     for v in out:
         v.field_occurrences = field_occurrence_ids(session, v.conditions.id)
     return out
@@ -428,13 +465,15 @@ def view_of(session: Session, permit_id: int) -> PermitView:
     permit = session.get(Permit, permit_id)
     if permit is None:
         raise ValueError("This permit no longer exists.")
-    return view(conditions(permit), decisions(session, permit_id), load_facts(session), TaxonTree(session))
+    return view(ready(session, permit), decisions(session, permit_id), load_facts(session), TaxonTree(session))
 
 
 def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], list[int]]:
     """(collection objects, field occurrences) that belong to it, and the objects still to check: how many
     is to be told."""
     v = view_of(session, permit_id)
+    if v.conditions.mode == AUTO and v.conditions.explore and v.conditions.explore.broken:
+        raise ValueError(f"The filter of “{v.conditions.title}” names something that no longer exists. Set it again there.")
     return ([e.facts.co_id for e in v.entries if e.group in (COVERED, ADDED)],
             field_occurrence_ids(session, permit_id), [e.facts.co_id for e in v.group(CHECK)])
 
@@ -486,7 +525,7 @@ class Checker:
     a form can ask on every change; make a new one after a save."""
 
     def __init__(self, session: Session):
-        self.permits = [conditions(p) for p in list_permits(session)]
+        self.permits = [ready(session, p) for p in list_permits(session)]
         self.tree = TaxonTree(session) if self.permits else None
         facts = load_facts(session) if self.permits else []
         self._limits = {c.id: view(c, decisions(session, c.id), facts, self.tree).limits
@@ -501,13 +540,13 @@ class Checker:
         out = []
         for c in self.permits:
             by_user = c.id in chosen
-            if not by_user and (c.mode == MANUAL or not c.any_condition):
+            if not by_user and (c.mode == MANUAL or not c.any_condition or c.explore):
                 continue
             counted, notes = [], []
             for n, f in enumerate(rows, start=1):
                 if by_user:
                     state, why = IN, misfits(c, f, self.tree)
-                    if c.mode == AUTO:          # there, time frame and people are conditions
+                    if c.mode == AUTO and not c.explore:          # there, time frame and people are conditions
                         for one, text in ((_judge_date, "Outside the time frame"),
                                           (_judge_people, "Not one of the collectors")):
                             verdict, doubt = one(c, f)
@@ -549,7 +588,7 @@ def permits_of(session: Session, co_id: int) -> list[tuple[Conditions, Entry]]:
     facts, tree = load_facts(session, [co_id]), TaxonTree(session)
     out = []
     for p in permits:
-        v = view(conditions(p), decisions(session, p.id), facts, tree)
+        v = view(ready(session, p), decisions(session, p.id), facts, tree)
         out += [(v.conditions, e) for e in v.entries if e.group != EXCLUDED]
     return out
 
@@ -574,6 +613,7 @@ class PermitInput:
     people: list[int] = field(default_factory=list)
     include: list[TaxonRow] = field(default_factory=list)
     excepted: list[int] = field(default_factory=list)
+    explore_filter: dict | None = None  # {"groups", "id_scope"} as Explore hands it over; the others are kept beside it
 
 
 _KIND_ORDER = {None: 0, PERMIT: 1, PROJECT: 2}
@@ -676,6 +716,11 @@ def save_permit(session: Session, permit_id: int | None, data: PermitInput) -> P
     permit.date_from, permit.date_to = first, last
     permit.area_wkt, permit.area_name = data.area_wkt or None, data.area_name or None
     permit.area_source = data.area_source or None
+    permit.explore_filter = None
+    if data.explore_filter:
+        saved_searches.refuse_what_is_not_found_again(
+            session, data.explore_filter["groups"], "nothing could be found by it. “Add from Explore” adds such a list")
+        permit.explore_filter = json.dumps(data.explore_filter)
     permit.updated_at = now
     session.add(permit)
     permit.people.clear()

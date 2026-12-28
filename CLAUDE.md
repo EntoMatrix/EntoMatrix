@@ -97,7 +97,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0088). Rules that apply everywhere:
+Schema is in production use (migrations through 0089). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -142,7 +142,7 @@ Schema is in production use (migrations through 0088). Rules that apply everywhe
   `tw_host` is earned by a fetch, never assumed; `tw_links.py` is the single owner of link /
   verify for terms and relationships.
 - **Permits & projects:** `permit.kind` says which; NULL only in old entries, asked, never guessed.
-  What the conditions find is computed, never stored; `permits.judge` is the only
+  What the filters find is computed, never stored; `permits.judge` is the only
   judge, and what it cannot decide is "to check" with a reason, never dropped or counted.
 - **Loans:** status is computed, never stored; a specimen is out on one loan at a time, and an
   incoming loan needs a collection and holds only its specimens (triggers).

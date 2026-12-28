@@ -1129,6 +1129,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         ids = _specimen_ids()
         return None if ids is None else (ids, _observation_ids() if state["observations"] else [])
 
+    def _filter() -> dict | None:
+        """The filter itself, for a permit or project that finds its records by it."""
+        return {"groups": [g for g in state["groups"] if g["facets"]], "id_scope": sorted(state["id_scope"])} \
+            if _is_filtered() else None
+
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):
         """Replace the current search with `groups` (used by apply-favorite)."""
@@ -1184,4 +1189,4 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _refresh()
     _refresh_favorites()
     return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids,
-            "observation_ids": _observation_ids, "records": _filtered_records}
+            "observation_ids": _observation_ids, "records": _filtered_records, "filter": _filter}

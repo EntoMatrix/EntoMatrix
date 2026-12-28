@@ -5,6 +5,8 @@ even an uploaded document.
 """
 from __future__ import annotations
 
+import json
+
 from nicegui import ui
 from sqlalchemy.exc import IntegrityError
 
@@ -31,6 +33,11 @@ FILTERS_HELP = ("Define filters to collect records automatically. Records that d
 _FIND_HELP = ("On: collection objects that match are found automatically.",
               "Off: only what you add counts. The filters are kept as information, and collection objects "
               "that do not fit the area or the taxa are marked.")
+_EXPLORE_HELP = (
+    "Finds the collection objects that match the filter set in Explore now, also those entered later.",
+    "It replaces all other filters here: time frame, people, area and taxa. Of a permit its time frame and limits still "
+    "say when it is valid and how much may be taken. Nothing you entered is lost: remove the filter, and it holds again.",
+    "To add only what is there now, use “Add from Explore” instead.")
 _IN_EX = {      # what a taxon row does: (text, icon, class, its text behind the "?")
     "include": ("Include", "add_circle", "pm-in",
                 "Will include a taxon and its descendants, and exclude everything that is not included."),
@@ -103,10 +110,16 @@ async def confirm_project(lost: list[str]) -> bool:
                               f"This will be removed: {', '.join(lost)}.")
 
 
+def _frame(header):
+    """The whole section a header belongs to."""
+    return header.parent_slot.parent.parent_slot.parent
+
+
 def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_cancel,
-                      on_deleted, on_loan=None, kind_first: str | None = None) -> dict:
+                      on_deleted, explore_filter, on_loan=None, kind_first: str | None = None) -> dict:
     """Render into the current context. Returns {has_changes}. A new entry may become a loan
-    (``on_loan``), or come from there with its kind chosen (``kind_first``)."""
+    (``on_loan``), or come from there with its kind chosen (``kind_first``).
+    ``explore_filter()``: the filter set in Explore now, None without one."""
     with session_factory() as s:
         p = s.get(Permit, permit_id) if permit_id is not None else None
         was = {name: getattr(p, name, None) or "" for name in (
@@ -121,6 +134,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         documents = [{"id": d.id, "name": d.media.original_filename or d.media.relative_path}
                      for d in p.documents] if p else []
         types = svc.known_types(s)
+        found_by = [json.loads(p.explore_filter) if p and p.explore_filter else None]     # a filter of Explore
     rows: list[dict] = []              # {"kind", "taxon", "maximum", "box"}
 
     # ── taxa ─────────────────────────────────────────────────────────────────
@@ -175,8 +189,12 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             find = explain(ui.switch("Find collection objects by these filters", on_change=lambda e: _set_mode(
                 svc.AUTO if e.value else svc.MANUAL)).props("dense").classes("text-sm"),
                 "Find by these filters", *_FIND_HELP)
-        with conditions, ui.element("div").classes("pm-pair"):
+            explain(boxed_button("Use filter set from Explore", "travel_explore", lambda: _use_explore()),
+                    "Use filter set from Explore", *_EXPLORE_HELP)
+        parts: dict = {}                    # the sections one of the two kinds of filter needs
+        with conditions, ui.element("div").classes("pm-pair") as pair:
             header, body = form_section("Time frame", "event")
+            parts["time"] = _frame(header)
             with header:
                 date_role = ui.label().classes("text-xs").style("color:var(--tp-base-soft)")
             with body, field_grid("pm-g2"):
@@ -184,7 +202,14 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                 last = text_field("to", value=was["date_to"], placeholder="2026-10-31")
                 attach_date_validation(first)
                 attach_date_validation(last)
+            header, body = form_section("From Explore", "travel_explore")
+            parts["explore"] = _frame(header)
+            with header:
+                boxed_button("Remove filter", "close", lambda: (found_by.__setitem__(0, None), _show_filters(), _check()))
+            with body:
+                explore_words = ui.label().classes("text-sm")
             header, body = form_section("People", "person")
+            parts["people"] = _frame(header)
             with header:
                 people_role = ui.label().classes("text-xs").style("color:var(--tp-base-soft)")
             with body:
@@ -192,11 +217,14 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                                             used_in=USED_AS_RECORDED_BY)
                 people["set_value"](None, people_names)
         with conditions:
-            with form_section("Area", "map")[1]:
+            header, body = form_section("Area", "map")
+            parts["area"] = _frame(header)
+            with body:
                 area_field = build_area_field(session_factory, value=area_was)
                 area = area_field["value"]
             header, body = form_section("Taxa and limits", "account_tree")
             taxa_name = header.parent_slot.parent.default_slot.children[1]
+            parts["taxa"] = _frame(header)
             with body:
                 taxa_box = ui.element("div").classes("ce-grid ce-g1")
                 with ui.row().classes("items-center gap-2"):
@@ -266,21 +294,51 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             field.set_visibility(permit)
         for row in rows:
             _show_row(row)
-        taxa_name.set_text("Taxa and limits" if permit else "Taxa")
-        taxa_hint.set_text("No taxon: all taxa." + (
-            " No number: no limit. A number without a taxon limits all collection objects together."
-            if permit else ""))
+        _show_filters()
+
+    def _use_explore() -> None:
+        new = explore_filter()
+        if new is None:
+            ui.notify("Nothing is filtered in Explore yet.", type="info")
+            return
+        # What is half entered would be hidden then, and in the way of Save.
+        if half := next((b for b in _blockers() if b["what"] != "title"), None):
+            ui.notify(half["text"], type="warning")
+            return
+        found_by[0] = new
+        _set_mode(svc.AUTO)
+        _show_filters()
+        _check()
+
+    def _show_filters() -> None:
+        """Its own filters, or the one from Explore; of a permit the time frame and the limits stay."""
+        permit, other = kind[0] != svc.PROJECT, found_by[0]
+        for name, shown in (("explore", bool(other)), ("time", permit or not other), ("people", not other),
+                            ("area", not other), ("taxa", permit or not other)):
+            parts[name].set_visibility(shown)
+        pair.classes(**{"add" if other and not permit else "remove": "pm-pair--one"})
+        if other:
+            with session_factory() as s:
+                words, lost = svc.explore_words(s, other)
+            explore_words.set_text(words + (". This names something that no longer exists, so nothing is found: "
+                                            "set it again." if lost else ""))
+            explore_words.style("color:" + ("var(--tp-danger)" if lost else "inherit"))
+        taxa_name.set_text(("Limits" if other else "Taxa and limits") if permit else "Taxa")
+        taxa_hint.set_text("Only rows with a number count: at most so many of what the filter finds." if other else
+                           "No taxon: all taxa." + (" No number: no limit. A number without a taxon limits all "
+                                                    "collection objects together." if permit else ""))
+        date_role.set_text("valid" if other else _ROLE[mode[0]][0])
 
     def _set_mode(value: str) -> None:
         mode[0] = value
         find.value = value == svc.AUTO
-        date_role.set_text(_ROLE[value][0])
+        date_role.set_text("valid" if found_by[0] else _ROLE[value][0])
         people_role.set_text(_ROLE[value][1])
 
     # ── state ────────────────────────────────────────────────────────────────
 
     def _snapshot() -> tuple:
-        return (kind[0], mode[0], *((f.value or "").strip() for f in (
+        return (kind[0], mode[0], json.dumps(found_by[0]), *((f.value or "").strip() for f in (
                     title, type_, number, issued_by, first, last, remarks)),
                 people["get_value"](), (area() and area().wkt),
                 document_snapshot(documents),
@@ -320,8 +378,10 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         blockers = _blockers()
         empty = [label for label, value in (("from", first.value), ("to", last.value),
                                             ("person", people["get_value"]())) if not value]
-        nothing = mode[0] == svc.AUTO and len(empty) == 3 and not area() and not any(
+        nothing = mode[0] == svc.AUTO and not found_by[0] and len(empty) == 3 and not area() and not any(
             r["taxon"]["taxon_id"] for r in rows)
+        if found_by[0]:
+            empty = [e for e in empty if e != "person"]
         if kind[0] == svc.PROJECT:      # nothing depends on them there
             empty = []
         look, text = ready_button.summary(blockers, empty, in_view=True)
@@ -347,7 +407,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
                     date_from=first.value, date_to=last.value, remarks=remarks.value,
                     area_wkt=place and place.wkt, area_name=place and place.name,
                     area_source=place and place.source,
-                    people=people["commit"](s),
+                    people=people["commit"](s), explore_filter=found_by[0],
                     include=[svc.TaxonRow(r["taxon"]["taxon_id"], _maximum(r))
                              for r in used if r["kind"] == "include"],
                     excepted=[r["taxon"]["taxon_id"] for r in used if r["kind"] == "except"]))

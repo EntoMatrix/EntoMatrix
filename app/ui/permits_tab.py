@@ -31,6 +31,7 @@ _PAGE = 50                             # specimen rows shown at once
 CSS = """<style>
 .pm-wrap { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 16px; align-items: start; }
 .pm-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pm-pair--one { grid-template-columns: minmax(0, 1fr); }
 .pm-top { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; margin: 14px 0; }
 .pm-top > * { min-width: 0; }
 .pm-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -178,9 +179,9 @@ def _bar(lim: svc.LimitState) -> str:
 
 
 def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on_open_observation,
-                      on_digitize_loan, on_export, explore_records) -> dict:
+                      on_digitize_loan, on_export, explore_records, explore_filter) -> dict:
     """``on_export(source)``: open the Export page with its records (`export_tab.take`).
-    ``explore_records()``: what is filtered in Explore (`record_search.add_from_explore`).
+    ``explore_records()``: what is filtered in Explore (`record_search.add_from_explore`); ``explore_filter()``: that filter itself.
     Returns {on_shown, has_content}. Nothing is computed before the tab is first shown."""
     ui.add_head_html(CSS)
     ui.add_head_html(area_field.CSS)
@@ -298,7 +299,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         with main:
             st["form"] = build_loan_form(session_factory, loan_id, on_other_kind=_other_kind,
                                          **common) if loan else \
-                build_permit_form(session_factory, permit_id, on_loan=_other_kind,
+                build_permit_form(session_factory, permit_id, on_loan=_other_kind, explore_filter=explore_filter,
                                   kind_first=kind, **common)
 
     def _close_form() -> None:
@@ -378,14 +379,21 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 with ui.element("div").classes("min-w-0"):
                     _, body = form_section("Filters", "filter_alt", help=FILTERS_HELP)
                     unset = "all" if auto else "not set"
+                    if c.explore and c.explore.broken:
+                        with body:
+                            ui.label("This filter names something that no longer exists, so nothing is found. "
+                                     "Set it again under Edit.").classes(f"text-sm {_BAD}")
                     with body, ui.element("div").classes("pm-kv"):
-                        for label, value, empty in (
+                        for label, value, empty in ((
+                                ("From Explore", c.explore.words, None),
+                                ("Valid", dates_text(c) if c.kind != svc.PROJECT else "", None),
+                                ("Remarks", remarks, None)) if c.explore else (
                                 ("Time frame", dates_text(c), "any" if auto else unset),
                                 ("People", people, "anybody" if auto else unset),
                                 ("Area", area_name, "anywhere" if auto else unset),
                                 ("Taxa", ", ".join(names[t] for t in c.taxa), "all"),
                                 ("Except", ", ".join(names[t] for t in c.excepted), None),
-                                ("Remarks", remarks, None)):
+                                ("Remarks", remarks, None))):
                             if value or empty:
                                 ui.label(label)
                                 ui.label(value or empty).classes("" if value else _SOFT) \
@@ -448,7 +456,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
             return rs.explore_row_html(row) + _why_html(reasons[co_id])
 
         with ui.element("div").classes("pm-map"):
-            wkt = v.conditions.area_wkt
+            wkt = None if v.conditions.explore else v.conditions.area_wkt
             build_specimen_map(points, _popup, height="290px", on_open=on_open_specimen,
                                wheel_zoom=False, key=f"permit-{v.conditions.id}",
                                area=permit_area.outline(wkt) if wkt else None)

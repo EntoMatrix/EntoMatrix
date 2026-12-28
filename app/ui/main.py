@@ -1327,7 +1327,8 @@ def index(raining: bool = False):
                 _permits_handle = build_permits_tab(
                     _sf, _refreshers, on_open_specimen=_explore_open_spec,
                     on_open_observation=_explore_open_observation, on_digitize_loan=_digitize_loan,
-                    on_export=_export_records, explore_records=_explore_handle["records"])
+                    on_export=_export_records, explore_records=_explore_handle["records"],
+                    explore_filter=_explore_handle["filter"])
                 _permits_dirty = [False]
 
                 def _sync_permits_dirty():

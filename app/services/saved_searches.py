@@ -53,14 +53,7 @@ def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
         raise ValueError(f"A favorite named “{name}” already exists.")
     if not any(g.get("facets") for g in groups):
         raise ValueError("Nothing to save — add at least one filter first.")
-    # What cannot be found again later would be dropped then, and the favorite show everything.
-    for g in _resolve_groups(session, json.loads(json.dumps(groups)))[0]:
-        for f in g["facets"]:
-            if f["stale"]:
-                why = "is a fixed list of collection objects" if f["kind"] in ("co_ids", "catalog_numbers") else \
-                    "cannot be found again later"
-                raise ValueError(f"Not saved: the filter “{f.get('label') or f['kind']}” {why}, "
-                                 "so it cannot be part of a favorite.")
+    refuse_what_is_not_found_again(session, groups, "it cannot be part of a favorite")
     last = (session.query(SavedSearch)
             .order_by(SavedSearch.sort_order.desc()).first())
     now = _utcnow()
@@ -70,6 +63,31 @@ def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
     session.add(fav)
     session.flush()
     return fav
+
+
+def refuse_what_is_not_found_again(session: Session, groups: list[dict], so: str) -> None:
+    """It would be dropped later, and what was stored show everything."""
+    for g in resolve_groups(session, groups)[0]:
+        for f in g["facets"]:
+            if f["stale"]:
+                why = "is a fixed list of collection objects" if f["kind"] in ("co_ids", "catalog_numbers") else \
+                    "cannot be found again later"
+                raise ValueError(f"Not saved: the filter “{f.get('label') or f['kind']}” {why}, so {so}.")
+
+
+def in_words(groups: list[dict], id_scope=("current",)) -> str:
+    """(Family: Carabidae or Family: Curculionidae) and Country: Germany"""
+    parts = []
+    for g in groups:
+        names = [f"{f['tag']}: {f['label']}" if f.get("tag") else f["label"] for f in g["facets"]]
+        if g.get("op") == "not":
+            parts.append(f"not ({' or '.join(names)})")
+        elif names:
+            text = f" {g.get('op', 'and')} ".join(names)
+            parts.append(f"({text})" if len(names) > 1 and len(groups) > 1 else text)
+    if set(id_scope) != {"current"}:
+        parts.append("identifications: " + " or ".join(sorted(id_scope)))
+    return " and ".join(parts)
 
 
 def rename(session: Session, search_id: int, name: str) -> None:
@@ -154,12 +172,13 @@ def resolve(session: Session, fav: SavedSearch) -> dict:
     ``label`` and a ``stale`` flag; ``stale`` is the count of facets whose target is gone.
     The label is refreshed so a renamed taxon shows its current name, not the saved one.
     """
-    groups, stale = _resolve_groups(session, json.loads(fav.payload))
+    groups, stale = resolve_groups(session, json.loads(fav.payload))
     return {"groups": groups, "stale": stale}
 
 
-def _resolve_groups(session: Session, groups: list[dict]) -> tuple[list[dict], int]:
-    stale = 0
+def resolve_groups(session: Session, groups: list[dict]) -> tuple[list[dict], int]:
+    """A copy with the labels of today, and how many facets name what no longer exists."""
+    groups, stale = json.loads(json.dumps(groups)), 0
     for g in groups:
         for f in g.get("facets", []):
             if f.get("null"):             # a "missing value" facet (#141): no entity → never stale

@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import (CollectionObject, Permit, PermitPerson, PermitSpecimen, Repository, Taxon,
                         TaxonDetermination)
-from app.services import events, media, permits, persons, taxa
+from app.services import events, explore, media, permits, persons, taxa
 from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, OUT, UNSURE, Conditions,
                                   Facts, PermitInput, TaxonRow, TaxonTree, judge)
 
@@ -434,3 +434,47 @@ def test_entries_from_before_0079_keep_everything_and_get_no_guess(tmp_path):
         with pytest.raises(sqlite3.IntegrityError, match="must be permit or project"):
             db.execute(insert)
         assert db.execute("SELECT strict FROM pragma_table_list('permit')").fetchone() == (1,)
+
+
+def _by_explore(session, data, name):
+    """Its own filters stay stored beside the one from Explore."""
+    chip = next(explore.chip_dict(f) for f in explore.search_facets(session, name) if f.kind == "taxon")
+    data.explore_filter = {"groups": [{"op": "and", "facets": [chip]}], "id_scope": ["current"]}
+    return permits.save_permit(session, None, data)
+
+
+def test_a_filter_of_explore_replaces_all_others(session, names, world):
+    taxon_id, a = names["Carabidaea"], world("PTC-1", "Carabusa auronitens")
+    world("PTC-2", "Otiora armadillo")
+    data = permits.PermitInput(title="P", kind="permit", date_from="1900-01-01", date_to="1900-12-31",
+                               include=[permits.TaxonRow(None, 1)])
+    p = _by_explore(session, data, "Carabidaea")
+    v = permits.view_of(session, p.id)
+    assert [e.facts.co_id for e in v.group(permits.COVERED)] == [a] and not v.group(permits.CHECK)
+    assert v.conditions.status == permits.EXPIRED and v.limits[0].maximum == 1          # facts of the permit
+    b = world("PTC-3", "Carabusa menetriesi")                                                   # entered later: found, too
+    v = permits.view_of(session, p.id)
+    assert {e.facts.co_id for e in v.group(permits.COVERED)} == {a, b} and v.limits[0].over == 1
+    permits.decide(session, p.id, [a], permits.EXCLUDED)                                # the user's word wins
+    assert permits.record_ids(session, p.id)[0] == [b]
+    # one still being entered cannot be asked for; chosen by hand nothing speaks against it
+    match = permits.Checker(session)
+    assert match.check([permits.Facts(taxon_id=taxon_id)]) == []
+    assert not any(m.reasons for m in match.check([permits.Facts(taxon_id=taxon_id)], chosen=[p.id]))
+
+
+def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names):
+    p = _by_explore(session, permits.PermitInput(title="P", kind="project"), "Looseidae")
+    session.delete(session.get(Taxon, names["Looseidae"]))
+    session.flush()
+    v = permits.view_of(session, p.id)
+    assert v.conditions.explore.broken and not v.entries
+    with pytest.raises(ValueError, match="no longer exists"):
+        permits.record_ids(session, p.id)
+
+
+def test_a_fixed_list_is_no_filter(session):
+    data = permits.PermitInput(title="P", kind="project", explore_filter={
+        "groups": [{"op": "and", "facets": [explore.catalog_number_chip(["1", "2"])]}], "id_scope": ["current"]})
+    with pytest.raises(ValueError, match="fixed list"):
+        permits.save_permit(session, None, data)

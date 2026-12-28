@@ -638,6 +638,12 @@ def _matching(session: Session, record, filters, idx, *, combine: str, id_scope)
     return q
 
 
+def specimen_ids(session: Session, filters: list[dict], *, id_scope=("current",)) -> set[int]:
+    """Only which ones, for a stored filter."""
+    return {co.id for co, *_ in _matching(session, CollectionObject, filters, _taxon_index(session), combine="and",
+                                          id_scope=id_scope)}
+
+
 def query_records(session: Session, filters: list[dict] | None = None, *, observations: bool = False,
                   combine: str = "and", id_scope=("current",)) -> list[SpecimenRow]:
     """What Explore shows: the specimens and, if switched on, the field observations (#193)."""

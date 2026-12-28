@@ -67,7 +67,13 @@ async def _nothing(term):
     return []
 taxon_search.tw_svc.search_taxon_names = _nothing        # no network
 factory = sessionmaker(create_engine(sys.argv[2]))
-explored = [None]
+explored, found = [None], [None]
+def family(name='Curculionidaea'):
+    from app.models import Taxon
+    from app.services import explore
+    with factory() as s:
+        chip = next(f for f in explore.search_facets(s, name) if f.kind == 'taxon')
+        return {'groups': [{'op': 'and', 'facets': [explore.chip_dict(chip)]}], 'id_scope': ['current']}
 def seen():
     from app.models import FieldOccurrence
     with factory() as s:
@@ -90,7 +96,9 @@ def page(dark: bool = False):
                                         on_open_observation=lambda i: opened.set_text(f'field occurrence {i}'),
                                         on_digitize_loan=lambda i: opened.set_text(f'digitize {i}'),
                                         on_export=lambda source: opened.set_text(f'export {source}'),
-                                        explore_records=lambda: explored[0])
+                                        explore_records=lambda: explored[0],
+                                        explore_filter=lambda: found[0])
+    ui.button('filter family', on_click=lambda: found.__setitem__(0, family()))
     tab['on_shown']()
     ui.button('filter Explore', on_click=lambda: explored.__setitem__(0, ([1, 2], seen())))
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
@@ -797,3 +805,36 @@ def test_a_number_is_not_lost_with_an_excluded_row_without_a_taxon(world):
     row.get_by_role("button", name="Include, click to switch").click()
     page.get_by_role("button", name="Save").click()
     expect(page.get_by_text("Pick the taxon to exclude, or remove the row").last).to_be_visible()
+
+
+def test_a_project_finds_its_objects_by_the_filter_of_explore(world):
+    page, engine, _ = world
+    _open(page, "Weevil project")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    use = page.get_by_role("button", name="Use filter set from Explore")
+    expect(use).to_have_attribute("data-help-text", re.compile("replaces all other filters"))
+    use.click()
+    expect(page.get_by_text("Nothing is filtered in Explore yet.")).to_be_visible()
+    people = page.locator(".ce-title", has_text=re.compile("^People$"))
+    expect(people).to_be_visible()
+    page.get_by_role("button", name="filter family").click()
+    use.click()
+    expect(page.locator(".pm-form")).to_contain_text("Curculionidaea")
+    expect(people).to_be_hidden()
+    expect(page.locator(".ce-title", has_text="Time frame")).to_be_hidden()        # a project has no validity
+    expect(page.get_by_role("switch", name="Find collection objects by these filters")).to_be_checked()
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".pm-kv")).to_contain_text("From Explore")
+    with Session(engine) as s:
+        project = s.query(Permit).filter_by(title="Weevil project").one().id
+        inside = {e.facts.co_id for e in permits.view_of(s, project).group(permits.COVERED)}
+        tree = permits.TaxonTree(s)
+        root = next(i for i, n in tree.name.items() if n == "Curculionidaea")
+        assert inside and inside == {f.co_id for f in permits.load_facts(s)
+                                     if f.taxon_id and tree.place(f.taxon_id, root)[0] == permits.IN}
+
+    page.get_by_role("button", name="Edit", exact=True).click()                        # and back
+    page.get_by_role("button", name="Remove filter").click()
+    expect(people).to_be_visible()
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".pm-kv")).to_contain_text("Time frame")

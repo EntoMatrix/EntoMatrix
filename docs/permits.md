@@ -12,7 +12,7 @@ nothing goes to TaxonWorks.
 | Export of its records | the Export page, see `export.md` |
 | Field in the forms, check panel | `app/ui/permit_field.py`, `app/ui/permit_findings.py` |
 | Tab, form | `app/ui/permits_tab.py`, `app/ui/permit_form.py` |
-| Tables (`permit*`, migrations 0078, 0079, 0088) | `app/models/`, the migrations |
+| Tables (`permit*`, migrations 0078, 0079, 0088, 0089) | `app/models/`, the migrations |
 
 ## Permit or project
 
@@ -54,6 +54,14 @@ those win over the conditions.
 The page of a permit, project or loan begins with the same card, "Add records" (search field, "Add from Explore"), over the
 full width; Filters (a loan: Details) are below. In the form a taxon row says **Include** (blue) or **Exclude** (red) in
 front, and a click switches it; what is excluded has no limit, and a taxon stands in the list once.
+
+**Use filter set from Explore** (user, 2026-12-28; `permit.explore_filter`, 0089): the filter that is set in Explore at that moment is
+stored and asked anew each time, so what is entered later is found as well. It replaces all other filters: only it decides, and
+nothing is "to check" by it. The others stay stored and hold again when it is removed. Of a permit the time frame and the limits stay
+in force, as facts of the document (expired, how many). Only collection objects are found. A fixed list (catalog numbers, a set) is refused:
+that is "Add from Explore". If it names something that no longer exists it finds nothing, the page says so, and an export is
+refused. While digitizing it cannot be asked for an object not saved yet, so it suggests nothing there. **Loans have no filters:** a loan is
+what really left the house; they have the same "Add from Explore".
 
 ## To check
 
