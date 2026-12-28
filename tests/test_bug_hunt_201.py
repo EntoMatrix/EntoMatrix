@@ -117,13 +117,26 @@ LONG = [f"LONG-{n}" for n in (1000001, 1000002, 1003999, 1004000)]
     (["LONG-20190512", "LONG-00007"], 0, "LONG-00008"),
     ([f"LONG-{n:07d}" for n in (1, 2, 4000)], 0, "LONG-04001"),
     (LONG, 3, "LONG-1004001"),                                          # labels that were used count once
-    (LONG, 5, "LONG-00006")])
+    (LONG, 5, "LONG-00006"),
+    (LONG[::3], 0, "LONG-1004001"),                                     # only two, but nothing else
+    ([*(f"LONG-{n:05d}" for n in range(1, 9)), "LONG-0005200"], 0, "LONG-05201")])      # the zeros say nothing
 def test_long_numbers_can_be_the_rule(session, numbers, labels, following):
     repo = _repo(session, "LONG", "Home", default=True)
     event = events.create_collecting_event(session)
     for number in [*(reserve_sequential_codes(session, "LONG", labels)[1] if labels else []), *numbers]:
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
     assert reserve_sequential_codes(session, "LONG", 1)[1] == [following]
+
+
+def test_the_numbers_go_on_after_the_labels_given_out(session):
+    repo = _repo(session, "LONG", "Home", default=True)
+    event = events.create_collecting_event(session)
+    for number in LONG:
+        specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
+    assert reserve_sequential_codes(session, "LONG", 2)[1] == ["LONG-1004001", "LONG-1004002"]
+    for n in range(1, 21):                  # old records come later
+        specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=f"LONG-{n:05d}")
+    assert reserve_sequential_codes(session, "LONG", 1)[1] == ["LONG-1004003"]
 
 
 def test_the_default_preparation_stays_one_when_merged(session):

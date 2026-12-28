@@ -108,33 +108,31 @@ _USUAL_DIGITS = 6
 
 
 def _next_sequential_number(session: Session, collection_code: str) -> int:
-    """The number after the highest one behind this prefix, among the labels and among the catalog numbers:
-    what came with an import or was typed never was a label (#201).
+    """The number after the highest one behind this prefix: among the labels, which the app gave out itself,
+    and among the catalog numbers, as what came with an import or was typed never was a label (#201).
 
-    Numbers of up to six digits count, longer ones only where they are the rule in the collection: a
-    single one is a date or a mistake ("JJPC-20190512") and would move all further numbers up, for good.
-    So the highest is asked for each length, as a number: as text "99999" sorts after "100000".
+    Of the catalog numbers those up to six digits count, longer ones only where they are the rule in the
+    collection: a single one is a date or a mistake ("JJPC-20190512") and would move all further numbers
+    up, for good. Compared as numbers: as text "99999" sorts after "100000", and "0005200" is 5200.
     """
-    from sqlalchemy import Integer, cast, func, union
+    from sqlalchemy import Integer, String, cast, func, union
     prefix = f"{collection_code}-"
 
-    def digits(column):
+    def numbers(column):
         suffix = func.substr(column, len(prefix) + 1)
-        return session.query(suffix.label("digits")).filter(
+        return session.query(cast(suffix, Integer).label("n")).filter(
             column.like(f"{prefix}%"), suffix != "", suffix.op("NOT GLOB")("*[^0-9]*"), func.length(suffix) < 16)
+    labels = numbers(LabelCode.code)
     # A union: a label that was used is a catalog number, too, and counts once.
-    each = union(digits(LabelCode.code), digits(CollectionObject.catalog_number)).subquery().c.digits
-    size = func.length(each)
-    highest, many, longest = 0, 0, _USUAL_DIGITS
-    lengths = session.query(size, func.count(), func.max(cast(each, Integer))).group_by(size).order_by(size).all()
-    usual = sum(n for length, n, _ in lengths if length <= _USUAL_DIGITS)
-    for length, n, _ in lengths:
-        if length > _USUAL_DIGITS and n >= 3 and n > max(usual, many):
-            many, longest = n, length
-    for length, _, top in lengths:
-        if length <= longest and (length <= _USUAL_DIGITS or length == longest):
-            highest = max(highest, top)
-    return highest + 1
+    each = union(labels, numbers(CollectionObject.catalog_number)).subquery().c.n
+    digits = func.length(cast(each, String))
+    usual, long = [], []                    # (how many, the highest) for each length
+    for size, n, top in session.query(digits, func.count(), func.max(each)).group_by(digits):
+        (usual if size <= _USUAL_DIGITS else long).append((n, top))
+    among_usual = sum(n for n, _ in usual)
+    n, top = max(long, default=(0, 0))
+    highest = top if n > among_usual and n >= (3 if usual else 2) else max((top for _, top in usual), default=0)
+    return max(highest, max((n for (n,) in labels), default=0)) + 1
 
 
 # How a specimen WITHOUT a catalog number is named wherever a number would stand. Such
