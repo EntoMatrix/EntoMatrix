@@ -225,6 +225,17 @@ def test_the_first_collection_has_no_codes(session, repos):
     assert len(said) == 1 and "because the collection that gave its first number has no" in said[0]
 
 
+def test_it_keeps_its_occurrence_id_in_a_collection_without_codes(session, repos):
+    plain = repositories.create_repository(session, collection_full_name="Num Bare", collection_code="NBA")
+    co = _object(session, repos[0], "NOW-00075")
+    specimens.update_collection_object(session, co.id, repository_id=plain.id)
+    session.expire_all()
+    row = dwc_export.occurrence_row(session, co)
+    assert row["occurrenceID"] == "NI:NOW:NOW-00075"
+    said = [p.message for p in dwc_export._validate_row(row) if p.column == "institutionCode"]      # not uploaded like that
+    assert len(said) == 1 and "the collection it is in has no institutionCode" in said[0]
+
+
 def test_taxonworks_knows_it_by_an_earlier_number(session, repos):
     from app.services import tw_compare
     own, museum = repos

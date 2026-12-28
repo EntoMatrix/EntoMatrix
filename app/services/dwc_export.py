@@ -488,7 +488,7 @@ def occurrence_row(
     # specimen moves on or gets another number (docs/data_model.md "Catalog numbers").
     first, now = catalog_numbers.first_given(co), catalog_numbers.goes_by(co)
     origin = first.repository if first is not None else repo
-    if inst_code and coll_code and origin is not None and origin.institution_code and origin.collection_code:
+    if origin is not None and origin.institution_code and origin.collection_code:
         row["occurrenceID"] = f"{_s(origin.institution_code)}:{_s(origin.collection_code)}:{first.number if first else cat_num}"
     # A number of another namespace, as long as this collection has given none: TaxonWorks files it there
     # (occurrence.rb:820-822 @ 897f385, before its own mapping by collectionCode; an unknown name fails the row).
@@ -655,10 +655,17 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
     # the Namespace that binds the catalogNumber (occurrence.rb:497-509), so a row
     # without it imports with no catalog number to diff against, and the next export
     # uploads the specimen again.
+    missing = " and ".join(
+        name for name in ("institutionCode", "collectionCode") if not row[name]
+    )
+    if missing and row["occurrenceID"]:         # a moved one: made from the codes of its first collection
+        problems.append(RowProblem(
+            catalog_number=cat_num,
+            column="collectionCode" if not row["collectionCode"] else "institutionCode",
+            message=f"the collection it is in has no {missing}, so TaxonWorks cannot tell where it is; "
+                    f"set it on the collection in Controlled Vocabularies before exporting.",
+        ))
     if not row["occurrenceID"]:
-        missing = " and ".join(
-            name for name in ("institutionCode", "collectionCode") if not row[name]
-        )
         # It has its codes, but the one that gave the first number has not.
         which = "collection" if missing else "collection that gave its first number"
         problems.append(RowProblem(
