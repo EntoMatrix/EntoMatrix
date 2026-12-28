@@ -767,7 +767,8 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
             row[c.header] = ""
         row.update(plan.cells.get(co.id, {}))
         if not row["recordedBy"] and (name := record_values.not_to_be_named(co.collecting_event)):
-            still_named.update(c for c, text in row.items() if text and name.search(text) and (c in _FREE_TEXT or c not in DWC_COLUMNS))
+            still_named.update(c for c, text in row.items() if text and (
+                c in _FREE_TEXT and name.search(text) or c not in (*DWC_COLUMNS, NUMBER_NAMESPACE) and name.search(f"{c} {text}")))
 
     return ExportResult(
         tsv="" if plan.blocked else _write_tsv(rows, headers),

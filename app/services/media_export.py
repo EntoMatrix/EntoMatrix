@@ -114,7 +114,7 @@ class Found:
     left_files: frozenset = frozenset()     # confidential, although their record is not
     unnamed: frozenset = frozenset()        # without the photographer's name: a collector who is not to be named
     named_unasked: frozenset = frozenset()  # with a photographer who has not agreed to be named
-    still_named: frozenset = frozenset()    # … whose name may still be in the caption, the place or the source
+    still_named: frozenset = frozenset()    # … whose name may still be in the caption, the place, the source or, spelled otherwise, as the photographer
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
 
 
@@ -191,20 +191,21 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                     left_files.add(this)
                     continue
                 why = (*reasons, "photographer")
-            if name and any(name.search(t) for t in (x.caption, media.source, format_place(event)) if t):
-                still_named.add(this)
             photographer = media.creator or (holder.full_name if holder else "")
             if photographer in unasked:
                 photographer = ""
                 unnamed.add(this)
             elif event is not None and photographer in {p.full_name for p in event.collectors if not (p.confidential or p.consent_approved)}:
                 named_unasked.add(this)
+            locality = (event.locality or event.municipality or event.verbatim_locality or "") if event is not None else ""
+            if name and any(name.search(t) for t in (x.caption, media.source, photographer, format_place(event), locality) if t):
+                still_named.add(this)
             out.append(Item(
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
                 photographer=photographer, licence=media.license or "", source=media.source or "",
                 confidential=", ".join(dict.fromkeys(why)), of=of, record=target,
                 date=(event.event_date if event is not None else "") or "", place=format_place(event),
-                locality=(event.locality or event.municipality or event.verbatim_locality or "") if event is not None else "",
+                locality=locality,
                 **values))
 
     def named(determination) -> dict:

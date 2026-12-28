@@ -36,20 +36,23 @@ _FREE = {t: _EVENT[t] for t in ("verbatimLabel", "georeferencedBy", "fieldNumber
 UNNAMED = "(a confidential taxon, not named)"
 UNNAMED_HOST = "(a confidential field occurrence, not named)"
 
-_NO_NAME = {"jun", "jr", "sen", "sr", "dr", "prof", "von", "van", "der", "den", "del"}
+_NO_NAME = set("""jun jr junior sen sr senior ii iii iv dr prof von van vom der den dem des del de du da di do dos das della la las le les lo los
+    el al zu zum zur und ten ter af av y e i""".split())
 
 
 def not_to_be_named(event) -> re.Pattern | None:
     """Finds the last name of a collector of this event who is confidential or was not asked, None if there is none: every
-    word but the first name, initials and "jun.", as "Maria Lopez Garcia" may be called Lopez on a label."""
+    word but the first name, initials and "jun.", as "Maria Lopez Garcia" may be called Lopez on a label. "Müller K.": Müller.
+    Between letters only, so that "2019_Müller.jpg" is found."""
     words: set[str] = set()
     for p in event.collectors if event is not None else ():
         if p.confidential or not p.consent_approved:
             last, comma, _ = p.full_name.partition(",")
-            parts = last.split()
-            words.update([w for w in (parts if comma or len(parts) == 1 else parts[1:])
-                          if len(w.strip(".")) > 1 and w.strip(".").casefold() not in _NO_NAME] or parts[-1:])
-    return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, sorted(words)))})(?!\w)", re.IGNORECASE) if words else None
+            usable = [w for w in last.split() if len(w.strip(".")) > 1 and w.strip(".").casefold() not in _NO_NAME]
+            first = not comma and usable[:1] == last.split()[:1]
+            words.update(usable[1:] if first and len(usable) > 1 else usable or last.split()[-1:])
+    letter = r"[^\W\d_]"
+    return re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, sorted(words)))})(?!{letter})", re.IGNORECASE) if words else None
 
 
 def still_named(record, attributes=()) -> set[str]:

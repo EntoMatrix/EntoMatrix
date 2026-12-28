@@ -413,7 +413,9 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
 @pytest.mark.parametrize("full_name, text, there", [
     ("Karl Müller jun.", "leg. K. Müller", True), ("Maria Lopez Garcia", "leg. LOPEZ", True), ("Maria Lopez Garcia", "Santa Maria", False),
     ("Müller, Karl", "leg. Müller", True), ("Müller, Karl", "Karl’s garden", False), ("K. A. Berg", "Bergen", False), ("Ku", "coll. Ku", True),
-    ("Anna von der Au", "von der Alm", False)])
+    ("Anna von der Au", "von der Alm", False), ("Juan de la Cruz", "Sierra de la Nieves", False), ("Juan de la Cruz", "leg. Cruz", True),
+    ("Müller K.", "leg. Müller", True), ("Müller jun.", "leg. Müller", True), ("Müller jun.", "3. jun. 2020", False),
+    ("C. Fidential", "2019_Fidential_garden.jpg", True), ("Karl Müller III", "K. Müller", True)])
 def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
     person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
     assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
@@ -427,14 +429,23 @@ def test_a_name_in_an_attribute_a_remark_or_a_caption(session, specimens, consen
     now = {"created_at": "2026", "updated_at": "2026"}
     term = AnnotationTerm(kind="data_attribute", name="Told by", allow_specimen=1, **now)
     picture = Media(sha256="7" * 64, relative_path="77/7.jpg", category="Image", **now)
-    session.add_all([term, picture])
+    tag = AnnotationTerm(kind="tag", name="ex coll. Fidential", allow_specimen=1, **now)
+    named = Media(sha256="8" * 64, relative_path="88/8.jpg", category="Image", creator="C. Fidential", **now)
+    session.add_all([term, picture, tag, named])
     session.flush()
     session.add_all([Annotation(term_id=term.id, term_kind="data_attribute", value="C. Fidential", collection_object_id=co.id, **now),
+                     Annotation(term_id=tag.id, term_kind="tag", collection_object_id=co.id, **now),
+                     MediaAttachment(media_id=named.id, collection_object_id=co.id, **now),
                      MediaAttachment(media_id=picture.id, collection_object_id=co.id, caption="Fidential with net", **now)])
     co.determinations[0].identification_remarks = "seen by Fidential"
     session.flush()
     session.expire_all()
     selection = te.select(session, [co.id])
-    assert set(selection.still_named) == {f"attribute:{term.id}", "identificationRemarks"}
+    assert set(selection.still_named) == {f"attribute:{term.id}", "identificationRemarks", "tags"}
     found = media_export.gather(session, [co.id])
-    assert {path for *_, path in found.still_named} == {"77/7.jpg"}
+    assert {path for *_, path in found.still_named} == {"77/7.jpg", "88/8.jpg"}
+    co.collecting_event.verbatim_locality = "Garten Fidential"                  # in a file name, not in the place
+    co.collecting_event.locality = co.collecting_event.municipality = None
+    session.query(MediaAttachment).filter_by(media_id=picture.id).one().caption = None
+    session.flush()
+    assert {path for *_, path in media_export.gather(session, [co.id]).still_named} == {"77/7.jpg", "88/8.jpg"}

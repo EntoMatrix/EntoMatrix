@@ -318,9 +318,10 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
         out.records.append((record, reasons, blank))
     if out.nameless:
         texts: dict = defaultdict(list)                # read once for all, and only if it is needed
-        for a in session.query(Annotation).filter(Annotation.value.is_not(None)):
+        for a in session.query(Annotation).options(joinedload(Annotation.term)):
+            own_text = ("tags", a.term.name) if a.term_kind == "tag" else (f"{ATTRIBUTE}{a.term_id}", a.value)
             for on in (("co", a.collection_object_id), ("ev", a.collecting_event_id)):
-                texts[on].append((f"{ATTRIBUTE}{a.term_id}", a.value))
+                texts[on].append(own_text)
         for record, _, blank in out.records:
             if blank:
                 own = texts.get(("co", record.id), []) if isinstance(record, CollectionObject) else []
