@@ -55,11 +55,11 @@ def _last_names(full_name: str) -> set[str]:
             words.pop(0)
         maybe: list[str] = []
         while len(words) > 1 and words[-1].strip(".").casefold() in _SUFFIX | _TITLE:
-            if (end := words.pop()) in ("Jun", "Sen", "Ii", "JUN", "SEN"):          # "Amartya Sen", or "Müller Sen"
+            if (end := words.pop()) in ("Jun", "Sen", "Ii", "JUN", "SEN", "Herr", "Frau", "HERR", "FRAU"):          # "Amartya Sen", or "Müller Sen"
                 maybe.append(end)
         if not comma and len(words) > 1:
             words = words[1:]
-        found.update(maybe + [w for w in words if w.casefold() not in _PARTICLE] or words[-1:])
+        found.update(maybe + ([w for w in words if w.casefold() not in _PARTICLE] or words[-1:]))
     return found
 
 

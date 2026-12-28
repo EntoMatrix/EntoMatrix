@@ -130,6 +130,8 @@ Mockup agreed on by the user, 2026-12-28 (`data/mockups/export_with_media.png`).
 - **Every file once,** however many records it belongs to; the list has one row for each file and record.
 - The files are copied as
   they are. Whole or not at all: what fails takes its folder with it, and too little space is said before.
+- **What an association shows is judged like a record of its own** (`table_export.judge_beside`): the host or the other
+  collection object can stand at another event, so its event, collector and their consent count for the pictures, too.
 - **The list** tells of every file what it belongs to, catalog number, name, relationship and associated
   organism, date and place, caption, photographer, licence, source; also of those left out and those missing in the media folder.
 - **Privacy** as for the table: the same choice. A file whose rights holder or photographer is confidential is left out unless

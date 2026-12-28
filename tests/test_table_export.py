@@ -422,7 +422,8 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
     ("Müller K.A.", "leg. Müller", True), ("Müller K.-H.", "leg. Müller", True), ("K.Müller", "leg. Müller", True), ("Dr. Amartya Sen", "leg. Sen", True),
     ("Dr. Karl Müller", "Karl’s garden", False), ("Müller & Schmidt", "leg. Müller", True), ("Müller und Schmidt", "leg. Schmidt", True),
     ("Karl Müller", "Müllerbach", False), ("Müller, Karl", "leg. Karl", False), ("Karl D'Amico", "leg. D'Amico", True), ("Bea O’Brien", "coll. O’Brien", True),
-    ("Amartya Kumar Sen", "leg. Sen", True), ("Amartya SEN", "leg. Sen", True), ("Müller Dr.", "leg. Müller", True), ("Karl Müller Dr.", "Dr. Berg", False)])
+    ("Amartya Kumar Sen", "leg. Sen", True), ("Amartya SEN", "leg. Sen", True), ("Müller Dr.", "leg. Müller", True), ("Karl Müller Dr.", "Dr. Berg", False),
+    ("Michael Herr", "leg. Herr", True), ("Karl Le Sen", "leg. Le", True), ("Karl Le Sen", "leg. Sen", True)])
 def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
     person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
     assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
