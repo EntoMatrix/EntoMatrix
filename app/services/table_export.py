@@ -254,7 +254,7 @@ def _load(session: Session, model, ids):
         selectinload(model.determinations), event.joinedload(CollectingEvent.recorded_by_person),
         event.selectinload(CollectingEvent.further_collectors))
     if model is CollectionObject:
-        query = query.options(selectinload(CollectionObject.subject_associations)
+        query = query.options(selectinload(CollectionObject.catalog_numbers), selectinload(CollectionObject.subject_associations)
                               .joinedload(BiologicalAssociation.object_field_occurrence)
                               .selectinload(FieldOccurrence.determinations))
     if ids is None:

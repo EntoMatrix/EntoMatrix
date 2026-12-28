@@ -21,11 +21,12 @@ from sqlalchemy.orm import Session, joinedload, selectinload, aliased
 
 from app.services.type_status import type_status_text, typed_determinations
 from app.models import (
+    CatalogNumber,
     CollectionObject, CollectingEvent, TaxonDetermination, Taxon, Person,
     Country, StateProvince, County, Island, AdministrativeRegion, Repository,
     Annotation, AnnotationTerm, BiologicalAssociation, BiologicalRelationship, FieldOccurrence,
 )
-from app.services import dwc_export, permit_area, regions, repositories
+from app.services import catalog_numbers, dwc_export, permit_area, regions, repositories
 from app.services.taxa import (
     confidential_taxa,
     format_scientific_name, parse_scientific_name, rank_order, TAXON_RANKS,
@@ -142,11 +143,10 @@ def search_facets(session: Session, term: str, limit: int = 25) -> list[Facet]:
     # Catalog numbers, first: with a digit in it, the text is hardly anything else. The one
     # typed in full comes before longer ones.
     if any(c.isdigit() for c in term):
-        nq = session.query(CollectionObject.catalog_number).distinct()
+        nq = session.query(CatalogNumber.number).filter(CatalogNumber.collection_object_id.is_not(None)).distinct()
         for tok in toks:
-            nq = nq.filter(CollectionObject.catalog_number.ilike(f"%{tok}%"))
-        for (number,) in nq.order_by(func.length(CollectionObject.catalog_number),
-                                     CollectionObject.catalog_number).limit(limit):
+            nq = nq.filter(CatalogNumber.number.ilike(f"%{tok}%"))
+        for (number,) in nq.order_by(func.length(CatalogNumber.number), CatalogNumber.number).limit(limit):
             out.append(Facet("catalog_numbers", number, [number], "Catalog number"))
 
     # Taxa (accepted + synonyms) — tag with the rank.
@@ -478,7 +478,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
             # follow-up) rather than something typed into the search bar — `key` is a
             # tuple of catalog numbers, never a single scalar like every other kind
             # here. `search_facets` offers single numbers, Explore's window takes a list.
-            return CollectionObject.catalog_number.in_(value_list(key))
+            return catalog_numbers.having(CatalogNumber.number.in_(value_list(key)))
         if kind == "co_ids":                       # the same, by id; code only (Permits)
             return CollectionObject.id.in_(id_list(key))
         if kind == "area":                         # drawn on the map (#194); key: WKT in WGS 84
@@ -565,8 +565,7 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "collection":
             return CollectionObject.repository_id.is_distinct_from(int(key))
         if kind == "catalog_numbers":
-            col = CollectionObject.catalog_number     # one without a number has none of these
-            return or_(col.is_(None), col.notin_(value_list(key)))
+            return ~catalog_numbers.having(CatalogNumber.number.in_(value_list(key)))
         if kind == "co_ids":
             return CollectionObject.id.notin_(id_list(key))
         if kind == "area":                         # one without coordinates is in no area

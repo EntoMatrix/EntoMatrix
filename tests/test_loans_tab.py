@@ -127,7 +127,7 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     expect(page.get_by_label("title *")).to_be_visible()
 
 
-def test_records_and_batch_know_the_loan(world):  # noqa: F811
+def test_records_know_the_loan(world):  # noqa: F811
     page, engine, _ = world
     with Session(engine) as s, s.begin():
         loan = loans.save_loan(s, None, LoanInput(OUT, date_due="2999-01-01",
@@ -136,21 +136,6 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.goto(page.url + "records")
     page.get_by_role("button", name="open 5").click()
     expect(page.get_by_text("Lent to Bea Borrower")).to_contain_text("still out · due back 2999-01-01")
-
-    page.goto(page.url.replace("records", "batch"))
-    page.get_by_role("button", name="send 4 5").click()      # as Explore does
-    page.get_by_text("Add to loan").click()
-    page.get_by_label("Open loan").click()
-    page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
-    page.get_by_role("button", name="Add", exact=True).click()
-    dialog = page.get_by_role("dialog")
-    expect(dialog).to_contain_text("Add 1 collection object to Outgoing: Bea Borrower")
-    expect(dialog).to_contain_text("1 cannot be added: TST-5 is already in this loan.")
-    with Session(engine) as s:
-        assert [r.collection_object_id for r in s.get(Loan, loan).specimens] == [5]      # only tried so far
-    dialog.get_by_role("button", name="Add", exact=True).click()
-    expect(page.get_by_text("Added 1 collection object(s) to Outgoing: Bea Borrower")).to_be_visible()
-    expect(page.get_by_text("TST-5 is already in this loan")).to_be_visible()
 
 
 @pytest.fixture

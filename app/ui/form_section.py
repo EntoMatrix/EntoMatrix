@@ -16,6 +16,8 @@ CSS = """<style>
 /* Include / Exclude: a boxed button in front of a row */
 .boxed-btn.pm-in { color: var(--tp-secondary) !important; border-color: currentColor; }
 .boxed-btn.pm-ex { color: var(--tp-danger) !important; border-color: currentColor; }
+/* A toggle is one choice: what stands beside it is another one, and needs more room than its own halves. */
+.q-btn-toggle + .q-btn-toggle, .q-btn-toggle + .q-btn, .q-btn + .q-btn-toggle { margin-left: 16px; }
 .ce-form { display: grid; gap: 8px; width: 100%; }
 .ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-section {
@@ -45,6 +47,7 @@ CSS = """<style>
 .ce-g212 { grid-template-columns: 2fr minmax(92px, 1fr) 2fr; }
 .ce-g32 { grid-template-columns: 3fr 2fr; }
 .ce-g11 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-g11a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .ce-g14 { grid-template-columns: minmax(92px, 1fr) 4fr; }
 .ce-g241 { grid-template-columns: 2fr 4fr 1fr; }
 .ce-name { grid-template-columns: minmax(0, 1fr) 110px; }

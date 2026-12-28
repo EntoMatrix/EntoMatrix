@@ -116,8 +116,8 @@ TABS = {
         "listed; nothing is saved until you start the import. Collection objects need a catalog number.",
     "Export": "Write records into an Excel or CSV file, with the columns, headings and order you "
         "choose. Nothing in the database is changed.",
-    "Batch tools": "Change many collection objects at once: set their disposition, move them to another "
-        "collection, or add them to a permit, project or loan. Put them together from Explore, from a permit, project or loan, or one by one.",
+    "Batch tools": "Change many collection objects at once: give them an updated identification, set their "
+        "disposition, mark them as confidential, or move them to another collection. Put them together from Explore, from a permit, project or loan, or one by one.",
     "Taxonomy": "View & manage the taxon names in your database.",
     "Labels": "The print queue, new identifier labels, and other print services.",
     "Permits/Projects/Loans": "Collection objects collected or sent under a permit, or belonging to a project: "

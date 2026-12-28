@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import (CollectionObject, Permit, PermitPerson, PermitSpecimen, Repository, Taxon,
                         TaxonDetermination)
 from app.services import events, explore, media, permits, persons, taxa
-from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, OUT, UNSURE, Conditions,
+from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, NOT_COVERED, OUT, UNSURE, Conditions,
                                   Facts, PermitInput, TaxonRow, TaxonTree, judge)
 
 NOW = "2026-01-01T00:00:00"
@@ -213,9 +213,12 @@ def test_groups_decisions_and_limits(session, names, world):
     permits.decide(session, permit.id, [d], ADDED)
     permits.decide(session, permit.id, [b], EXCLUDED)
     v = _view(session, permit)
-    assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [d], EXCLUDED: [b]}
-    assert v.group(ADDED)[0].reasons == ("Does not match the filters",)
-    assert v.limits[0].sure == 8 and v.limits[0].over == 3 and v.limits[1].sure == 0
+    assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [], EXCLUDED: [b]}
+    (not_covered,) = v.group(NOT_COVERED)
+    assert (not_covered.facts.co_id, not_covered.reasons, not_covered.added) == (d, ("Not one of the collectors",), True)
+    assert v.limits[0].sure == 3 and v.limits[1].sure == 0 and v.limits[2].sure == 5          # d counts nowhere
+    assert permits.record_ids(session, permit.id)[0] == [a, c, d]                             # but belongs to it
+    assert permits.new_of(session, permit.id, [d]) == ([], [])
     permits.decide(session, permit.id, [b, d], None)
     assert _groups(_view(session, permit))[COVERED] == [a, b, c]
 
@@ -228,6 +231,10 @@ def test_to_check_is_counted_apart(session, names, world):
     v = _view(session, permit)
     assert _groups(v)[CHECK] == [x] and v.individuals(COVERED) == 4
     assert (v.limits[0].sure, v.limits[0].unsure, v.limits[0].may_be_over) == (4, 2, True)
+    permits.decide(session, permit.id, [x], ADDED)              # the user's word settles it, the doubt stays to be read
+    v = _view(session, permit)
+    assert [(e.added, len(e.reasons)) for e in v.group(COVERED)] == [(False, 0), (True, 1)] and not v.group(CHECK)
+    assert (v.limits[0].sure, v.limits[0].unsure) == (6, 0)
 
 
 def test_manual_permit_holds_only_what_was_added_and_warns(session, names, world):
@@ -467,6 +474,11 @@ def test_a_filter_of_explore_replaces_people_area_and_taxa(session, names, world
     match = permits.Checker(session)
     assert match.check([permits.Facts(taxon_id=taxon_id)]) == []
     assert not any(m.reasons for m in match.check([permits.Facts(taxon_id=taxon_id)], chosen=[p.id]))
+    # its date can: outside the time frame it fills no limit, as after saving
+    permits.decide(session, p.id, [b], permits.EXCLUDED)
+    inside, outside = (permits.Checker(session).check([permits.Facts(taxon_id=taxon_id, event_date=day)], chosen=[p.id])[0]
+                       for day in ("2024-06-15", "2025-06-01"))
+    assert inside.full and not outside.full and "Outside the time frame" in outside.reasons
 
 
 def test_many_added_at_once_change_no_decision(session, names, world):
@@ -478,8 +490,9 @@ def test_many_added_at_once_change_no_decision(session, names, world):
     assert permits.new_of(session, p.id, ids) == (ids[1:], ids[:1])
 
 
-def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names):
+def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names, world):
     p = _by_explore(session, permits.PermitInput(title="P", kind="project"), "Looseidae")
+    a = world("PTC-1", "Carabusa auronitens")
     # not by the app: refused, as the next new taxon could get its id
     with pytest.raises(ValueError, match="in the filter of P "):
         taxa.delete_taxon(session, names["Looseidae"])
@@ -490,6 +503,9 @@ def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(s
     assert v.conditions.explore.broken and not v.entries
     with pytest.raises(ValueError, match="no longer exists"):
         permits.record_ids(session, p.id)
+    permits.decide(session, p.id, [a], ADDED)           # nothing can be judged: that is no "not covered"
+    (e,) = permits.view_of(session, p.id).entries
+    assert (e.group, e.reasons, e.added) == (CHECK, ("The filter names something that no longer exists",), True)
 
 
 def test_a_fixed_list_is_no_filter(session):

@@ -371,7 +371,7 @@ def _build_vocab_section(session_factory, spec) -> None:
         open_merge = build_merge_window(session_factory, spec.title.lower(), sides=sides,
                                         after=lambda: refresh(), preview=vocab.merge_preview, merge=vocab.merge)
         table, refresh = vocab_list(
-            spec.title, spec.help, spec.add_label, load_rows=load_rows, on_add=lambda: open_entry(),
+            spec.title, spec.help + (spec.tw_help if tw_svc.is_configured() else ""), spec.add_label, load_rows=load_rows, on_add=lambda: open_entry(),
             actions=(_ROW_STAR if spec.supports_default else "") + ROW_EDIT + ROW_MERGE + ROW_DELETE,
             columns=[{"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
                      *([{"name": "code", "label": "ISO code", "field": "code", "align": "left",

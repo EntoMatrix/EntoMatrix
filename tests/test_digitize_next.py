@@ -1146,3 +1146,25 @@ def test_a_plant_from_the_catalogue_of_life(open_page, server):
         with server[1].begin() as c:                # the other tests know no species of Quercus
             for name in ("Quercus pedunculata", "Quercus robur"):
                 c.execute(text('DELETE FROM taxon WHERE "dwc:scientificName" = :n'), {"n": name})
+
+
+def test_a_number_from_elsewhere_is_saved_with_the_object(open_page, server):
+    from app.models import CollectionObject
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    _choose_collection(page)
+    number = page.get_by_label("catalogNumber").filter(visible=True)
+    expect(number).to_have_value("EXM-")
+    number.press_sequentially("900")
+    page.get_by_role("button", name="Details").filter(visible=True).first.click()
+    page.get_by_label("otherCatalogNumbers", exact=True).filter(visible=True).fill("Z 5")
+    expect(page.locator(".ready-note:visible")).to_contain_text("otherCatalogNumbers")
+    namespace = page.get_by_label("Namespace", exact=True).filter(visible=True)
+    namespace.fill("Zoo")
+    page.locator(".pf-item:visible", has_text="Zoo").first.click()                 # not added: Save takes it along
+    _save_with_name(page)
+    expect(page.get_by_label("otherCatalogNumbers", exact=True).filter(visible=True)).to_have_value("")
+    expect(page.locator(".added", has_text="Zoo")).to_have_count(0)                # the next one starts empty
+    with Session(server[1]) as s:
+        co = s.query(CollectionObject).filter_by(catalog_number="EXM-900").one()
+        assert [(r.number, r.namespace.name) for r in co.catalog_numbers] == [("EXM-900", "EXM"), ("Z 5", "Zoo")]

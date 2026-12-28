@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import itertools
 import re
 
 from dataclasses import dataclass
 
 from sqlalchemy import and_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
     Repository,
@@ -13,9 +14,11 @@ from app.models import (
     CollectingEvent,
     Taxon,
     TaxonDetermination,
+    CatalogNumber,
 )
 from app.models.base import _utcnow
 import app.services.biological as bio_svc
+import app.services.catalog_numbers as catalog_numbers
 from app.services import dwc_export, loans, permits
 from app.services.biological import (
     save_biological_association, save_association_as_field_occurrence)
@@ -64,6 +67,7 @@ class RecentRow:
     recorded_by_state: str = ""
     determination_reasons: tuple = ()
     confidential_taxon: str = ""        # the flagged taxon it belongs to
+    other_numbers: tuple = ()           # it is found by them, too
 
 
 def _require_catalog_number_in_own_collection(
@@ -83,12 +87,6 @@ def _require_catalog_number_in_own_collection(
             "collection object held in another collection may be saved without one.")
 
 
-def catalog_number_taken(session: Session, repository_id: int, catalog_number: str) -> bool:
-    return session.query(CollectionObject.id).filter(
-        CollectionObject.repository_id == repository_id,
-        CollectionObject.catalog_number == catalog_number).first() is not None
-
-
 def next_catalog_number(session: Session, repository_id: int, stem: str, *,
                         strict: bool = False) -> tuple[str, str] | None:
     """One higher than the number of the specimen entered last in this collection, among the
@@ -99,18 +97,24 @@ def next_catalog_number(session: Session, repository_id: int, stem: str, *,
     ("MHC-old-5", or "alt 5" with an empty stem) does not lead a running series astray.
 
     The last one, not the highest: a mistyped 99999 must not lead every later number astray.
-    The result can therefore be taken already; the caller has to say so, never skip ahead."""
-    numbers = session.query(CollectionObject.catalog_number).filter(
-        CollectionObject.repository_id == repository_id,
-        CollectionObject.catalog_number.isnot(None)).order_by(CollectionObject.id.desc())
-    for (number,) in numbers:
+    The result can therefore be taken already; the caller has to say so, never skip ahead.
+    Only a number whose object was deleted or moved away is passed over: nobody can clear that up."""
+    namespace = catalog_numbers.namespace_id(session, repository_id)
+    here = [n for (n,) in session.query(CollectionObject.catalog_number).join(
+        CatalogNumber, and_(CatalogNumber.collection_object_id == CollectionObject.id,
+                            CatalogNumber.number == CollectionObject.catalog_number)).filter(
+        CollectionObject.repository_id == repository_id, CatalogNumber.namespace_id == namespace)
+        .order_by(CollectionObject.id.desc())]
+    for number in here:
         if not number.startswith(stem):
             continue
         # Only what follows the stem counts: a prefix may itself end in a digit.
         m = re.fullmatch(r"(.*?)([0-9]+)", number[len(stem):])
         if m and not (strict and m[1]):
             series = stem + m[1]
-            return series, series + str(int(m[2]) + 1).zfill(len(m[2]))
+            gone = {n for (n,) in session.query(CatalogNumber.number).filter_by(namespace_id=namespace)} - set(here)
+            return series, next(new for n in itertools.count(int(m[2]) + 1)
+                                if (new := series + str(n).zfill(len(m[2]))) not in gone)
     return None
 
 
@@ -123,23 +127,14 @@ def _refuse_duplicate_catalog_number(
     numberless specimens may share a collection."""
     if not catalog_number:
         return
-    q = session.query(CollectionObject.id).filter(
-        CollectionObject.repository_id == repository_id,
-        CollectionObject.catalog_number == catalog_number)
-    if exclude_id is not None:
-        q = q.filter(CollectionObject.id != exclude_id)
-    with session.no_autoflush:
-        clash = q.first()
-    if clash is not None:
-        raise ValueError(
-            f"Catalog number {catalog_number!r} is already used by another collection object "
-            "in that collection.")
+    if why := catalog_numbers.why_not(session, repository_id, catalog_number, exclude_id):
+        raise ValueError(f"{why}. A catalog number is never used twice.")
 
 
 def create_collection_object(
     session: Session,
     *,
-    collecting_event_id: int | None,
+    collecting_event_id: int,
     catalog_number: str | None,
     repository_id: int,
     **fields,
@@ -356,8 +351,8 @@ def finalize_specimen(
 def update_collection_object(session: Session, co_id: int, **fields) -> CollectionObject:
     """Update mutable fields on a CollectionObject.
 
-    catalog_number is immutable once set; a specimen saved WITHOUT one (foreign
-    collection, migration 0072) may be given one exactly once. repository_id MAY change — re-homing a specimen to
+    catalog_number gives the object the number of its collection, once: a number is never exchanged
+    (`catalog_numbers.place`). repository_id MAY change — re-homing a specimen to
     another collection (gift/exchange) re-points the FK (the in-app equivalent of
     editing ownerInstitutionCode; #75). It is NOT NULL, so an attempt to blank it is
     rejected loudly rather than silently skipped.
@@ -365,17 +360,12 @@ def update_collection_object(session: Session, co_id: int, **fields) -> Collecti
     co = session.get(CollectionObject, co_id)
     if co is None:
         raise ValueError(f"CollectionObject {co_id} not found")
+    if "repository_id" in fields and not fields["repository_id"]:   # NOT NULL — refuse to blank the owning collection
+        raise ValueError("repository_id cannot be blank (NOT NULL).")
+    if "repository_id" in fields or "catalog_number" in fields:
+        catalog_numbers.place(session, co, fields.pop("repository_id", None) or co.repository_id,
+                              (fields.pop("catalog_number", None) or "").strip() or None)
     for attr, val in fields.items():
-        if attr == "catalog_number":
-            new = (val or "").strip() or None
-            if co.catalog_number is None and new is not None:
-                co.catalog_number = new   # fill-once; immutable from here on
-            continue
-        if attr == "repository_id":
-            if not val:  # NOT NULL — refuse to blank the owning collection
-                raise ValueError("repository_id cannot be blank (NOT NULL).")
-            co.repository_id = val
-            continue
         if val == "":
             val = None
         if attr == "individual_count":
@@ -383,10 +373,9 @@ def update_collection_object(session: Session, co_id: int, **fields) -> Collecti
         setattr(co, attr, val)
     _require_catalog_number_in_own_collection(
         session, co.repository_id, co.catalog_number)
-    _refuse_duplicate_catalog_number(
-        session, co.repository_id, co.catalog_number, exclude_id=co.id)
     co.updated_at = _utcnow()
     session.flush()
+    session.expire(co, ["catalog_numbers"])         # a trigger may have written there
     return co
 
 
@@ -557,7 +546,7 @@ def recent_specimens(session: Session, limit: int = 200, *, also: int | None = N
     """
     query = (
         session.query(CollectionObject, TaxonDetermination, CollectingEvent, Taxon)
-        .options(joinedload(CollectionObject.repository))
+        .options(joinedload(CollectionObject.repository), selectinload(CollectionObject.catalog_numbers))
         .outerjoin(
             TaxonDetermination,
             and_(
@@ -603,6 +592,7 @@ def recent_specimens(session: Session, limit: int = 200, *, also: int | None = N
             date_identified=(td.date_identified if td else None),
             identification_qualifier=(td.identification_qualifier if td else None),
             confidential_taxon=decision.confidential_taxon,
+            other_numbers=tuple(n.number for n in co.catalog_numbers if n.number != co.catalog_number),
             recorded_by_state=decision.recorded_by_state,
             determination_reasons=decision.determination_reasons,
         ))

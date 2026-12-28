@@ -32,12 +32,14 @@ from nicegui import ui
 
 import app.services.identifiers as id_svc
 import app.services.repositories as repo_svc
-from app.services.specimens import catalog_number_taken, next_catalog_number
+from app.services import catalog_numbers
+from app.services.specimens import next_catalog_number
 from app.models import Repository
 from app.services.vocabularies import preparation_vocab, disposition_vocab
 from app.ui.card_heading import card_heading
 from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
 from app.ui.loan_field import build_loan_field
+from app.ui.other_numbers import build_other_numbers
 from app.ui.permit_field import build_permit_field, shake
 from app.ui.repository_field import build_repository_field
 from app.ui.vocab_field import build_vocab_field
@@ -283,28 +285,46 @@ def build_specimen_form(
                 repo_field["element"].tooltip(
                     "Change only when re-homing this collection object to another "
                     "collection (gifting). Its catalogNumber travels with it.")
-                if not init.get("catalog_number"):
-                    # Fill-once: a specimen saved without a catalog number may be
-                    # given one; from then on it is immutable like any other.
-                    cat_num = (
-                        text_field("catalogNumber",
-                                   placeholder="none yet — can be set once")
-                        .tooltip("This collection object has no catalog number. Enter one "
-                                 "here if it has since been given one; after "
-                                 "saving it can no longer be changed."))
-            othercat_in = (
-                text_field("otherCatalogNumbers", value=v_other)
-                .tooltip("Catalog numbers this collection object carried at previous owning "
-                         "collections (free text). Its own catalogNumber is fixed.")
-            )
+                # Set once: a specimen may be given the number of the collection it is in, as
+                # long as it has none from there. From then on it stays.
+                cat_num = (
+                    text_field("catalogNumber", placeholder="none yet in this collection, can be set once")
+                    .tooltip("The number this collection gave it. Its earlier numbers stay as "
+                             "otherCatalogNumbers. After saving it can no longer be changed."))
+            other_numbers = build_other_numbers(
+                session_factory, known=init.get("numbers") or (), current=init.get("catalog_number"))
+            # Texts from before namespaces, or an import: shown as long as there is one.
+            othercat_in = text_field("otherCatalogNumbers (without namespace)", value=v_other)
+            othercat_in.set_visibility(bool(v_other))
             rem_in = text_field("materialEntityRemarks", value=v_rem)
+
+        seen: dict = {}
+
+        def _show_number_field() -> None:
+            """Only for a collection the object has no number of; follows the collection chosen above."""
+            name = (repo_field["get_value"]() or "").strip()
+            if seen.get("name") == name:
+                return
+            seen["name"] = name
+            with session_factory() as s:
+                repo_id = repo_svc.id_by_name(s, name)
+                namespace = catalog_numbers.namespace_id(s, repo_id) if repo_id else None
+            has = namespace in (init.get("namespaces") or ())
+            cat_num.set_visibility(not has)
+            if has:
+                cat_num.value = ""
+
+        if is_edit:
+            _show_number_field()
+            with card:
+                ui.timer(0.3, _show_number_field)
 
         def _details_summary() -> str:
             """What the closed section holds, so nothing in it is overlooked."""
             return " · ".join(v for v in (
                 stage_sel.value, disp_field["get_value"](), basis_sel.value,
                 repo_field["get_value"]() if is_edit else None,
-                (othercat_in.value or "").strip(), (rem_in.value or "").strip()) if v)
+                *other_numbers["texts"](), (othercat_in.value or "").strip(), (rem_in.value or "").strip()) if v)
 
         refresh_details()
 
@@ -494,15 +514,15 @@ def build_specimen_form(
         return get_identifier_fields()["catalog_number"] if _number["count"] else None
 
     def taken_number() -> str | None:
-        """The entered number if another specimen of the collection has it; marks the field."""
+        """Why the entered number cannot be used in the collection, None if it can; marks the field."""
         number = get_identifier_fields()["catalog_number"]
         with session_factory() as s:
             repo_id = number and repo_svc.id_by_name(s, repo_field["get_value"]())
-            taken = bool(repo_id) and catalog_number_taken(s, repo_id, number)
+            taken = catalog_numbers.why_not(s, repo_id, number) if repo_id else None
         num_box.classes(**{"add" if taken else "remove": "count-taken"})
-        taken_lbl.set_text(f"{number} already exists in this collection" if taken else "")
-        taken_lbl.set_visibility(taken)
-        return number if taken else None
+        taken_lbl.set_text(taken or "")
+        taken_lbl.set_visibility(bool(taken))
+        return taken or None
 
     # ── Lock: the collection stays for the next specimen (visiting only) ──────
     # "id" is the locked collection's row (None while it is still a new name): a rename or
@@ -610,7 +630,7 @@ def build_specimen_form(
         # so a freshly loaded form doesn't falsely report unsaved changes.
         if (prep_field["get_value"]() or "").strip() != (v_preps or "").strip():
             return True
-        if (rem_in.value or "").strip() or (othercat_in.value or "").strip():
+        if (rem_in.value or "").strip() or (othercat_in.value or "").strip() or any(other_numbers["value"]()):
             return True
         try:
             if int(count_in.value or 1) != NEW_SPECIMEN_DEFAULTS["individual_count"]:
@@ -640,6 +660,8 @@ def build_specimen_form(
         basis_sel.value = NEW_SPECIMEN_DEFAULTS["basis_of_record"]
         rem_in.value      = ""
         othercat_in.value = ""
+        othercat_in.set_visibility(False)
+        other_numbers["reset"]()
         conf_chk.value    = False
         permit_field["reset"]()
         refresh_details()
@@ -669,6 +691,7 @@ def build_specimen_form(
         "unlock":         lambda: (is_visiting and (_set_lock(False), loan_field["unlock"]()), permit_field["unlock"]()),
         "rem_in":         rem_in,
         "othercat_in":    othercat_in,
+        "other_numbers":  other_numbers,
         "conf_chk":       conf_chk,
         "permit_field":   permit_field,
         "loan_field":     loan_field,          # visiting only

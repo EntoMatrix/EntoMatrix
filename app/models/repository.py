@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Optional
-from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, UniqueConstraint, Index, text
+from sqlalchemy import CheckConstraint, FetchedValue, ForeignKey, Integer, String, UniqueConstraint, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, TimestampMixin
 
@@ -28,6 +28,10 @@ class Repository(Base, TimestampMixin):
     taxonworks_collection_id:  Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # What this collection's catalog numbers start with, separator included ("MHC-"): Digitize
     # puts it into the catalogNumber field (migration 0075). Never applied to existing records.
+    # The series its catalog numbers belong to. A trigger makes one for a new collection (migration 0091).
+    namespace_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("namespace.id", ondelete="RESTRICT"), FetchedValue(), nullable=True)
+    __mapper_args__ = {"eager_defaults": False}      # RETURNING would answer before the trigger
     catalog_number_prefix:     Mapped[Optional[str]] = mapped_column(String, nullable=True)
     # 1 = its catalog numbers are counted up: Digitize offers "+1" (migration 0076).
     catalog_number_incremental: Mapped[int] = mapped_column(

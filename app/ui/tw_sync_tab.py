@@ -728,6 +728,8 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                 catalog_numbers = [co.catalog_number for co in cos]
                 local_ids = {co.catalog_number: co.id for co in cos}
                 first_read_ids = {co.id for co in cos}
+                numbers_of = {co.catalog_number: [r.number for r in co.catalog_numbers] for co in cos}
+                every_number = [r.number for co in cos for r in co.catalog_numbers]
 
             # Identity first, fields second — and in that order for a
             # reason (CLAUDE.md §5c). `/identifiers` is the authoritative
@@ -747,7 +749,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
 
             index = await tw_compare.fetch_catalog_index(
                 on_progress=_on_index_progress)
-            present = [c for c in catalog_numbers if index.has(c)]
+            present = [c for c in every_number if index.has(c)]
 
             def _on_progress(done: int, total: int) -> None:
                 _status(
@@ -800,7 +802,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                 cos_new = [co for co in _scoped_cos(s, scope_id,
                                                      repo_id=repo_id)
                            if co.id in first_read_ids
-                           and not index.has(co.catalog_number)]
+                           and not index.has(tw_compare.number_there(co, index))]
                 export_result = dwc_export.export_occurrences(s, cos_new)
                 taxa_of = tw_sync.eligible_taxon_ids(cos_new)
                 already_on_tw = len(catalog_numbers) - len(cos_new)
@@ -892,7 +894,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         # entry) get no TW id here and are handled by the builder.
         tw_ids = {cat: entries[0].tw_object_id
                   for cat in local_ids
-                  if len(entries := index.get(cat)) == 1}
+                  if len(entries := index.get(tw_compare.known_by(cat, numbers_of.get(cat, ()), index))) == 1}
         failed = {k: v for k, v in (
             ("association", assoc_error), ("annotation", ann_error),
             ("media", media_error)) if v is not None}

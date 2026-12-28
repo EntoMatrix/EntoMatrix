@@ -178,7 +178,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                 build_record_search(session_factory, _add,
                                     repository_id=repository_id if incoming else None)
                 with header:
-                    add_from_explore(explore_records, _add_all, to=v.title)
+                    add_from_explore(explore_records, _add_all, to=f"“{v.title}”")
         cards = ui.element("div").classes("pm-top" if incoming else "ce-grid ce-g1")
     with cards:
         if incoming:

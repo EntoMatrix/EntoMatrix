@@ -73,9 +73,8 @@ def build_version_card() -> dict:
                     with ui.column().classes("gap-0 min-w-0"):
                         ui.label("Back up the data folder before installing updates").classes("text-sm font-medium")
                         # The database is not complete in its file as long as it is open.
-                        ui.label("Close the app first, then copy the whole folder to another place. "
-                                 + ("After that, run the installer." if paths.is_installed()
-                                    else "This copy runs from its source code: update it there.")) \
+                        ui.label("Close the app first, then copy the whole folder to another place."
+                                 + (" After that, run the installer." if paths.is_installed() else "")) \
                             .classes("text-sm").style(_SOFT)
                         ui.label(str(folder)).classes("text-sm break-all").style(_SOFT)
                         # Not `media_dir()`, which creates it: the disk may not be there.
@@ -87,6 +86,9 @@ def build_version_card() -> dict:
                 boxed_button("Repository", "code").props(f"href={updates.PROJECT} target=_blank rel=noopener")
                 ui.button("What is new and download", icon="open_in_new").props(
                     f'no-caps unelevated href="{found.url}" target=_blank rel=noopener').classes("btn-save")
+                if not paths.is_installed():
+                    ui.label("This copy runs from its source code: update it there, not with the installer.") \
+                        .classes("text-sm").style(_SOFT)
 
     async def check(by_itself: bool = False) -> None:
         if state["busy"]:
