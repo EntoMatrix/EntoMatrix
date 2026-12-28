@@ -56,9 +56,9 @@ full width; Filters (a loan: Details) are below. In the form a taxon row says **
 front, and a click switches it; what is excluded has no limit, and a taxon stands in the list once.
 
 **Use filter set from Explore** (user, 2026-12-28; `permit.explore_filter`, 0089): the filter that is set in Explore at that moment is
-stored and asked anew each time, so what is entered later is found as well. It replaces all other filters: only it decides, and
-nothing is "to check" by it. The others stay stored and hold again when it is removed. Of a permit the time frame and the limits stay
-in force, as facts of the document (expired, how many). Only collection objects are found. A fixed list (catalog numbers, a set) is refused:
+stored and asked anew each time, so what is entered later is found as well. It replaces people, area and taxa, which stay stored and hold again when it is removed. **The time frame of a permit holds beside
+it** (user, 2026-12-28): collected outside means not covered, and an unclear date is "to check"; the limits count, too. A project shows no time
+frame then and has none. Only collection objects are found. A fixed list (catalog numbers, a set) is refused at once:
 that is "Add from Explore". If it names something that no longer exists it finds nothing, the page says so, and an export is
 refused. A merge, or a new name of a person, takes the filter along, and what it names cannot be deleted (`stored_filters.py`; the
 favorites of Explore follow as well). While digitizing it cannot be asked for an object not saved yet, so it suggests nothing there. **Loans have no filters:** a loan is
@@ -100,6 +100,7 @@ The check panel says while typing what the specimens belong to, what is to check
 their limits are with them (`permits.Checker`). What is only not entered yet is not reported there: the
 form already says it is missing. The specimen's page in Records lists its permits.
 
+Many added at once, by "Add from Explore" or from Batch tools, change nothing that is decided: what the user excluded stays so, and what is covered is not marked as added (`permits.new_of`).
 "Add from Explore" on the page adds all records filtered in Explore, as shown there (field occurrences only if switched on), after
 asking with the numbers; loans have it too, for collection objects only. The page itself has one search field (`app/ui/record_search.py`, finding: `app/services/record_find.py`),
 the same as in loans: every word must be found in the record (number, name or host, place, date,

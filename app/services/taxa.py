@@ -1243,7 +1243,7 @@ def delete_taxon(session: Session, taxon_id: int) -> None:
     if permits:
         raise ValueError("Cannot delete: taxon is a condition or limit of "
                          + ", ".join(permits) + " (Permits/Projects/Loans)")
-    stored_filters.refuse_if_used(session, "taxon", taxon_id, t.scientific_name)
+    stored_filters.before_delete(session, "taxon", taxon_id, t.scientific_name)
     session.delete(t)
     session.flush()
 

@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 import app.services.media as media_svc
 from app.models import Permit
 from app.services import permits as svc
-from app.services import permit_area
+from app.services import permit_area, saved_searches
 from app.services.persons import USED_AS_RECORDED_BY
 from app.services.taxa import format_scientific_name
 from app.ui import ready_button
@@ -35,8 +35,8 @@ _FIND_HELP = ("On: collection objects that match are found automatically.",
               "that do not fit the area or the taxa are marked.")
 _EXPLORE_HELP = (
     "Finds the collection objects that match the filter set in Explore now, also those entered later.",
-    "It replaces all other filters here: time frame, people, area and taxa. Of a permit its time frame and limits still "
-    "say when it is valid and how much may be taken. Nothing you entered is lost: remove the filter, and it holds again.",
+    "It replaces the other filters here: people, area and taxa, of a project also the time frame. Of a permit the time frame "
+    "still holds, and the limits say how much may be taken. Nothing you entered is lost: remove the filter, and it holds again.",
     "To add only what is there now, use “Add from Explore” instead.")
 _IN_EX = {      # what a taxon row does: (text, icon, class, its text behind the "?")
     "include": ("Include", "add_circle", "pm-in",
@@ -310,6 +310,12 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         if half := next((b for b in _blockers() if b["what"] != "title"), None):
             ui.notify(half["text"], type="warning")
             return
+        try:
+            with session_factory() as s:
+                saved_searches.refuse_what_is_not_found_again(s, new["groups"], svc.NOT_BY_A_LIST)
+        except ValueError as exc:
+            ui.notify(str(exc), type="warning", timeout=8000)
+            return
         found_by[0] = new
         _set_mode(svc.AUTO)
         _show_filters()
@@ -332,12 +338,12 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         taxa_hint.set_text("Only rows with a number count: at most so many of what the filter finds." if other else
                            "No taxon: all taxa." + (" No number: no limit. A number without a taxon limits all "
                                                     "collection objects together." if permit else ""))
-        date_role.set_text("valid" if other else _ROLE[mode[0]][0])
+        date_role.set_text(_ROLE[mode[0]][0])
 
     def _set_mode(value: str) -> None:
         mode[0] = value
         find.value = value == svc.AUTO
-        date_role.set_text("valid" if found_by[0] else _ROLE[value][0])
+        date_role.set_text(_ROLE[value][0])
         people_role.set_text(_ROLE[value][1])
 
     # ── state ────────────────────────────────────────────────────────────────

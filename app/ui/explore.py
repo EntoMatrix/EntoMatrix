@@ -92,7 +92,7 @@ def date_filter_bounds(dfrom: str | None, dto: str | None) -> tuple[str | None, 
 
 from app.services.identifiers import catalog_label
 import app.services.explore as ex_svc
-from app.services import permit_area, regions
+from app.services import permit_area, regions, stored_filters
 from app.services.batch_ops import known_catalog_numbers
 import app.services.saved_searches as fav_svc
 import app.services.vocabularies as vocabs
@@ -326,7 +326,7 @@ TEMPORARY = "Temporary filter"            # the tag of a list of records from an
 
 def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                         on_open_observation=lambda fo_id: None) -> dict:
-    """Returns ``refresh``, ``open_groups(groups, view)``, ``show_list(chips)`` for a list of records from another page, and ``specimen_ids()``: the specimens of
+    """Returns ``refresh``, ``open_groups(groups, view)`` for a temporary filter from another page, and ``specimen_ids()``: the specimens of
     the search, for Batch tools, or None while nothing is filtered (that would be all there are)."""
     ui.add_head_html(_CSS)
     ui.add_head_html(saved_rail.CSS)
@@ -354,10 +354,11 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     # dash_dates: which date axes to plot; None = the role-based auto default.
     # id_scope: which determinations the taxon filter searches (#137) — current only by
     # default; the user can add past determinations and/or the frozen verbatim text.
-    state = {"groups": [{"op": "and", "facets": []}], "view": "taxa",
+    # A new name or a merge elsewhere is followed (`OpenFilter`).
+    state = stored_filters.OpenFilter({"groups": [{"op": "and", "facets": []}], "view": "taxa",
              "before": None,              # what was set when a temporary filter came
              "dash_compare": False, "dash_dates": None, "id_scope": {"current"},
-             "observations": remembered("explore_observations", ("off", "on")) == "on"}
+             "observations": remembered("explore_observations", ("off", "on")) == "on"})
     _PLACEHOLDER = "Search taxa, localities, collectors, collections, tags, catalog numbers — or type NULL for missing values…"
 
     def _all_facets():
@@ -572,8 +573,12 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
         dlg.open()
 
+    def _is_temporary(f) -> bool:
+        """From another page (`_show_there`), instead of the filters in ``before``."""
+        return bool(state["before"] and f.get("temporary"))
+
     def _remove_chip(g, i):
-        if state["before"] and g["facets"][i]["tag"] == TEMPORARY:
+        if _is_temporary(g["facets"][i]):
             _back_to_before()
             return
         del g["facets"][i]
@@ -592,6 +597,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _render_groups()                        # empty group changes nothing → no _refresh
 
     def _remove_group(g):
+        if any(_is_temporary(f) for f in g["facets"]):
+            _back_to_before()
+            return
         state["groups"].remove(g)
         if not state["groups"]:
             state["groups"].append({"op": "and", "facets": []})
@@ -600,17 +608,10 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
 
     def _back_to_before():
         """The temporary filter goes, and what was set before it is there again."""
-        before, state["before"] = state["before"], None
-        state["id_scope"] = before["id_scope"]
-        _show_observations(before["observations"])
-        _load_search(before["groups"])
+        _load_search(state["before"]["groups"], state["before"]["id_scope"])
 
     def _clear_all():
-        state["before"] = None
-        state["groups"] = [{"op": "and", "facets": []}]
-        state["dash_dates"] = None
-        _render_groups()
-        _refresh()
+        _load_search([])
 
     def _build_group(g):
         with ui.element("div").classes("ex-group w-full"):
@@ -641,11 +642,12 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     for i, f in enumerate(g["facets"]):
                         chip = ui.element("div").classes("ex-chip")
                         with chip:
-                            ui.html(f'<span class="ex-tag">{_html.escape(f["tag"])}</span>'
+                            back = _is_temporary(f)
+                            tag = " · ".join(dict.fromkeys((TEMPORARY, f["tag"]))) if back else f["tag"]
+                            ui.html(f'<span class="ex-tag">{_html.escape(tag)}</span>'
                                     + facet_value_html(f["kind"], f["label"], f.get("key"),
                                                        f.get("css_color"),
                                                        bool(f.get("local"))))
-                            back = state["before"] and f["tag"] == TEMPORARY
                             ui.html(f'<span class="ex-x" title="{"Remove, and back to the filters before" if back else "Remove"}">✕</span>').on(
                                 "click", lambda _, gg=g, idx=i: _remove_chip(gg, idx))
                     # The operator shows from the FIRST chip — NOT applies to a single
@@ -673,7 +675,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                 ui.button("Add another search", icon="add", on_click=_add_group) \
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Stack another search — combined with AND")
-                if _all_facets():
+                if _all_facets() or state["id_scope"] != {"current"}:
                     ui.button("Clear all", on_click=_clear_all).props("flat dense no-caps size=sm")
             # Non-default identification scope is a global setting — surface it as a chip so
             # it's never a silent modifier (#137).
@@ -953,6 +955,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                     .on_value_change(lambda e: _set_dash_compare(e.value)) \
                     .tooltip("Combined: the searches AND into one set · "
                              "Compare: one series per search")
+                if compare:
+                    ui.label("Only the Dashboard compares. For Export, Batch tools and permits a record has to match "
+                             "all searches.").classes("text-xs").style("color:var(--tp-base-soft)")
             with ui.row().classes("items-center gap-1"):
                 ui.label("Dates:").classes("text-xs").style("color:var(--tp-base-soft)")
                 for lbl, key, on in (("Collected", "collected", show_c),
@@ -1114,6 +1119,8 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
     def _switch_observations(e) -> None:
         if e.value != state["observations"]:        # by the user, not by _show_observations
             state["observations"] = e.value
+            if state["before"]:                     # it stays so when the temporary filter goes
+                state["before"]["observations"] = e.value
             remember("explore_observations", "on" if e.value else "off")
             _refresh()
     observations_sw.on_value_change(_switch_observations)
@@ -1148,40 +1155,42 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
 
     def _filter() -> dict | None:
         """The filter itself, for a permit or project that finds its records by it."""
-        # A copy: the groups go on changing here.
-        return copy.deepcopy({"groups": [g for g in state["groups"] if g["facets"]],
+        return copy.deepcopy({"groups": _to_keep(),
                               "id_scope": sorted(state["id_scope"])}) if _is_filtered() else None
 
-    # ── favorites (saved searches) ────────────────────────────────────────
-    def _show_list(chips):
-        """A list of records from another page as a temporary filter, instead of all others."""
-        there = any(f["tag"] == TEMPORARY for f in _all_facets())      # sent once more: what was before the first
-        before = there and state["before"] or copy.deepcopy({k: state[k] for k in ("groups", "id_scope", "observations")})
-        _open_groups([{"op": "and", "facets": list(chips)}])
-        state["before"] = before
-        _render_groups()                 # its ✕ says that they come back
+    def _to_keep() -> list[dict]:
+        """The searches as they can be stored: where they came from is no part of them."""
+        return [{**g, "facets": [{k: v for k, v in f.items() if k != "temporary"} for f in g["facets"]]}
+                for g in state["groups"] if g["facets"]]
 
-    def _load_search(groups):
-        """Replace the current search with `groups` (used by apply-favorite)."""
-        state["before"] = None
+    # ── favorites (saved searches) ────────────────────────────────────────
+    def _load_search(groups, id_scope=("current",)):
+        """Replace all that is set with ``groups``. What a temporary filter had changed besides is as it was."""
+        before, state["before"] = state["before"], None
+        if before:
+            _show_observations(before["observations"])
+        state["id_scope"] = set(id_scope)
         state["groups"] = groups or [{"op": "and", "facets": []}]
         state["dash_dates"] = None
         _render_groups()
         _refresh()
 
     def _open_groups(groups, view="specimens"):
-        """Replace the current search with an ad-hoc filter built elsewhere in the app
-        (e.g. the TaxonWorks sync tab's "examine these in Explore", #149 follow-up) and
-        switch to the view the link asks for — by default the flat specimen list, the most
-        useful one for a just-handed-in set someone wants to look through, unlike `_apply_favorite`'s default of
-        whatever view the favorite was saved under. Sets the view directly (not via
-        `_set_view`, which would refresh once against the about-to-be-replaced old
-        groups) and lets `_load_search`'s own refresh do the one real query.
-        """
+        """A filter built elsewhere in the app (a list from Batch tools, a link in Overview, Taxonomy or TaxonWorks
+        sync) as a temporary one instead of all others, which come back when it is removed. In the view the
+        link asks for; it is set without `_set_view`, which would first ask with the old filters."""
+        there = any(_is_temporary(f) for f in _all_facets())           # sent once more: what was before the first
+        before = state["before"] if there else copy.deepcopy(
+            {k: state[k] for k in ("groups", "id_scope", "observations")})
         _open_view(view)
-        state["id_scope"] = {"current"}      # what the sender counted by
-        _show_observations(False)            # specimens, too
-        _load_search(groups)
+        _show_observations(False)            # what the sender counted: specimens, by the current identification
+        state["before"] = before
+        state["id_scope"] = {"current"}
+        state["groups"] = [{**g, "facets": [{**f, "temporary": True} for f in g["facets"]]} for g in groups] \
+            or [{"op": "and", "facets": []}]
+        state["dash_dates"] = None
+        _render_groups()
+        _refresh()
 
     def _apply_favorite(fav_id):
         res = _with(lambda s: fav_svc.resolve_by_id(s, fav_id))
@@ -1189,7 +1198,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
             _refresh_favorites()          # vanished under us
             return
         applied = fav_svc.apply_groups(res["groups"])
-        _load_search(applied)
+        _load_search(applied, res["id_scope"])
         if res["stale"]:
             ui.notify(f"{res['stale']} filter(s) in this favorite no longer exist and "
                       "were skipped.", type="warning")
@@ -1198,7 +1207,7 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         fav_rail, Actions(
             entries=lambda: _with(lambda s: fav_svc.list_searches(s)),
             use=_apply_favorite,
-            create=lambda name: _write(lambda s: fav_svc.create(s, name, state["groups"])),
+            create=lambda name: _write(lambda s: fav_svc.create(s, name, _to_keep(), state["id_scope"])),
             rename=lambda i, name: _write(lambda s: fav_svc.rename(s, i, name)),
             delete=lambda i: _write(lambda s: fav_svc.delete(s, i)),
             set_default=lambda i: _write(lambda s: fav_svc.set_default(s, i)),
@@ -1216,5 +1225,4 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
         _refresh()
     _refresh_favorites()
     return {"refresh": _refresh, "open_groups": _open_groups, "specimen_ids": _specimen_ids,
-            "observation_ids": _observation_ids, "records": _filtered_records, "filter": _filter,
-            "show_list": _show_list}
+            "observation_ids": _observation_ids, "records": _filtered_records, "filter": _filter}

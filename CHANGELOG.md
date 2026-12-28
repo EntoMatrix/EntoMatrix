@@ -7,7 +7,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 **New**
 
-- **Permits, projects and loans:** *Add from Explore* adds the records you have filtered in Explore. Permits and projects can use the filter itself instead of single conditions; it stays with them as it was taken. Loans have no filters, because a loan holds what really left.
+- **Permits, projects and loans:** *Add from Explore* adds the records you have filtered in Explore. Permits and projects can use the filter itself instead of single conditions; it stays with them as it was taken. The time frame of a permit still holds beside it. Loans have no filters, because a loan holds what really left.
 - Their pages are rearranged: adding records is at the top, and what was called conditions is one card, *Filters*. Each taxon there is included or excluded with a click.
 - **Batch tools:** put a set together from Explore, from a permit, project or loan and by searching, then exclude single ones. One list shows everything that will be changed. *Show in Explore* shows the set on the map and in the dashboard; your filters there come back afterwards.
 - **Export** takes its records from the filter in Explore, from a permit, project or loan, or takes all. The permit report, the loan list and the CSV buttons in Explore and Batch tools are gone; the Export page does their work.
@@ -15,8 +15,17 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 - **Names of exported pictures and files** are put together from fields and your own text, like the columns of a table, and kept as templates ([#200](https://github.com/EntoMatrix/EntoMatrix/issues/200)).
 - **Import from iNaturalist** fills in recordedBy with the name of the observer, or the user name if there is none. A new person is added to People when you save ([#199](https://github.com/EntoMatrix/EntoMatrix/issues/199)).
 
+- **Explore:** a link from Overview, Taxonomy or TaxonWorks no longer replaces your filters for good. It opens as a temporary filter, and yours come back when you remove it.
+- Favorites remember whether past identifications are searched.
+- *Clear all* in Explore also resets which identifications are searched.
+
 **Repaired**
 
+- Batch tools: *Add to permit / project* no longer adds what you have excluded there.
+- Explore: a date filter finds events of several days that begin on that day or in that month.
+- Explore: a filter follows when a person is renamed, or names are merged. A favorite of a deleted taxon no longer shows another one.
+- Explore: the field occurrences are shown again after a link had hidden them.
+- Export keeps *All collection objects* when you come back to the page.
 - Permits, projects and loans: a click anywhere on the box for the PDF or scan opens the file dialog.
 - Field occurrences are exported with their occurrenceID.
 

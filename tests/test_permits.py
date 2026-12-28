@@ -2,6 +2,8 @@
 import dataclasses
 import json
 
+from dataclasses import replace
+
 import pytest
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import text
@@ -444,14 +446,17 @@ def _by_explore(session, data, name):
     return permits.save_permit(session, None, data)
 
 
-def test_a_filter_of_explore_replaces_all_others(session, names, world):
+def test_a_filter_of_explore_replaces_people_area_and_taxa(session, names, world):
     taxon_id, a = names["Carabidaea"], world("PTC-1", "Carabusa auronitens")
     world("PTC-2", "Otiora armadillo")
-    data = permits.PermitInput(title="P", kind="permit", date_from="1900-01-01", date_to="1900-12-31",
-                               include=[permits.TaxonRow(None, 1)])
+    early, unclear = world("PTC-4", "Carabusa auronitens", day="2019-06-15"), world("PTC-5", "Carabusa auronitens", day="2024")
+    data = permits.PermitInput(title="P", kind="permit", date_from="2024-06-01", date_to="2024-06-30",
+                               people=[_holder(session)], include=[permits.TaxonRow(None, 1)])
     p = _by_explore(session, data, "Carabidaea")
     v = permits.view_of(session, p.id)
-    assert [e.facts.co_id for e in v.group(permits.COVERED)] == [a] and not v.group(permits.CHECK)
+    assert _groups(v) == {COVERED: [a], CHECK: [unclear], ADDED: [], EXCLUDED: []}           # the time frame holds beside it
+    project = permits.view(replace(v.conditions, kind="project"), {}, permits.load_facts(session), permits.TaxonTree(session))
+    assert set(_groups(project)[COVERED]) == {a, early, unclear}                             # it shows none then
     assert v.conditions.status == permits.EXPIRED and v.limits[0].maximum == 1          # facts of the permit
     b = world("PTC-3", "Carabusa menetriesi")                                                   # entered later: found, too
     v = permits.view_of(session, p.id)
@@ -462,6 +467,15 @@ def test_a_filter_of_explore_replaces_all_others(session, names, world):
     match = permits.Checker(session)
     assert match.check([permits.Facts(taxon_id=taxon_id)]) == []
     assert not any(m.reasons for m in match.check([permits.Facts(taxon_id=taxon_id)], chosen=[p.id]))
+
+
+def test_many_added_at_once_change_no_decision(session, names, world):
+    ids = [world(f"PTC-{n}", name) for n, name in enumerate(("Carabusa auronitens", "Carabusa auronitens", "Otiora armadillo"))]
+    p = permits.save_permit(session, None, PermitInput(title="P", kind="project", include=[TaxonRow(names["Carabidaea"])]))
+    permits.decide(session, p.id, ids[:1], EXCLUDED)
+    assert permits.new_of(session, p.id, ids * 2) == (ids[2:], ids[:1])
+    p.mode = "manual"                           # nothing is found by filters, and still it is excluded
+    assert permits.new_of(session, p.id, ids) == (ids[1:], ids[:1])
 
 
 def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names):

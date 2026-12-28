@@ -1,4 +1,6 @@
 """Explore service — faceted search, drawer-order checklist, filtering (#40)."""
+import pytest
+
 from app.models import (Taxon, CollectingEvent, CollectionObject, TaxonDetermination, Person,
                         BiologicalAssociation, BiologicalRelationship)
 from app.models.base import _utcnow
@@ -787,3 +789,24 @@ def test_an_area_is_kept_in_a_favorite(session):
     fav = ss.resolve_by_id(session, ss.create(session, "Berchtesgaden", groups).id)
     assert fav["stale"] == 0
     assert _found(session, ss.apply_groups(fav["groups"])) == ["A1", "A2"]
+
+
+@pytest.mark.parametrize("typed, found", [("2024-06-15", True), ("2024-06", True), ("2024", True), ("2024-06-14", False),
+                                          ("2024-07", False)])
+def test_an_event_of_several_days_is_found_by_its_start(session, typed, found):
+    from app.models import CollectingEvent, CollectionObject
+    from app.models.base import _utcnow
+    from app.ui.explore import date_filter_bounds
+    from tests.helpers import ensure_repo
+    now = _utcnow()
+    ev = CollectingEvent(event_date="2024-06-15/2024-07-20", created_at=now, updated_at=now)
+    session.add(ev)
+    session.flush()
+    co = CollectionObject(catalog_number="SPAN-1", repository_id=ensure_repo(session), basis_of_record="PreservedSpecimen",
+                          collecting_event_id=ev.id, created_at=now, updated_at=now)
+    session.add(co)
+    session.flush()
+    lo, hi, _ = date_filter_bounds(typed, None)
+    facet = {"kind": "date", "field": "collected", "from": lo, "to": hi}
+    for op, expected in (("and", found), ("not", not found)):
+        assert (co.id in ex.specimen_ids(session, [{"op": op, "facets": [facet]}])) == expected

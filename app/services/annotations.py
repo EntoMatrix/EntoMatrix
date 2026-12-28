@@ -217,7 +217,7 @@ def delete_term(session: Session, term_id: int) -> None:
     n = term_usage(session, t.id)
     if n:
         raise ValueError(f"Cannot delete '{t.name}': still used by {n} record(s).")
-    stored_filters.refuse_if_used(session, "annotation_term", t.id, t.name)
+    stored_filters.before_delete(session, "annotation_term", t.id, t.name)
     session.delete(t)
     session.flush()
 

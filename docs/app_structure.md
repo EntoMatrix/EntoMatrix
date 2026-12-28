@@ -52,10 +52,15 @@ else it gets its own: in an OR it would add records instead of limiting them. "C
 Dashboard looks at each search by itself, so there it limits only the search it stands in.
 While drawing, keys typed into a field or another window are left alone (`specimen_map`).
 
-**A temporary filter in Explore** (user, 2026-12-28; `show_list(chips)`): a list of records from another page, now Batch
-tools, instead of all other filters: "Temporary filter: record list from Batch tools" (`co_ids`). More filters can be added
-to it. Its ✕ brings back what was set before it; "Clear all", a favorite or a link from elsewhere do not. As a fixed list
-it can be neither a favorite nor the filter of a permit. It starts with the list of records and without field occurrences.
+**A temporary filter in Explore** (user, 2026-12-28; `open_groups(groups, view)`): what another page sends, Batch tools its set, Overview,
+Taxonomy and TaxonWorks what a link stands for, instead of all other filters: "Temporary filter: record list from Batch tools".
+The facet has `temporary`, which is never stored. More filters can be added to it. Its ✕, or removing its search, brings back what
+was set before the first one, also the switch for field occurrences and the identifications searched; "Clear all" and a favorite
+bring back only that switch. It starts without field occurrences. As a fixed list (`co_ids`) it can be neither a favorite nor the filter of a permit.
+
+**A filter that is set follows changes elsewhere** (`stored_filters.OpenFilter`): a new name of a person, a merge, and what is
+deleted. Otherwise NOT of a renamed person would show everything, and SQLite gives the id of what was deleted to the next new row.
+A date filter counts an event of several days by its start.
 
 **Extra filters** (#196): the disposition is a filter of that search, the identifications looked at hold for all
 searches; two sections, one Apply.

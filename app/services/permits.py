@@ -180,7 +180,7 @@ class Conditions:
     area_wkt: str | None = None
     include: tuple[TaxonRow, ...] = ()
     excepted: tuple[int, ...] = ()
-    explore: ExploreFilter | None = None       # instead of all the others
+    explore: ExploreFilter | None = None       # instead of people, area and taxa; of a project also of the time frame
 
     @property
     def taxa(self) -> list[int]:
@@ -205,6 +205,11 @@ class Conditions:
         return NOT_YET if (self.date_from or "") > date.today().isoformat() else ACTIVE
 
 
+def _judge_explore_date(c: Conditions, f: Facts) -> tuple[str, str]:
+    """The time frame of a permit holds beside a filter from Explore, too; the form of a project does not show one then."""
+    return (IN, "") if c.kind == PROJECT else _judge_date(c, f)
+
+
 def explore_filter(session: Session, permit: Permit) -> ExploreFilter | None:
     if permit.explore_filter is None:
         return None
@@ -212,6 +217,9 @@ def explore_filter(session: Session, permit: Permit) -> ExploreFilter | None:
     words, broken = explore_words(session, stored)
     return ExploreFilter(words, broken, frozenset(() if broken else explore.specimen_ids(
         session, stored["groups"], id_scope=stored["id_scope"])))
+
+
+NOT_BY_A_LIST = "nothing could be found by it. “Add from Explore” adds such a list"
 
 
 def explore_words(session: Session, stored: dict) -> tuple[str, bool]:
@@ -328,7 +336,8 @@ def judge(c: Conditions, f: Facts, tree: TaxonTree) -> tuple[str, list[str]]:
 
     One condition clearly not met means OUT, however unclear the others are."""
     if c.explore:                       # finds or does not find, as in Explore
-        return (IN if f.co_id in c.explore.co_ids else OUT), []
+        state, why = _judge_explore_date(c, f) if f.co_id in c.explore.co_ids else (OUT, "")
+        return state, [why] if state == UNSURE else []
     reasons = []
     for one in (_judge_date, _judge_people, _judge_taxa, _judge_area):      # the area costs most
         state, why = one(c, f, tree)
@@ -546,9 +555,9 @@ class Checker:
             for n, f in enumerate(rows, start=1):
                 if by_user:
                     state, why = IN, misfits(c, f, self.tree)
-                    if c.mode == AUTO and not c.explore:          # there, time frame and people are conditions
-                        for one, text in ((_judge_date, "Outside the time frame"),
-                                          (_judge_people, "Not one of the collectors")):
+                    if c.mode == AUTO:                            # there, time frame and people are conditions
+                        for one, text in ((_judge_explore_date, "Outside the time frame"),) if c.explore else (
+                                (_judge_date, "Outside the time frame"), (_judge_people, "Not one of the collectors")):
                             verdict, doubt = one(c, f)
                             if verdict != IN:
                                 why.append(text if verdict == OUT else doubt)
@@ -723,7 +732,7 @@ def save_permit(session: Session, permit_id: int | None, data: PermitInput) -> P
         if not any(g["facets"] for g in data.explore_filter["groups"]) and data.explore_filter["id_scope"] != ["past"]:
             raise ValueError("The filter from Explore is empty: it would find the whole collection.")
         saved_searches.refuse_what_is_not_found_again(
-            session, data.explore_filter["groups"], "nothing could be found by it. “Add from Explore” adds such a list")
+            session, data.explore_filter["groups"], NOT_BY_A_LIST)
         permit.explore_filter = json.dumps(data.explore_filter)
     permit.updated_at = now
     session.add(permit)
@@ -757,6 +766,17 @@ def decide(session: Session, permit_id: int, co_ids, decision: str | None) -> No
         else:
             row.decision, row.updated_at = decision, now
     session.flush()
+
+
+def new_of(session: Session, permit_id: int, co_ids) -> tuple[list[int], list[int]]:
+    """(to be added, excluded by the user) of many added at once, not looked at one by one: what belongs to it already
+    stays as it is, and so does what the user excluded."""
+    belongs = {e.facts.co_id for e in view_of(session, permit_id).entries if e.group in (COVERED, ADDED)}
+    # From the decisions: when nothing is found by filters, the entries do not say it.
+    out = {i for i, d in decisions(session, permit_id).items() if d == EXCLUDED}
+    co_ids = list(dict.fromkeys(co_ids))
+    new = [i for i in co_ids if i not in belongs and i not in out]
+    return new, [i for i in co_ids if i in out]
 
 
 def added_to(session: Session, co_id: int) -> list[int]:

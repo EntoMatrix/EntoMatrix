@@ -72,7 +72,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     # "template": the id of a saved one or the name of a ready-made one, with what it held.
     st: dict = {"columns": [], "template": None, "kept": None, "example": {}, "counted": None, "attributes": [],
                 "opened": False, "turn": 0, "busy": False,
-                "taken": False}
+                "taken": False, "all": False}
 
     def _with(fn):
         with session_factory() as s:
@@ -100,7 +100,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                         source = ui.select({}, label="Permit, project or loan", with_input=True) \
                             .props("outlined dense").classes("w-80")
                         source.bind_visibility_from(which, "value", value="source")
-                        boxed_button("Open Explore", "travel_explore", open_explore) \
+                        boxed_button("Open Explore", "travel_explore", lambda: (st.update(all=False), open_explore())) \
                             .bind_visibility_from(which, "value", backward=lambda v: v != "source")
                     with ui.row().classes("items-center gap-x-6 gap-y-1"):
                         observations = ui.checkbox("Also the field occurrences").props("dense")
@@ -481,7 +481,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         _set_privacy(svc.Privacy.from_settings())
         found = explore_specimens()
         _refresh_sources()
-        if not st["taken"] and not (which.value == "source" and source.value is not None):
+        # "All" picked by the user stays until they go to Explore from here to filter.
+        if not st["taken"] and not (which.value == "source" and source.value is not None) and not (
+                which.value == "all" and st["all"]):
             which.value = "set" if found is not None else "all"
         st["taken"] = False
         if not st["opened"]:
@@ -503,6 +505,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     go.on_click(_export)
     what.on("update:model-value", lambda _: _show_what())
     source.on_value_change(lambda _: None if st["taken"] else _count())
+    which.on("update:model-value", lambda _: st.update(all=which.value == "all"))
     for control in (which, observations, *private.values()):
         control.on("update:model-value", lambda _: _count())
     search.on_value_change(lambda _: _draw_pick())

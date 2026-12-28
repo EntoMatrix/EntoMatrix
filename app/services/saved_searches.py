@@ -1,7 +1,8 @@
 """Explore favorites — saved searches (#137).
 
 A favorite is a named snapshot of the Explore search state: the stacked-group structure
-``[{op, facets:[{kind,key,label,tag}]}]`` stored as JSON on ``saved_search.payload``.
+``[{op, facets:[{kind,key,label,tag}]}]`` and which identifications are searched, stored as JSON on ``saved_search.payload``:
+``{"groups", "id_scope"}`` like the filter of a permit; before 0.2.1 only the groups.
 Because a facet key references a DB entity (taxon_id, geo-vocab id, repository_id, person
 full_name), a favorite is re-*resolved* against the live DB on load — a key that no longer
 resolves is flagged ``stale`` and shown greyed, never silently applied (CLAUDE.md §2).
@@ -44,7 +45,7 @@ def get_default(session: Session) -> SavedSearch | None:
     return session.query(SavedSearch).filter(SavedSearch.is_default == 1).first()
 
 
-def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
+def create(session: Session, name: str, groups: list[dict], id_scope=("current",)) -> SavedSearch:
     """Save the current search ``groups`` under ``name`` (unique, non-empty)."""
     name = (name or "").strip()
     if not name:
@@ -57,7 +58,7 @@ def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
     last = (session.query(SavedSearch)
             .order_by(SavedSearch.sort_order.desc()).first())
     now = _utcnow()
-    fav = SavedSearch(name=name, payload=json.dumps(groups),
+    fav = SavedSearch(name=name, payload=json.dumps({"groups": groups, "id_scope": sorted(id_scope)}),
                       sort_order=((last.sort_order + 1) if last else 0),
                       created_at=now, updated_at=now)
     session.add(fav)
@@ -66,13 +67,13 @@ def create(session: Session, name: str, groups: list[dict]) -> SavedSearch:
 
 
 def refuse_what_is_not_found_again(session: Session, groups: list[dict], so: str) -> None:
-    """It would be dropped later, and what was stored show everything."""
+    """It would be dropped later, and what was stored show everything. ``so``: what follows from it, in words."""
     for g in resolve_groups(session, groups)[0]:
         for f in g["facets"]:
             if f["stale"]:
                 why = "is a fixed list of collection objects" if f["kind"] in ("co_ids", "catalog_numbers") else \
                     "cannot be found again later"
-                raise ValueError(f"Not saved: the filter “{f.get('label') or f['kind']}” {why}, so {so}.")
+                raise ValueError(f"The filter “{f.get('label') or f['kind']}” {why}, so {so}.")
 
 
 def in_words(groups: list[dict], id_scope=("current",)) -> str:
@@ -168,12 +169,15 @@ def _resolve_facet(session: Session, kind: str, key) -> str | None:
 def resolve(session: Session, fav: SavedSearch) -> dict:
     """Re-resolve a favorite's payload against the live DB.
 
-    Returns ``{"groups": [...], "stale": int}`` where each facet carries a refreshed
+    Returns ``{"groups": [...], "stale": int, "id_scope": [...]}`` where each facet carries a refreshed
     ``label`` and a ``stale`` flag; ``stale`` is the count of facets whose target is gone.
     The label is refreshed so a renamed taxon shows its current name, not the saved one.
     """
-    groups, stale = resolve_groups(session, json.loads(fav.payload))
-    return {"groups": groups, "stale": stale}
+    kept = json.loads(fav.payload)
+    if isinstance(kept, list):
+        kept = {"groups": kept, "id_scope": ["current"]}
+    groups, stale = resolve_groups(session, kept["groups"])
+    return {"groups": groups, "stale": stale, "id_scope": kept["id_scope"]}
 
 
 def resolve_groups(session: Session, groups: list[dict]) -> tuple[list[dict], int]:

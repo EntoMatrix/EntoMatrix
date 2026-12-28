@@ -53,6 +53,7 @@ class EventReach:
     without_event: int      # specimens of the set that have no collecting event
     others_here: int        # further specimens of these events in the working collection
     others_elsewhere: int   # … and in other collections
+    others_listed: int = 0  # … and in the list the user sees, but not to be changed
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -216,22 +217,26 @@ def apply_confidential(
 
 
 def event_reach(
-    session: Session, *, source_repository_id: int, co_ids: list[int]
+    session: Session, *, source_repository_id: int, co_ids: list[int], listed=()
 ) -> EventReach:
-    """What `apply_event_confidential` would touch, to be shown before it is applied."""
+    """What `apply_event_confidential` would touch, to be shown before it is applied. ``listed``: the user sees
+    these too, but they are not to be changed (excluded, or of another collection)."""
     cos = _load_in_scope(session, source_repository_id, co_ids)
     event_ids = {co.collecting_event_id for co in cos if co.collecting_event_id is not None}
     in_set = {co.id for co in cos}
     others = [
-        repo for co_id, repo, event_id in session.query(
+        (co_id, repo) for co_id, repo, event_id in session.query(
             CollectionObject.id, CollectionObject.repository_id,
             CollectionObject.collecting_event_id)
         if event_id in event_ids and co_id not in in_set]
+    listed = set(listed)
+    in_list = sum(co_id in listed for co_id, _ in others)
+    others = [repo for co_id, repo in others if co_id not in listed]
     here = sum(1 for repo in others if repo == source_repository_id)
     return EventReach(
         events=len(event_ids),
         without_event=sum(1 for co in cos if co.collecting_event_id is None),
-        others_here=here, others_elsewhere=len(others) - here)
+        others_here=here, others_elsewhere=len(others) - here, others_listed=in_list)
 
 
 def apply_event_confidential(

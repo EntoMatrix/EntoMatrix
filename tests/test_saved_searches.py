@@ -1,9 +1,12 @@
 """Explore favorites — saved searches service (#137)."""
+import json
+
 import pytest
 
 from app.models import Taxon, Person
 from app.models.base import _utcnow
 import app.services.saved_searches as ss
+from app.services import persons, stored_filters, taxa
 from tests.helpers import ensure_repo
 
 
@@ -108,3 +111,37 @@ def test_an_annotation_filter_survives(session):
         {"kind": "annotation_value", "key": [term.id, "red"], "label": "Colour = red", "tag": "Annotation"}]}]
     res = ss.resolve(session, ss.create(session, "Red ones", groups))
     assert res["stale"] == 0 and ss.apply_groups(res["groups"]) == groups
+
+
+def test_a_favorite_knows_the_identifications_searched(session):
+    t = _taxon(session, "Carabidae")
+    fav = ss.create(session, "Past", _groups(t.id), {"past", "current"})
+    assert ss.resolve(session, fav)["id_scope"] == ["current", "past"]
+    fav.payload = json.dumps(_groups(t.id))                      # as stored before 0.2.1
+    assert ss.resolve(session, fav)["id_scope"] == ["current"] and ss.resolve(session, fav)["stale"] == 0
+
+
+def test_the_id_of_a_deleted_taxon_is_not_found_again(session):
+    t = _taxon(session, "Mistakus", "genus")
+    fav, open_ = ss.create(session, "Old", _groups(t.id)), stored_filters.OpenFilter(groups=_groups(t.id))
+    session.commit()
+    old = t.id
+    taxa.delete_taxon(session, old)
+    session.commit()
+    assert _taxon(session, "Brandnewus", "genus").id == old      # SQLite gives it away again
+    assert ss.resolve(session, fav)["stale"] == 1
+    assert open_["groups"][0]["facets"][0]["key"] == stored_filters.NOBODY
+
+
+def test_the_filter_set_now_follows_a_new_name_once_it_is_written(session):
+    p = Person(full_name="Ann Old", created_at=_utcnow(), updated_at=_utcnow())
+    session.add(p)
+    session.commit()
+
+    def chip():
+        return [{"op": "not", "facets": [{"kind": "collector", "key": "Ann Old", "label": "Ann Old", "tag": "Collector"}]}]
+    open_ = stored_filters.OpenFilter(groups=chip(), before={"groups": chip()})
+    persons.update_person(session, p.id, full_name="Ann New")
+    assert open_["groups"] == chip()
+    session.commit()
+    assert [g[0]["facets"][0]["key"] for g in (open_["groups"], open_["before"]["groups"])] == ["Ann New"] * 2

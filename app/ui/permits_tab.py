@@ -384,7 +384,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                     with body, ui.element("div").classes("pm-kv"):
                         for label, value, empty in ((
                                 ("From Explore", c.explore.words, None),
-                                ("Valid", dates_text(c) if c.kind != svc.PROJECT else "", None),
+                                ("Time frame", dates_text(c) if c.kind != svc.PROJECT else "", None),
                                 ("Remarks", remarks, None)) if c.explore else (
                                 ("Time frame", dates_text(c), "any" if auto else unset),
                                 ("People", people, "anybody" if auto else unset),
@@ -551,13 +551,14 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
 
     def _add_all(co_ids: list[int], fo_ids: list[int]) -> None:
         """From Explore: what belongs to it already stays as it is, and so does what the user excluded."""
-        groups = {e.facts.co_id: e.group for e in _view().entries}
-        with session_factory() as s:            # when nothing is found by filters, the entries do not say it
-            groups |= {i: svc.EXCLUDED for i, d in svc.decisions(s, st["id"]).items() if d == svc.EXCLUDED}
-        excluded = sum(groups.get(i) == svc.EXCLUDED for i in co_ids)
+        try:
+            with session_factory() as s:
+                new, excluded = svc.new_of(s, st["id"], co_ids)
+        except ValueError as exc:
+            ui.notify(str(exc), type="negative")
+            return
         if excluded:
-            ui.notify(f"{_many(excluded, 'collection object')} excluded by you: not added.", type="warning", timeout=8000)
-        new = [i for i in co_ids if groups.get(i) not in (svc.COVERED, svc.ADDED, svc.EXCLUDED)]
+            ui.notify(f"{_many(len(excluded), 'collection object')} excluded by you: not added.", type="warning", timeout=8000)
         if new or fo_ids or not excluded:
             _add(new, fo_ids)
 

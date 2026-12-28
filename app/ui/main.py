@@ -1253,7 +1253,7 @@ def index(raining: bool = False):
         with ui.tab_panel("batch"):
             with ui.column().classes("w-full px-4 pt-2 pb-16"):
                 def _show_in_explore(chips):
-                    _explore_handle["show_list"](chips)
+                    _explore_handle["open_groups"]([{"op": "and", "facets": chips}])
                     main_tabs.set_value("explore")
 
                 _batch_handle = build_batch_tab(_sf, _refreshers, show_in_explore=_show_in_explore,

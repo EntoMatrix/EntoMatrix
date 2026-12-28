@@ -98,7 +98,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
     def add(co_ids: list[int], *, by_hand: bool = False) -> None:
         """``by_hand``: picked one by one, so it counts again if it was excluded before."""
-        new = [i for i in dict.fromkeys(co_ids) if i not in set(st["ids"])]
+        there = set(st["ids"])
+        new = [i for i in dict.fromkeys(co_ids) if i not in there]
         back = [i for i in co_ids if i in st["out"]]
         if by_hand:
             st["out"] -= set(back)
@@ -115,7 +116,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
         ui.notify(", ".join(said) + ".", type="positive" if new or (by_hand and back) else "info")
 
     def _empty() -> None:
-        st.update(ids=[], out=set())
+        st.update(ids=[], out=set(), find=None)
         _load(None)
         _render_results()
 
@@ -141,6 +142,10 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
         # ── Results + apply ──────────────────────────────────────────────────
         with form:
+            with ui.element("div").classes("w-full") as change, form_section("Change them", "edit")[1]:
+                what = ui.label().classes("text-sm font-medium")
+                operations = ui.element("div").classes("w-full")
+            # Last on the page: it can be long.
             results = ui.element("div").classes("ce-form").style("margin:0")
         _after_apply = build_refresh_all(refreshers)
 
@@ -148,14 +153,21 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if key is None:
                 return
             await asyncio.sleep(0.05)       # within its own event the field would keep the name
-            with session_factory() as s:
-                ids = table_export.source_ids(s, key)[0]
-            name = source.options[key]
+            name = source.options.get(key, "")
             source.set_value(None)
+            try:
+                with session_factory() as s:
+                    ids, seen, to_check = table_export.source_ids(s, key)
+            except ValueError as exc:               # deleted meanwhile, or its filter names what is gone
+                ui.notify(str(exc), type="negative", timeout=8000)
+                _refresh_sources()
+                return
             if ids:
                 add(ids)
-            else:
-                ui.notify(f"“{name}” has no collection objects.", type="info")
+            left = table_export.not_included(len(to_check), len(seen))
+            if left or not ids:
+                ui.notify(" ".join((f"“{name}”:", *([] if ids else ["no collection objects to add."]), *left)),
+                          type="warning" if to_check else "info", timeout=8000)
 
         def _copy_catalogs() -> None:
             chosen = set(_chosen())
@@ -170,16 +182,24 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 return
             show_in_explore([EXPLORE_CHIP | {"key": ids}])
 
+        def _render_operations() -> None:
+            """Drawn anew only when something else can be chosen, or a choice made there would be lost."""
+            offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets")}
+            if st.get("offered") != offered:
+                st["offered"] = offered
+                operations.clear()
+                with operations:
+                    _build_operations()
+
         def _render_results() -> None:
+            searched = st["find"].value if st.get("find") else None
             results.clear()
+            change.set_visibility(False)
             results.set_visibility(bool(st["ids"]))
             if not st["ids"]:
                 return
+            _render_operations()
             with results:
-                with ui.element("div").classes("w-full") as change, form_section("Change them", "edit")[1]:
-                    what = ui.label().classes("text-sm font-medium")
-                    _build_operations()
-                # Last on the page: it can be long.
                 head, body = form_section("Records in the set", "list", help="All that will be changed. Exclude single ones with "
                                           "the button in front; they stay excluded when you add more.")
                 with head:
@@ -194,7 +214,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                         ui.button("Copy catalog numbers", icon="content_copy",
                                   on_click=_copy_catalogs).props("flat dense no-caps size=sm")
                         ui.space()
-                        find = ui.input(placeholder="Find in the list").props(
+                        find = st["find"] = ui.input(placeholder="Find in the list", value=searched).props(
                             'dense outlined clearable aria-label="Find in the list"').style("width:200px")
                     # What is not changed first — loud, never silently dropped.
                     if st["gone"]:
@@ -334,7 +354,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if on == "events":
                 try:
                     with session_factory() as s:
-                        reach = batch.event_reach(s, **scope)
+                        reach = batch.event_reach(s, **scope, listed=st["ids"])
                 except ValueError as exc:
                     ui.notify(str(exc), type="negative")
                     return
@@ -350,6 +370,9 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                     body += (f" This also concerns {reach.others_here} more collection object(s) in this "
                              f"collection and {reach.others_elsewhere} in other collections, "
                              "which are not in your set.")
+                if n := reach.others_listed:
+                    body += (f" And {n} that {'is' if n == 1 else 'are'} in your list but not to be changed "
+                             "(excluded, or in another collection): the event is the same.")
                 if reach.without_event:
                     body += (f" {reach.without_event} collection object(s) of the set have no collecting "
                              "event and are not changed.")
@@ -376,13 +399,19 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 return
             try:
                 with session_factory() as s, s.begin():
-                    permits_svc.decide(s, int(permit_sel.value),
-                                       _chosen(), permits_svc.ADDED)
+                    new, excluded = permits_svc.new_of(s, int(permit_sel.value), _chosen())
+                    permits_svc.decide(s, int(permit_sel.value), new, permits_svc.ADDED)
             except ValueError as exc:
                 ui.notify(str(exc), type="negative")
                 return
-            ui.notify(f"Added {len(_chosen())} collection object(s) to "
-                      f"{permit_sel.options[permit_sel.value]}.", type="positive")
+            name, there = permit_sel.options[permit_sel.value], len(_chosen()) - len(new) - len(excluded)
+            said = [f"{_n(len(new))} added to {name}."]
+            if there:
+                said.append(f"{there:,} {'belongs' if there == 1 else 'belong'} to it already.")
+            if excluded:
+                said.append(f"{len(excluded):,} excluded there by you: not added.")
+            ui.notify(" ".join(said), type="warning" if excluded else "positive" if new else "info",
+                      timeout=8000 if excluded else 5000)
             if "digitize_checks" in refreshers:
                 refreshers["digitize_checks"]()          # its limits are fuller now
 
@@ -446,7 +475,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if not st["ids"]:
                 return
             def seen() -> dict:
-                return {k: v for k, v in st.items() if k not in ("ids", "out")}
+                return {k: v for k, v in st.items() if k not in ("ids", "out", "find", "offered")}
             before = seen()
             _load(st["repo_id"])
             if before != seen():

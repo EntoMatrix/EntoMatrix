@@ -258,7 +258,7 @@ class Vocabulary:
             raise ValueError(
                 f"Cannot delete '{self._name(obj)}': still used by {count} {noun}."
             )
-        stored_filters.refuse_if_used(session, self.model.__tablename__, obj_id, self._name(obj))
+        stored_filters.before_delete(session, self.model.__tablename__, obj_id, self._name(obj))
         session.delete(obj)
         session.flush()
 

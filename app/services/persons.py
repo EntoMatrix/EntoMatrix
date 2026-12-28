@@ -187,7 +187,7 @@ def delete_person(session: Session, person_id: int) -> None:
     blocking = _blocking_description(session, person_id)
     if blocking:
         raise ValueError(f"Cannot delete '{p.full_name}': still used as {blocking}.")
-    stored_filters.refuse_if_used(session, "person", p.full_name, p.full_name)
+    stored_filters.before_delete(session, "person", p.full_name, p.full_name)
     session.delete(p)
     session.flush()
 

@@ -40,8 +40,8 @@ def page():
         with ui.tab_panel('first'):
             ui.button('events link', on_click=lambda: (handle['open_groups']([], 'events'), tabs.set_value('explore')))
             ui.button('link', on_click=lambda: (handle['open_groups']([]), tabs.set_value('explore')))
-            ui.button('list', on_click=lambda: (handle['show_list'](
-                [{'kind': 'co_ids', 'key': [2, 3], 'tag': 'Temporary filter', 'label': 'record list from X'}]),
+            ui.button('list', on_click=lambda: (handle['open_groups'](
+                [{'op': 'and', 'facets': [{'kind': 'co_ids', 'key': [2, 3], 'tag': 'Temporary filter', 'label': 'record list from X'}]}]),
                 tabs.set_value('explore')))
         with ui.tab_panel('explore'):
             sent = ui.label('-').props('id=sent')
@@ -375,3 +375,54 @@ def test_a_list_from_another_page_is_a_temporary_filter(explore):
     page.locator(".ex-chip", has_text="Otiorhynchus").wait_for()
     assert chips.count() == 1
     page.get_by_text("1 collection object", exact=True).wait_for()
+
+
+def _search(page, text):
+    page.get_by_placeholder("Search taxa").last.fill(text)
+    page.locator(".ex-drop .ex-item").first.click()
+    page.locator(".ex-chip", has_text=text).wait_for()
+
+
+def test_what_a_temporary_filter_changed_comes_back(explore):
+    from playwright.sync_api import expect
+    page = explore("specimens")
+    seen, chips = page.get_by_role("switch", name="Field occurrences"), page.locator(".ex-chip")
+
+    def _list():
+        page.get_by_role("tab", name="first").click()
+        page.get_by_role("button", name="list", exact=True).click()
+        expect(chips.first).to_contain_text("record list from X")
+        expect(seen).not_to_be_checked()
+    seen.click()
+    _search(page, "Otiorhynchus")
+    _list()
+    page.get_by_role("button", name="Add another search").click()
+    page.locator(".ex-group").first.locator("button", has_text="close").click()         # its search, not its chip
+    expect(chips).to_have_count(1)
+    expect(chips).to_contain_text("Otiorhynchus")
+    expect(seen).to_be_checked()
+    _list()
+    page.get_by_role("button", name="Clear all").click()
+    expect(chips).to_have_count(0)
+    expect(seen).to_be_checked()
+    seen.click()
+
+
+def test_past_identifications_belong_to_a_favorite_and_are_cleared(explore):
+    from playwright.sync_api import expect
+    page = explore("specimens")
+    chips, dialog = page.locator(".ex-chip"), page.get_by_role("dialog")
+    _search(page, "Otiorhynchus")
+    page.locator(".ex-group button", has_text="tune").click()
+    dialog.get_by_role("checkbox", name="Past identifications").click()
+    dialog.get_by_role("button", name="Apply").click()
+    expect(chips).to_have_count(2)
+    page.get_by_role("button", name="Save current search").click()
+    dialog.get_by_role("textbox").fill("With past")
+    dialog.get_by_role("button", name="Save").click()
+    page.locator(".ex-fav-name", has_text="With past").wait_for()
+    page.get_by_role("button", name="Clear all").click()
+    expect(chips).to_have_count(0)
+    page.locator(".ex-fav-name", has_text="With past").click()
+    expect(chips).to_have_count(2)
+    expect(chips.last).to_contain_text("past")

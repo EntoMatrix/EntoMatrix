@@ -171,7 +171,7 @@ def delete_repository(session: Session, repo_id: int) -> None:
         )
     if n := session.query(Loan).filter(Loan.repository_id == repo_id).count():
         raise ValueError(f"Cannot delete collection {display_label(r)!r}: {n} loan(s) name it.")
-    stored_filters.refuse_if_used(session, "repository", r.id, display_label(r))
+    stored_filters.before_delete(session, "repository", r.id, display_label(r))
     session.delete(r)
     session.flush()
 

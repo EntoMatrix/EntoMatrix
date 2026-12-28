@@ -468,3 +468,16 @@ def test_the_records_of_a_loan(page, server):
     expect(source).to_have_value("Loan: Bea Borrower, 7")
     _button(page, "Pictures and files").click()
     expect(page.get_by_text("1 file, ", exact=False).first).to_be_visible()
+
+
+def test_all_stays_chosen(page, server):
+    of = page.get_by_role("button", name="All collection objects")
+    _button(page, "Show one").click()
+    expect(page.get_by_text("1 row.")).to_be_visible()
+    of.click()
+    expect(page.get_by_text("2 rows.")).to_be_visible()
+    _button(page, "Again").click()
+    expect(of).to_have_attribute("aria-pressed", "true")
+    _button(page, "Open Explore").click()                                      # to filter there
+    _button(page, "Again").click()
+    expect(page.get_by_text("1 row.")).to_be_visible()
