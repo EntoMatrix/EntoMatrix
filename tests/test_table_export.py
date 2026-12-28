@@ -37,8 +37,12 @@ def specimens(session, names, world):  # noqa: F811
             "taxon": world("TE-5", "Carabusa menetriesi", 5, people="Ann Holder")}
 
 
-def _table(session, ids, fields, **kw):
-    selection = te.select(session, list(ids), **kw)
+# Confidential records exported, with the collectors' names; confidential taxa exported.
+RECORDS, TAXA = te.Privacy(records=True, collectors=te.NAMED), te.Privacy(taxa=True)
+
+
+def _table(session, ids, fields, privacy=None):
+    selection = te.select(session, list(ids), privacy=privacy)
     data = te.build(session, selection, [Column(f) for f in fields], "field", "csv")
     return selection, list(csv.DictReader(StringIO(data.decode("utf-8-sig"))))
 
@@ -74,18 +78,18 @@ def test_who_is_left_out(session, specimens, consent):
     assert rows[-1]["recordedBy"] == "" and "confidential" not in rows[0]
     assert (selection.left_out, selection.nameless, selection.confidential) == (2, 1, 0)
 
-    _, rows = _table(session, ids, fields, leave_out_taxa=False)               # each switch its own part
+    _, rows = _table(session, ids, fields, TAXA)               # each switch its own part
     assert [(r["catalogNumber"], r["confidential"]) for r in rows][-1] == ("TE-5", "taxon")
     assert "TE-3" not in {r["catalogNumber"] for r in rows}
-    _, rows = _table(session, ids, fields, leave_out_records=False)
+    _, rows = _table(session, ids, fields, RECORDS)
     assert {r["catalogNumber"]: r["confidential"] for r in rows}["TE-3"] == "collector"
 
     # Confidential on both grounds: only with both off.
     session.get(CollectionObject, specimens["taxon"]).confidential = 1
     session.flush()
-    for off in ({"leave_out_taxa": False}, {"leave_out_records": False}):
-        assert "TE-5" not in {r["catalogNumber"] for r in _table(session, ids, fields, **off)[1]}
-    _, rows = _table(session, ids, fields, leave_out_taxa=False, leave_out_records=False)
+    for one in (TAXA, RECORDS):
+        assert "TE-5" not in {r["catalogNumber"] for r in _table(session, ids, fields, one)[1]}
+    _, rows = _table(session, ids, fields, te.EVERYTHING)
     assert rows[-1]["confidential"] == "collection object, taxon"
 
     consent.tw_export_nonconsent = "consented_only"
@@ -107,7 +111,7 @@ def test_an_earlier_name_that_is_confidential_is_not_told(session, specimens):
     told = _table(session, ids, ["previousIdentifications"])[1][0]["previousIdentifications"]
     assert told == f"cf. Otiora armadillo, 2021-01-01 | {record_values.UNNAMED}, 2020-01-01"
     assert "menetriesi" in _table(session, ids, ["previousIdentifications"],
-                                  leave_out_taxa=False)[1][0]["previousIdentifications"]
+                                  TAXA)[1][0]["previousIdentifications"]
 
 
 def test_attributes_tags_and_links(session, specimens):
@@ -216,9 +220,9 @@ def test_what_is_named_besides_is_marked(session, specimens):
 
     selection, rows = _table(session, ids, fields)
     assert selection.confidential == 0 and record_values.UNNAMED_HOST in rows[1]["associatedTaxa"]
-    _, rows = _table(session, ids, fields, leave_out_taxa=False)
+    _, rows = _table(session, ids, fields, TAXA)
     assert [r["confidential"] for r in rows] == ["taxon", ""] and "armadillo" not in rows[1]["associatedTaxa"]
-    _, rows = _table(session, ids, fields, leave_out_records=False)
+    _, rows = _table(session, ids, fields, RECORDS)
     assert [r["confidential"] for r in rows] == ["", "associated field occurrence"]
     assert "armadillo" in rows[1]["associatedTaxa"] and rows[0]["previousIdentifications"] == record_values.UNNAMED
 
@@ -285,7 +289,7 @@ def test_a_confidential_collector_without_the_name(session, specimens, consent):
     assert (row["recordedBy"], row["eventRemarks"]) == ("", "Con Fidential")            # only recordedBy
     assert (selection.left_out, selection.nameless, selection.confidential) == (0, 2, 0)
     # Switched off by hand: with the name, and marked.
-    _, rows = _table(session, specimens.values(), fields, leave_out_records=False)
+    _, rows = _table(session, specimens.values(), fields, RECORDS)
     row = next(r for r in rows if r["catalogNumber"] == "TE-3")
     assert (row["recordedBy"], row["confidential"]) == ("Con Fidential", "collector")
     # A confidential taxon still keeps it out, and is where the overview counts it.
@@ -337,3 +341,20 @@ def test_every_column_of_specimen_and_event_can_be_exported():
         for column in inspect(model).columns:
             term = column.name.removeprefix("dwc:")
             assert term == column.name or term in te.FIELDS or term == "habitatEnriched", term
+
+
+def test_each_export_has_its_own_privacy(session, specimens, consent):
+    """Everything is possible, whatever the settings say."""
+    consent.tw_export_nonconsent = "consented_only"
+    session.query(Taxon).filter_by(scientific_name="Carabusa menetriesi").one().confidential = 1
+    session.flush()
+    ids, fields = specimens.values(), ["catalogNumber", "recordedBy"]
+    selection, rows = _table(session, ids, fields, te.EVERYTHING)
+    names = {r["catalogNumber"]: (r["recordedBy"], r["confidential"]) for r in rows}
+    assert len(rows) == len(ids) and names["TE-3"] == ("Con Fidential", "collector")
+    assert names["TE-4"][0] and names["TE-4"][1] == ""                                # named without having agreed
+    assert (selection.left_out, selection.no_consent, selection.nameless, selection.named_unasked) == (0, 0, 0, 1)
+    selection, rows = _table(session, ids, fields, te.Privacy(collectors=te.NAMED, unasked=te.LEFT_OUT))
+    assert {r["catalogNumber"]: r["confidential"] for r in rows} == {"TE-1": "", "TE-2": "", "TE-3": "collector"}
+    selection, rows = _table(session, ids, fields, te.Privacy(taxa=True, collectors=te.NAME_REMOVED))
+    assert (selection.nameless, selection.confidential) == (2, 1)

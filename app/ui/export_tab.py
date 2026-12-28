@@ -95,6 +95,18 @@ def _n(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else many or one + 's'}"
 
 
+_PRIVACY_HELP = ("What this one export may hold. Everything is for your own use only: what is confidential is then marked "
+                 "in the file. The page begins as set in Settings each time it is opened.")
+_WHOLE = {False: "Not exported", True: "Exported"}
+_PERSON = {svc.LEFT_OUT: "Not exported", svc.NAME_REMOVED: "Without the name", svc.NAMED: "With the name"}
+_PRIVACY = {        # `table_export.Privacy`: its field, the question, the answers
+    "records": ("Confidential collection objects, field occurrences and events", _WHOLE),
+    "taxa": ("Confidential taxa", _WHOLE),
+    "collectors": ("Confidential collectors", _PERSON),
+    "unasked": ("Collectors who have not agreed to be named", _PERSON),
+}
+
+
 def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                      explore_specimens: Callable[[], list[int] | None],
                      explore_observations: Callable[[], list[int] | None]) -> dict:
@@ -137,10 +149,17 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                         boxed_button("Open Explore", "travel_explore", open_explore) \
                             .bind_visibility_from(which, "value", backward=lambda v: v != "source")
                     with ui.row().classes("items-center gap-x-6 gap-y-1"):
-                        records = ui.checkbox("Leave out confidential collection objects, events and collectors", value=True) \
-                            .props("dense")
-                        hidden_taxa = ui.checkbox("Leave out confidential taxa", value=True).props("dense")
                         observations = ui.checkbox("Also the field occurrences").props("dense")
+                head, body = form_section("Privacy", "privacy_tip", help=_PRIVACY_HELP)
+                with head:
+                    boxed_button("Everything", "lock_open", lambda: _set_privacy(svc.EVERYTHING, True))
+                    boxed_button("As in Settings", "restart_alt", lambda: _set_privacy(svc.Privacy.from_settings(), True))
+                private = {}
+                with body, ui.element("div").classes("xp"):
+                    for name, (text, options) in _PRIVACY.items():
+                        ui.label(text).classes("text-sm")
+                        private[name] = ui.toggle(options).props(
+                            f"no-caps dense unelevated padding='4px 12px' aria-label=\"{text}\"")
             with ui.column().classes("w-full gap-4") as as_table:
                 with ui.element("div").classes("ce-form"):
                     head, body = form_section("Table", "table_rows")
@@ -178,7 +197,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     # ── the specimens ─────────────────────────────────────────────────────────
     def _choice(found: list[int] | None) -> dict:
         """What is chosen now, for `table_export.select`. ``found``: the specimens in Explore."""
-        switches = dict(leave_out_records=records.value, leave_out_taxa=hidden_taxa.value)
+        switches = dict(privacy=svc.Privacy(**{name: toggle.value for name, toggle in private.items()}))
         if which.value == "source":
             if source.value is None:
                 return dict(co_ids=[], observation_ids=[], **switches)
@@ -195,7 +214,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     def _numbers(selection) -> tuple:
         """What the page says. An export must hold just this."""
         return (len(selection.records), selection.left_out, selection.confidential, selection.nameless,
-                selection.no_consent, selection.to_check, selection.not_taken)
+                selection.no_consent, selection.named_unasked, selection.to_check, selection.not_taken)
 
     def _tell(selection) -> None:
         total = len(selection.records)
@@ -205,9 +224,11 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         if selection.confidential:
             parts.append(f"{selection.confidential:,} confidential in the file, marked in a last column.")
         if selection.nameless:
-            parts.append(f"{selection.nameless:,} without the collectors’ names (see Settings).")
+            parts.append(f"{selection.nameless:,} without the collectors’ names.")
         if selection.no_consent:
-            parts.append(f"{selection.no_consent:,} left out: a collector has not consented (see Settings).")
+            parts.append(f"{selection.no_consent:,} left out: a collector has not agreed to be named.")
+        if selection.named_unasked:
+            parts.append(f"{selection.named_unasked:,} with the name of a collector who has not agreed.")
         parts += svc.not_included(selection.to_check, selection.not_taken)
         note.set_text(" ".join(parts))
         note.style(f"color:var(--tp-{'warning' if len(parts) > 1 else 'base-soft'})")
@@ -492,6 +513,14 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             return next((t.name for t in _with(templates.list_templates) if t.id == st["template"]), "Export")
         return st["template"] or "Export"
 
+    async def _changed_privacy() -> None:
+        await _count()
+
+    def _set_privacy(privacy: svc.Privacy, count: bool = False):
+        for name, toggle in private.items():
+            toggle.value = getattr(privacy, name)
+        return _changed_privacy() if count else None
+
     def _refresh_sources() -> None:
         set_options_if_changed(source, _with(svc.sources))
 
@@ -501,9 +530,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         source.value = key if key in source.options else None
 
     async def _on_shown() -> None:
-        """The specimens as they are now; at the first time the default template, too. The switches on
-        privacy are on again: a file must not hold more than one thinks."""
-        records.value = hidden_taxa.value = True
+        """The specimens as they are now; at the first time the default template, too. Privacy is as in
+        Settings again: a file must not hold more than one thinks."""
+        _set_privacy(svc.Privacy.from_settings())
         found = explore_specimens()
         _refresh_sources()
         if not st["taken"] and not (which.value == "source" and source.value is not None):
@@ -529,7 +558,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     go.on_click(_export)
     what.on("update:model-value", lambda _: _show_what())
     source.on_value_change(lambda _: None if st["taken"] else _count())
-    for control in (which, records, hidden_taxa, observations):
+    for control in (which, observations, *private.values()):
         control.on("update:model-value", lambda _: _count())
     search.on_value_change(lambda _: _draw_pick())
     header.on_value_change(lambda _: (_check(), rail_refresh()))

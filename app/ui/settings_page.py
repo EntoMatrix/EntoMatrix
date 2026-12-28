@@ -186,12 +186,10 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
         with body:
             # The two steps about persons are a choice (AppConfig); the other marks could not be
             # switched off here without meaning nothing (docs/export.md "Privacy").
-            hint("Checked from top to bottom; a collection object is counted at the step that decides about it. This holds for "
-                 "the tables, pictures and files of Import / Export"
-                 + (" and for TaxonWorks" if get_config().taxonworks_enabled else "") + ". The Export page can include "
-                 "confidential records in a file, never by itself."
-                 + (" TaxonWorks also gets nothing without a catalog number or with an uncertain identification."
-                    if get_config().taxonworks_enabled else ""))
+            hint("Checked from top to bottom; a collection object is counted at the step that decides about it. "
+                 + ("This holds for TaxonWorks, which also gets nothing without a catalog number or with an uncertain "
+                    "identification. " if get_config().taxonworks_enabled else "")
+                 + "A table, or pictures and files, begin with it; on the Export page it can be changed for each export.")
             with ui.element("div").classes("pv-steps"):
                 for step, question, note in _PRIVACY_STEPS:
                     with ui.element("div").classes("pv-step").props(f'data-step="{step}"'):

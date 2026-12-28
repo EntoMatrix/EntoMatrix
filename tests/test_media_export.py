@@ -14,6 +14,7 @@ from tests.test_explore import _fixture
 
 ALL = set(mx.KINDS)
 OWN = ("collection_object",)
+RECORDS = mx.table_export.Privacy(records=True, collectors=mx.table_export.NAMED)
 
 
 _paths = count(1)
@@ -143,7 +144,7 @@ def test_confidential_ones_stay_out(session, filled):
     session.flush()
     found = mx.gather(session)
     assert ({i.co_id for i in found.items}, mx.count(found.left_out, OWN)) == ({filled[1].id}, 1)
-    found = mx.gather(session, leave_out_records=False)
+    found = mx.gather(session, privacy=RECORDS)
     assert {i.confidential for i in found.items if i.co_id == filled[0].id} == {"collection object"}
 
 
@@ -155,7 +156,7 @@ def test_a_confidential_photographer(session, filled):
     session.flush()
     found = mx.gather(session)
     assert (len(found.items), mx.count(found.left_out, OWN)) == (2, 1)
-    assert "photographer" in {i.confidential for i in mx.gather(session, leave_out_records=False).items}
+    assert "photographer" in {i.confidential for i in mx.gather(session, privacy=RECORDS).items}
 
 
 def test_a_confidential_photographer_known_by_name_only(session, filled):
@@ -311,7 +312,7 @@ def test_confidential_ones_beside_the_object_stay_out(session, beside):
     assert _of(found) == ["collecting_event"]
     assert mx.count(found.left_out, ["association"]) == mx.count(found.left_out, ["field_occurrence"]) == 1
     assert mx.count(found.left_out, OWN) == 0
-    marked = [i.confidential for i in mx.gather(session, [co.id], leave_out_records=False).items if i.of == "association"]
+    marked = [i.confidential for i in mx.gather(session, [co.id], privacy=RECORDS).items if i.of == "association"]
     assert all("associated field occurrence" in why for why in marked) and len(marked) == 2
     host.confidential, oak.confidential = 0, 1
     session.flush()
@@ -353,7 +354,7 @@ def test_an_event_does_not_tell_of_its_confidential_objects(session, beside):
     co, *_ = beside
     co.confidential = 1
     session.flush()
-    found = mx.gather(session, [co.id], leave_out_records=False)
+    found = mx.gather(session, [co.id], privacy=RECORDS)
     event = next(i for i in found.items if i.of == "collecting_event")
     assert (event.number, event.confidential) == (None, "")
 
@@ -369,7 +370,7 @@ def test_a_confidential_object_as_the_associated_one(session, beside):
     other.confidential = 1
     session.flush()
     assert "association" not in _of(mx.gather(session, [co.id]))
-    marked = [i.confidential for i in mx.gather(session, [co.id], leave_out_records=False).items if i.of == "association"]
+    marked = [i.confidential for i in mx.gather(session, [co.id], privacy=RECORDS).items if i.of == "association"]
     assert marked and all("collection object" in why for why in marked)
 
 

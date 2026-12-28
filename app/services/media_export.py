@@ -219,6 +219,7 @@ class Found:
     no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
+    named_unasked: int = 0                  # records whose collector is named without having agreed
     to_check: int = 0                       # as in `table_export.Selection`, but only those with files of any kind
     not_taken: int = 0
 
@@ -230,11 +231,12 @@ def count(marked: frozenset, sources) -> int:
     return len({record for of, record in marked if of in sources})
 
 
-def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None, leave_out_records: bool = True,
-           leave_out_taxa: bool = True) -> Found:
+def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
+           privacy: table_export.Privacy | None = None) -> Found:
     """The files of the collection objects, their associated organisms and collecting events, and of the field
     occurrences ``observation_ids``; the main picture first. None: of all. Who is left out: as in
     the table (`table_export.select`)."""
+    privacy = privacy or table_export.Privacy.from_settings()
     unsure, not_taken = [], []
     if source is not None:
         co_ids, chosen, unsure = table_export.source_ids(session, source)
@@ -255,7 +257,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     selection = table_export.select(
         session, objects if co_ids is None else objects & set(co_ids),
         observation_ids=seen if observation_ids is None else seen & set(observation_ids),
-        leave_out_records=leave_out_records, leave_out_taxa=leave_out_taxa)
+        privacy=privacy)
 
     files: dict[tuple[str, int], list] = {}
     for kind, ids in with_files.items():
@@ -276,7 +278,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
         for x in files.get(target, ()):
             media, holder, why = x.media, people.get(x.media.rights_holder_id), reasons
             if {media.creator, holder.full_name if holder else None} & hidden_people:
-                if leave_out_records:
+                if privacy.collectors != table_export.NAMED:
                     left_out.add((of, _owner(values, target)))
                     continue
                 why = (*reasons, "photographer")
@@ -316,16 +318,15 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             host, qualifier = biological.host_taxon(session, link)
             other = link.object_collection_object
             own, taxon = table_export.confidential_reasons(other, hidden_taxa) if other is not None else ([], [])
-            if "collector" in own and table_export.without_name(leave_out_records):
-                own.remove("collector")
             if record_values.host_is_confidential(link):
                 own.append("associated field occurrence")
             if host is not None and host.id in hidden_taxa:
                 taxon = ["taxon"]
-            if (leave_out_records and own) or (leave_out_taxa and taxon):
+            out_of_it, beside, _ = privacy.judge(own, taxon)
+            if out_of_it:
                 left_out.add(("association", ("collection_object", record.id)))
                 continue
-            why = (*reasons, *own, *taxon)
+            why = (*reasons, *beside)
             for target in targets:
                 add("association", target, event, blank_name, why, **values,
                     relationship=link.biological_relationship.name,
@@ -357,7 +358,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 marked.add(("association", (kind, r.id)))
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
-    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
+    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated), selection.named_unasked,
                  len(objects & set(unsure)), len(seen & set(not_taken)))
 
 

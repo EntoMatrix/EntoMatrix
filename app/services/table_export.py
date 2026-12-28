@@ -146,6 +146,7 @@ class Selection:
     unasked: list[object] = field(default_factory=list)      # left out: a collector was not asked
     unnamed: frozenset[int] = frozenset()      # taxa that must not be named
     hide_hosts: bool = False                   # nor hosts whose field observation is confidential
+    named_unasked: int = 0                     # in it with a collector's name who has not agreed to be named
     to_check: int = 0                          # of a permit or project: collection objects still to check
     not_taken: int = 0                         # … and its field occurrences, when these are switched off
 
@@ -166,9 +167,37 @@ class Selection:
         return sum(blank for _, _, blank in self.records)
 
 
-def without_name(leave_out_records: bool) -> bool:
-    """Whether the records of a confidential collector are exported, with an empty recordedBy (Settings)."""
-    return leave_out_records and get_config().export_confidential_collector == "name_removed"
+LEFT_OUT, NAME_REMOVED, NAMED = "left_out", "name_removed", "named"
+
+
+@dataclass(frozen=True)
+class Privacy:
+    """What one export may hold; the user chooses it for each (docs/export.md "Privacy"). As it stands
+    here: nothing confidential, and nobody named who has not agreed."""
+    records: bool = False               # confidential collection objects, field occurrences, events
+    taxa: bool = False                  # confidential taxa
+    collectors: str = LEFT_OUT          # records of a confidential collector: LEFT_OUT | NAME_REMOVED | NAMED
+    unasked: str = NAME_REMOVED         # of one who has not agreed to be named: the same three
+
+    @classmethod
+    def from_settings(cls) -> Privacy:
+        """What an export begins with."""
+        cfg = get_config()
+        return cls(collectors=NAME_REMOVED if cfg.export_confidential_collector == "name_removed" else LEFT_OUT,
+                   unasked=NAME_REMOVED if (cfg.tw_export_nonconsent or "name_removed") == "name_removed" else LEFT_OUT)
+
+    def judge(self, own: list[str], taxon: list[str]) -> tuple[bool, tuple[str, ...], bool]:
+        """(is it left out, the reasons that stay confidential in the file, is recordedBy emptied),
+        for the reasons of `confidential_reasons`."""
+        blank = "collector" in own and self.collectors == NAME_REMOVED
+        if blank:
+            own = [r for r in own if r != "collector"]
+        out = (bool(taxon) and not self.taxa) or any(
+            self.collectors == LEFT_OUT if r == "collector" else not self.records for r in own)
+        return out, (*own, *taxon), blank
+
+
+EVERYTHING = Privacy(records=True, taxa=True, collectors=NAMED, unasked=NAMED)
 
 
 def confidential_reasons(record, hidden: dict[int, str]) -> tuple[list[str], list[str]]:
@@ -193,12 +222,12 @@ def _unasked(record) -> bool:
 def privacy_steps(session: Session) -> dict[str, int]:
     """For the overview in Settings: every collection object once, at the step that decides about it
     (`confidential_reasons`, consent, `_named_besides`); "full" is the rest."""
-    hidden, cfg = taxa.confidential_taxa(session), get_config()
-    only_consented = (cfg.tw_export_nonconsent or "name_removed") != "name_removed"
+    hidden, privacy = taxa.confidential_taxa(session), Privacy.from_settings()
     out = dict.fromkeys(("collection object", "collecting event", "collector", "taxon", "unasked", "besides", "full"), 0)
     for record in _load(session, CollectionObject, None):
         own, taxon = confidential_reasons(record, hidden)
-        if own == ["collector"] and without_name(True) and (taxon or (only_consented and _unasked(record))):
+        if own == ["collector"] and privacy.collectors == NAME_REMOVED and (
+                taxon or (privacy.unasked == LEFT_OUT and _unasked(record))):
             own = []                                    # a later step keeps it out all the same
         first = next(iter(own + taxon), None) or ("unasked" if _unasked(record) else None)
         out[first or ("besides" if any(_named_besides(session, record, hidden)) else "full")] += 1
@@ -250,9 +279,10 @@ def source_ids(session: Session, source: str) -> tuple[list[int], list[int], lis
 
 
 def select(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
-           leave_out_records: bool = True, leave_out_taxa: bool = True) -> Selection:
+           privacy: Privacy | None = None) -> Selection:
     """``co_ids`` None: every specimen. ``observation_ids`` None: every field observation.
-    ``source``: only those of a permit, project or loan (`source_ids`)."""
+    ``source``: only those of a permit, project or loan (`source_ids`). ``privacy`` None: as in Settings."""
+    privacy = privacy or Privacy.from_settings()
     to_check = not_taken = 0
     if source is not None:
         co_ids, seen, unsure = source_ids(session, source)
@@ -260,31 +290,30 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
         not_taken = 0 if observation_ids is None else len(seen)
         observation_ids = seen if observation_ids is None else ()
     hidden = taxa.confidential_taxa(session)
-    out = Selection(unnamed=frozenset(hidden) if leave_out_taxa else frozenset(),
-                    hide_hosts=leave_out_records, to_check=to_check, not_taken=not_taken)
-    only_consented = (get_config().tw_export_nonconsent or "name_removed") != "name_removed"
+    out = Selection(unnamed=frozenset() if privacy.taxa else frozenset(hidden),
+                    hide_hosts=not privacy.records, to_check=to_check, not_taken=not_taken)
     records: list = []
     for model, ids in ((CollectionObject, co_ids), (FieldOccurrence, observation_ids)):
         records += _load(session, model, ids)
     for record in records:
         own, taxon = confidential_reasons(record, hidden)
-        secret = "collector" in own and without_name(leave_out_records)
-        if secret:
-            own.remove("collector")
-        if (own and leave_out_records) or (taxon and leave_out_taxa):
+        if privacy.judge(own, taxon)[0]:
             out.hidden.append(record)
             continue
-        if not (leave_out_records and leave_out_taxa):       # then the file may name what it hides otherwise
+        if privacy.records or privacy.taxa:       # then the file may name what it hides otherwise
             named, host = _named_besides(session, record, hidden)
-            if named and not leave_out_taxa and not taxon:
+            if named and privacy.taxa and not taxon:
                 taxon = ["taxon"]
-            if host and not leave_out_records:
+            if host and privacy.records:
                 own.append("associated field occurrence")
-        unasked = _unasked(record)
-        if unasked and only_consented:
-            out.unasked.append(record)
-            continue
-        out.records.append((record, tuple(own + taxon), secret or unasked))
+        _, reasons, blank = privacy.judge(own, taxon)
+        if _unasked(record):
+            if privacy.unasked == LEFT_OUT:
+                out.unasked.append(record)
+                continue
+            blank = blank or privacy.unasked == NAME_REMOVED
+            out.named_unasked += not blank
+        out.records.append((record, reasons, blank))
     return out
 
 

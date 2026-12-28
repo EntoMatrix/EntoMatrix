@@ -247,9 +247,14 @@ def test_confidential_only_when_switched_off_and_on_again_next_time(page, server
     _, engine, out = server
     _button(page, "Show all").click()
     said = page.get_by_text("1 confidential in the file, marked in a last column.")
-    page.get_by_text("Leave out confidential collection objects").click()
+    _choose(page, "Confidential collection objects, field occurrences and events", "Exported")
     expect(said).to_be_visible()
     expect(page.get_by_text("3 rows.")).to_be_visible()
+    _button(page, "As in Settings").click()
+    expect(page.get_by_text("2 rows. 1 confidential left out.")).to_be_visible()
+    _button(page, "Everything").click()                                        # for one's own use
+    expect(said).to_be_visible()
+    expect(page.locator('[aria-label="Confidential collectors"] [aria-pressed=true]')).to_have_text("With the name")
     _button(page, "Show one").click()                                          # come back later
     expect(said).to_have_count(0)
     expect(page.get_by_text("1 row.")).to_be_visible()                         # and what Explore filtered
@@ -298,7 +303,7 @@ def test_working_while_it_counts(page, server):
     try:
         with Session(engine) as s, s.begin():          # one more to offer: still no reason to draw the table anew
             s.add(AnnotationTerm(kind="data_attribute", name="elytra", allow_specimen=1))
-        page.get_by_text("Leave out confidential taxa").click()
+        _choose(page, "Confidential taxa", "Exported")
         expect(page.get_by_text("Counting …")).to_be_visible()
         expect(_button(page, "Export")).to_be_disabled()
         page.get_by_label("Alias of locality").press_sequentially("Fundort im Feld", delay=150)    # longer than the count
@@ -312,13 +317,13 @@ def test_working_while_it_counts(page, server):
         # a count started while it writes does not stop it
         _button(page, "Export").click()
         expect(_button(page, "Export")).to_be_disabled()
-        page.get_by_text("Leave out confidential taxa").click()
+        _choose(page, "Confidential taxa", "Not exported")
         _wait_for_file(page, out, 1)
         expect(page.get_by_text("Something changed meanwhile.")).to_have_count(0)
 
         expect(page.get_by_text("Counting …")).to_have_count(0)     # or that count is the one that fails
         _button(page, "Broken").click()
-        page.get_by_text("Leave out confidential taxa").click()
+        _choose(page, "Confidential taxa", "Exported")
         expect(page.get_by_text("could not be counted: database is locked")).to_be_visible()
         _button(page, "Well again").click()
         _button(page, "Count again").click()
@@ -381,6 +386,10 @@ def test_pictures_for_taxonworks(page, server):
     assert _files(folder) == ["EXC-1.jpg", "EXC-2.jpg", "media.xlsx"]
     _button(page, "Catalog number").click()
     expect(page.get_by_text("Between the parts")).to_be_visible()
+
+
+def _choose(page, what, answer):
+    page.locator(f'[aria-label="{what}"]').get_by_role("button", name=answer, exact=True).click()
 
 
 def test_the_records_of_a_loan(page, server):
