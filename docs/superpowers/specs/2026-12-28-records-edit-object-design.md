@@ -1,6 +1,6 @@
 # Records: editing a collection object
 
-Asked for by the user, 2026-12-28. Mockup: `data/mockups/records_edit.png`. **Not approved yet.**
+Asked for by the user, 2026-12-28. Mockups: `data/mockups/records_edit.png`, `records_edit_namespace.png`. **Not approved yet.**
 
 ## Why
 
@@ -17,7 +17,13 @@ Not touched: editing an event in Records (liked as it is), Digitize, the rules f
    - catalogNumber belongs to the collection beside it. It has one from there: shown, with a lock. None: an open field, "none yet
      from MHC". It follows the collection at once when another one is chosen.
 2. **Other catalog numbers**: every other number with its namespace. A lock: given in the app, stays. An ✕: entered by hand.
-   "Add a number" opens the line Namespace | number. Closed to its heading while there is none.
+   "Add catalog number" (user) opens the line Namespace | number. Closed to its heading while there is none.
+   - **A namespace is shown with the name of its collection** (user): in the list, when chosen, and at each number. It is found by
+     that name too. Several collections: `A | B`. None (an old ledger), or called like its only collection: the namespace alone.
+   - **A number is in its namespace only once** (user), whichever collection that is. The database refuses it already
+     (`uq_catalog_number`); the form says it while one types, in red below the field, and who has the number: another object, a
+     deleted one (never given twice), or this one. It cannot be added or saved. The same check for catalogNumber above.
+   - The namespace of the present collection, while it has no number from there: "goes into the field catalogNumber above".
 3. **Details**: lifeStage, disposition, basisOfRecord, remarks (and the old text without a namespace, if there is one).
 
 ## The card "Collecting Event"
