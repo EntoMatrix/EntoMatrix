@@ -71,6 +71,14 @@ compare.fetch = fetch
     ui.button('pictures elsewhere', on_click=lambda: setattr(config.get_config(), 'media_dir', '/not/there/media'))
     if not config.get_config().media_dir:
         from nicegui import app as ng_app; ng_app.add_media_files('/media', Path(sys.argv[2].removeprefix('sqlite:///')).parent / 'store')
+        from app.services import media
+        really, tries = media.delete_stored_file, []
+        def open_for_a_moment(path):                    # as on Windows: the first two tries fail
+            tries.append(path)
+            if tries.count(path) < 3:
+                raise PermissionError(path)
+            really(path)
+        media.delete_stored_file = open_for_a_moment
     if not config.get_config().media_dir:                # a reload keeps what the button below has set
         config.get_config().media_dir = str(Path(sys.argv[2].removeprefix('sqlite:///')).parent / 'store')
     handle = build_overview_tab(factory, {'x': lambda: told.set_text(str(int(told.text) + 1))},

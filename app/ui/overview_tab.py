@@ -8,6 +8,8 @@ See docs/design.md "Overview".
 """
 from __future__ import annotations
 
+import asyncio
+import gc
 import html
 import re
 from datetime import datetime
@@ -286,6 +288,14 @@ def build_overview_tab(session_factory, refreshers: dict, *, on_open_specimen: C
             return
         try:
             left = media_svc.delete_unused(session_factory, path)
+            for wait in (0.1, 0.3, 0.8):
+                if not left:
+                    break
+                # Windows deletes no open file, and a thumbnail the browser stopped loading keeps it open until its
+                # response is collected. Each try asks again whether something uses the file by now.
+                gc.collect()
+                await asyncio.sleep(wait)
+                left = media_svc.delete_unused_files(session_factory, left)
         except ValueError as exc:
             ui.notify(str(exc), type="warning")
         else:

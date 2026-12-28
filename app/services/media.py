@@ -414,8 +414,8 @@ def delete_unused_files(session_factory, paths) -> list[str]:
             if s.scalar(select(Media.id).where(Media.relative_path == path).limit(1)) is None:
                 try:
                     delete_stored_file(path)
-                except OSError:
-                    logging.getLogger(__name__).warning("Unused file could not be deleted: %s", path, exc_info=True)
+                except OSError as exc:
+                    logging.getLogger(__name__).warning("Unused file could not be deleted: %s (%r)", path, exc)
                     left.append(path)
     return left
 
