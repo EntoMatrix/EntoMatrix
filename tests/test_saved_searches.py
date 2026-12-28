@@ -2,6 +2,9 @@
 import json
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from app.models import Taxon, Person
 from app.models.base import _utcnow
@@ -121,7 +124,19 @@ def test_a_favorite_knows_the_identifications_searched(session):
     assert ss.resolve(session, fav)["id_scope"] == ["current"] and ss.resolve(session, fav)["stale"] == 0
 
 
-def test_the_id_of_a_deleted_taxon_is_not_found_again(session):
+@pytest.fixture
+def writing(engine):
+    """A session that may commit: on a copy, as the other tests share the database."""
+    copy = create_engine("sqlite://", poolclass=StaticPool)
+    with engine.connect() as there, copy.connect() as here:
+        there.connection.driver_connection.backup(here.connection.driver_connection)
+    with Session(copy) as s:
+        yield s
+    copy.dispose()
+
+
+def test_the_id_of_a_deleted_taxon_is_not_found_again(writing):
+    session = writing
     t = _taxon(session, "Mistakus", "genus")
     fav, open_ = ss.create(session, "Old", _groups(t.id)), stored_filters.OpenFilter(groups=_groups(t.id))
     session.commit()
@@ -133,7 +148,8 @@ def test_the_id_of_a_deleted_taxon_is_not_found_again(session):
     assert open_["groups"][0]["facets"][0]["key"] == stored_filters.NOBODY
 
 
-def test_the_filter_set_now_follows_a_new_name_once_it_is_written(session):
+def test_the_filter_set_now_follows_a_new_name_once_it_is_written(writing):
+    session = writing
     p = Person(full_name="Ann Old", created_at=_utcnow(), updated_at=_utcnow())
     session.add(p)
     session.commit()
@@ -142,6 +158,7 @@ def test_the_filter_set_now_follows_a_new_name_once_it_is_written(session):
         return [{"op": "not", "facets": [{"kind": "collector", "key": "Ann Old", "label": "Ann Old", "tag": "Collector"}]}]
     open_ = stored_filters.OpenFilter(groups=chip(), before={"groups": chip()})
     persons.update_person(session, p.id, full_name="Ann New")
-    assert open_["groups"] == chip()
+    assert open_["groups"] == chip() and "changed" not in open_
     session.commit()
     assert [g[0]["facets"][0]["key"] for g in (open_["groups"], open_["before"]["groups"])] == ["Ann New"] * 2
+    assert open_["changed"]

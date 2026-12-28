@@ -1164,6 +1164,19 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
                 for g in state["groups"] if g["facets"]]
 
     # ── favorites (saved searches) ────────────────────────────────────────
+    def _follow() -> None:
+        """What is set was renamed or merged on another page: show the names and records of now."""
+        if not state.pop("changed", False):
+            return
+        for groups in filter(None, (state["groups"], state["before"] and state["before"]["groups"])):
+            now, _ = _with(lambda s: fav_svc.resolve_groups(s, groups))
+            for g, g_now in zip(groups, now):
+                for f, f_now in zip(g["facets"], g_now["facets"]):
+                    f.update(label=f_now["label"], tag=f_now["tag"])
+        _render_groups()
+        _refresh()
+    ui.timer(1.0, _follow)
+
     def _load_search(groups, id_scope=("current",)):
         """Replace all that is set with ``groups``. What a temporary filter had changed besides is as it was."""
         before, state["before"] = state["before"], None

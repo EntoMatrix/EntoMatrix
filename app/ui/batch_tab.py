@@ -82,6 +82,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             for r in repo_svc.list_repositories(s)
                             if r.id in found and r.id != st["repo_id"]]
             st["rows"] = batch.fetch_by_ids(s, co_ids=st["ids"])
+            st["dispositions"] = [(d.id, d.name) for d in disposition_vocab.list(s)]     # a field may hold an old name
             # What there is to add them to.
             st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
             st["targets"] = {r.id: repo_svc.display_label(r)
@@ -184,7 +185,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
 
         def _render_operations() -> None:
             """Drawn anew only when something else can be chosen, or a choice made there would be lost."""
-            offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets")}
+            offered = {k: st[k] for k in ("repo_id", "permits", "loans", "targets", "dispositions")}
             if st.get("offered") != offered:
                 st["offered"] = offered
                 operations.clear()

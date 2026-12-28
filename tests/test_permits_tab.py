@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.models import CollectionObject, Permit, PermitSpecimen, Repository, Taxon, TaxonDetermination
 from app.services import events, field_occurrence, permits, persons
 from app.services.permits import PermitInput, TaxonRow
+from app.services.vocabularies import disposition_vocab
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -800,6 +801,21 @@ def test_batch_tools_add_the_objects_of_a_project(world):
     source.click()
     page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
     expect(page.get_by_text("This permit no longer exists.")).to_be_visible()
+
+
+def test_batch_tools_forget_a_disposition_that_got_another_name(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        old = disposition_vocab.get_or_create(s, "Loand").id
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send 1 2").click()
+    field = page.get_by_label("Disposition", exact=True)
+    field.fill("Loand")
+    page.keyboard.press("Tab")
+    with Session(engine) as s, s.begin():
+        disposition_vocab.update(s, old, name="Loaned")
+    page.get_by_role("button", name="shown").click()
+    expect(field).to_have_value("")
 
 
 def test_batch_tools_keep_what_was_decided_in_a_permit(world):

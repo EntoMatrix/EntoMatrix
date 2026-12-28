@@ -47,6 +47,12 @@ def page():
             sent = ui.label('-').props('id=sent')
             handle = build_explore_panel(factory, on_open_specimen=lambda i: None,
                                          on_open_event=lambda i: None)
+            def rename():
+                from app.models import Person
+                from app.services import persons
+                with factory() as s, s.begin():
+                    persons.update_person(s, s.query(Person).filter_by(full_name='Ann Old').one().id, full_name='Ann New')
+            ui.button('rename', on_click=rename)
             ui.button('for batch', on_click=lambda: sent.set_text(str(handle['specimen_ids']())))
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
@@ -62,7 +68,7 @@ def world(tmp_path_factory):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
-    from app.models import CollectionObject, Repository, Taxon, TaxonDetermination
+    from app.models import CollectionObject, Person, Repository, Taxon, TaxonDetermination
     from app.services import events
 
     tmp = tmp_path_factory.mktemp("explore")
@@ -72,6 +78,7 @@ def world(tmp_path_factory):
     upgrade(cfg, "head")
     engine = create_engine(db_url)
     with Session(engine) as s, s.begin():
+        s.add(Person(full_name="Ann Old", created_at=NOW, updated_at=NOW))
         museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
         genus = Taxon(scientific_name="Otiorhynchus", name_element="Otiorhynchus", taxon_rank="genus",
                       nomenclatural_code="ICZN", created_at=NOW, updated_at=NOW)
@@ -426,3 +433,12 @@ def test_past_identifications_belong_to_a_favorite_and_are_cleared(explore):
     page.locator(".ex-fav-name", has_text="With past").click()
     expect(chips).to_have_count(2)
     expect(chips.last).to_contain_text("past")
+
+
+def test_the_filter_shows_a_new_name(explore):
+    from playwright.sync_api import expect
+    page = explore("specimens")
+    _search(page, "Ann Old")
+    page.get_by_role("button", name="NOT", exact=True).click()
+    page.get_by_role("button", name="rename").click()
+    expect(page.locator(".ex-chip")).to_contain_text("Ann New")

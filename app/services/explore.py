@@ -329,9 +329,9 @@ def _as_groups(filters: list[dict] | None, combine: str) -> list[dict]:
     return [{"op": combine, "facets": list(filters)}]
 
 
-def _until(col, day: str):
-    """On this day at the latest; an interval counts by its start, and "2024-06-15/2024-06-20" sorts after its start."""
-    return or_(col <= day, col.like(f"{day}/%"))
+def _start(col):
+    """An interval counts by its start: "2024-06/2024-08" as "2024-06". As a whole it sorts after "2024-06-30"."""
+    return func.substr(col + "/", 1, func.instr(col + "/", "/") - 1)
 
 
 def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxon],
@@ -487,16 +487,16 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "date":
             # A date range on the collecting date (event_date) or the identification date.
             # ISO date strings sort lexicographically, so >= from / <= to work directly. Of an
-            # eventDate interval "start/end" the start counts (`_until`). A blank bound is open-ended. `from` must be the value AS TYPED ("2026", not
+            # eventDate interval "start/end" the start counts (`_start`). A blank bound is open-ended. `from` must be the value AS TYPED ("2026", not
             # "2026-01-01"): a stored partial date is a prefix and sorts first, so an
             # expanded lower bound drops it (`app/ui/explore.py::date_filter_bounds`).
-            col = (CollectingEvent.event_date if f.get("field") == "collected"
-                   else TaxonDetermination.date_identified)
+            col = _start(CollectingEvent.event_date if f.get("field") == "collected"
+                         else TaxonDetermination.date_identified)
             conds = []
             if f.get("from"):
                 conds.append(col >= f["from"])
             if f.get("to"):
-                conds.append(_until(col, f["to"]))
+                conds.append(col <= f["to"])
             return and_(*conds) if conds else None
         return None
 
@@ -571,13 +571,13 @@ def _apply_filters(session: Session, q, filters: list[dict], idx: dict[int, Taxo
         if kind == "disposition":
             return CollectionObject.disposition_id.is_distinct_from(int(key))
         if kind == "date":
-            col = (CollectingEvent.event_date if f.get("field") == "collected"
-                   else TaxonDetermination.date_identified)
+            col = _start(CollectingEvent.event_date if f.get("field") == "collected"
+                         else TaxonDetermination.date_identified)
             conds = []                             # outside the range …
             if f.get("from"):
                 conds.append(col < f["from"])
             if f.get("to"):
-                conds.append(not_(_until(col, f["to"])))
+                conds.append(col > f["to"])
             return or_(col.is_(None), *conds) if conds else None   # … or no date at all
         return None
 

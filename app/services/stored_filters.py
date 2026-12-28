@@ -21,7 +21,7 @@ NOBODY = -1                         # the id of what was deleted
 
 class OpenFilter(dict):
     """The filter set in Explore on one page, no matter what else is in it: "groups", and "before" with those that come back
-    (None: none). It is known here as long as the page has it, and follows a new name like the stored ones."""
+    (None: none). It is known here as long as the page has it, and follows a new name like the stored ones. "changed" says that it did: then the page has to show it."""
     __hash__ = object.__hash__
 
     def __init__(self, *args, **values):
@@ -46,7 +46,8 @@ def _name_anew_in_open(session: Session, table: str, old, new) -> None:
     def written(_) -> None:
         for f in list(_open):
             for groups in (f["groups"], (f.get("before") or {}).get("groups", [])):
-                _name_anew(_facets(groups, table, old), new)
+                if _name_anew(_facets(groups, table, old), new):
+                    f["changed"] = True
     event.listen(session, "after_commit", written, once=True)
 
 
