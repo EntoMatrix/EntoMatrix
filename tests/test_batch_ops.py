@@ -159,3 +159,11 @@ def test_the_set_shows_which_flag_withholds_a_specimen(session, world, events):
     got = {m.co_id: m.confidential for m in batch.fetch_by_ids(
         session, repository_id=world["home"], co_ids=[world[k].id for k in ("s1", "s2", "s4")])}
     assert got == {world["s1"].id: "collection object, collecting event", world["s2"].id: "", world["s4"].id: "collecting event"}
+
+
+def test_a_renamed_disposition_is_compared_as_it_is_saved(session):
+    from app.services.vocabularies import disposition_vocab
+    from app.ui.batch_tab import _same
+    for a, b in (("Loaned", "loaned"), ("überlassen", "Überlassen"), ("Straße", "Strasse"), ("ÜBERLASSEN", "Überlassen")):
+        one = disposition_vocab.get_or_create(session, a).id
+        assert (disposition_vocab.get_or_create(session, b).id == one) == (_same(a) == _same(b)), (a, b)
