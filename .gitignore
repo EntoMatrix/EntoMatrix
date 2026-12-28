@@ -40,3 +40,6 @@ __pycache__/
 !app/static/vendor/**/*.png
 data_folder.txt
 installed.txt
+
+# tools/texts: pictures, made anew by shoot.py
+tools/texts/shots/
