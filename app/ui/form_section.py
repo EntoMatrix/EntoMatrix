@@ -29,6 +29,9 @@ CSS = """<style>
     margin: -6px -12px 10px; padding: 3px 12px; width: calc(100% + 24px); min-height: 37px;
     border-bottom: 1px solid var(--tp-section-border); color: var(--tp-heading);
 }
+.ce-head--fold { cursor: pointer; border-radius: 7px 7px 0 0; user-select: none; }
+.ce-section--closed > .ce-head--fold { border-radius: 7px; }
+.ce-head--fold:hover { background: var(--tp-hover); }
 .ce-section--closed { padding-bottom: 0; }
 .ce-section--closed > .ce-head { border-bottom: 0; margin-bottom: 0; }
 .ce-section--actions-last { display: flex; flex-direction: column-reverse; }
@@ -82,6 +85,11 @@ CSS = """<style>
 .count-on .count-tab { display: block; }
 .count-taken .q-field.q-field--outlined .q-field__control { box-shadow: 0 0 0 2px var(--tp-danger) !important; }
 .count-taken-note { color: var(--tp-danger); font-size: .8rem; font-weight: 500; padding-top: 4px; }
+.count-taken-note.count-hint { color: var(--tp-base-soft); font-weight: 400; }
+/* The fixed beginning of a catalog number, in line with what is typed behind it. */
+.q-field .q-field__prepend:has(> .number-prefix) { padding-right: 2px; }
+.q-field .number-prefix { font-size: 14px; line-height: 24px; color: var(--tp-base-soft); white-space: pre; }
+.q-field--float .number-prefix { align-self: flex-end; padding-bottom: 2px; }
 .count-chip { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important;
     font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
 .boxed-btn { flex-shrink: 0; }
@@ -136,7 +144,8 @@ def collapsed_section(title: str, icon: str, summary_fn: Callable[[], str]) -> t
             else frame.classes(add="ce-section--closed")
         refresh()
 
-    button.on_click(lambda: show(not body.visible))
+    # The whole bar opens and closes it; a click on the arrow reaches the bar too.
+    header.parent_slot.parent.classes("ce-head--fold").on("click", lambda: show(not body.visible))
     body.set_visibility(False)
     frame.classes(add="ce-section--closed")
     return body, refresh

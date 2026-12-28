@@ -337,9 +337,12 @@ def stage_occurrence_row(session: Session, row: dict[str, str],
                          error_message=repo_err)
 
     # Already there is no error, the row is skipped then; a number used before never comes back.
-    if (session.query(CollectionObject.id).filter_by(repository_id=repo_id, catalog_number=catalog).first() is None
-            and (why := catalog_numbers.why_not(session, repo_id, catalog))):
-        return StagedRow("errored", resolved_name=f"{catalog} · {rname}", error_message=f"{why}. A number is never used twice")
+    if session.query(CollectionObject.id).filter_by(repository_id=repo_id, catalog_number=catalog).first() is None:
+        why = catalog_numbers.prefix_missing(session, catalog_numbers.namespace_id(session, repo_id), catalog)
+        if not why and (why := catalog_numbers.why_not(session, repo_id, catalog)):
+            why += ". A number is never used twice"
+        if why:
+            return StagedRow("errored", resolved_name=f"{catalog} · {rname}", error_message=why)
 
     # eventDate / dateIdentified must parse — a DD.MM misread must never land verbatim in
     # dwc:eventDate (§2). normalise_row_dates refuses the row loudly.

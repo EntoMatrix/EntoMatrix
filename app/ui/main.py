@@ -47,6 +47,7 @@ from app.ui.remembered import remember, remembered
 from app.ui import main_tabs as main_tabs_list, outside_links
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
+from app.ui.start_at_event import start_at_event
 from app.ui.explore import build_explore_panel
 from app.ui.export_tab import build_export_tab
 import app.ui.record_summary as _record_summary
@@ -1137,7 +1138,12 @@ def index(raining: bool = False):
                     _mark_form_clean("Records")
                     for fn in _refreshers.values():
                         fn()
-                _records_handle = build_records_tab(_sf, on_saved=_records_saved)
+                _records_handle = build_records_tab(
+                    _sf, on_saved=_records_saved, on_add_objects=lambda ev_id: start_at_event(
+                        ev_id, digitize=_digitize_handle, modes=_mode_defs, set_mode=_set_mode,
+                        show=lambda: main_tabs.set_value("digitize")))
+
+                _refreshers["records"] = _records_handle["changed_elsewhere"]
 
                 # State-based unsaved-changes detection (#47): poll the loaded form's
                 # real field values (not DOM events) so map/geocode fills are seen.
@@ -1404,6 +1410,8 @@ def index(raining: bool = False):
             _batch_handle["on_shown"]()
         elif e.value == "permits":
             _permits_handle["on_shown"]()
+        elif e.value == "records":
+            _records_handle["on_shown"]()
         elif e.value == "digitize":
             _refreshers["digitize_checks"]()        # names, events, permits changed elsewhere
             refresh_persons = _refreshers.get("person_opts")

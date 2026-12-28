@@ -26,13 +26,10 @@ class Repository(Base, TimestampMixin):
     collection_full_name:      Mapped[str]           = mapped_column(String, nullable=False)
     taxonworks_institution_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     taxonworks_collection_id:  Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    # What this collection's catalog numbers start with, separator included ("MHC-"): Digitize
-    # puts it into the catalogNumber field (migration 0075). Never applied to existing records.
-    # The series its catalog numbers belong to. A trigger makes one for a new collection (migration 0091).
+    # The series its catalog numbers belong to, which also knows their prefix. A trigger makes one for a new collection (migration 0091).
     namespace_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("namespace.id", ondelete="RESTRICT"), FetchedValue(), nullable=True)
     __mapper_args__ = {"eager_defaults": False}      # RETURNING would answer before the trigger
-    catalog_number_prefix:     Mapped[Optional[str]] = mapped_column(String, nullable=True)
     # 1 = its catalog numbers are counted up: Digitize offers "+1" (migration 0076).
     catalog_number_incremental: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0")
@@ -56,9 +53,6 @@ class Repository(Base, TimestampMixin):
             name="ck_repository_collection_code_not_blank"),
         CheckConstraint("length(trim(collection_full_name)) > 0",
                         name="ck_repository_name_not_blank"),
-        CheckConstraint(
-            "catalog_number_prefix IS NULL OR length(trim(catalog_number_prefix)) > 0",
-            name="ck_repository_catalog_number_prefix_not_blank"),
         CheckConstraint("catalog_number_incremental IN (0, 1)",
                         name="ck_repository_catalog_number_incremental"),
         # The default collection's code is the catalog-number prefix.

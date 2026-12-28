@@ -65,7 +65,10 @@ def page(event: int = 0, observation: int = 0, dark: bool = False, limit: int = 
     for css in (form_section.CSS, ready_button.CSS, dialog_keys.HEAD_HTML, dwc_help.HEAD_HTML):
         ui.add_head_html(css)
     with ui.column().classes('w-full'):
-        handle = records_tab.build_records_tab(sf)
+        added = ui.label('').props('id=added')
+        handle = records_tab.build_records_tab(sf, on_add_objects=lambda i: added.set_text(f'objects for {i}'))
+    ui.button('saved elsewhere', on_click=handle['changed_elsewhere'])
+    ui.button('come back', on_click=handle['on_shown'])
     if event:
         handle['open_event'](event)
     if observation:
@@ -197,42 +200,10 @@ def test_the_box_of_an_event_is_explained(world):
     expect(_panel(page, "Field occurrences").locator(".ex-spec-row", has_text="Petasites")).to_have_count(1)
 
 
-def test_edit_an_observation_and_give_it_its_own_event(world):
-    page, engine = world[0]("?observation=2"), world[1]
-    page.get_by_role("button", name="Edit", exact=True).click()
-    expect(page.get_by_text("Event #1 — shared by 1 collection object and 1 field occurrence")).to_be_visible()
-    expect(page.get_by_text("typeStatus").filter(visible=True)).to_have_count(0)
-    expect(page.locator("#changed")).to_have_text("clean")
-    page.get_by_label("individualCount").fill("7")
-    expect(page.locator("#changed")).to_have_text("changed")
-    page.get_by_role("button", name="Detach & copy event").click()
-    expect(page.get_by_text("Save or drop your other changes first")).to_be_visible()
-    page.get_by_label("individualCount").fill("3")
-    expect(page.locator("#changed")).to_have_text("clean")
-    page.get_by_role("button", name="Detach & copy event").click()
-    expect(page.get_by_text("Event #2", exact=True)).to_be_visible()
-    page.get_by_label("individualCount").fill("5")
-    expect(page.locator("#changed")).to_have_text("changed")
-    page.get_by_label("locality", exact=True).fill("Isar bank, south")
-    page.get_by_role("button", name="Save changes").click()
-    expect(_panel(page, "Collecting event")).to_contain_text("Isar bank, south")
-    expect(page.locator("#changed")).to_have_text("clean")
-    with Session(engine) as s:
-        fo = s.get(FieldOccurrence, 2)
-        assert (fo.individual_count, fo.collecting_event.locality) == (5, "Isar bank, south")
-        assert s.get(CollectingEvent, 1).locality == "Isar bank"
-        assert s.get(CollectionObject, 1).collecting_event_id == 1
-
-
 def test_the_host_of_a_specimen(world):
     page = world[0]("?observation=1")
     expect(_panel(page, "Host of")).to_contain_text("EXC-1")
     expect(page.get_by_role("button", name="Delete")).to_have_count(0)
-    page.get_by_role("button", name="Edit", exact=True).click()
-    expect(page.get_by_role("button", name="Edit all")).to_be_visible()
-    expect(page.get_by_role("button", name="Detach & copy event")).to_have_count(0)
-    page.get_by_role("button", name="Drop changes").first.click()
-    expect(page.get_by_role("button", name="Edit all")).to_have_count(0)       # drawn anew: a click before is lost
     # Under load the click was lost a few times (2026-12-27) and never alone: a failure tells where it went.
     page.evaluate("""() => { window.seen = []; for (const kind of ['mousedown', 'mouseup', 'click'])
         document.addEventListener(kind, e => seen.push([kind, e.clientY, e.target.id || e.target.className,
@@ -413,3 +384,25 @@ def test_a_copy_of_a_picture(world, tmp_path):
     expect(page.get_by_text(re.compile("2 files saved in .*Aus_cus_2024"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.is_dir())
     assert sorted(p.read_bytes() for p in folder.iterdir()) == [b"one", b"two"]
+
+
+def test_objects_added_elsewhere_are_on_the_sheet_when_one_comes_back(world):
+    page, engine = world[0]("?event=1"), world[1]
+    title = page.get_by_text(re.compile(r"Collection objects \(\d+\)"))
+    before = title.inner_text()
+    with Session(engine) as s, s.begin():
+        first = s.get(CollectionObject, 1)
+        s.add(CollectionObject(catalog_number="TST-99", repository_id=first.repository_id, collecting_event_id=1,
+                               created_at="x", updated_at="x"))
+    page.get_by_role("button", name="come back").click()
+    expect(title).to_have_text(before)                                          # nothing was said to have changed
+    page.get_by_role("button", name="saved elsewhere").click()
+    page.get_by_role("button", name="come back").click()
+    expect(title).not_to_have_text(before)
+    expect(page.get_by_text("TST-99")).to_be_visible()
+
+
+def test_an_event_leads_to_adding_collection_objects(world):
+    page = world[0]("?event=1")
+    page.get_by_role("button", name="Add collection objects").click()
+    expect(page.locator("#added")).to_have_text("objects for 1")

@@ -22,7 +22,7 @@ def open_field_occurrence_editor(session_factory, fo_id: int, *,
     with dlg, ui.card().classes("w-[760px] max-w-full gap-2 fo-window"):
         ui.label("Edit field occurrence").classes("section-label")
         editor = build_observation_editor(
-            session_factory, fo_id, framed=False,
+            session_factory, fo_id,
             media=association_id and (lambda: build_media_button(
                 session_factory, target_kind="biological_association",
                 target_id_getter=lambda: association_id, tooltip="Association media")))

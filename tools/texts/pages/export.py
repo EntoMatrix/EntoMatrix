@@ -32,6 +32,7 @@ WHEN = {
     "No record to export.": "Message after Export, when the last record was deleted or made confidential meanwhile.",
     "Something changed meanwhile. Look at the numbers and press Export again.":
         "Message after Export, when the records changed since the page counted them.",
+    "A value in “{name}” is too long for Excel. Choose CSV instead.": "Message after Export, behind “Not exported: ”.",
     "one file of several objects": "Beside an example of a file name: one picture belongs to several collection objects.",
     "without a catalog number": "Beside an example of a file name: the collection object has no number.",
     "a field occurrence": "Beside an example of a file name.",

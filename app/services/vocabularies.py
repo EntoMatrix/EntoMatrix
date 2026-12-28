@@ -8,16 +8,19 @@ field automatically.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from app.models.catalog_number import CatalogNumber, Namespace
 from app.models.preparation import Preparation
 from app.models.disposition import Disposition
+from app.models.repository import Repository
 from app.models.habitat import Habitat
 from app.models.sampling_protocol import SamplingProtocol
 from app.models.geography import (
     Country, StateProvince, County, Island, AdministrativeRegion,
 )
+from app.services import catalog_numbers
 from app.services.vocab import Vocabulary
 
 
@@ -30,6 +33,10 @@ class VocabSpec:
     add_label: str      # the "Add …" button label
     field_label: str    # the data-entry field label in forms
     tw_help: str = ""   # added to it while TaxonWorks is set up (#182)
+    # More columns of the list, (key, heading), and their texts: ``details(session)`` → {id: {key: text}}. They cannot be
+    # edited here; the window for one entry shows them, too.
+    columns: tuple[tuple[str, str], ...] = ()
+    details: Callable | None = None
     supports_default: bool = False   # show a "set as autofill default" affordance (#83-style)
 
 
@@ -43,12 +50,36 @@ sampling_protocol_vocab = Vocabulary(
 
 
 class _NamespaceVocabulary(Vocabulary):
-    def merge(self, session, keep_id: int, absorb_id: int) -> None:
-        """How two collections come to share a namespace. A number both have would be there twice."""
+    """Merging two namespaces is how collections come to share one."""
+
+    def merge_preview(self, session, keep_id: int, absorb_id: int):
+        self._shared_prefix(session, keep_id, absorb_id)
+        found = super().merge_preview(session, keep_id, absorb_id)
+        with_collection = session.query(Repository.namespace_id).filter(
+            Repository.namespace_id.in_((keep_id, absorb_id))).distinct().count()
+        return replace(found, warning="Only merge these if their collections take their numbers from one series. "
+                       "Afterwards a number can exist only once in all of them together.") if with_collection == 2 else found
+
+    @staticmethod
+    def _shared_prefix(session, keep_id: int, absorb_id: int) -> str | None:
+        """The prefix afterwards. Raises if the two cannot be merged: a number both have would be there twice."""
         numbers = [{n for (n,) in session.query(CatalogNumber.number).filter_by(namespace_id=i)} for i in (keep_id, absorb_id)]
         if both := sorted(numbers[0] & numbers[1]):
             raise ValueError(f"{len(both)} number{'s are' if len(both) > 1 else ' is'} in both: {', '.join(both[:3])}"
                              f"{' …' if len(both) > 3 else ''}. A number can be in a namespace only once.")
+        # The own collection takes its numbers from its code, whatever the namespace says.
+        prefixes = dict(session.query(Namespace.id, Namespace.catalog_number_prefix).join(
+            Repository, Repository.namespace_id == Namespace.id).filter(
+            Repository.is_default == 0, Namespace.id.in_((keep_id, absorb_id))).all())
+        if len(set(prefixes.values())) > 1:
+            said = " and ".join(f"“{p.strip()}”" if p else "none" for p in sorted(prefixes.values(), key=lambda p: (not p, p)))
+            raise ValueError(f"Their collections have different prefixes: {said}. Collections that share a namespace share "
+                             "its prefix, so give them the same one first, or none, under Collections / Institutions.")
+        return next(iter(prefixes.values())) if prefixes else session.get(Namespace, keep_id).catalog_number_prefix
+
+    def merge(self, session, keep_id: int, absorb_id: int) -> None:
+        prefix = self._shared_prefix(session, keep_id, absorb_id)
+        session.get(Namespace, keep_id).catalog_number_prefix = prefix
         super().merge(session, keep_id, absorb_id)
 
 
@@ -58,11 +89,13 @@ NAMESPACE = VocabSpec(
     key="namespace",
     vocab=namespace_vocab,
     title="Namespaces",
-    help="Series of catalog numbers. Each collection has one of its own; merge two if collections share their numbers. "
+    help="Series of catalog numbers. Each collection has one of its own, made with it; its prefix is set at the collection. Merge two only if their collections take their numbers from one series. "
          "A number is in its namespace only once, and stays there when the collection object moves or is deleted.",
     tw_help=" Name it like the namespace in TaxonWorks.",
     add_label="Add namespace",
     field_label="Namespace",
+    columns=(("collections", "Collections"), ("prefix", "Number prefix")),
+    details=catalog_numbers.overview,
 )
 
 PREPARATION = VocabSpec(

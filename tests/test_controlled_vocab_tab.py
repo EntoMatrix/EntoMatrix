@@ -16,7 +16,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import AnnotationTerm, Country, Person, Preparation, Repository
-from app.services import annotations, events, persons
+from app.services import annotations, catalog_numbers, events, persons, repositories
+from app.services.vocabularies import namespace_vocab
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -167,7 +168,105 @@ def test_collections_share_one_form(world):
     expect(_row(page, "MUS-")).to_be_visible()
     with Session(engine) as s:
         museum = s.query(Repository).filter_by(collection_full_name="Museum").one()
-        assert (museum.taxonworks_collection_id, museum.catalog_number_prefix, museum.is_default) == (7, "MUS-", 0)
+        assert (museum.taxonworks_collection_id, catalog_numbers.prefix(s, museum.namespace_id), museum.is_default) == (7, "MUS-", 0)
+    note = dialog.get_by_text("Museum also uses MUS-. Each of them can have a MUS-1.")
+    page.get_by_role("button", name="Add collection").click()                # the same prefix elsewhere: allowed, but said
+    dialog.get_by_label("Catalog number prefix").fill("MUS-")
+    expect(note).to_be_visible()
+    dialog.get_by_label("Catalog number prefix").fill("MUX-")
+    expect(note).to_be_hidden()
+
+
+def test_merging_the_namespaces_of_two_collections_warns_first(world):
+    page, engine = world
+    with Session(engine) as s, s.begin():
+        for name, prefix in (("Museum A", "MUS-"), ("Museum B", "MUS-"), ("Museum C", "MUC-")):
+            repositories.create_repository(s, collection_full_name=name, catalog_number_prefix=prefix)
+        namespace_vocab.get_or_create(s, "Old ledger")
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    _tab(page, "Namespaces")
+    _row(page, "Museum A").get_by_role("button", name="Merge").click()
+    dialog = page.get_by_role("dialog")
+    warning = dialog.get_by_text("Only merge these if their collections take their numbers from one series.")
+    merge = dialog.get_by_role("button", name="Merge", exact=True)
+    expect(warning).to_be_hidden()                                          # nothing chosen yet
+    dialog.get_by_text("Museum C (MUC-)", exact=True).click()
+    expect(dialog.get_by_text("different prefixes: “MUC-” and “MUS-”")).to_be_visible()     # said at once, not after Merge
+    expect(merge).to_be_disabled()
+    expect(warning).to_be_hidden()
+    dialog.get_by_text("Old ledger", exact=True).click()                    # belongs to no collection
+    expect(merge).to_be_enabled()
+    expect(warning).to_be_hidden()
+    dialog.get_by_text("Museum B (MUS-)", exact=True).click()
+    expect(warning).to_be_visible()
+    merge.click()
+    expect(page.get_by_text("Merged.")).to_be_visible()
+    with Session(engine) as s:
+        a, b = (s.query(Repository).filter_by(collection_full_name=n).one() for n in ("Museum A", "Museum B"))
+        assert a.namespace_id == b.namespace_id and catalog_numbers.prefix(s, a.namespace_id) == "MUS-"
+    # Whose numbers are in it is said everywhere, whatever it is called.
+    row = _row(page, "Museum A | Museum B")
+    expect(row).to_contain_text("MUS-")
+    row.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_text("Collections: Museum A | Museum B · Number prefix: MUS-")).to_be_visible()
+    dialog.get_by_label("Name *").fill("House numbers")
+    dialog.get_by_role("button", name="Save").click()
+    expect(_row(page, "House numbers")).to_contain_text("Museum A | Museum B")
+    page.get_by_role("button", name="Prev").click()                         # the page beside it
+    expect(page.get_by_role("button", name="Add namespace")).to_be_hidden()
+    expect(_row(page, "Museum A")).to_contain_text("House numbers")
+    expect(_row(page, "Own")).to_contain_text("OWN-")
+    _row(page, "Museum A").get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_text("Namespace: House numbers, shared with Museum B. The prefix is also that of Museum B.")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Add collection").click()
+    expect(dialog.get_by_text("Namespace for catalog numbers")).to_be_visible()
+    choose = dialog.get_by_role("combobox", name="Namespace")
+    chosen = dialog.locator(".q-select").filter(has_text="Namespace").filter(visible=True)
+    prefix = dialog.get_by_label("Catalog number prefix")
+    for field, typed, said in (("Collection name *", "Museum D", "New: Museum D"), ("collectionCode", "MUD", "New: MUD"),
+                               ("collectionCode", "", "New: Museum D"),
+                               ("Collection name *", "Old Museum", "New: Old Museum (numbers)")):      # never taken over unasked
+        if typed == "Old Museum":
+            with Session(engine) as s, s.begin():
+                namespace_vocab.get_or_create(s, "Old Museum")
+        dialog.get_by_label(field).fill(typed)
+        expect(chosen).to_contain_text(said)
+    prefix.fill("MUD-")
+    choose.click()
+    expect(page.get_by_role("option", name="Museum C (MUC-)")).to_be_visible()
+    expect(page.get_by_role("option", name="OWN")).to_have_count(0)         # its numbers are the reserved identifiers
+    page.get_by_role("option", name="House numbers (Museum A | Museum B, MUS-)").click()
+    expect(prefix).to_have_value("MUS-")
+    expect(prefix).to_be_disabled()
+    expect(dialog.get_by_text("Shared with Museum A and Museum B, also the prefix.")).to_be_visible()
+    expect(dialog.get_by_text("also use MUS-")).to_be_hidden()              # one series: a number cannot be there twice
+    choose.click()
+    page.get_by_role("option", name="New: ").click()
+    expect(prefix).to_have_value("MUD-")                                    # what was typed before
+    expect(prefix).to_be_enabled()
+    with Session(engine) as s, s.begin():                                   # one with a prefix and without a collection
+        namespace_vocab.get_or_create(s, "Lost").catalog_number_prefix = "L-"
+    dialog.get_by_label("Collection name *").fill("Museum")
+    choose.click()
+    page.get_by_role("option", name="Lost (L-)").click()
+    expect(prefix).to_have_value("L-")
+    expect(prefix).to_be_enabled()
+    choose.click()
+    page.get_by_role("option", name="New: ").click()
+    expect(prefix).to_have_value("MUD-")
+    choose.click()
+    page.get_by_role("option", name="House numbers (").click()
+    expect(prefix).to_have_value("MUS-")
+    dialog.get_by_label("Collection name *").fill("Museum D")               # typing on keeps the choice
+    expect(chosen).to_contain_text("House numbers")
+    page.wait_for_timeout(900)
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+    with Session(engine) as s:
+        a, d = (s.query(Repository).filter_by(collection_full_name=n).one() for n in ("Museum A", "Museum D"))
+        assert a.namespace_id == d.namespace_id
 
 
 def test_values_with_code_and_default(world):

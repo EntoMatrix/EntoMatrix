@@ -11,8 +11,14 @@ class Namespace(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    # What every new number begins with, separator included ("MHC-"); a trigger sees to it (migration 0092).
+    catalog_number_prefix: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
-    __table_args__ = (CheckConstraint("length(trim(name)) > 0", name="ck_namespace_name_not_blank"),)
+    __table_args__ = (
+        CheckConstraint("length(trim(name)) > 0", name="ck_namespace_name_not_blank"),
+        CheckConstraint("catalog_number_prefix IS NULL OR length(trim(catalog_number_prefix)) > 0",
+                        name="ck_namespace_catalog_number_prefix_not_blank"),
+    )
 
 
 class CatalogNumber(Base, TimestampMixin):

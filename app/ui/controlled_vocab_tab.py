@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from app.models import Namespace
+from app.services import catalog_numbers
 import app.services.labels as lbl_svc
 import app.services.persons as persons_svc
 import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
 from app.services.persons import USED_AS_CONTACT
-from app.services.vocabularies import VOCAB_REGISTRY
+from app.services.vocabularies import NAMESPACE, VOCAB_REGISTRY
 from app.ui import step_keys
 from app.ui.confirm_dialog import confirm
 from app.ui.form_section import field_grid, form_section, text_field
@@ -30,9 +32,10 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
     # NiceGUI's own tabs; ←/→ press Prev/Next (step_keys).
     _sections: list[tuple[str, str]] = (
         [("people", "People"), ("repository", "Collections / Institutions"),
+         (NAMESPACE.key, NAMESPACE.title),                       # beside the collections, which their numbers belong to
          ("annotations", "Tags & data attributes"),
          ("relationships", "Biological relationships")]
-        + [(spec.key, spec.title) for spec in VOCAB_REGISTRY]
+        + [(spec.key, spec.title) for spec in VOCAB_REGISTRY if spec is not NAMESPACE]
     )
     _keys = [k for k, _ in _sections]
 
@@ -76,6 +79,16 @@ def build_controlled_vocab_tab(session_factory, *, on_person_changed=None) -> No
 
 def _hint(text: str):
     return ui.label(text).classes("text-xs").style("color:var(--tp-base-soft)")
+
+
+def _with_details(spec, label: str, more: dict) -> str:
+    """An entry where one is picked: what it is called, and whose it is."""
+    said = [more[key] for key, _ in spec.columns if more[key] and more[key] != label]
+    return f"{label} ({', '.join(said)})" if said else label
+
+
+def _collections(more: dict) -> list[str]:
+    return [c for c in more["collections"].split(catalog_numbers.SEPARATOR) if c]
 
 
 # ── People ───────────────────────────────────────────────────────────────────
@@ -198,8 +211,14 @@ def _build_repository_section(session_factory) -> None:
     def load_rows() -> list[dict]:
         with session_factory() as s:
             people = {p.id: p.full_name for p in persons_svc.list_persons(s)}
-            return [{"id": str(r.id), "ccode": r.collection_code or "", "cname": r.collection_full_name,
-                     "prefix": r.catalog_number_prefix or "",
+            spaces = catalog_numbers.overview(s)
+            names = {n.id: n.name for n in s.query(Namespace)}
+            own_name = next((r.collection_full_name for r in repo_svc.list_repositories(s) if r.is_default), None)
+            return [{"id": str(r.id), "namespace": names[r.namespace_id], "own_name": own_name,
+                     "sharing": [c for c in _collections(spaces[r.namespace_id]) if c != r.collection_full_name],
+                     "ccode": r.collection_code or "", "cname": r.collection_full_name,
+                     "prefix": s.get(Namespace, r.namespace_id).catalog_number_prefix or "",
+                     "begins": catalog_numbers.prefix(s, r.namespace_id, r.id),
                      "incr": "yes" if r.catalog_number_incremental else "", "own": bool(r.is_default),
                      "icode": r.institution_code or "", "iname": r.institution_full_name or "",
                      "person": people.get(r.person_id, ""),
@@ -215,11 +234,14 @@ def _build_repository_section(session_factory) -> None:
                 code = text_field("collectionCode", placeholder="optional")
             person = build_person_field(session_factory, "Contact / owner", used_in=USED_AS_CONTACT,
                                         classes="w-full")
-        _, body = form_section("Catalog numbers", "tag")
+        _, body = form_section("Namespace for catalog numbers", "tag")
         with body:
+            choose = ui.select({0: ""}, value=0, label="Namespace").props("outlined dense").classes("w-full")
+            space = _hint("")
             prefix = text_field("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
-                .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
-                         "only the number behind it. Existing records are not changed.")
+                .tooltip("Every new catalog number of this collection begins with it. It stands in front of "
+                         "the field, you type only the number behind it. Existing numbers are not changed.")
+            also = _hint("")
             incremental = ui.checkbox("Incremental catalog numbers") \
                 .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
                          "add previous number +1. Leave it off for identifiers that are not "
@@ -237,8 +259,58 @@ def _build_repository_section(session_factory) -> None:
                 tw_coll = text_field("TW collection id")
         tw_only(tw_box)
 
+        shown: dict = {"id": None, "typed": None}         # typed: the prefix before one of a namespace took its place
+
+        def say_who_else() -> None:
+            """Both can then have the same number, which is no mistake but good to know."""
+            with session_factory() as s:
+                others = repo_svc.same_prefix(s, prefix.value, shown["id"], choose.value or None) if prefix.visible else []
+            also.set_visibility(bool(others))
+            also.set_text(f"{' and '.join(others)} also use{'s' * (len(others) == 1)} {(prefix.value or '').strip()}. "
+                          f"Each of them can have a {(prefix.value or '').strip()}1.")
+
+        prefix.on_value_change(lambda _: say_who_else())
+
+        def namespaces_to_choose() -> None:
+            """For a new collection: one of its own, or one that is there, said with whose it is."""
+            with session_factory() as s:
+                new = catalog_numbers.name_of_new(s, code.value, name.value)
+                more = catalog_numbers.overview(s)
+                own = repo_svc.get_default(s)               # its numbers come from the reserved identifiers
+                there = {n.id: n.name for n in s.query(Namespace).order_by(Namespace.name)
+                         if own is None or n.id != own.namespace_id}
+            choose.set_options({0: f"New: {new}" if new else "New, called like the collection",
+                                **{i: _with_details(NAMESPACE, n, more[i]) for i, n in there.items()}},
+                               value=choose.value if choose.value in there else 0)
+
+        def namespace_chosen() -> None:
+            sharing, fixed, comes = [], None, None
+            with session_factory() as s:
+                if choose.value:
+                    sharing = _collections(catalog_numbers.overview(s)[choose.value])
+                    fixed = catalog_numbers.fixed_prefix(s, choose.value)
+                    comes = s.get(Namespace, choose.value).catalog_number_prefix if fixed is None else fixed
+            if comes is not None:
+                if shown["typed"] is None:
+                    shown["typed"] = prefix.value or ""
+                prefix.value = comes
+            elif shown["typed"] is not None:
+                prefix.value, shown["typed"] = shown["typed"], None
+            prefix.set_enabled(fixed is None)
+            space.set_visibility(bool(choose.value))
+            space.set_text(f"Shared with {' and '.join(sharing)}" + (", also the prefix" if fixed else "")
+                           + ". Only for collections that take their numbers from one series: a number can exist only once "
+                           "in all of them together." if sharing else
+                           "No collection has it yet. Numbers that are in it already stay used.")
+            say_who_else()
+
+        for field in (name, code):
+            field.on_value_change(lambda _: namespaces_to_choose() if shown["id"] is None else None)
+        choose.on_value_change(lambda _: namespace_chosen() if shown["id"] is None else None)
+
         def show(row: dict | None) -> None:
             row = row or {}
+            shown["id"] = int(row["id"]) if row.get("id") else None
             for field, key in ((name, "cname"), (code, "ccode"), (prefix, "prefix"), (inst_code, "icode"),
                                (inst_name, "iname"), (tw_inst, "tw_inst"), (tw_coll, "tw_coll")):
                 field.value = row.get(key, "")
@@ -248,12 +320,28 @@ def _build_repository_section(session_factory) -> None:
             prefix.set_visibility(not is_own)
             incremental.set_visibility(not is_own)
             own.set_visibility(is_own)
+            sharing = row.get("sharing") or []
+            choose.set_visibility(not row)
+            shown["typed"] = None
+            prefix.set_enabled(True)
+            choose.value = 0
+            if row:
+                space.set_visibility(True)
+                space.set_text(f"Namespace: {row['namespace']}" + (
+                    f", shared with {' and '.join(sharing)}." if sharing else ""))
+                # The own collection has its code instead.
+                if not is_own and row["prefix"] and (same := [c for c in sharing if c != row["own_name"]]):
+                    space.set_text(f"{space.text} The prefix is also that of {' and '.join(same)}.")
+            else:
+                namespaces_to_choose()
+                space.set_visibility(False)
+            say_who_else()
 
         return {"name": name, "show": show, "values": lambda: dict(
             collection_full_name=name.value, collection_code=code.value or None,
             institution_code=inst_code.value or None, institution_full_name=inst_name.value or None,
             catalog_number_prefix=prefix.value, catalog_number_incremental=incremental.value,
-            person=person, tw=(tw_inst, tw_coll))}
+            person=person, tw=(tw_inst, tw_coll), namespace_id=choose.value or None)}
 
     def save(s, repo_id, values) -> None:
         tw_inst, tw_coll = values.pop("tw")
@@ -263,6 +351,7 @@ def _build_repository_section(session_factory) -> None:
         if repo_id is None:
             repo_svc.create_repository(s, **values)
         else:
+            values.pop("namespace_id")                  # its numbers are in it: merging is the way to share one
             repo_svc.update_repository(s, repo_id, **values)
 
     async def fits_the_label(values: dict) -> bool:
@@ -279,7 +368,8 @@ def _build_repository_section(session_factory) -> None:
             columns=[
                 {"name": "cname", "label": "Collection name", "field": "cname", "align": "left", "sortable": True},
                 {"name": "ccode", "label": "collectionCode", "field": "ccode", "align": "left", "sortable": True},
-                {"name": "prefix", "label": "Number prefix", "field": "prefix", "align": "left"},
+                {"name": "prefix", "label": "Number prefix", "field": "begins", "align": "left"},
+                {"name": "namespace", "label": "Namespace", "field": "namespace", "align": "left"},
                 {"name": "incr", "label": "Incremental", "field": "incr", "align": "left"},
                 {"name": "person", "label": "Contact / owner", "field": "person", "align": "left"},
                 {"name": "icode", "label": "institutionCode", "field": "icode", "align": "left"},
@@ -309,7 +399,8 @@ def _build_vocab_section(session_factory, spec) -> None:
 
     def load_rows() -> list[dict]:
         with session_factory() as s:
-            return [{"id": str(o.id), "name": vocab.display(o),
+            details = spec.details(s) if spec.details else {}
+            return [{"id": str(o.id), "name": vocab.display(o), **details.get(o.id, {}),
                      "code": (getattr(o, code_attr) or "") if code_attr else "",
                      "is_default": bool(getattr(o, "is_default", 0))} for o in vocab.list(s)]
 
@@ -320,11 +411,14 @@ def _build_vocab_section(session_factory, spec) -> None:
             code = text_field("ISO code", placeholder="DE-BY").tooltip(
                 "ISO 3166-1 for a country (DE), ISO 3166-2 for a state / province (DE-BY). "
                 "Blank if unknown.") if code_attr else None
+        about = _hint("")
 
         def show(row: dict | None) -> None:
             name.value = row["name"] if row else ""
             if code:
                 code.value = row["code"] if row else ""
+            about.set_text(" · ".join(f"{label}: {row[key]}" for key, label in spec.columns if row and row[key]))
+            about.set_visibility(bool(about.text))
 
         return {"name": name, "show": show,
                 "values": lambda: {"name": name.value, **({"code": code.value} if code else {})}}
@@ -343,6 +437,9 @@ def _build_vocab_section(session_factory, spec) -> None:
         with session_factory() as s:
             rows = vocab.list(s)
             labels = {o.id: vocab.merge_label(o) for o in rows}
+            if spec.details:                    # what one must not mix up: whose entry it is
+                for i, more in spec.details(s).items():
+                    labels[i] = _with_details(spec, labels[i], more)
             names = {o.id: vocab.display(o) for o in rows}
             codes = {o.id: getattr(o, code_attr) if code_attr else None for o in rows}
         others = {i: label for i, label in labels.items() if i != absorb_id}
@@ -374,6 +471,7 @@ def _build_vocab_section(session_factory, spec) -> None:
             spec.title, spec.help + (spec.tw_help if tw_svc.is_configured() else ""), spec.add_label, load_rows=load_rows, on_add=lambda: open_entry(),
             actions=(_ROW_STAR if spec.supports_default else "") + ROW_EDIT + ROW_MERGE + ROW_DELETE,
             columns=[{"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
+                     *({"name": key, "label": label, "field": key, "align": "left"} for key, label in spec.columns),
                      *([{"name": "code", "label": "ISO code", "field": "code", "align": "left",
                          "sortable": True}] if code_attr else [])])
         table.on("edit", lambda e: open_entry(e.args))

@@ -39,6 +39,7 @@ class MergePreview:
     absorb_id: int
     absorb_name: str
     reference_count: int   # total rows that will be re-pointed
+    warning: str = ""        # to think about before merging; it does not prevent it
 
 
 class Vocabulary:

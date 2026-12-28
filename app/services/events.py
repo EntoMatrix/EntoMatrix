@@ -486,44 +486,45 @@ def _copy_event(session: Session, old_ev: CollectingEvent) -> CollectingEvent:
     return new_ev
 
 
-def copy_and_relink_event(session: Session, co_id: int) -> int:
-    """Copy the collecting event linked to co_id, relink only this specimen, with the hosts
-    observed for it alone.
-
-    Returns the new event id. The original event is untouched.
-    """
-    from app.models import CollectionObject as _CO
-    co = session.get(_CO, co_id)
-    if co is None:
-        raise ValueError(f"CollectionObject {co_id} not found")
-    if co.collecting_event_id is None:
-        raise ValueError("Collection object has no collecting event to detach")
-    old_ev = co.collecting_event
-    new_ev = _copy_event(session, old_ev)
-    co.collecting_event_id = new_ev.id
-    co.updated_at = _utcnow()
-    for a in co.subject_associations:
-        host = a.object_field_occurrence
-        if host is not None and host.collecting_event_id == old_ev.id \
-                and all(x.subject_collection_object_id == co.id for x in host.object_associations):
-            host.collecting_event_id = new_ev.id
-            host.updated_at = _utcnow()
-    session.flush()
-    return new_ev.id
+def hosts_at_its_event(co) -> tuple[list, list]:
+    """The hosts of a collection object at its event: those observed for it alone, which go where it goes, and those
+    another one names too, which stay."""
+    hosts = {a.object_field_occurrence for a in co.subject_associations} - {None}
+    hosts = [h for h in hosts if h.collecting_event_id == co.collecting_event_id]
+    own = [h for h in hosts if all(x.subject_collection_object_id == co.id for x in h.object_associations)]
+    return own, [h for h in hosts if h not in own]
 
 
-def copy_event_for_observation(session: Session, fo_id: int) -> int:
-    """The same for a field observation of its own; a host stays where its specimen is."""
-    from app.models import FieldOccurrence as _FO
-    fo = session.get(_FO, fo_id)
-    if fo is None:
-        raise ValueError(f"field_occurrence {fo_id} not found")
-    if fo.object_associations:
+def _record(session: Session, kind: str, record_id: int):
+    from app.models import CollectionObject as _CO, FieldOccurrence as _FO
+    row = session.get({"collection_object": _CO, "field_occurrence": _FO}[kind], record_id)
+    if row is None:
+        raise ValueError(f"{kind} {record_id} not found")
+    if kind == "field_occurrence" and row.object_associations:
         raise ValueError("The host of a collection object shares its event.")
-    fo.collecting_event_id = _copy_event(session, fo.collecting_event).id
-    fo.updated_at = _utcnow()
+    return row
+
+
+def relink_event(session: Session, kind: str, record_id: int, ev_id: int) -> None:
+    """Another event for a collection object (with the hosts observed for it alone) or a field occurrence of its own.
+    Its event so far stays, also if nothing uses it any more."""
+    record = _record(session, kind, record_id)
+    if session.get(CollectingEvent, ev_id) is None:
+        raise ValueError("That event no longer exists.")
+    for row in [record, *(hosts_at_its_event(record)[0] if kind == "collection_object" else [])]:
+        row.collecting_event_id = ev_id
+        row.updated_at = _utcnow()
     session.flush()
-    return fo.collecting_event_id
+
+
+def copy_and_relink_event(session: Session, kind: str, record_id: int) -> int:
+    """An event of its own, which begins as a copy; the one so far is untouched. Returns the new event id."""
+    record = _record(session, kind, record_id)
+    if record.collecting_event_id is None:
+        raise ValueError("It has no collecting event to detach")
+    new_id = _copy_event(session, record.collecting_event).id
+    relink_event(session, kind, record_id, new_id)
+    return new_id
 
 
 def _reject_unknown_event_keys(fields: dict) -> None:
