@@ -50,7 +50,7 @@ def add_from_explore(explore_records, on_add, *, to: str, observations: bool = F
             (co_ids, "collection object"), (seen, "field occurrence")) if ids)
         out = f" {many(len(kept_out), 'field occurrence')} found there cannot be {why_not}." if kept_out else ""
         if await confirm(title="Add from Explore?", action_label="Add", action_color="secondary", enter=True,
-                         body=f"{what} filtered in Explore will be added to “{to}”.{out}"):
+                         body=f"{what} filtered in Explore will be added to {to}.{out}"):
             on_add(co_ids, seen)
     explain(boxed_button("Add from Explore", "travel_explore", _ask), "Add from Explore",
             "Add all records that are currently selected by the filters in Explore.")

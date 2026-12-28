@@ -724,7 +724,7 @@ def test_batch_tools_put_a_set_together(world):
     expect(page.locator(".bt-list")).to_have_count(0)
     page.get_by_role("button", name="filter 1 2").click()
     explore.click()
-    expect(dialog).to_contain_text("2 collection objects filtered in Explore will be added to “the set”. "
+    expect(dialog).to_contain_text("2 collection objects filtered in Explore will be added to the set. "
                                    "1 field occurrence found there cannot be changed here.")
     dialog.get_by_role("button", name="Add").click()
     expect(_set(page)).to_have_count(2)

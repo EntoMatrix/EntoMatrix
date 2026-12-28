@@ -367,7 +367,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 header, body = form_section("Add records", "playlist_add",
                                             help="Add records (collection objects/field occurrences) manually.")
                 with header:
-                    add_from_explore(explore_records, _add_all, to=c.title, observations=True)
+                    add_from_explore(explore_records, _add_all, to=f"“{c.title}”", observations=True)
                 with body:
                     build_record_search(session_factory, _add, observations=True)
                 cards = ui.element("div").classes("pm-top" if auto or v.limits else "ce-grid ce-g1")
