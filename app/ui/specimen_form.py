@@ -639,9 +639,8 @@ def build_specimen_form(
         """True if the user has entered uncommitted data in this card.
 
         Edit mode never reports content (it mirrors an existing record, not new
-        data). Defaulted dropdowns (lifeStage/disposition/basisOfRecord) are not
-        counted — only fields the user actually fills: identifier, preparations,
-        remarks, a non-default count, and (visiting) the free-text identity codes.
+        data). A field that starts with a value (count, preparations, lifeStage,
+        basisOfRecord) counts once it differs from that.
         """
         if is_edit:
             return False
@@ -651,6 +650,9 @@ def build_specimen_form(
         # v_preps) — count it only when the user changed it away from that default,
         # so a freshly loaded form doesn't falsely report unsaved changes.
         if (prep_field["get_value"]() or "").strip() != (v_preps or "").strip():
+            return True
+        if stage_sel.value != NEW_SPECIMEN_DEFAULTS["life_stage"] or basis_sel.value != NEW_SPECIMEN_DEFAULTS["basis_of_record"] \
+                or disp_field["get_value"]():
             return True
         if (rem_in.value or "").strip() or (othercat_in.value or "").strip() or any(other_numbers["value"]()):
             return True

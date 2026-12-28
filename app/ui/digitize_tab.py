@@ -12,7 +12,7 @@ from __future__ import annotations
 
 
 from app.ui import step_keys
-from app.ui import dialog_keys
+from app.models import CollectingEvent
 from nicegui import ui
 import app.services.person_defaults as pd_svc
 import app.services as svc
@@ -839,6 +839,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             return (
                 spec_dirty
                 or det_state["has_content"]()
+                or det_state["half_entered"]()          # a name typed, but not picked
                 or ((linked_event or state.get("event_id") is None)
                     and (ce["has_content"]() or state.get("event_id") is not None))
                 or bool(bio_state["associations"])
@@ -1423,5 +1424,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _apply_digitize_layout()
 
     return {"reset_layout": _reset_layout, "use_event": _use_event,
+            "event_exists": lambda eid: _with_session(lambda s: s.get(CollectingEvent, eid) is not None),
             "has_entries": lambda: _has_any_content(linked_event=False),
             "start_loan": spec_visiting["loan_field"]["start"]}

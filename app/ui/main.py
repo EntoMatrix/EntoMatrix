@@ -1138,17 +1138,12 @@ def index(raining: bool = False):
                     _mark_form_clean("Records")
                     for fn in _refreshers.values():
                         fn()
-                def _restart_digitize(mode: str) -> None:
-                    """Digitize with an empty form in that mode."""
-                    if _mode_state["value"] == mode:
-                        _mode_state["handler"](mode)
-                    else:
-                        _set_mode(mode)
-
                 _records_handle = build_records_tab(
                     _sf, on_saved=_records_saved, on_add_objects=lambda ev_id: start_at_event(
-                        ev_id, digitize=_digitize_handle, modes=_mode_defs, restart=_restart_digitize,
+                        ev_id, digitize=_digitize_handle, modes=_mode_defs, set_mode=_set_mode,
                         show=lambda: main_tabs.set_value("digitize")))
+
+                _refreshers["records"] = _records_handle["changed_elsewhere"]
 
                 # State-based unsaved-changes detection (#47): poll the loaded form's
                 # real field values (not DOM events) so map/geocode fills are seen.
@@ -1327,7 +1322,10 @@ def index(raining: bool = False):
                          "entered in Digitize and not saved will be lost.",
                     action_label="Discard & start"):
                 return
-            _restart_digitize("visiting")
+            if _mode_state["value"] == "visiting":
+                _mode_state["handler"]("visiting")          # empties the form
+            else:
+                _set_mode("visiting")
             if _digitize_handle["start_loan"](loan_id):
                 main_tabs.set_value("digitize")
             else:
@@ -1412,6 +1410,8 @@ def index(raining: bool = False):
             _batch_handle["on_shown"]()
         elif e.value == "permits":
             _permits_handle["on_shown"]()
+        elif e.value == "records":
+            _records_handle["on_shown"]()
         elif e.value == "digitize":
             _refreshers["digitize_checks"]()        # names, events, permits changed elsewhere
             refresh_persons = _refreshers.get("person_opts")

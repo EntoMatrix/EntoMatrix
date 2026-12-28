@@ -34,10 +34,11 @@ async def _pick_mode(modes: list[tuple[str, str, str, str]]) -> str | None:
     return picked
 
 
-async def start_at_event(ev_id: int, *, digitize: dict, modes: list, restart: Callable[[str], None],
+async def start_at_event(ev_id: int, *, digitize: dict, modes: list, set_mode: Callable[[str], None],
                          show: Callable[[], None]) -> None:
-    """``digitize``: the handle of the page. ``restart(mode)`` empties its form in that mode, ``show`` opens the page.
-    What is entered there and not saved is never dropped from here: that is refused."""
+    """``digitize``: the handle of the page. ``set_mode(mode)`` does nothing in the mode that is open, so a locked
+    collection, loan or permit stays there; ``show`` opens the page. What is entered there and not saved is never dropped
+    from here: that is refused."""
     def busy() -> bool:
         if not digitize["has_entries"]():
             return False
@@ -46,7 +47,10 @@ async def start_at_event(ev_id: int, *, digitize: dict, modes: list, restart: Ca
 
     if busy() or (mode := await _pick_mode(modes)) is None or busy():
         return
-    restart(mode)
-    if digitize["use_event"](ev_id):                            # else it said that the event is gone
+    if not digitize["event_exists"](ev_id):                     # said before anything there is changed
+        ui.notify("That event no longer exists.", type="warning")
+        return
+    set_mode(mode)
+    if digitize["use_event"](ev_id):
         show()
         ui.notify(f"Collecting event #{ev_id} is chosen.", type="positive")     # with one card at a time it is not in view

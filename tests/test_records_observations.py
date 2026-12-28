@@ -67,6 +67,8 @@ def page(event: int = 0, observation: int = 0, dark: bool = False, limit: int = 
     with ui.column().classes('w-full'):
         added = ui.label('').props('id=added')
         handle = records_tab.build_records_tab(sf, on_add_objects=lambda i: added.set_text(f'objects for {i}'))
+    ui.button('saved elsewhere', on_click=handle['changed_elsewhere'])
+    ui.button('come back', on_click=handle['on_shown'])
     if event:
         handle['open_event'](event)
     if observation:
@@ -382,6 +384,22 @@ def test_a_copy_of_a_picture(world, tmp_path):
     expect(page.get_by_text(re.compile("2 files saved in .*Aus_cus_2024"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.is_dir())
     assert sorted(p.read_bytes() for p in folder.iterdir()) == [b"one", b"two"]
+
+
+def test_objects_added_elsewhere_are_on_the_sheet_when_one_comes_back(world):
+    page, engine = world[0]("?event=1"), world[1]
+    title = page.get_by_text(re.compile(r"Collection objects \(\d+\)"))
+    before = title.inner_text()
+    with Session(engine) as s, s.begin():
+        first = s.get(CollectionObject, 1)
+        s.add(CollectionObject(catalog_number="TST-99", repository_id=first.repository_id, collecting_event_id=1,
+                               created_at="x", updated_at="x"))
+    page.get_by_role("button", name="come back").click()
+    expect(title).to_have_text(before)                                          # nothing was said to have changed
+    page.get_by_role("button", name="saved elsewhere").click()
+    page.get_by_role("button", name="come back").click()
+    expect(title).not_to_have_text(before)
+    expect(page.get_by_text("TST-99")).to_be_visible()
 
 
 def test_an_event_leads_to_adding_collection_objects(world):

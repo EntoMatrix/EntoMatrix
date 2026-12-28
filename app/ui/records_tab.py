@@ -294,7 +294,18 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None, on_a
 
     ui.timer(2.0, _refresh_recent_list)
 
+    _sheet: dict = {"again": None, "stale": False}      # draws the open sheet anew; whether something was saved since
+
+    def _drawn(again) -> None:
+        _sheet.update(again=again, stale=False)
+
+    def _on_shown() -> None:
+        """Back on this page: what was saved elsewhere meanwhile, e.g. objects added to the event."""
+        if _sheet["stale"] and _sheet["again"]:
+            _sheet["again"]()
+
     def _clear_detail():
+        _drawn(None)
         detail.clear()
         _dirty["fn"] = None
         with detail:
@@ -367,6 +378,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None, on_a
                 record_windows.edit_associations(session_factory, record_id, **how)
 
     def _load_specimen(co_id: int) -> None:
+        _drawn(lambda: _load_specimen(co_id))
         detail.clear()
         _dirty["fn"] = None         # the form it asked is gone
         with detail:
@@ -378,6 +390,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None, on_a
                 on_open_event=_open_event)
 
     def _load_observation(fo_id: int) -> None:
+        _drawn(lambda: _load_observation(fo_id))
         detail.clear()
         _dirty["fn"] = None
         with detail:
@@ -391,6 +404,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None, on_a
     # ── Event loader ─────────────────────────────────────────────────────────
     def _load_event(ev_id: int, edit: bool = False, back=None) -> None:
         """``back``: where its form leads, if not to its own sheet."""
+        _drawn(None if edit else lambda: _load_event(ev_id))
         detail.clear()
         _dirty["fn"] = None
 
@@ -566,4 +580,4 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None, on_a
 
     return {"open_specimen": _open_specimen, "open_event": _open_event,
             "open_observation": _open_observation,
-            "has_content": _has_content}
+            "has_content": _has_content, "on_shown": _on_shown, "changed_elsewhere": lambda: _sheet.update(stale=True)}

@@ -154,7 +154,7 @@ def page(layout: str):
              ('visiting', 'Digitize other Collection'), ('observation', 'Field occurrence'))]
     for eid in (1, 999):
         ui.button(f'Objects for event {eid}', on_click=lambda i=eid: start_at_event(
-            i, digitize=handle, modes=modes, restart=switch, show=lambda: where.set_text(f"in {mode['value']}")))
+            i, digitize=handle, modes=modes, set_mode=lambda m: m == mode['value'] or switch(m), show=lambda: where.set_text(f"in {mode['value']}")))
     ui.button('Start loan', on_click=lambda: (switch('visiting'), handle['start_loan'](1)))
 
 async def _place(lat, lon):
@@ -981,18 +981,34 @@ def test_collection_objects_are_added_from_an_event_in_records(open_page, server
     window.get_by_role("button", name="Standard").click()
     expect(where).to_have_text("in standard")
 
-    page.get_by_label("individuals").filter(visible=True).fill("7")
-    page.keyboard.press("Tab")
-    page.wait_for_timeout(300)
+    refused = page.get_by_text("Digitization holds data that is not saved. Save or clear it first.")
+    name = page.get_by_placeholder("Enter genus").filter(visible=True)
+    name.fill("Otiorhynchus su")                                                # typed, not picked
+    page.wait_for_timeout(500)
     start.click()
-    expect(page.get_by_text("Digitization holds data that is not saved. Save or clear it first.")).to_be_visible()
+    expect(refused).to_be_visible()
     expect(window).to_have_count(0)
-    expect(page.get_by_label("individuals").filter(visible=True)).to_have_value("7")
+    expect(name).to_have_value("Otiorhynchus su")
+    expect(refused).to_have_count(0, timeout=9000)
+    page.get_by_role("button", name="To standard").click()
+    page.get_by_text("Details", exact=True).filter(visible=True).click()
+    page.get_by_label("lifeStage").filter(visible=True).click()
+    page.get_by_role("option", name="larva").click()
+    start.click()
+    expect(refused).to_be_visible()
+    page.get_by_role("button", name="To visiting").click()
+    _choose_collection(page)
+    page.get_by_role("button", name="Lock collection").click()
+    start.click()
+    window.get_by_role("button", name="Digitize other Collection").click()
+    expect(locality).to_have_value(there)
+    expect(_locked(page)).to_have_count(1)                                      # stays in the mode that is open
     page.get_by_role("button", name="To standard").click()
     page.get_by_role("button", name="Objects for event 999").click()
     window.get_by_role("button", name="Mounting Session").click()
     expect(page.get_by_text("That event no longer exists.")).to_be_visible()
-    expect(where).to_have_text("in standard")                                   # stays in Records
+    expect(where).to_have_text("in visiting")                                   # stays in Records
+    expect(page.get_by_role("button", name="Save collection object")).to_be_visible()           # and Digitize as it was
 
 
 def test_a_number_typed_in_full_before_its_collection_gets_no_second_prefix(open_page, server):
