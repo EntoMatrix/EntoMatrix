@@ -13,6 +13,7 @@ def build_number_field(label: str, *, placeholder: str = "", tooltip: str = "", 
     whole number, "" = none), ``prefix()``, ``set_prefix(prefix)``, ``say(why, note)`` (why it cannot be used, or None; what else to
     tell)."""
     prefix = [""]
+    rest = [""]             # what is known to stand behind the prefix: never cut, it may begin like the prefix itself
     with ui.element("div").classes("count-in w-full min-w-0") as box:
         field = text_field(label, placeholder=placeholder).classes("w-full")
         # An element of its own: an update of the field would send its value along, over what is being typed (#187).
@@ -24,10 +25,18 @@ def build_number_field(label: str, *, placeholder: str = "", tooltip: str = "", 
         note = ui.label("").classes("count-taken-note")
 
     def get() -> str:
-        return catalog_numbers.full(prefix[0], field.value)
+        behind = field.value or ""
+        return prefix[0] + behind if behind and behind == rest[0] else catalog_numbers.full(prefix[0], behind)
 
     def set_(number: str) -> None:
-        field.value = number.removeprefix(prefix[0])
+        rest[0] = number.removeprefix(prefix[0])
+        field.value = rest[0]
+
+    def tidy() -> None:
+        """Pasted with its prefix: the field shows at once what is taken for the number."""
+        if (field.value or "") != rest[0]:
+            rest[0] = catalog_numbers.without_prefix(prefix[0], field.value)
+            field.value = rest[0]
 
     def set_prefix(new: str) -> None:
         prefix[0] = new
@@ -41,8 +50,7 @@ def build_number_field(label: str, *, placeholder: str = "", tooltip: str = "", 
         note.set_text(text)
         note.set_visibility(bool(text))
 
-    # Pasted with its prefix: the field shows at once what is taken for the number.
-    field.on("blur", lambda _: field.set_value(catalog_numbers.without_prefix(prefix[0], field.value)))
+    field.on("blur", lambda _: tidy())
     set_prefix("")
     say(None)
     return {"box": box, "input": field, "get": get, "set": set_, "prefix": lambda: prefix[0], "set_prefix": set_prefix,

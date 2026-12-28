@@ -117,13 +117,17 @@ def create_repository(
 ) -> Repository:
     """``namespace_id``: to take its numbers from a series that is there; else it gets a namespace of its own."""
     code, name = _clean_identity(session, collection_code, collection_full_name)
+    now = _utcnow()                                     # the same for both: ``delete_repository`` goes by it
     if namespace_id is None:
-        own = Namespace(name=catalog_numbers.name_of_new(session, code, name), created_at=_utcnow(), updated_at=_utcnow())
+        own = Namespace(name=catalog_numbers.name_of_new(session, code, name), created_at=now, updated_at=now)
         session.add(own)
         session.flush()
         namespace_id = own.id
     elif (space := session.get(Namespace, namespace_id)) is None:
         raise ValueError("The namespace is no longer there. Choose another one.")
+    elif session.query(Repository.id).filter_by(namespace_id=namespace_id, is_default=1).first():
+        raise ValueError("The numbers of your own collection come from its reserved identifiers. Another collection cannot "
+                         "take its numbers from there.")
     elif (fixed := catalog_numbers.fixed_prefix(session, namespace_id)) is not None \
             and fixed != (_clean_prefix(catalog_number_prefix) or ""):
         raise ValueError(f"The collections of the namespace “{space.name}” have " +
@@ -138,8 +142,8 @@ def create_repository(
         taxonworks_collection_id=taxonworks_collection_id,
         person_id=person_id,
         catalog_number_incremental=int(catalog_number_incremental),
-        created_at=_utcnow(),
-        updated_at=_utcnow(),
+        created_at=now,
+        updated_at=now,
     )
     session.add(r)
     session.flush()
@@ -211,11 +215,11 @@ def delete_repository(session: Session, repo_id: int) -> None:
         raise ValueError(f"Cannot delete collection {display_label(r)!r}: it has given {n} catalog number(s), "
                          f"which stay used.")
     stored_filters.before_delete(session, "repository", r.id, display_label(r))
-    namespace = catalog_numbers.namespace_id(session, r.id)
+    namespace, made = catalog_numbers.namespace_id(session, r.id), r.created_at
     session.delete(r)
     session.flush()
-    # The namespace came with it. One that holds numbers or belongs to another collection, too, stays.
-    if not session.query(CatalogNumber.id).filter_by(namespace_id=namespace).first() \
+    # The namespace made with it goes, too. One that was there before, holds numbers or has another collection stays.
+    if session.get(Namespace, namespace).created_at == made and not session.query(CatalogNumber.id).filter_by(namespace_id=namespace).first() \
             and not session.query(Repository.id).filter_by(namespace_id=namespace).first():
         session.delete(session.get(Namespace, namespace))
         session.flush()

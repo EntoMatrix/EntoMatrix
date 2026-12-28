@@ -245,10 +245,11 @@ several numbers, each from its namespace. Moving it changes nothing about them.
 - `namespace` + `repository.namespace_id`: every collection has one, made by a trigger with the collection. Nobody has to
   care while adding specimens. A new collection can be given one that is there instead (its prefix then comes with it); two
   that exist come to share one by *merging* their namespaces in Controlled Vocabularies (refused if a number is in both).
+  The own collection's cannot be chosen: its numbers are the reserved identifiers, which no other collection can use up.
   A namespace that happens to have the name is never taken over unasked (user, 2026-12-28).
 - What belongs together is always said (user, 2026-12-28; `catalog_numbers.overview`): the list of namespaces, its windows for
   editing and merging name the collections and the prefix, the list and window of collections the namespace. It cannot be
-  lost by deleting: a namespace in use is refused, and a collection without numbers takes its own along.
+  lost by deleting: a namespace in use is refused, and a collection without numbers takes along only the one made with it.
 - **Prefix** (`namespace.catalog_number_prefix`, migration 0092; user, 2026-12-28: "If a collection has a prefix, it is always at
   the start of the catalognumber", as in TaxonWorks). A trigger refuses a new number without it, also from an import, which is
   never completed. NULL = numbers are taken as typed. It is for new numbers only: those there are already stay, while

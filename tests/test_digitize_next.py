@@ -953,6 +953,39 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     _incremental(server, 0)
 
 
+def test_a_number_may_begin_like_its_prefix(open_page, server):
+    change = ("UPDATE namespace SET catalog_number_prefix = :p WHERE id = "
+              "(SELECT namespace_id FROM repository WHERE collection_full_name = 'Example Museum')")
+    _incremental(server, 1)
+    with server[1].begin() as c:
+        c.execute(text(change), {"p": None})
+    try:
+        page = open_page("normal")
+        page.get_by_role("button", name="To visiting").click()
+        number, prefix = page.get_by_label("catalogNumber").filter(visible=True), page.locator(".number-prefix")
+        _choose_collection(page)
+        _replace_number(page, "MM0012")                                # from before there was a prefix
+        _save_with_name(page)
+        expect(number).to_have_value("")
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "M"})
+        _choose_collection(page)                                       # it was not locked
+        expect(prefix.filter(visible=True)).to_have_text("M")
+        page.get_by_role("button", name="Add previous number +1", exact=True).click()
+        expect(number).to_have_value("M0013")
+        number.click()
+        page.keyboard.press("Tab")                                     # leaving the field cuts nothing
+        page.wait_for_timeout(300)
+        expect(number).to_have_value("M0013")
+        _save_with_name(page)
+        expect(number).to_have_value("M0014")
+        assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object ORDER BY id DESC LIMIT 1') == [("MM0013",)]
+    finally:
+        with server[1].begin() as c:
+            c.execute(text(change), {"p": "EXM-"})
+        _incremental(server, 0)
+
+
 def test_what_is_added_stands_out_with_the_current_identification_on_top(open_page):
     page = open_page("normal")
     rows, date = page.locator(".added:visible"), page.get_by_label("dateIdentified", exact=True)

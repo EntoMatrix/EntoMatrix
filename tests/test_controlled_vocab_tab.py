@@ -218,7 +218,7 @@ def test_merging_the_namespaces_of_two_collections_warns_first(world):
     expect(_row(page, "Museum A")).to_contain_text("House numbers")
     expect(_row(page, "Own")).to_contain_text("OWN-")
     _row(page, "Museum A").get_by_role("button", name="Edit").click()
-    expect(dialog.get_by_text("Namespace: House numbers, shared with Museum B. They also share the prefix.")).to_be_visible()
+    expect(dialog.get_by_text("Namespace: House numbers, shared with Museum B. The prefix is also that of Museum B.")).to_be_visible()
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Add collection").click()
     expect(dialog.get_by_text("Namespace for catalog numbers")).to_be_visible()
@@ -233,7 +233,10 @@ def test_merging_the_namespaces_of_two_collections_warns_first(world):
                 namespace_vocab.get_or_create(s, "Old Museum")
         dialog.get_by_label(field).fill(typed)
         expect(chosen).to_contain_text(said)
+    prefix.fill("MUD-")
     choose.click()
+    expect(page.get_by_role("option", name="Museum C (MUC-)")).to_be_visible()
+    expect(page.get_by_role("option", name="OWN")).to_have_count(0)         # its numbers are the reserved identifiers
     page.get_by_role("option", name="House numbers (Museum A | Museum B, MUS-)").click()
     expect(prefix).to_have_value("MUS-")
     expect(prefix).to_be_disabled()
@@ -241,8 +244,18 @@ def test_merging_the_namespaces_of_two_collections_warns_first(world):
     expect(dialog.get_by_text("also use MUS-")).to_be_hidden()              # one series: a number cannot be there twice
     choose.click()
     page.get_by_role("option", name="New: ").click()
-    expect(prefix).to_have_value("")
+    expect(prefix).to_have_value("MUD-")                                    # what was typed before
     expect(prefix).to_be_enabled()
+    with Session(engine) as s, s.begin():                                   # one with a prefix and without a collection
+        namespace_vocab.get_or_create(s, "Lost").catalog_number_prefix = "L-"
+    dialog.get_by_label("Collection name *").fill("Museum")
+    choose.click()
+    page.get_by_role("option", name="Lost (L-)").click()
+    expect(prefix).to_have_value("L-")
+    expect(prefix).to_be_enabled()
+    choose.click()
+    page.get_by_role("option", name="New: ").click()
+    expect(prefix).to_have_value("MUD-")
     choose.click()
     page.get_by_role("option", name="House numbers (").click()
     expect(prefix).to_have_value("MUS-")

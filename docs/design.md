@@ -703,7 +703,7 @@ mode change and with a new page, follows a renamed collection and lets go of a d
 **Catalog number prefix** (`namespace.catalog_number_prefix`, set at the collection in Controlled Vocabularies; user,
 2026-12-28). Every field for a catalog number is `number_field.build_number_field` (Digitize, Records, "Other catalog
 numbers"): the prefix is fixed text in front and cannot be deleted, one types the rest. Pasted with the prefix, in any case,
-it does not get it twice. **The prefix alone is no number** and saves as NULL. Choosing another collection changes the prefix, never
+it does not get it twice (cut once, on leaving the field; a number the form fills in never is). **The prefix alone is no number** and saves as NULL. Choosing another collection changes the prefix, never
 what was typed. `say(why)` writes below the field, in red, why a number cannot be used, while one types.
 The prefix is an element of its own in the field's prepend slot: calling `update()` on the field itself sends its value
 along, over the digits typed meanwhile (#187). Nothing in the path of choosing a collection may do that.

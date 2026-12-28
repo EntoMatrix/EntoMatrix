@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import app.services.repositories as repo_svc
-from app.models import Namespace, CollectionObject
+from app.models import LabelCode, Namespace, CollectionObject
 from app.services import bulk_import, catalog_numbers, events, specimens
 from app.services.vocabularies import namespace_vocab
 
@@ -297,3 +297,22 @@ def test_a_new_collection_can_take_its_numbers_from_a_series_that_is_there(museu
     assert catalog_numbers.overview(s)[ledger.id] == {"collections": "Heir", "prefix": "L-"}
     with pytest.raises(ValueError, match="no longer there"):
         repo_svc.create_repository(s, collection_full_name="Late", namespace_id=9999)
+    namespace_vocab.get_or_create(s, "Kept").created_at = "2020-01-01T00:00:00Z"
+    repo_svc.delete_repository(s, repo_svc.create_repository(
+        s, collection_full_name="Mistake", namespace_id=namespace_vocab.get_or_create(s, "Kept").id).id)
+    assert "Kept" in {n.name for n in s.query(Namespace)} - {"Mistake"}        # it was there before the collection
+
+
+def test_nobody_uses_up_the_reserved_identifiers_of_the_own_collection(museum):
+    s, r, ev = museum
+    own = repo_svc.create_repository(s, collection_full_name="Mine", collection_code="MINE")
+    repo_svc.set_default(s, own.id)
+    s.add(LabelCode(code="MUS-00501"))
+    s.flush()
+    assert catalog_numbers.why_not(s, r.id, "MUS-00501") is None                # another series
+    with pytest.raises(ValueError, match="come from its reserved identifiers"):
+        repo_svc.create_repository(s, collection_full_name="Wet", namespace_id=own.namespace_id)
+    namespace_vocab.merge(s, own.namespace_id, r.namespace_id)
+    s.expire_all()
+    assert catalog_numbers.why_not(s, r.id, "MUS-00501") == "MUS-00501 is a reserved identifier of Mine"
+    assert catalog_numbers.why_not(s, own.id, "MUS-00501") is None

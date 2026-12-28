@@ -8,7 +8,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import CatalogNumber, CollectionObject, Namespace, Repository
+from app.models import CatalogNumber, CollectionObject, LabelCode, Namespace, Repository
 from app.models.base import _utcnow
 
 SEPARATOR = " | "
@@ -162,6 +162,11 @@ def why_not(session: Session, repository_id: int, number: str, exclude_id: int |
                 CollectionObject.repository_id == repository_id, CollectionObject.catalog_number == number,
                 CollectionObject.id.is_not(exclude_id)).first():
             return f"{number} already exists in this collection"
+        # Printed perhaps, for an object of the own collection: whoever shares its namespace cannot use it up.
+        own = session.query(Repository).filter_by(is_default=1, namespace_id=namespace_id(session, repository_id)).first()
+        if own is not None and own.id != repository_id \
+                and session.query(LabelCode.id).filter_by(code=number, status="reserved").first():
+            return f"{number} is a reserved identifier of {own.collection_full_name}"
     return None
 
 

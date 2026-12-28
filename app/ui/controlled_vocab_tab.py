@@ -213,7 +213,8 @@ def _build_repository_section(session_factory) -> None:
             people = {p.id: p.full_name for p in persons_svc.list_persons(s)}
             spaces = catalog_numbers.overview(s)
             names = {n.id: n.name for n in s.query(Namespace)}
-            return [{"id": str(r.id), "namespace": names[r.namespace_id],
+            own_name = next((r.collection_full_name for r in repo_svc.list_repositories(s) if r.is_default), None)
+            return [{"id": str(r.id), "namespace": names[r.namespace_id], "own_name": own_name,
                      "sharing": [c for c in _collections(spaces[r.namespace_id]) if c != r.collection_full_name],
                      "ccode": r.collection_code or "", "cname": r.collection_full_name,
                      "prefix": s.get(Namespace, r.namespace_id).catalog_number_prefix or "",
@@ -258,7 +259,7 @@ def _build_repository_section(session_factory) -> None:
                 tw_coll = text_field("TW collection id")
         tw_only(tw_box)
 
-        shown: dict = {"id": None, "fixed": False}
+        shown: dict = {"id": None, "typed": None}         # typed: the prefix before one of a namespace took its place
 
         def say_who_else() -> None:
             """Both can then have the same number, which is no mistake but good to know."""
@@ -275,26 +276,29 @@ def _build_repository_section(session_factory) -> None:
             with session_factory() as s:
                 new = catalog_numbers.name_of_new(s, code.value, name.value)
                 more = catalog_numbers.overview(s)
-                there = {n.id: n.name for n in s.query(Namespace).order_by(Namespace.name)}
+                own = repo_svc.get_default(s)               # its numbers come from the reserved identifiers
+                there = {n.id: n.name for n in s.query(Namespace).order_by(Namespace.name)
+                         if own is None or n.id != own.namespace_id}
             choose.set_options({0: f"New: {new}" if new else "New, called like the collection",
                                 **{i: _with_details(NAMESPACE, n, more[i]) for i, n in there.items()}},
                                value=choose.value if choose.value in there else 0)
 
         def namespace_chosen() -> None:
-            sharing, fixed = [], None
+            sharing, fixed, comes = [], None, None
             with session_factory() as s:
                 if choose.value:
                     sharing = _collections(catalog_numbers.overview(s)[choose.value])
                     fixed = catalog_numbers.fixed_prefix(s, choose.value)
-                    began = s.get(Namespace, choose.value).catalog_number_prefix
-            if fixed is not None or (choose.value and began):
-                prefix.value = fixed or began or ""
-            elif shown["fixed"]:
-                prefix.value = ""                       # it was that of the others
-            shown["fixed"] = fixed is not None
+                    comes = s.get(Namespace, choose.value).catalog_number_prefix if fixed is None else fixed
+            if comes is not None:
+                if shown["typed"] is None:
+                    shown["typed"] = prefix.value or ""
+                prefix.value = comes
+            elif shown["typed"] is not None:
+                prefix.value, shown["typed"] = shown["typed"], None
             prefix.set_enabled(fixed is None)
             space.set_visibility(bool(choose.value))
-            space.set_text(f"Shared with {' and '.join(sharing)}" + (", also the prefix" if fixed is not None else "")
+            space.set_text(f"Shared with {' and '.join(sharing)}" + (", also the prefix" if fixed else "")
                            + ". Only for collections that take their numbers from one series: a number can exist only once "
                            "in all of them together." if sharing else
                            "No collection has it yet. Numbers that are in it already stay used.")
@@ -318,14 +322,16 @@ def _build_repository_section(session_factory) -> None:
             own.set_visibility(is_own)
             sharing = row.get("sharing") or []
             choose.set_visibility(not row)
-            shown["fixed"] = False
+            shown["typed"] = None
             prefix.set_enabled(True)
             choose.value = 0
             if row:
                 space.set_visibility(True)
                 space.set_text(f"Namespace: {row['namespace']}" + (
-                    f", shared with {' and '.join(sharing)}." + ("" if is_own else " They also share the prefix.")
-                    if sharing else ""))
+                    f", shared with {' and '.join(sharing)}." if sharing else ""))
+                # The own collection has its code instead.
+                if not is_own and row["prefix"] and (same := [c for c in sharing if c != row["own_name"]]):
+                    space.set_text(f"{space.text} The prefix is also that of {' and '.join(same)}.")
             else:
                 namespaces_to_choose()
                 space.set_visibility(False)
