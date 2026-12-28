@@ -135,10 +135,6 @@ def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
             len(_paths(found.named_unasked, sources, kinds) & exported))
 
 
-<<<<<<< origin/review/0.2.1
-# REVIEW 0.2.1: Must leave out exactly the records that the table export leaves out for the same Privacy. A
-# file can belong to several records of which only some are confidential: what happens to it?
-=======
 def named_in_text(p: Plan) -> int:
     """How many files have a name, or a text beside them in the list, that may name a collector who is not to be named."""
     def says(i: Item, hidden, name: str = "") -> bool:
@@ -154,7 +150,8 @@ def named_in_text(p: Plan) -> int:
                | {i.path for i, _ in p.left if says(i, hidden([i]))})
 
 
->>>>>>> HEAD
+# REVIEW 0.2.1: Must leave out exactly the records that the table export leaves out for the same Privacy. A
+# file can belong to several records of which only some are confidential: what happens to it?
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
            privacy: table_export.Privacy | None = None) -> Found:
     """The files of the collection objects, their associated organisms and collecting events, and of the field
