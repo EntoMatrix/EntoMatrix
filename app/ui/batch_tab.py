@@ -4,7 +4,7 @@ A set of collection objects is put together from what is filtered in Explore, fr
 from the search field; single ones are excluded again in the one list that shows them all (user, 2026-12-28). "Show in
 Explore" sends the list there, for the map and the charts. Then one operation is applied to all of them: add an updated
 identification (#189), set disposition, mark as confidential (the specimens or their collecting events), or reassign
-them to another collection (give them away). ``catalog_number`` is never changed. Adding to a permit, project or loan is
+them to another collection (give them away). No number is lost then, but one that has a number from there already goes by it. Adding to a permit, project or loan is
 done on their own pages only (user, 2026-12-28).
 
 Only specimens of one *working collection* are changed: the home collection (``is_default``) for every new set. Those
@@ -410,9 +410,17 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                 ui.notify("Choose a target collection.", type="warning")
                 return
             where = target_sel.options[target_sel.value]
+            with session_factory() as s:
+                other = batch.numbers_after_move(s, co_ids=co_ids, target_repository_id=int(target_sel.value))
+            numbers = "Their catalog numbers stay as they are."
+            if other:
+                numbers = (f"{_n(len(other))} already {'has' if len(other) == 1 else 'have'} a number from there and will go by it: "
+                           + ", ".join(f"{now} → {then}" for now, then in other[:5]) + (" …" if len(other) > 5 else "")
+                           + ". The number until now stays with it as another catalog number."
+                           + (" The others keep theirs." if len(other) < len(co_ids) else ""))
             if not await confirm(
                     title=f"Move {_n(len(co_ids))} to {where}?",
-                    body=f"They then no longer belong to {st['repo_name']}. Their catalog numbers stay as they are.",
+                    body=f"They then no longer belong to {st['repo_name']}. {numbers}",
                     action_label="Reassign", action_color="negative"):
                 return
             try:
@@ -424,7 +432,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             except Exception as exc:
                 ui.notify(f"Failed: {exc}", type="negative")
                 return
-            ui.notify(f"Moved {n} collection object(s) to the target collection.", type="positive")
+            ui.notify(f"Moved {n} collection object(s) to the target collection."
+                      + (f" {len(other)} now {'goes' if len(other) == 1 else 'go'} by the number from there." if other else ""), type="positive")
             _after_apply()
             # They have left the working collection; what was left out is still to do.
             moved = set(co_ids)

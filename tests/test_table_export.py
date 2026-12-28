@@ -383,3 +383,28 @@ def test_each_export_has_its_own_privacy(session, specimens, consent):
     assert {r["catalogNumber"]: r["confidential"] for r in rows} == {"TE-1": "", "TE-2": "", "TE-3": "collector"}
     selection, rows = _table(session, ids, fields, te.Privacy(taxa=True, collectors=te.NAME_REMOVED))
     assert (selection.nameless, selection.confidential) == (2, 1)
+
+
+def test_a_name_that_was_taken_out_may_still_be_in_a_text(session, specimens, consent):
+    consent.export_confidential_collector = "name_removed"
+    event = {name: session.get(CollectionObject, i).collecting_event for name, i in specimens.items()}
+    event["person"].verbatim_label = "Tirol, 5.VI.2024, leg. C. FIDENTIAL"
+    event["person"].event_remarks = "Confidentially told"                       # not the name
+    event["unasked"].event_remarks = "with Asked, and Ann Holder"
+    event["plain"].event_remarks = "Ann Holder"                                 # may be named
+    session.flush()
+    selection = te.select(session, list(specimens.values()))
+    assert selection.nameless == 2 and dict(selection.still_named) == {"verbatimLabel": 1, "eventRemarks": 1}
+    assert not te.select(session, list(specimens.values()), privacy=te.EVERYTHING).still_named
+
+
+def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
+    from app.services import dwc_export
+    monkeypatch.setattr(dwc_export, "get_config", lambda: SimpleNamespace(
+        tw_export_nonconsent="name_removed", export_confidential_collector="name_removed"))
+    monkeypatch.setattr(dwc_export, "_validate_row", lambda row: [])
+    co = session.get(CollectionObject, specimens["person"])
+    co.collecting_event.event_remarks, co.collecting_event.verbatim_label = "Fidential, night", "leg. Fidential"
+    session.flush()
+    result = dwc_export.export_occurrences(session, [co], host="")
+    assert result.still_named == (("eventRemarks", 1),)                         # the label is not in this file

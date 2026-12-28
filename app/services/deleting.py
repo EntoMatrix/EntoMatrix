@@ -1,7 +1,7 @@
 """Deleting a collection object or a collecting event, and what stands alone (user, 2026-12-28, docs/data_model.md).
 
 Field occurrences are deleted in `field_occurrence.py`. ``plan`` says before what goes and what speaks against it, and the
-delete functions ask it again, so nothing can be deleted that the question did not show. Each returns the files no record
+question gives what it showed to ``delete``, which refuses if it is no longer so: nothing is deleted that was not shown. Each returns the files no record
 uses any more, to delete after the commit. The catalog number stays used: triggers of migration 0091 see to it.
 """
 from __future__ import annotations
@@ -142,12 +142,14 @@ def goes_with_host(session: Session, ba_id: int) -> tuple[list[str], list[str]] 
             if x not in tags and not x.endswith(("identification", "identifications"))], tags
 
 
-def delete(session: Session, kind: str, record_id: int, *, with_event: bool = False) -> list[str]:
-    """``with_event``: its event, too, if nothing else uses it by now."""
+def delete(session: Session, kind: str, record_id: int, *, with_event: bool = False, shown: Plan | None = None) -> list[str]:
+    """``with_event``: its event, too, if nothing else uses it by now. ``shown``: what the question said."""
     found = plan(session, kind, record_id)
     if found.refused:
         raise ValueError(found.refused)
-    _remember(session, kind, record_id)
+    if shown is not None and found != shown:
+        raise ValueError("the record was changed meanwhile. Press Delete again to see what goes with it now.")
+    _remember(session.connection(), _MODEL[kind], record_id)          # deleted by a query, which no listener hears of
     if kind == OCCURRENCE:
         orphans = fo_svc.delete_field_occurrence(session, record_id)
     else:
@@ -174,8 +176,8 @@ _MODEL = {OBJECT: CollectionObject, EVENT: CollectingEvent, OCCURRENCE: FieldOcc
 _highest_deleted: dict[tuple[str, type], int] = defaultdict(int)
 
 
-def _remember(session: Session, kind: str, record_id: int) -> None:
-    key = str(session.connection().engine.url), _MODEL[kind]
+def _remember(connection, model: type, record_id: int) -> None:
+    key = str(connection.engine.url), model
     _highest_deleted[key] = max(_highest_deleted[key], record_id)
 
 
@@ -188,6 +190,8 @@ def _never_a_deleted_id(mapper, connection, row) -> None:
 
 for _model in _MODEL.values():
     sa_event.listen(_model, "before_insert", _never_a_deleted_id)
+    # Also what goes along elsewhere: the host with its association (`biological.remove_biological_association`).
+    sa_event.listen(_model, "after_delete", lambda mapper, connection, row: _remember(connection, mapper.class_, row.id))
 
 
 @dataclass(frozen=True)

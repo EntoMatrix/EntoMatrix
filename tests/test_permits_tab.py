@@ -104,6 +104,13 @@ def page(dark: bool = False):
         {'op': 'and', 'facets': [{'kind': 'catalog_numbers', 'key': ['TST-1'], 'label': 'TST-1', 'tag': 'Catalog number'}]}]}))
     ui.button('filter family', on_click=lambda: found.__setitem__(0, family()))
     tab['on_shown']()
+    def repoint():
+        from app.models import Taxon
+        from app.services import stored_filters
+        with factory() as s, s.begin():
+            old = family()['groups'][0]['facets'][0]['key']
+            stored_filters.repoint(s, 'taxon', old, s.query(Taxon.id).filter(Taxon.id != old).order_by(Taxon.id).first()[0])
+    ui.button('repoint', on_click=repoint)
     ui.button('filter Explore', on_click=lambda: explored.__setitem__(0, ([1, 2], seen())))
     ui.button('dirty?', on_click=lambda: opened.set_text(str(tab['has_content']())))
 
@@ -1030,3 +1037,55 @@ def test_a_project_finds_its_objects_by_the_filter_of_explore(world):
     expect(people).to_be_visible()
     page.get_by_role("button", name="Save").click()
     expect(page.locator(".pm-kv")).to_contain_text("Time frame")
+
+
+def test_an_open_form_follows_a_merge_and_undoes_nothing(world):
+    """Review of 0.2.1: the form kept the filter as it was when it was opened, and Save wrote that back."""
+    from app.services import explore
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        chip = next(explore.chip_dict(f) for f in explore.search_facets(s, "Curculionidaea") if f.kind == "taxon")
+        old = chip["key"]
+        p = s.query(Permit).filter_by(title="Weevil project").one()
+        p.explore_filter = json.dumps({"groups": [{"op": "and", "facets": [chip]}], "id_scope": ["current"]})
+        project = p.id
+        new = next(i for i, in s.query(Taxon.id).filter(Taxon.id != old).order_by(Taxon.id))
+    _open(page, "Weevil project")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    expect(page.locator(".pm-form")).to_contain_text("Curculionidaea")
+    page.get_by_role("button", name="repoint").click()                          # as a merge does, on another page
+    with Session(engine) as s:
+        name = s.get(Taxon, new).scientific_name
+    expect(page.locator(".pm-form")).to_contain_text(name)
+    page.get_by_role("button", name="dirty?").click()
+    expect(page.locator("#opened")).to_have_text("False")                       # nobody typed anything
+    page.get_by_label("title *").fill("Weevil project 2")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".text-xl")).to_have_text("Weevil project 2")
+    with Session(engine) as s:
+        stored = json.loads(s.get(Permit, project).explore_filter)
+        assert stored["groups"][0]["facets"][0]["key"] == new and "changed" not in stored
+
+
+def test_batch_tools_say_which_numbers_change(world):
+    from app.services import catalog_numbers
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        museum = Repository(collection_full_name="Museum", is_default=0, created_at=NOW, updated_at=NOW)
+        s.add(museum)
+        s.flush()
+        s.refresh(museum)
+        catalog_numbers.add_other(s, 1, museum.namespace_id, "MUS 7")
+    page.goto(page.url + "batch")
+    page.get_by_role("button", name="send 1 2").click()
+    page.get_by_text("Reassign collection").click()
+    page.get_by_label("Move to collection").click()
+    page.locator(".q-menu .q-item").filter(has_text="Museum").click()
+    page.get_by_role("button", name="Reassign", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("1 collection object already has a number from there and will go by it: TST-1 → MUS 7.")
+    expect(dialog).to_contain_text("The others keep theirs.")
+    dialog.get_by_role("button", name="Reassign").click()
+    expect(page.get_by_text("1 now goes by the number from there.")).to_be_visible()
+    with Session(engine) as s:
+        assert [s.get(CollectionObject, i).catalog_number for i in (1, 2)] == ["MUS 7", "TST-2"]

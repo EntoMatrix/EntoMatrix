@@ -80,6 +80,9 @@ Decided by the user, 2026-12-27.
   file holds more than one thinks. What is kept out for one reason stays out, whatever the others say. The numbers are always said.
 - **TaxonWorks is not part of this choice:** Settings alone decide there. With files named "For TaxonWorks" the card is set as in
   Settings and locked, for the table too (`export_tab._choice` enforces it, whatever stands on the page).
+- Without the name empties `recordedBy` only. If the last name stands in another text of the record (`record_values.still_named`:
+  label, georeferencedBy, remarks …), the Export page and the TaxonWorks page say so with the columns and numbers; nothing is changed or
+  held back (user, 2026-12-28).
 - While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
   confidential taxon, not named)" (`record_values._associated`); a host whose own
   field occurrence is confidential likewise, while confidential records are not exported.

@@ -30,8 +30,26 @@ _EVENT = {
     "georeferenceSources": "georeference_sources", "georeferenceRemarks": "georeference_remarks",
     "georeferenceVerificationStatus": "georeference_verification_status",
 }
+# Free text that may name the collector besides recordedBy (`still_named`): term → attribute.
+_FREE = {t: _EVENT[t] for t in ("verbatimLabel", "georeferencedBy", "fieldNumber", "eventRemarks", "verbatimLocality", "locality",
+                                "locationRemarks", "verbatimEventDate", "georeferenceRemarks", "georeferenceSources")}
 UNNAMED = "(a confidential taxon, not named)"
 UNNAMED_HOST = "(a confidential field occurrence, not named)"
+
+
+
+def still_named(record) -> tuple[str, ...]:
+    """The terms whose text holds the last name of a collector who is confidential or was not asked. Only told, as a warning:
+    without the name means an empty recordedBy (user, 2026-12-27), and "Berg" in a text may be the mountain."""
+    event = record.collecting_event
+    if event is None:
+        return ()
+    last = {p.full_name.split(",")[0].split()[-1] for p in event.collectors
+            if (p.confidential or not p.consent_approved) and p.full_name.split(",")[0].split()}
+    texts = {term: getattr(event, attribute) for term, attribute in _FREE.items()}
+    texts["materialEntityRemarks"] = record.occurrence_remarks
+    return tuple(term for term, value in texts.items() if value and any(
+        re.search(rf"(?<!\w){re.escape(name)}(?!\w)", value, re.IGNORECASE) for name in last))
 
 
 def _lineage(taxon: Taxon | None, index: dict[int, Taxon]) -> dict[str, str]:

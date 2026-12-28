@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from io import BytesIO, StringIO
 
@@ -150,6 +150,7 @@ class Selection:
     named_unasked: int = 0                     # in it with a collector's name who has not agreed to be named
     to_check: int = 0                          # of a permit or project: collection objects still to check
     not_taken: int = 0                         # … and its field occurrences, when these are switched off
+    still_named: Counter = field(default_factory=Counter)      # term → records whose text there names a collector taken out
 
     @property
     def left_out(self) -> int:
@@ -315,6 +316,8 @@ def select(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             blank = blank or privacy.unasked == NAME_REMOVED
             out.named_unasked += not blank
         out.records.append((record, reasons, blank))
+        if blank:
+            out.still_named.update(record_values.still_named(record))
     return out
 
 

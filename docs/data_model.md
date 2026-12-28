@@ -273,15 +273,16 @@ several numbers, each from its namespace. Moving it changes nothing about them.
   same whatever happens later.
 - `dwc:otherCatalogNumbers` holds only texts from before, or from an import, without a namespace. The form shows that field
   only if it holds one.
-- What the migration did: a number that begins as those of the collection it is in, or with no collection's code, went to
-  that one's namespace; else to the collection whose code it begins with (`JJPC-`), unless that gave it to another object. Numbers deleted before are unknown.
+- What the migration did: a number went to the namespace of the collection the object is in. Only an identifier the app had given out for
+  the own collection (`label_code`) went to the own one's, wherever its object is now. Another collection's code at the beginning proves nothing. Numbers deleted before are unknown.
 - Known limit: `UNIQUE(repository_id, dwc:catalogNumber)` is still there (dropping it would rebuild the table), so two
   objects cannot go by the same text in one collection, even from two namespaces. Refused with words.
 - TaxonWorks: `taxonworks.md`, "Numbers of another namespace".
 
 ### Deleting records (decided 2026-12-28, migration 0091)
 
-`app/services/deleting.py` owns deleting. `plan` says what goes along and what speaks against it; `delete` asks it again.
+`app/services/deleting.py` owns deleting. `plan` says what goes along and what speaks against it; `delete`
+gets the plan that was shown and refuses if the record was changed meanwhile.
 
 - **Collection object:** its identifications, associations with their host records, links, tags, life stages, permit
   decisions, print jobs and attached files go with it. Refused while it is on a loan, and while another object names it in
@@ -297,8 +298,8 @@ several numbers, each from its namespace. Moving it changes nothing about them.
 A collection object needs a collecting event (triggers; the column is still nullable, as changing it would rebuild the
 table). Overview shows events without records, and objects without an event, which only an older database can hold.
 The same card lists media nothing uses (`media.unused`): entries no record, permit or loan points to, and files in the store
-without an entry. Only names the store itself gives count, and only files older than ten minutes, as a save writes the file
-before the database. They are deleted one by one, after a question.
+without an entry. Only names the store itself gives count, and never a file stored since the app was started: a form that is not
+saved yet may hold it (nor one younger than ten minutes, for a script beside the app). They are deleted one by one, after a question.
 
 ### Removed from original design
 

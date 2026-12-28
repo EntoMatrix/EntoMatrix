@@ -154,6 +154,19 @@ def render_rows(entries: list[tuple[str | None, SpecimenRow | None, tuple[str, .
             ui.button(f"{len(entries) - SHOWN} more", icon="expand_more", on_click=more).props("flat dense no-caps")
 
 
+def render_warnings(result: ExportResult) -> None:
+    """What nobody but the user can check: a name in a text, and the namespaces of objects that moved and have no number in
+    their collection yet (there is no way to ask TaxonWorks for them)."""
+    if result.still_named:
+        warn("The name of a collector who is not to be named may still be in a text",
+             ", ".join(f"{column} ({specimens(n)})" for column, n in result.still_named)
+             + " · recordedBy is empty · does not block the export")
+    for name, n in result.namespaces:
+        warn(f"TaxonWorks needs a namespace with the short name “{html.escape(name)}”",
+             f"{specimens(n)} with a number from there · without it TaxonWorks rejects these rows · "
+             "the app cannot check it · does not block the export")
+
+
 def render_details(result: ExportResult, advisory: list[NameCheck]) -> None:
     """What the file says otherwise than the record, and notes on names. Never blocks, so closed."""
     lines = [f"{cn}: {note}" for cn, notes in result.redacted for note in notes]

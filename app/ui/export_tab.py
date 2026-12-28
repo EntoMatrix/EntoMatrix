@@ -167,13 +167,14 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     def _numbers(selection) -> tuple:
         """What the page says. An export must hold just this."""
         return (len(selection.records), selection.left_out, selection.confidential, selection.nameless,
-                selection.no_consent, selection.named_unasked, selection.to_check, selection.not_taken)
+                selection.no_consent, selection.named_unasked, selection.to_check, selection.not_taken,
+                tuple(sorted(selection.still_named.items())))
 
     def _tell() -> None:
         """How much there is and what is to be known of it, for the table and the files together."""
         if st["counted"] is None:
             return
-        total, left_out, confidential, nameless, no_consent, named_unasked, to_check, not_taken = st["counted"]
+        total, left_out, confidential, nameless, no_consent, named_unasked, to_check, not_taken, still_named = st["counted"]
         lead, more, warned = media.told("the sheet “Media”" if kind.value == "xlsx" else media_export.LIST_NAME, bool(confidential))
         parts = []
         if left_out:
@@ -183,6 +184,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                          "A column to mark confidential records was added to the file.")
         if nameless:
             parts.append(f"{_n(nameless, 'record')} will be exported without the collectors’ names.")
+        chosen = {c.field for c in st["columns"]}
+        if told := [f"{term} ({n:,})" for term, n in still_named if term in chosen]:
+            parts.append(f"Such a name may still be in the text of {', '.join(told)}: look there, or leave the column out.")
         if no_consent:
             parts.append(f"{_n(no_consent, 'record')} will not be exported "
                          "(a collector without a recorded consent to be named).")
@@ -412,6 +416,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         _draw_table()
         _draw_pick()
         rail_refresh()
+        _tell()                                # some of it depends on the columns
 
     # ── the templates ─────────────────────────────────────────────────────────
     def _say(text: str, **kwargs) -> None:

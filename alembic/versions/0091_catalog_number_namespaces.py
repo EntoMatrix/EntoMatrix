@@ -85,17 +85,19 @@ _TRIGGERS = {
 
 
 def _enter_existing(connection) -> None:
-    """Whose number is it? That of the collection it is in, if it begins as its numbers do; else of the collection
-    whose code it begins with, unless that gave it to another object already."""
+    """Whose number is it? That of the collection it is in. Of the own collection only what the app gave out for it (an
+    identifier, `label_code`) and what moved on since. A code at the beginning alone proves nothing: "ZSM-Lep-0001" may be a
+    number of "ZSM Lepidoptera", and would be exported as one from elsewhere (review of 0.2.1)."""
     repos = connection.exec_driver_sql(
-        'SELECT id, namespace_id, "dwc:collectionCode", catalog_number_prefix FROM repository ORDER BY id').fetchall()
+        'SELECT id, namespace_id, "dwc:collectionCode", catalog_number_prefix, is_default FROM repository ORDER BY id').fetchall()
+    given_out = {code for (code,) in connection.exec_driver_sql("SELECT code FROM label_code")}
     namespace = {r[0]: r[1] for r in repos}
     objects = connection.exec_driver_sql(
         'SELECT id, repository_id, "dwc:catalogNumber" FROM collection_object '
         'WHERE "dwc:catalogNumber" IS NOT NULL ORDER BY id').fetchall()
     home, elsewhere = {}, []
     for co_id, repo_id, number in objects:
-        coded = sorted((r for r in repos if r[2] and number.startswith(f"{r[2]}-")), key=lambda r: (-len(r[2]), r[0]))
+        coded = sorted((r for r in repos if r[2] and r[4] and number in given_out and number.startswith(f"{r[2]}-")), key=lambda r: (-len(r[2]), r[0]))
         prefix = next(r[3] for r in repos if r[0] == repo_id)
         if not coded or (prefix and number.startswith(prefix)) or repo_id in [r[0] for r in coded]:
             home[co_id] = repo_id

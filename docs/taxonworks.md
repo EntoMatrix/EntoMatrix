@@ -473,7 +473,8 @@ id under TW's own `uri`-then-`ILIKE` lookup, predicate selectors lower-cased —
 - A specimen that moved and has no number there yet goes up with the one it has, in *its* namespace: the file then has a
   column `TW:Namespace:catalogNumber` with the namespace's name. TaxonWorks reads it before its mapping by collectionCode
   and finds the namespace by short_name; an unknown one fails the row (occurrence.rb:820-824 @ `897f385`). So a namespace
-  must be called here like its short_name there. Without such a specimen the column is not in the file.
+  must be called here like its short_name there. There is no endpoint to ask, so the export page names each one it needs
+  (`dwc_export.namespaces_needed`), without blocking the file. Without such a specimen the column is not in the file.
 - `otherCatalogNumbers` is not mapped by the importer (:950): further numbers are added in TaxonWorks by hand.
 - Whether a specimen is there is asked with **any** of its numbers (`tw_compare.number_there`), else one that got a museum's
   number after its upload would be uploaded again. An entry in the namespace of the collection that gave the number is no

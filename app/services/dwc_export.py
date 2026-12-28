@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import re
 import io
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
@@ -28,7 +29,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.config import get_config
 from app.models import CollectingEvent, CollectionObject, Person
-from app.services import annotation_export, catalog_numbers, taxa
+from app.services import annotation_export, catalog_numbers, record_values, taxa
 from app.services import taxonworks as tw_svc
 from app.services.type_status import SEPARATOR as TYPE_SEPARATOR, named_taxa, type_status_text
 
@@ -353,6 +354,16 @@ DWC_COLUMNS: tuple[str, ...] = (
 # Only in the file if a specimen goes by a number of another namespace than its collection's.
 NUMBER_NAMESPACE = "TW:Namespace:catalogNumber"
 
+
+# `record_values.still_named` → the column its text is in here.
+_IN_THIS_FILE = {"locality": "verbatimLocality", "materialEntityRemarks": "occurrenceRemarks"}
+
+
+def namespaces_needed(rows: list[dict]) -> tuple[tuple[str, int], ...]:
+    """The namespaces named in `NUMBER_NAMESPACE`, each with its number of rows."""
+    return tuple(sorted(Counter(r[NUMBER_NAMESPACE] for r in rows if r[NUMBER_NAMESPACE]).items()))
+
+
 # import_dataset/darwin_core/occurrences.rb:8-11 — a dataset with no occurrenceID/
 # scientificName/basisOfRecord column fails validation outright, so these three are
 # always written (even empty) rather than only-when-present like the rest.
@@ -397,6 +408,9 @@ class ExportResult:
     annotation_columns: tuple = ()
     annotation_blocked: tuple[tuple[str, str], ...] = ()
     annotation_local_only: tuple[tuple[str, int], ...] = ()
+    # (namespace, rows) of NUMBER_NAMESPACE: TaxonWorks has to know them, and there is no endpoint to ask.
+    namespaces: tuple[tuple[str, int], ...] = ()
+    still_named: tuple[tuple[str, int], ...] = ()        # (column, rows): its text may name a collector taken out
 
 
 def _s(value: object) -> str:
@@ -718,6 +732,7 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
     redacted: list[tuple[str, tuple[str, ...]]] = []
     refused: list[RowProblem] = []
     preparations_used: set[str] = set()
+    still_named: Counter = Counter()
     rows: list[dict[str, str]] = []
     written_cos: list[CollectionObject] = []
 
@@ -735,6 +750,8 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
             continue
 
         if decision.blank_notes:
+            still_named.update({_IN_THIS_FILE.get(t, t) for t in record_values.still_named(co)
+                                if row.get(_IN_THIS_FILE.get(t, t))})
             redacted.append((co.catalog_number, decision.blank_notes))
         if row["preparations"]:
             preparations_used.add(row["preparations"])
@@ -763,4 +780,6 @@ def export_occurrences(session: Session, cos: Iterable[CollectionObject], *,
         annotation_columns=plan.columns,
         annotation_blocked=plan.blocked,
         annotation_local_only=plan.local_only,
+        namespaces=namespaces_needed(rows),
+        still_named=tuple(sorted(still_named.items())),
     )

@@ -131,6 +131,10 @@ def _store_path(sha256: str, ext: str) -> Path:
     return shard / f"{sha256}{ext.lower()}"
 
 
+# Files stored since the app was started. A form may hold one that no record knows yet, for hours (`media_panel`, staged).
+_of_this_run: set[Path] = set()
+
+
 def store_bytes(data: bytes, original_filename: str) -> dict:
     """Copy ``data`` into the content-addressed store and return its metadata dict.
 
@@ -148,6 +152,7 @@ def store_bytes(data: bytes, original_filename: str) -> dict:
         tmp.write_bytes(data)
         tmp.replace(dest)
     meta["relative_path"] = str(dest.relative_to(media_dir()))
+    _of_this_run.add(Path(meta["relative_path"]))
     return meta
 
 
@@ -285,6 +290,9 @@ def attach_stored(
     """
     if target_kind not in TARGET_FK:
         raise ValueError(f"unknown target_kind {target_kind!r}")
+    if not abs_path(meta["relative_path"]).is_file():         # deleted since, e.g. with a record that had the same picture
+        raise ValueError(f"{meta.get('original_filename') or 'A picture'} is no longer in the media folder. "
+                         "Remove it from the form and add it again.")
     media, created = _get_or_create_media(session, meta)
     if created:
         if category:
@@ -420,22 +428,24 @@ def delete_unused_files(session_factory, paths) -> list[str]:
     return left
 
 
-# A save writes the file first and the database after it: a new file is not left over yet.
+# A script beside the app writes the file first and the database after it: a new file is not left over yet.
 _YOUNG_SECONDS = 600
 
 
 def unused(session: Session) -> list[tuple[str, str, int]]:
     """Pictures and files no record, permit or loan uses: (relative path, name, bytes). Those the database knows but
-    nothing points to, then files it does not know. Only files with a name the store itself gives count, so nothing
+    nothing points to, then files it does not know. None stored since the app was started: a form that is not saved yet may
+    hold it, and after a restart no such form is left. Only files with a name the store itself gives count, so nothing
     else that lies in the folder is ever offered for deletion."""
     used = union(select(MediaAttachment.media_id), select(PermitDocument.media_id), select(LoanDocument.media_id))
     rows = session.query(Media).filter(Media.id.not_in(used)).order_by(Media.id).all()
-    found = [(m.relative_path, m.title or m.original_filename or m.relative_path, m.byte_size or 0) for m in rows]
+    found = [(m.relative_path, m.title or m.original_filename or m.relative_path, m.byte_size or 0) for m in rows
+             if Path(m.relative_path) not in _of_this_run]
     known = {Path(path) for (path,) in session.query(Media.relative_path)}
     before = time.time() - _YOUNG_SECONDS
     for path in sorted(media_path().glob("[0-9a-f][0-9a-f]/*")):          # nothing if the folder is not there
         inside = path.relative_to(media_path())
-        if inside in known or not re.fullmatch(r"[0-9a-f]{64}(\.[^.]*)?", path.name) or path.name[:2] != path.parent.name:
+        if inside in known or inside in _of_this_run or not re.fullmatch(r"[0-9a-f]{64}(\.[^.]*)?", path.name) or path.name[:2] != path.parent.name:
             continue
         try:
             stat = path.stat()
