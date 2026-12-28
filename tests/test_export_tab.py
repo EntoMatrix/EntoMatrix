@@ -243,6 +243,30 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     expect(page.locator(".ex-fav--on:visible")).to_have_count(0)
 
 
+def test_a_template_gets_another_name(page, server):
+    """The window belongs to the page: in the menu, it would only be there while that is open."""
+    _button(page, "Show all").click()
+    expect(_columns(page)).to_have_count(9)
+    _save_as(page, "Old name")
+    _button(page, "Menu of Old name").click()
+    page.get_by_text("Rename", exact=True).click()
+    page.locator(".q-dialog").get_by_label("Name").fill("New name")
+    page.locator(".q-dialog").get_by_role("button", name="Save").click()
+    expect(page.locator(".ex-fav--on:visible")).to_have_text(re.compile("New name"))
+    expect(page.locator(".q-dialog")).to_have_count(0)
+    _button(page, "Menu of New name").click()
+    page.get_by_text("Delete").click()
+    expect(_button(page, "Menu of New name")).to_have_count(0)
+
+
+def _save_as(page, name):
+    _button(page, "Save as a new template").click()
+    page.locator(".q-dialog").get_by_label("Name").fill(name)
+    page.locator(".q-dialog").get_by_role("button", name="Save").click()
+    expect(page.locator(".ex-fav--on:visible")).to_contain_text(name)
+    expect(page.locator(".q-dialog")).to_have_count(0)
+
+
 def test_confidential_only_when_switched_off_and_on_again_next_time(page, server):
     _, engine, out = server
     _button(page, "Show all").click()
