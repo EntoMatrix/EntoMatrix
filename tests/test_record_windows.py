@@ -195,3 +195,26 @@ def test_escape_cancels_and_asks_only_after_a_change(world):  # noqa: F811
     page.get_by_role("button", name="Drop").click()
     expect(win).to_have_count(0)
     expect(page.locator(".rsheet-hero")).not_to_contain_text("4×")
+
+
+def test_the_folded_section_opens_by_its_whole_bar_and_by_the_keyboard(world):  # noqa: F811
+    page = world[0]("")
+    _specimen(page)
+    page.get_by_role("button", name="Edit", exact=True).click()
+    win, stage = page.locator(".part-window"), page.locator(".part-window").get_by_label("lifeStage")
+    bar = win.locator(".ce-head--fold")
+    expect(stage).to_be_hidden()
+    bar.get_by_text("Details").click()
+    expect(stage).to_be_visible()
+    bar.click(position={"x": 300, "y": 10})
+    expect(stage).to_be_hidden()
+    bar.get_by_role("button").click()                                       # the arrow: once, not open and shut
+    expect(stage).to_be_visible()
+    win.get_by_label("Add catalog number").or_(win.get_by_role("button", name="Add catalog number")).focus()
+    page.keyboard.press("Tab")
+    expect(bar.get_by_role("button")).to_be_focused()
+    for key, shown in (("Enter", False), ("Space", True), ("Enter", False)):
+        page.keyboard.press(key)
+        expect(stage).to_be_visible() if shown else expect(stage).to_be_hidden()
+        page.wait_for_timeout(400)
+    expect(win).to_be_visible()                                             # none of them was Save

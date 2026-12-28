@@ -89,6 +89,7 @@ CSS = """<style>
 /* The fixed beginning of a catalog number, in line with what is typed behind it. */
 .q-field .q-field__prepend:has(> .number-prefix) { padding-right: 2px; }
 .q-field .number-prefix { font-size: 14px; line-height: 24px; color: var(--tp-base-soft); white-space: pre; }
+.q-field--float .number-prefix { align-self: flex-end; padding-bottom: 2px; }
 .count-chip { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important;
     font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
 .boxed-btn { flex-shrink: 0; }

@@ -79,7 +79,9 @@ HEAD_HTML = """<script>
   document.addEventListener('pointerdown', function () { tabbed = false; }, true);
   document.addEventListener('keydown', function (e) {
     var wasTabbed = tabbed;
-    if (e.key !== 'Shift') tabbed = e.key === 'Tab';
+    // A button reached with Tab stays reached with Tab while it is pressed, also twice.
+    var again = wasTabbed && (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest(CTRL);
+    if (e.key !== 'Shift' && !again) tabbed = e.key === 'Tab';
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
     var m = topModal(), t = e.target;
     if (!m || !t.closest) return;

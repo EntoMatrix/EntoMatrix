@@ -245,12 +245,20 @@ several numbers, each from its namespace. Moving it changes nothing about them.
 - `namespace` + `repository.namespace_id`: every collection has one, made by a trigger with the collection. Nobody has to
   care while adding specimens. Collections share one after *merging* two in Controlled Vocabularies (refused if a number is
   in both).
+- **Prefix** (`namespace.catalog_number_prefix`, migration 0092; user, 2026-12-28: "If a collection has a prefix, it is always at
+  the start of the catalognumber", as in TaxonWorks). A trigger refuses a new number without it, also from an import, which is
+  never completed. NULL = numbers are taken as typed. It is for new numbers only: those there are already stay, while
+  TaxonWorks would rewrite them all (`identifier/local.rb`, `build_cached` @ `897f385`). The own collection takes its numbers
+  from its code and is left out of the trigger. The migration took over the prefix of the collections; where those sharing a
+  namespace had different ones, none. The same prefix in two namespaces is allowed, and said at the collection. A code that
+  differs from another only in upper and lower case is refused, as in TaxonWorks (`namespace.rb`).
 - `catalog_number`: every number there is or was, once per namespace, with the object that has it. `repository_id` = the
   collection that gave it, NULL = entered by hand. A given number's row is never deleted; when its object is, the row
   stays without one, so a number is **never given twice**.
 - `collection_object."dwc:catalogNumber"` stays the number the object **goes by** in the app, on labels and in file names.
   **Triggers** enter it in the list and refuse to remove or exchange it, so nothing can write a number past the list.
-- `app/services/catalog_numbers.py` is the only owner: `place` (moving, numbering), `why_not` (may this number be used),
+- `app/services/catalog_numbers.py` is the only owner: `place` (moving, numbering), `why_not` / `why_not_other` (may this number be used),
+  `prefix` / `full` (what is typed ↔ the number),
   `exported` (the table above), `first_given`, `having` (search by any number), `add_other` / `remove_other`.
 - `occurrenceID` is made from the first number given in the app and the codes of the collection that gave it. It stays the
   same whatever happens later.

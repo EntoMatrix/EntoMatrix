@@ -700,19 +700,18 @@ inside the field, so it is clear what it belongs to, and shows only once a colle
 vibrates when it is closed, after every save, and when the locked field is clicked. It opens on a
 mode change and with a new page, follows a renamed collection and lets go of a deleted one.
 
-**Catalog number prefix** (`repository.catalog_number_prefix`, Controlled Vocabularies →
-Collections). Choosing a collection in "Digitize other Collection" puts its prefix into
-catalogNumber, with the cursor behind it; it can be edited there (legacy numbers). **The prefix
-alone is no number** and saves as NULL. Another collection replaces the prefix only while
-nothing was typed. Changing it in the vocabulary never touches a record.
-The browser fills the prefix in itself, from the row that is picked, and tells the server before the pick; the
-server then writes nothing. A write from the server would replace the digits typed meanwhile (#187), so nothing
-in that path may call `update()` on the number field either. Not from an outdated list: the server drops that click.
+**Catalog number prefix** (`namespace.catalog_number_prefix`, set at the collection in Controlled Vocabularies; user,
+2026-12-28). Every field for a catalog number is `number_field.build_number_field` (Digitize, Records, "Other catalog
+numbers"): the prefix is fixed text in front and cannot be deleted, one types the rest. Pasted with the prefix, in any case,
+it does not get it twice. **The prefix alone is no number** and saves as NULL. Choosing another collection changes the prefix, never
+what was typed. `say(why)` writes below the field, in red, why a number cannot be used, while one types.
+The prefix is an element of its own in the field's prepend slot: calling `update()` on the field itself sends its value
+along, over the digits typed meanwhile (#187). Nothing in the path of choosing a collection may do that.
 
 **"+1": previous number + 1** (`specimen_form` `_number`, `specimens.next_catalog_number`). Offered
 only for a collection set to *incremental* (`repository.catalog_number_incremental`, off by
 default: many identifiers are not consecutive, some not numerical).
-- The field starts with the prefix alone. A click fills in the number after the one **entered
+- The field starts empty behind the prefix. A click fills in the number after the one **entered
   last** in this collection with the same beginning. Not the highest: one mistyped 99999 would lead
   all later numbers astray. A number typed before the click stays and is the first.
 - On until clicked again, and it closes the collection lock; opening the lock switches it off.
@@ -1545,7 +1544,7 @@ not possible says why in the merge window.
 ### Form cards, headings and sections
 
 The look of the collecting event form is the look of every data-entry form (Digitize, its
-Mounting rows and "Set identification" dialog, the Records edit forms):
+Mounting rows and "Set identification" dialog, the windows of Records):
 
 - **Card heading** — `card_heading(title)` (`card_heading.py`): Specimen = `bug_report`,
   Identifications / Specimens to be labeled = `label` (all in the text colour), Collecting
@@ -1560,12 +1559,27 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   and numbers, like the custom dropdowns.
 - **Actions** — `boxed_button`, blue; the one filled button is the card's or page's Save.
 - **Seldom-used fields** — `collapsed_section(title, icon, summary_fn)`: starts closed and
-  shows in its header what the hidden fields hold.
+  shows in its header what the hidden fields hold. A click anywhere on the bar opens and closes it (user, 2026-12-28);
+  the arrow is there for the keyboard.
 - **No empty space** — no "nothing here yet" lines (the check panel says what is missing).
   Hide a container that has nothing to show: empty, it still takes the parent's gap. In
   Digitize the first card and the check panel start level.
 - **Defined once** — `build_identification_fields` (add, edit, Mounting dialog) and
-  `build_association_entry` (Digitize, Records).
+  `build_association_list` (Digitize, Records), `build_specimen_form` (Digitize, Records), `build_number_field`.
+
+### A button at each card
+
+The page of a record in Records is read; each of its cards has a button that opens its own part in a window
+(`record_windows.py`; user, 2026-12-28). There is no edit page, except for a collecting event.
+
+- **Edit** at the top: the record itself. **edit** at Identifications and Life & ecology, **change** at Collecting event.
+- What stands in a window is the form of Digitize, never a copy of it. `_window` is the one shell: heading, what is
+  missing in red beside Save, Cancel and Esc (ask only after a change), Enter = Save. One window = one transaction.
+- **An empty card** says what can be added, with a boxed button in it ("Add identification", "Add biological association"),
+  and has no "edit" in its heading.
+- **change** chooses the event, it does not edit it. Before saving it says what the event was, who else has the new one and
+  which field occurrences move along. "Edit event" and "Detach and copy" lead to the event's own form and back.
+- A new part of a record gets its own button and window in the same way.
 
 ### Overview
 
