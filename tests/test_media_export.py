@@ -389,3 +389,26 @@ def test_a_permit_says_what_is_not_among_the_files(session, beside, monkeypatch)
     assert found.items == () and 0 < len(with_files) <= found.to_check < session.query(CollectionObject).count()
     assert mx.not_included(found.to_check, found.not_taken, " with files")[1] == \
         "1 field occurrence with files not included."
+
+
+def test_what_settings_keep_from_taxonworks_stays_out_however_it_is_exported(session, filled, monkeypatch):
+    """The pictures for TaxonWorks are never looser than Settings; the count names only ticked files."""
+    from app.config import get_config
+    from app.models import MediaAttachment
+    monkeypatch.setattr(get_config(), "tw_export_nonconsent", "consented_only")
+    monkeypatch.setattr(get_config(), "export_confidential_collector", "left_out")
+    co = next(c for c in filled if any(i.of == "collection_object" for i in mx.gather(session, [c.id]).items))
+    collector = Person(full_name="Ann Example", consent_approved=0, created_at="x", updated_at="x")
+    session.add(collector)
+    session.flush()
+    co.collecting_event.recorded_by_id = collector.id
+    for link in session.query(MediaAttachment).filter_by(collection_object_id=co.id):
+        link.media.creator = "Ann Example"
+    session.flush()
+    session.expire_all()
+    named = mx.table_export.Privacy(unasked=mx.table_export.NAMED)
+    found = mx.gather(session, [co.id], privacy=named)
+    assert mx.count(found.named_unasked, OWN) and not mx.count(found.named_unasked, ("field_occurrence",))
+    assert mx.plan(found, Naming(), ALL).files
+    p = mx.plan(found, Naming(after="taxonworks"), ALL)
+    assert not p.files and {why for _, why in p.left} == {"left out: not for TaxonWorks (Settings)"}

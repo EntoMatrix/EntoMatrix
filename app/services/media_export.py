@@ -219,7 +219,8 @@ class Found:
     no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
-    named_unasked: int = 0                  # records whose collector is named without having agreed
+    named_unasked: frozenset = frozenset()  # (of, path) with a photographer who has not agreed to be named
+    withheld: frozenset = frozenset()       # collection objects that Settings keep from TaxonWorks
     to_check: int = 0                       # as in `table_export.Selection`, but only those with files of any kind
     not_taken: int = 0
 
@@ -270,7 +271,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     hidden_people = {p.full_name for p in people.values() if p.confidential}
     hidden_taxa = taxa.confidential_taxa(session)
     out: list[Item] = []
-    left_out, no_consent, unnamed = set(), set(), set()
+    left_out, no_consent, unnamed, named_unasked = set(), set(), set(), set()
 
     def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
         # The names the table leaves out are not told here either.
@@ -286,6 +287,8 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             if photographer in unasked:
                 photographer = ""
                 unnamed.add((of, media.relative_path))
+            elif event is not None and photographer in {p.full_name for p in event.collectors if not (p.confidential or p.consent_approved)}:
+                named_unasked.add((of, media.relative_path))
             out.append(Item(
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
                 photographer=photographer, licence=media.license or "", source=media.source or "",
@@ -356,9 +359,16 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                     ("biological_association", x.id) in files or
                     ("field_occurrence", x.object_field_occurrence_id) in files for x in r.subject_associations):
                 marked.add(("association", (kind, r.id)))
+    # This export may hold what Settings keep from TaxonWorks; pictures named for it may not.
+    settings, withheld = table_export.Privacy.from_settings(), set()
+    if privacy != settings:
+        usual = table_export.select(session, [r.id for r, *_ in selection.records if isinstance(r, CollectionObject)],
+                                    privacy=settings)
+        withheld = {r.id for r in (*usual.hidden, *usual.unasked)}
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
-    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated), selection.named_unasked,
+    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
+                 frozenset(named_unasked), frozenset(withheld),
                  len(objects & set(unsure)), len(seen & set(not_taken)))
 
 
@@ -440,7 +450,8 @@ def _plan_for_taxonworks(found: Found) -> Plan:
     left, files = [], defaultdict(list)
     for i in sorted(items, key=lambda i: ((i.number or "").casefold(), i.owner)):
         number = (i.number or "").strip()
-        why = ("left out: confidential" if i.confidential else NO_NUMBER if not number else
+        why = ("left out: confidential" if i.confidential else "left out: not for TaxonWorks (Settings)"
+               if i.co_id in found.withheld else NO_NUMBER if not number else
                "left out: this number stands in several collections" if len(has[number]) > 1 or number in found.repeated else
                "left out: this number cannot be a file name" if _clean(number) != number
                or record_values.reserved_name(number) else "")

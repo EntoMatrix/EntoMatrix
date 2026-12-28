@@ -612,7 +612,7 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                     for v, back in loans:
                         ui.html(_loan_html(v, back))
                     for c, e in sorted(permits, key=lambda p: kinds.index(p[0].kind)):
-                        how = {"covered": "fits its conditions" if c.kind == permits_svc.PROJECT
+                        how = {"covered": "matches its filters" if c.kind == permits_svc.PROJECT
                                else "covered", "added": "added by you"}.get(e.group, "to check")
                         kind = f"{KINDS[c.kind][0].lower()}, " if len(title) > 1 and c.kind else ""
                         ui.html(f'<div>{_html.escape(c.title)} <span class="rsheet-muted">· {kind}{how}</span>'

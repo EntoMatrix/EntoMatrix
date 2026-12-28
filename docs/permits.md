@@ -39,7 +39,7 @@ documents and the two modes below, and one calculation (`permits.judge`).
 
 ## Two modes
 
-The switch "Find collection objects by these conditions" in the card Conditions of the form:
+The switch "Find collection objects by these filters" in the card Filters of the form:
 
 - **On** (`auto`): time frame, people, area and taxa decide. A condition that
   is not set is not checked; with no condition at all nothing is found.
@@ -52,7 +52,7 @@ permit is right at once. Stored are only the user's decisions, *added* and *excl
 those win over the conditions.
 
 The page of a permit, project or loan begins with the same card, "Add records" (search field, "Add from Explore"), over the
-full width; Conditions (a loan: Details) are below. In the form a taxon row says **Include** (blue) or **Exclude** (red) in
+full width; Filters (a loan: Details) are below. In the form a taxon row says **Include** (blue) or **Exclude** (red) in
 front, and a click switches it; what is excluded has no limit, and a taxon stands in the list once.
 
 ## To check

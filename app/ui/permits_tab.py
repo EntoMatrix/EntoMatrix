@@ -21,7 +21,7 @@ from app.ui.form_section import boxed_button, form_section
 from app.ui.loan_field import CSS as LOAN_CSS
 from app.ui.loan_form import build_loan_form
 from app.ui.permit_field import kind_html, status_html
-from app.ui.permit_form import CONDITIONS_HELP, build_permit_form, confirm_project, kind_choice
+from app.ui.permit_form import FILTERS_HELP, build_permit_form, confirm_project, kind_choice
 from app.ui.record_search import add_assets, add_from_explore, build_record_search
 from app.ui.specimen_map import build_specimen_map
 
@@ -376,7 +376,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 if auto:
                     _draw_map(v)
                 with ui.element("div").classes("min-w-0"):
-                    _, body = form_section("Conditions", "rule", help=CONDITIONS_HELP)
+                    _, body = form_section("Filters", "filter_alt", help=FILTERS_HELP)
                     unset = "all" if auto else "not set"
                     with body, ui.element("div").classes("pm-kv"):
                         for label, value, empty in (
@@ -480,9 +480,9 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         with session_factory() as s:
             rows = _rows(s, [e.facts.co_id for e in page])
         if not entries:
-            empty = {svc.COVERED: "No collection object meets the conditions."
+            empty = {svc.COVERED: "No collection object matches the filters."
                      if v.conditions.any_condition else
-                     "There is no condition yet, so nothing is found.",
+                     "There is no filter yet, so nothing is found.",
                      svc.CHECK: "Nothing to check."}.get(group, "None.")
             ui.label(empty).classes("text-sm pm-soft py-3")
         for e in page:
@@ -538,13 +538,16 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
             ui.notify(f"{_many(n, what)} added.", type="positive")
         else:
             ui.notify("Already added.", type="info")
-        st["group"] = svc.ADDED if co_ids else _SEEN
+        if n:
+            st["group"] = svc.ADDED if co_ids else _SEEN
         refresh()
         _others_changed()
 
     def _add_all(co_ids: list[int], fo_ids: list[int]) -> None:
         """From Explore: what belongs to it already stays as it is, and so does what the user excluded."""
         groups = {e.facts.co_id: e.group for e in _view().entries}
+        with session_factory() as s:            # when nothing is found by filters, the entries do not say it
+            groups |= {i: svc.EXCLUDED for i, d in svc.decisions(s, st["id"]).items() if d == svc.EXCLUDED}
         excluded = sum(groups.get(i) == svc.EXCLUDED for i in co_ids)
         if excluded:
             ui.notify(f"{_many(excluded, 'collection object')} excluded by you: not added.", type="warning", timeout=8000)

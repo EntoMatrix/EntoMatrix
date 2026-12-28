@@ -168,7 +168,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
 
                 def _add_all(found: list[int], _) -> None:
                     """From Explore: only what is refused is told singly, not what is there already."""
-                    there = {row[0] for row in rows}
+                    there = {co_id for co_id, _, returned, *_ in rows if not returned}      # one that came back is told
                     if new := [i for i in found if i not in there]:
                         _add(new)
                     else:

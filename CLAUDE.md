@@ -160,8 +160,8 @@ Schema is in production use (migrations through 0088). Rules that apply everywhe
   synonyms, computed by `taxa.confidential_taxa`) means **drop the record**. Only for a
   confidential collector Settings can say "without the name" instead (`export_confidential_collector`): an empty
   `recordedBy`, nothing else; `identifiedBy` is never withheld. The flags are never pushed to TaxonWorks.
-  The table export may include them only when switched off by hand, marked in the file; the consent setting
-  (`tw_export_nonconsent`) holds for it and for TaxonWorks.
+  For TaxonWorks Settings decide (`tw_export_nonconsent`); a table, or pictures and files, have their own choice for each export
+  (`table_export.Privacy`): it begins as in Settings, and what is confidential in a file is marked.
 
 ## Specimen workflows → `docs/workflows.md`
 

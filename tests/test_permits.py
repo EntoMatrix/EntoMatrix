@@ -211,7 +211,7 @@ def test_groups_decisions_and_limits(session, names, world):
     permits.decide(session, permit.id, [b], EXCLUDED)
     v = _view(session, permit)
     assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [d], EXCLUDED: [b]}
-    assert v.group(ADDED)[0].reasons == ("Does not meet the conditions",)
+    assert v.group(ADDED)[0].reasons == ("Does not match the filters",)
     assert v.limits[0].sure == 8 and v.limits[0].over == 3 and v.limits[1].sure == 0
     permits.decide(session, permit.id, [b, d], None)
     assert _groups(_view(session, permit))[COVERED] == [a, b, c]
@@ -297,7 +297,7 @@ def test_set_added_leaves_exclusions_alone(session, world):
     permits.decide(session, three, [a], EXCLUDED)
     permits.set_added(session, a, [two], loaded=[one])
     assert permits.added_to(session, a) == [two]
-    assert permits._decisions(session, three) == {a: EXCLUDED}
+    assert permits.decisions(session, three) == {a: EXCLUDED}
 
 
 # ── saving ───────────────────────────────────────────────────────────────────

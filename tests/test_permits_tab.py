@@ -355,7 +355,7 @@ def test_new_permit_with_everything(world):
     save.click()
     expect(page.get_by_label("title *")).to_be_focused()         # Save goes to what is missing
     page.get_by_label("title *").fill("Everything")
-    expect(page.get_by_text("Without a condition nothing is found")).to_be_visible()
+    expect(page.get_by_text("Without a filter nothing is found")).to_be_visible()
     page.get_by_label("from", exact=True).fill("2024")           # a year is not a day
     page.get_by_label("to", exact=True).fill("2024-12-31")
     expect(page.get_by_text("“from” needs a full date")).to_be_visible()
@@ -463,7 +463,7 @@ def test_records_shows_and_changes_permits(world):
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_be_visible()
-    expect(page.get_by_text("Does not meet the conditions")).to_be_visible()
+    expect(page.get_by_text("Does not match the filters")).to_be_visible()
     _expect_decisions(engine, [(5, "added")])
     page.get_by_role("button", name="Edit").click()
     page.locator(".permit-select .q-chip__icon--remove").click()
@@ -626,7 +626,7 @@ def test_permits_and_projects_are_told_apart(world):
     page.get_by_role("button", name="Permit", exact=True).click()
     expect(page.get_by_text("New permit", exact=True)).to_be_visible()
     expect(page.get_by_label("title *")).to_be_focused()
-    find = page.get_by_role("switch", name="Find collection objects by these conditions")
+    find = page.get_by_role("switch", name="Find collection objects by these filters")
     expect(find).to_be_checked()
     page.get_by_label("title *").fill("Study")
     page.get_by_label("reference no.").fill("X-7")
@@ -645,7 +645,7 @@ def test_permits_and_projects_are_told_apart(world):
     expect(find).not_to_be_checked()
     expect(page.locator(".ready-note")).to_be_hidden()                    # nothing recommended
     find.click()
-    expect(page.locator(".ready-note")).to_contain_text("Without a condition nothing is found")
+    expect(page.locator(".ready-note")).to_contain_text("Without a filter nothing is found")
     page.get_by_role("button", name="Add taxon").click()                  # a new row has no limit
     expect(page.get_by_placeholder("taxon, with everything in it")).to_have_count(2)
     expect(page.locator('[aria-label="at most (collection objects)"]:visible')).to_have_count(0)
@@ -765,3 +765,35 @@ def test_a_taxon_is_included_or_excluded_and_a_click_on_the_box_opens_the_file_d
     with Session(engine) as s:
         kinds = [t.kind for t in s.query(Permit).filter_by(title="Alps, beetles").one().taxa]
     assert len(kinds) == before and "except" in kinds
+
+
+def test_what_was_excluded_stays_so_when_nothing_is_found_by_filters(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        project = s.query(Permit).filter_by(title="Weevil project").one().id
+        permits.decide(s, project, [1], permits.EXCLUDED)
+        permits.decide(s, project, [2], permits.ADDED)
+        permits.add_field_occurrences(s, project, [field_occurrence.create_field_occurrence(
+            s, collecting_event_id=1, taxon_id=5).id])
+    page.reload()
+    _open(page, "Weevil project")
+    page.get_by_role("button", name="filter Explore").click()
+    page.get_by_role("button", name="Add from Explore").click()
+    page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_text("1 collection object excluded by you: not added.")).to_be_visible()
+    with Session(engine) as s:
+        assert permits.decisions(s, project) == {1: permits.EXCLUDED, 2: permits.ADDED}
+
+
+def test_a_number_is_not_lost_with_an_excluded_row_without_a_taxon(world):
+    page, *_ = world
+    _open(page, "Alps, beetles")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    expect(page.locator(".pm-taxon").first).to_be_visible()
+    before = page.locator(".pm-taxon").count()
+    page.get_by_role("button", name="Add taxon").click()
+    row = page.locator(".pm-taxon").nth(before)
+    row.get_by_label("at most (collection objects)").fill("20")
+    row.get_by_role("button", name="Include, click to switch").click()
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Pick the taxon to exclude, or remove the row").last).to_be_visible()

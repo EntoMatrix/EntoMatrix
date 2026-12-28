@@ -26,10 +26,10 @@ from app.ui.people_field import build_people_field
 from app.ui.permit_field import KINDS
 from app.ui.taxon_search import build_taxon_search
 
-CONDITIONS_HELP = ("Define conditions to collect records automatically. Records that do not match the "
-                   "conditions can still be added manually.")
+FILTERS_HELP = ("Define filters to collect records automatically. Records that do not match the "
+                "filters can still be added manually.")
 _FIND_HELP = ("On: collection objects that match are found automatically.",
-              "Off: only what you add counts. The conditions are kept as information, and collection objects "
+              "Off: only what you add counts. The filters are kept as information, and collection objects "
               "that do not fit the area or the taxa are marked.")
 _IN_EX = {      # what a taxon row does: (text, icon, class, its text behind the "?")
     "include": ("Include", "add_circle", "pm-in",
@@ -170,11 +170,11 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             number = text_field("reference no.", value=was["reference_number"])
             issued_by = text_field("issued by", value=was["issued_by"])
 
-        header, conditions = form_section("Conditions", "rule", help=CONDITIONS_HELP)
+        header, conditions = form_section("Filters", "filter_alt", help=FILTERS_HELP)
         with header:
-            find = explain(ui.switch("Find collection objects by these conditions", on_change=lambda e: _set_mode(
+            find = explain(ui.switch("Find collection objects by these filters", on_change=lambda e: _set_mode(
                 svc.AUTO if e.value else svc.MANUAL)).props("dense").classes("text-sm"),
-                "Find by these conditions", *_FIND_HELP)
+                "Find by these filters", *_FIND_HELP)
         with conditions, ui.element("div").classes("pm-pair"):
             header, body = form_section("Time frame", "event")
             with header:
@@ -307,6 +307,9 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             out.append({"what": "taxon", "text": "The same taxon is in the list twice"})
         for row in rows:
             typed = row["taxon"]["unpicked"]()
+            if row["kind"] == "except" and row["taxon"]["taxon_id"] is None and not typed \
+                    and row["maximum"].value is not None:
+                out.append({"what": "taxon", "text": "Pick the taxon to exclude, or remove the row"})
             if typed or row["taxon"]["taxon_id"] == -1:
                 out.append({"what": "taxon",
                             "text": f"Pick “{typed}” from the list, or empty the field"
@@ -323,7 +326,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             empty = []
         look, text = ready_button.summary(blockers, empty, in_view=True)
         if nothing and not blockers:
-            look, text = "recommended", "Without a condition nothing is found"
+            look, text = "recommended", "Without a filter nothing is found"
         note(save, look, text, False)
         outlines([b["what"] for b in blockers if b["what"] in ("title", "from", "to")], empty)
 
@@ -363,7 +366,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
 
     async def _delete() -> None:
         if not await confirm(title=f"Delete “{was['title']}”?", action_label="Delete",
-                             body="Its conditions, limits and your decisions are lost. "
+                             body="Its filters, limits and your decisions are lost. "
                                   "No collection object is changed."):
             return
         with session_factory() as s, s.begin():

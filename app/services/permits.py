@@ -395,14 +395,14 @@ def view(c: Conditions, decisions: dict[int, str], facts: list[Facts],
         if decision == EXCLUDED:
             entries.append(Entry(f, EXCLUDED, tuple(reasons)))
         elif decision == ADDED:
-            why = reasons or ([] if state == IN else ["Does not meet the conditions"])
+            why = reasons or ([] if state == IN else ["Does not match the filters"])
             entries.append(Entry(f, ADDED, tuple(why)))
         elif state != OUT:
             entries.append(Entry(f, COVERED if state == IN else CHECK, tuple(reasons)))
     return PermitView(c, entries, _limits(c, entries, tree))
 
 
-def _decisions(session: Session, permit_id: int) -> dict[int, str]:
+def decisions(session: Session, permit_id: int) -> dict[int, str]:
     return dict(session.query(PermitSpecimen.collection_object_id, PermitSpecimen.decision)
                 .filter(PermitSpecimen.permit_id == permit_id).all())
 
@@ -413,7 +413,7 @@ def views(session: Session) -> list[PermitView]:
     if not permits:
         return []
     facts, tree = load_facts(session), TaxonTree(session)
-    out = [view(conditions(p), _decisions(session, p.id), facts, tree) for p in permits]
+    out = [view(conditions(p), decisions(session, p.id), facts, tree) for p in permits]
     for v in out:
         v.field_occurrences = field_occurrence_ids(session, v.conditions.id)
     return out
@@ -428,7 +428,7 @@ def view_of(session: Session, permit_id: int) -> PermitView:
     permit = session.get(Permit, permit_id)
     if permit is None:
         raise ValueError("This permit no longer exists.")
-    return view(conditions(permit), _decisions(session, permit_id), load_facts(session), TaxonTree(session))
+    return view(conditions(permit), decisions(session, permit_id), load_facts(session), TaxonTree(session))
 
 
 def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], list[int]]:
@@ -489,7 +489,7 @@ class Checker:
         self.permits = [conditions(p) for p in list_permits(session)]
         self.tree = TaxonTree(session) if self.permits else None
         facts = load_facts(session) if self.permits else []
-        self._limits = {c.id: view(c, _decisions(session, c.id), facts, self.tree).limits
+        self._limits = {c.id: view(c, decisions(session, c.id), facts, self.tree).limits
                         for c in self.permits}
 
     def knows(self, taxon_id: int | None) -> bool:
@@ -549,7 +549,7 @@ def permits_of(session: Session, co_id: int) -> list[tuple[Conditions, Entry]]:
     facts, tree = load_facts(session, [co_id]), TaxonTree(session)
     out = []
     for p in permits:
-        v = view(conditions(p), _decisions(session, p.id), facts, tree)
+        v = view(conditions(p), decisions(session, p.id), facts, tree)
         out += [(v.conditions, e) for e in v.entries if e.group != EXCLUDED]
     return out
 

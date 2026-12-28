@@ -67,25 +67,24 @@ Decided by the user, 2026-12-27.
 
 - What is confidential: rules 1 to 3b of `dwc_export.export_decision` (specimen, event, collector, taxon), one is
   enough; taken out into a function of their own that both exports use.
-- **Two switches,** both on at every opening and stored in no template: "Leave out confidential specimens, events and
-  collectors" and "Leave out confidential taxa" (own switch, e.g. for a list of protected species to an authority). A
-  specimen confidential on both grounds is in the file only with both off. The number left out is always said.
-- **Collectors not asked for consent:** the choice in Settings (`tw_export_nonconsent`) holds for TaxonWorks
-  and for this export: the whole `recordedBy` stays empty, or the specimen is left out. No switch on the page; how many it concerns is
-  said beside Export. The name and the text of the setting are then no longer about TaxonWorks alone.
+- **Chosen for each export** (user, 2026-12-28: "everything should be possible, perhaps an export is for own private use
+  only"): the card Privacy on the Export page holds for a table and for pictures and files (`table_export.Privacy`): confidential
+  collection objects, field occurrences and events; confidential taxa; confidential collectors; collectors who have not agreed to be named. Persons
+  have three answers: not exported, without the name (`recordedBy` is empty, nothing else), with the name. "Everything" sets all of
+  it, "As in Settings" sets it back. It begins as in Settings at every opening and is stored in no template, so that no
+  file holds more than one thinks. What is kept out for one reason stays out, whatever the others say. The numbers are always said.
+- **TaxonWorks is not part of this choice:** Settings alone decide there, also for pictures named "For TaxonWorks" (`Found.withheld`).
 - While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
   confidential taxon, not named)" (`record_values._associated`); a host whose own
-  field occurrence is confidential likewise, while the first switch is on.
-- With a switch off, the file gets a last column `confidential` with the reason, also where only an
+  field occurrence is confidential likewise, while confidential records are not exported.
+- With anything confidential in it, the file gets a last column `confidential` with the reason, also where only an
   earlier identification or a host is confidential, as nobody may pass it on unawares.
 - Export writes only what was said on the page: the numbers (rows, left out, confidential, without names) are taken
   again, and if one differs, nothing is written until the second click.
 
 - **The overview in Settings** ("Privacy: what is not exported", asked for by the user) shows these rules as steps, with the number of
   collection objects at each (`table_export.privacy_steps`: each once, at the first step that applies). The two steps
-  about collectors are a choice, "Not exported" or "Without the collector’s name"; a confidential one is left out unless
-  chosen otherwise. Without the name: `recordedBy` is empty, nothing else. With the
-  first switch off, a confidential collector is in the file with the name, and marked.
+  about collectors are a choice, "Not exported" or "Without the collector’s name". They hold for TaxonWorks, and an export begins with them.
 
 ## Templates
 
