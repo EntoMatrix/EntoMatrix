@@ -57,3 +57,25 @@ part in a window with Cancel and Save:
 - "change" at Collecting event, beside "open": the card "Collecting Event" as above.
 - Each window saves for itself, in one transaction. "Other changes first" is then hardly needed: only one part is open at a time.
 - Field occurrences the same way.
+
+## Prefixes (user: "If a collection has a prefix, it is always at the start of the catalognumber", as in TaxonWorks)
+
+TaxonWorks @ `897f385`: the prefix belongs to the **namespace** (`short_name` or, if given, `verbatim_short_name`, then
+`delimiter`). Only the rest is typed and stored as `identifier`; the whole is built from both (`identifier/local.rb`,
+`build_cached`, `build_cached_prefix`). `is_virtual` = a namespace without a prefix. Two that write the same on their labels:
+different `short_name`, same `verbatim_short_name` (`namespace.rb`). `short_name` is unique without regard to case.
+
+Here:
+
+- The prefix is fixed text in front of the field and cannot be deleted; one types what comes after it. A number pasted with its
+  prefix does not get it twice. The prefix alone is no number. Stored is the whole number, as today ("MHC-0457" = TW's `cached`).
+- No prefix: the number is taken as typed.
+- Everywhere a number is entered: Digitize, Records, "Other catalog numbers", import. An import row whose number lacks the prefix
+  is refused with words, never completed.
+- The prefix moves from the collection to its namespace, so that "Other catalog numbers" has it too (migration). It is still set at the collection.
+- **Unlike TaxonWorks**, a changed prefix is for new numbers only: TaxonWorks rewrites all numbers of the namespace, here a given
+  number never changes. Numbers there are already stay as they are, also without the prefix.
+- This replaces "it can be edited there (legacy numbers)" in `docs/design.md`, "Catalog number prefix".
+
+Also: a code or namespace that differs from another only in upper and lower case is refused. The same prefix in two collections is
+allowed, with a note at the collection. While a new number is typed: "Can't be changed after saving."
