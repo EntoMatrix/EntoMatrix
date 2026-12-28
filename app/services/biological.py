@@ -265,20 +265,26 @@ def save_association_as_field_occurrence(
     )
 
 
-def remove_biological_association(session: Session, ba_id: int) -> list[str]:
-    """Delete a BiologicalAssociation by id, with the host observed for it: left alone it would
-    count as a sighting of its own. No-op if not found. Returns the files no record uses any
-    more, to delete after the commit."""
+def remove_biological_association(session: Session, ba_id: int, *, keep_occurrence: bool = False) -> list[str]:
+    """Delete a BiologicalAssociation by id, with the host observed for it. ``keep_occurrence``: that stays as a record of
+    its own, and the media and links of the association, which show it, go to it. No-op if not found. Returns the files no
+    record uses any more, to delete after the commit."""
+    from app.models import ExternalIdentifier, MediaAttachment
     from app.services import field_occurrence as fo_svc, media as media_svc
     ba = session.get(BiologicalAssociation, ba_id)
     if ba is None:
         return []
     host = ba.object_field_occurrence
+    if keep_occurrence and host is not None:
+        for model in (MediaAttachment, ExternalIdentifier):
+            for row in session.query(model).filter_by(biological_association_id=ba_id):
+                row.biological_association_id, row.field_occurrence_id = None, host.id
+        session.flush()
     orphans = [media_svc.delete_attachment(session, a.id) for a in media_svc.list_attachments(
         session, target_kind="biological_association", target_id=ba_id)]
     session.delete(ba)
     session.flush()
-    if host is not None:
+    if host is not None and not keep_occurrence:
         session.refresh(host)
         if not host.object_associations:
             orphans += fo_svc.delete_field_occurrence(session, host.id)

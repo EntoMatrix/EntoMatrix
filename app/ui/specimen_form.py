@@ -15,10 +15,10 @@ thing that differs between modes:
                — a foreign collection's specimen may have no number at all
                (migration 0072). For digitizing specimens held elsewhere. Pure
                data capture — the caller does not reserve codes or print labels.
-  "edit"     — catalog_number shown read-only in a header label
-               (``identity_label``) — unless the specimen has none yet, in which
-               case it can be entered ONCE; the collection is the same picker
-               (re-homing). Other fields seeded from ``initial`` (empty DB values
+  "edit"     — the same rows for a saved one, in a window of Records and without
+               a card of its own: the number its collection gave it is shown with a
+               lock; with none from there it can be entered ONCE. Its numbers of other
+               collections have their own section. Other fields seeded from ``initial`` (empty DB values
                stay empty — no create-defaults applied).
 
 The builder is UI-only: it renders fields and exposes the widgets plus helpers
@@ -39,6 +39,7 @@ from app.services.vocabularies import preparation_vocab, disposition_vocab
 from app.ui.card_heading import card_heading
 from app.ui.form_section import collapsed_section, field_grid, form_section, text_field
 from app.ui.loan_field import build_loan_field
+from app.ui.number_field import build_number_field
 from app.ui.other_numbers import build_other_numbers
 from app.ui.permit_field import build_permit_field, shake
 from app.ui.repository_field import build_repository_field
@@ -53,7 +54,6 @@ def build_specimen_form(
     *,
     identifier_policy: str = "standard",
     initial: dict | None = None,
-    identity_label: str | None = None,
     footer_slot=None,
 ) -> dict:
     """Render the Specimen card. Returns a handle dict.
@@ -63,8 +63,7 @@ def build_specimen_form(
     initial:        edit-mode snapshot with keys individual_count, preparations,
                     life_stage, disposition, basis_of_record, occurrence_remarks,
                     collection_name (seeds the collection picker) and
-                    catalog_number (None → the fill-once catalogNumber input).
-    identity_label: edit-mode read-only header text, e.g. "#12  Doe ab12".
+                    id, numbers and number_there (what it is called in each namespace).
 
     Handle keys:
       card             — the ui.card element (for visibility toggling)
@@ -74,8 +73,7 @@ def build_specimen_form(
       prep_field       — the preparations controlled-vocab field handle (a dict
                         with get_value/set_value/commit; commit(session)→preparation_id).
                         inst/coll_code_disp exist only in standard mode (read-only
-                        echoes of the default collection). cat_num is None in edit
-                        mode unless the specimen has no catalog number yet.
+                        echoes of the default collection).
       repo_field       — the collection picker handle (visiting + edit; None in
                         standard, where the default collection applies).
       get_identifier_fields()
@@ -86,6 +84,9 @@ def build_specimen_form(
                        — the repository_id to store: the default collection
                          (standard) or the picked/added one (visiting, edit).
                          Raises ValueError when there is none.
+      blockers(), collect(session), values()
+                       — what keeps it from being saved, its columns for the save,
+                         and the same by name, to see whether something was changed.
       refresh_codes()  — re-query reserved-code options into cat_num (standard only)
       reset()          — clear to create-mode defaults (standard/visiting)
     """
@@ -131,30 +132,26 @@ def build_specimen_form(
         v_rem = ""
         v_other = ""
 
-    # Defaults; reassigned per policy below.
+    # Defaults; reassigned per policy below. ``number``: the handle of catalogNumber, not in standard mode.
     cat_num = inst_code_disp = coll_code_disp = repo_field = loan_field = None
     # Last reserved-code set pushed to the identifier select. The live-refresh
     # (timer) and refresh_codes() both re-push only when this CHANGES — see A4
     # note on refresh_codes().
     _last_codes: list[str] | None = None
 
-    with ui.card().classes("w-full shadow-sm") as card:
-        with ui.row().classes("items-center gap-2 mb-1 w-full"):
-            card_heading("Collection object")
-            if is_edit and identity_label:
-                ui.label(identity_label).classes("text-sm font-mono") \
-                    .style("color:var(--tp-base-soft)")
-            elif is_visiting:
-                ui.label("· held in another collection") \
-                    .classes("text-sm").style("color:var(--tp-base-soft)")
-            # Clear button: only in create modes (edit mode shows an existing
-            # record — there is no "uncommitted" content to discard).
-            if not is_edit:
+    # In Records the window is the card, with its heading.
+    with (ui.column().classes("w-full gap-2") if is_edit else ui.card().classes("w-full shadow-sm")) as card:
+        if not is_edit:
+            with ui.row().classes("items-center gap-2 mb-1 w-full"):
+                card_heading("Collection object")
+                if is_visiting:
+                    ui.label("· held in another collection") \
+                        .classes("text-sm").style("color:var(--tp-base-soft)")
                 ui.space()
                 ui.button("Clear", icon="clear", on_click=lambda: reset()) \
                     .props("flat dense no-caps size=sm") \
                     .tooltip("Clear this card's unsaved fields")
-        ui.separator()
+            ui.separator()
 
         def _count():
             return ui.number("individuals", value=v_count, min=1, precision=0) \
@@ -167,74 +164,58 @@ def build_specimen_form(
 
         with ui.element("div").classes("ce-form"):
             _, object_body = form_section("Object", "qr_code_2")
+            if is_edit:                 # its numbers so far; for a new one rarely needed, so in "Details"
+                numbers_head, numbers_body = form_section("Other catalog numbers", "tag")
+                with numbers_body:
+                    other_numbers = build_other_numbers(
+                        session_factory, known=init.get("numbers") or (), object_id=init.get("id"),
+                        collection=lambda: _collection_id(), head=numbers_head)
             details_body, refresh_details = collapsed_section(
                 "Details", "tune", lambda: _details_summary())
 
         with object_body:
             if is_visiting:
                 loan_field = build_loan_field(session_factory, on_pick=lambda v, on: _take_loan(v, on))
+            if not is_standard:
                 # Identity up top: which collection holds it (picked from the vocabulary,
                 # or added by name), and its catalog number there — if it has one.
                 with field_grid("ce-g32"):
                     with ui.element("div").classes("lock-in w-full min-w-0") as repo_box:
                         repo_field = build_repository_field(
-                            session_factory, "Collection *", exclude_default=True,
+                            session_factory, "Collection *", exclude_default=is_visiting,
+                            initial_value=init.get("collection_name") or None,
                             on_change=lambda: _collection_changed(), classes="w-full")
-                        lock_btn = ui.button(icon="lock_open") \
-                            .on("click.stop", lambda: _toggle_lock()) \
-                            .props("flat dense round size=sm tabindex=-1")   # Enter: to the number
-                        with lock_btn:
-                            lock_tip = ui.tooltip("")
-                    # A chosen value is not an input, so a click is the attempt to change it.
-                    repo_box.on("click", lambda: _lock["on"] and _shake_lock())
-                    with ui.element("div").classes("count-in w-full min-w-0") as num_box:
-                        ui.label("add previous number +1").classes("count-tab")
-                        cat_num = text_field(
-                            "catalogNumber", placeholder="leave empty if it has none") \
-                            .classes("w-full")
-                        # Over the field, not in it: its tooltip would open as well.
-                        count_btn = ui.button("+1", on_click=lambda: _toggle_count()) \
-                            .props("flat dense no-caps tabindex=-1").classes("count-btn")
-                        with count_btn:
-                            count_tip = ui.tooltip("")
-                        taken_lbl = ui.label("").classes("count-taken-note")
-                        taken_lbl.set_visibility(False)
-                        with cat_num:
-                            ui.tooltip(
-                                "The number this collection object carries in that collection. "
-                                "Optional — a collection object without one is recorded without "
-                                "one, but can never be exported. If the collection "
-                                "has a prefix, it is filled in; the prefix alone counts as "
-                                "no number.")
-                    # The number goes behind the prefix. Tab selects the field's text, so the first
-                    # digit would replace it; focus from code puts the cursor in front of it. Both
-                    # happen after the focus event, hence the delay. A key that comes first
-                    # settles it, or a late move would undo a Ctrl+A.
-                    _to_end = """const i = e.target, end = () => {
-                        const prefix = i.closest('.count-in').dataset.prefix;
-                        if (prefix && i.value === prefix)
-                            i.setSelectionRange(i.value.length, i.value.length); };"""
-                    cat_num.on("focus", js_handler="e => {" + _to_end + """ i.waiting = true;
-                        setTimeout(() => { if (i.waiting) end(); i.waiting = false; }); }""")
-                    cat_num.on("keydown", js_handler="e => {" + _to_end + """
-                        if ((i.waiting || i.selectionEnd === 0) && e.key.length === 1
-                            && !e.ctrlKey && !e.metaKey) end();
-                        i.waiting = false; }""")
-                    # The browser fills the prefix in the moment a collection is picked, and
-                    # says so before it reports the pick: then the server finds it there and
-                    # sends nothing, which would replace what was typed meanwhile (#187).
-                    cat_num.on("prefill", lambda e: _number.update(filled=e.args))
-                    repo_box.on("click.capture", js_handler=f"""e => {{
-                        const row = e.target.closest('.pf-item'), prefix = row?.dataset.numberPrefix;
-                        // A list the server is replacing: it will not know this row any more.
-                        const typed = e.currentTarget.querySelector('.custom-dropdown-field input');
-                        if (prefix && typed.value.trim() !== (row.parentElement.dataset.term || '')) return;
-                        const box = getHtmlElement({num_box.id}), field = getElement({cat_num.id});
-                        if (!prefix || !['', box.dataset.prefix || ''].includes(field.inputValue || '')) return;
-                        box.dataset.prefix = prefix;
-                        field.$emit('update:value', prefix);
-                        field.$emit('prefill', prefix);
-                        field.inputValue = prefix; }}""")
+                    with ui.element("div").classes("w-full min-w-0"):
+                        number = build_number_field(
+                            "catalogNumber",
+                            placeholder="none yet in this collection" if is_edit else "leave empty if it has none",
+                            tooltip="The number this collection object carries in that collection. "
+                                    "Optional — a collection object without one is recorded without "
+                                    "one, but can never be exported. If the collection "
+                                    "has a prefix, it stands in front.",
+                            hint="Can’t be changed after saving." if is_edit else "")
+                        cat_num = number["input"]
+                        if is_edit:
+                            given = text_field("catalogNumber").classes("w-full").props("readonly").tooltip(
+                                "The number this collection gave it. It can no longer be changed.")
+                            with given.add_slot("append"):
+                                ui.icon("lock", size="18px").style("color:var(--tp-base-soft)")
+            if is_visiting:
+                with repo_box:
+                    lock_btn = ui.button(icon="lock_open") \
+                        .on("click.stop", lambda: _toggle_lock()) \
+                        .props("flat dense round size=sm tabindex=-1")   # Enter: to the number
+                    with lock_btn:
+                        lock_tip = ui.tooltip("")
+                # A chosen value is not an input, so a click is the attempt to change it.
+                repo_box.on("click", lambda: _lock["on"] and _shake_lock())
+                with number["box"]:
+                    ui.label("add previous number +1").classes("count-tab")
+                    # Over the field, not in it: its tooltip would open as well.
+                    count_btn = ui.button("+1", on_click=lambda: _toggle_count()) \
+                        .props("flat dense no-caps tabindex=-1").classes("count-btn")
+                    with count_btn:
+                        count_tip = ui.tooltip("")
             with field_grid("ce-g212" if is_standard else "ce-g14"):
                 if is_standard:
                     _last_codes = list(_reserved_opts())
@@ -275,56 +256,18 @@ def build_specimen_form(
                         .props("readonly").tooltip(_tip)
                     coll_code_disp = text_field("collectionCode", value=_coll0) \
                         .props("readonly").tooltip(_tip)
-            elif is_edit:
-                # The collection is editable: a specimen may be re-homed to
-                # another collection when gifted. catalog_number stays
-                # immutable (shown read-only in the header).
-                repo_field = build_repository_field(
-                    session_factory, "Collection",
-                    initial_value=init.get("collection_name") or None)
-                repo_field["element"].tooltip(
-                    "Change only when re-homing this collection object to another "
-                    "collection (gifting). Its catalogNumber travels with it.")
-                # Set once: a specimen may be given the number of the collection it is in, as
-                # long as it has none from there. From then on it stays.
-                cat_num = (
-                    text_field("catalogNumber", placeholder="none yet in this collection, can be set once")
-                    .tooltip("The number this collection gave it. Its earlier numbers stay as "
-                             "otherCatalogNumbers. After saving it can no longer be changed."))
-            other_numbers = build_other_numbers(
-                session_factory, known=init.get("numbers") or (), current=init.get("catalog_number"))
+            if not is_edit:
+                other_numbers = build_other_numbers(session_factory, collection=lambda: _collection_id())
             # Texts from before namespaces, or an import: shown as long as there is one.
             othercat_in = text_field("otherCatalogNumbers (without namespace)", value=v_other)
             othercat_in.set_visibility(bool(v_other))
             rem_in = text_field("materialEntityRemarks", value=v_rem)
 
-        seen: dict = {}
-
-        def _show_number_field() -> None:
-            """Only for a collection the object has no number of; follows the collection chosen above."""
-            name = (repo_field["get_value"]() or "").strip()
-            if seen.get("name") == name:
-                return
-            seen["name"] = name
-            with session_factory() as s:
-                repo_id = repo_svc.id_by_name(s, name)
-                namespace = catalog_numbers.namespace_id(s, repo_id) if repo_id else None
-            has = namespace in (init.get("namespaces") or ())
-            cat_num.set_visibility(not has)
-            if has:
-                cat_num.value = ""
-
-        if is_edit:
-            _show_number_field()
-            with card:
-                ui.timer(0.3, _show_number_field)
-
         def _details_summary() -> str:
             """What the closed section holds, so nothing in it is overlooked."""
             return " · ".join(v for v in (
                 stage_sel.value, disp_field["get_value"](), basis_sel.value,
-                repo_field["get_value"]() if is_edit else None,
-                *other_numbers["texts"](), (othercat_in.value or "").strip(), (rem_in.value or "").strip()) if v)
+                *(() if is_edit else other_numbers["texts"]()), (othercat_in.value or "").strip(), (rem_in.value or "").strip()) if v)
 
         refresh_details()
 
@@ -372,12 +315,11 @@ def build_specimen_form(
         if is_edit:
             raise RuntimeError(
                 "edit mode has no identifier triplet — the row is saved by id, "
-                "catalog_number is immutable; read coll_code_disp directly instead."
+                "what the form holds is ``collect``."
             )
         if is_visiting:
-            number = (cat_num.value or "").strip()
             return {
-                "catalog_number":   "" if number in _no_number() else number,
+                "catalog_number":   _entered_number(),
                 "collection_code":  "",
                 "institution_code": "",
             }
@@ -416,55 +358,75 @@ def build_specimen_form(
             _last_codes = codes
             cat_num.set_options({c: c for c in codes})
 
-    # ── Catalog number: prefix and "+1" (visiting only) ──────────────────────
-    # "filled" is what the app put into the field: the collection's prefix, or with "+1" the
-    # next number. It is replaced as long as nothing else was entered.
+    # ── Catalog number: prefix, and "+1" (visiting only) ─────────────────────
+    # "filled" is the number the app put into the field with "+1", "" for none. It is replaced as
+    # long as nothing else was entered.
     # "stem" is what the counted numbers start with, "" for plain digits. "+1" sets it, so a
-    # single legacy number in between does not lead the series astray. "open": there is no
+    # single other number in between does not lead the series astray. "open": there is no
     # number of the series yet, the stem is only where to look for one.
-    _number: dict = {"prefix": "", "filled": "", "count": False, "stem": "", "open": False,
-                     "incremental": False}
+    _number: dict = {"filled": "", "count": False, "stem": "", "open": False, "incremental": False}
+
+    def _collection_id() -> int | None:
+        """The collection the object is in, or is about to be put into; None for a new name."""
+        with session_factory() as s:
+            if is_standard:
+                default = repo_svc.get_default(s)
+                return default.id if default else None
+            return repo_svc.id_by_name(s, (repo_field["get_value"]() or "").strip())
 
     def _next_number() -> str | None:
+        repo_id = _collection_id()
         with session_factory() as s:
-            repo_id = repo_svc.id_by_name(s, repo_field["get_value"]())
             found = repo_id and next_catalog_number(
                 s, repo_id, _number["stem"], strict=not _number["open"])
         if not found:
             return None
-        _number["stem"], number = found
+        _number["stem"], following = found
         _number["open"] = False
-        return number
+        return following
 
-    def _no_number() -> set[str]:
-        """Field contents that are no number: only what the numbers start with."""
-        return {"", _number["prefix"].strip()} | (
-            {_number["stem"].strip()} if _number["count"] else set())
+    def _entered_number() -> str:
+        """"" if there is only what the numbers start with."""
+        entered = number["get"]()
+        return "" if _number["count"] and entered.strip() == _number["stem"].strip() else entered
 
     def _fill_number() -> None:
-        _number["filled"] = (_number["count"] and _next_number()) or _number["prefix"]
-        cat_num.value = _number["filled"]
+        _number["filled"] = (_number["count"] and _next_number()) or ""
+        number["set"](_number["filled"])
 
     def _apply_prefix() -> None:
-        name = repo_field["get_value"]()
-        untouched = (cat_num.value or "") in ("", _number["prefix"], _number["filled"])
+        untouched = number["get"]() in ("", _number["filled"])
         with session_factory() as s:
-            _number["prefix"], _number["incremental"] = repo_svc.catalog_number_settings(s, name)
+            prefix, _number["incremental"] = repo_svc.catalog_number_settings(s, repo_field["get_value"]())
+        number["set_prefix"](prefix)
+        if is_edit:
+            _show_given()
+            return
         if not _number["incremental"]:
             _set_count(False)
         if untouched:
             _fill_number()
-        # Not on cat_num: updating that sends its value along, over what is being typed.
-        num_box._props["data-prefix"] = _number["prefix"]
-        num_box.update()
-        lock_btn.set_visibility(bool(name))
+        lock_btn.set_visibility(bool(repo_field["get_value"]()))
         count_btn.set_visibility(_number["incremental"])     # the collection's own setting
+
+    def _show_given() -> None:
+        """The number the object has in the collection chosen, else the field to enter one."""
+        repo_id = _collection_id()
+        with session_factory() as s:
+            namespace = catalog_numbers.namespace_id(s, repo_id) if repo_id else None
+        there = (init.get("number_there") or {}).get(namespace)
+        number["box"].set_visibility(there is None)
+        given.set_visibility(there is not None)
+        given.value = there or ""
+        if there is not None:
+            number["set"]("")
+        other_numbers["leave_out"](namespace if there is not None else None, there)
 
     def follow_settings() -> None:
         """Prefix or "incremental" was changed in Controlled Vocabularies meanwhile."""
         with session_factory() as s:
             now = repo_svc.catalog_number_settings(s, repo_field["get_value"]())
-        if now != (_number["prefix"], _number["incremental"]):
+        if now != (number["prefix"](), _number["incremental"]):
             _apply_prefix()
 
     def _set_count(on: bool) -> None:
@@ -473,20 +435,19 @@ def build_specimen_form(
                         f"aria-pressed={'true' if on else 'false'}")
         count_tip.set_text("On: every collection object gets the previous number +1. Click to stop." if on
                            else "Add previous number +1, for this and the next collection objects")
-        num_box.classes(**{"add" if on else "remove": "count-on"})
+        number["box"].classes(**{"add" if on else "remove": "count-on"})
 
     def _toggle_count() -> None:
-        value = cat_num.value or ""
+        prefix = number["prefix"]()                             # may itself end in a digit
+        value = number["get"]() or prefix
         if _number["count"]:
             _set_count(False)
             if value == _number["filled"]:
                 _fill_number()
             return
-        prefix = _number["prefix"]
-        kept = prefix if value.startswith(prefix) else ""     # may itself end in a digit
-        beginning = kept + value[len(kept):].rstrip("0123456789")
+        beginning = prefix + value[len(prefix):].rstrip("0123456789")
         typed = beginning != value
-        _number["stem"], _number["open"] = (beginning, False) if typed else (value or prefix, True)
+        _number["stem"], _number["open"] = (beginning, False) if typed else (value, True)
         _set_count(True)
         if not _lock["on"]:              # the next specimen has to be in the same collection
             _set_lock(True)
@@ -515,14 +476,66 @@ def build_specimen_form(
 
     def taken_number() -> str | None:
         """Why the entered number cannot be used in the collection, None if it can; marks the field."""
-        number = get_identifier_fields()["catalog_number"]
+        entered = _entered_number()
+        repo_id = _collection_id() if entered else None
         with session_factory() as s:
-            repo_id = number and repo_svc.id_by_name(s, repo_field["get_value"]())
-            taken = catalog_numbers.why_not(s, repo_id, number) if repo_id else None
-        num_box.classes(**{"add" if taken else "remove": "count-taken"})
-        taken_lbl.set_text(taken or "")
-        taken_lbl.set_visibility(bool(taken))
-        return taken or None
+            taken = catalog_numbers.why_not(s, repo_id, entered, init.get("id")) if repo_id else None
+        number["say"](taken)
+        return taken
+
+    def blockers() -> list[dict]:
+        """What keeps the card from being saved: ``key``, ``what`` / ``text`` for the page, ``error`` for the refusal,
+        ``field`` where the cursor goes."""
+        out: list[dict] = []
+
+        def add(key, what, text, error, field=None):
+            out.append({"key": key, "what": what, "text": text, "error": error, "field": field})
+        if is_standard:
+            # Membership derives from the default collection's code (#83); institutionCode is optional.
+            if not (ident := get_identifier_fields())["collection_code"]:
+                add("spec-default-collection", "Default collection", "No default collection is set (Settings)",
+                    "No default collection set. Open Settings to choose one.")
+            elif not ident["catalog_number"]:
+                add("spec-identifier", "Identifier code", "Identifier code is missing",
+                    "Select an identifier code first.", "identifier")
+        else:
+            # Only the collection is required. A foreign collection's specimen may have no
+            # catalog number at all (migration 0072).
+            if not (repo_field["get_value"]() or "").strip():
+                add("spec-collection", "Collection", "Collection is missing",
+                    "Choose the collection this collection object belongs to.", "Collection")
+            if taken := taken_number():
+                add("spec-number-taken", "another catalog number", taken, f"{taken}. Enter another number.", "catalogNumber")
+        if why := other_numbers["problem"]():
+            add("spec-other-number", "otherCatalogNumbers", why, f"{why}.", "Namespace")
+        return out
+
+    def collect(session) -> dict:
+        """The columns of the collection object as they stand in the card, for the save transaction. New names of
+        vocabularies are created."""
+        return {
+            "catalog_number":    _entered_number() if not is_standard else cat_num.value or "",
+            "repository_id":     commit_repository(session),        # membership is the FK (#75)
+            "individual_count":  int(count_in.value or 1),
+            "preparation_id":    prep_field["commit"](session),
+            "life_stage":        stage_sel.value,
+            "disposition_id":    disp_field["commit"](session),
+            "basis_of_record":   basis_sel.value,
+            "occurrence_remarks": rem_in.value,
+            "other_catalog_numbers": othercat_in.value,
+            "confidential":      1 if conf_chk.value else 0,
+        }
+
+    def values() -> dict:
+        """The same without a session, by name: to see whether something was changed."""
+        return {
+            "collection": (repo_field["get_value"]() or "").strip() if repo_field else None,
+            "number": _entered_number() if not is_standard else cat_num.value,
+            "count": int(count_in.value or 1), "preparations": prep_field["get_value"](), "stage": stage_sel.value or "",
+            "disposition": disp_field["get_value"](), "basis": basis_sel.value or "", "remarks": (rem_in.value or "").strip(),
+            "other_text": (othercat_in.value or "").strip(), "other_numbers": other_numbers["value"](),
+            "confidential": bool(conf_chk.value), "permits": permit_field["get_ids"](),
+        }
 
     # ── Lock: the collection stays for the next specimen (visiting only) ──────
     # "id" is the locked collection's row (None while it is still a new name): a rename or
@@ -556,7 +569,7 @@ def build_specimen_form(
 
     def _collection_changed() -> None:
         """By the user: another collection cannot be in the chosen loan."""
-        loan = loan_field["view"]()
+        loan = loan_field["view"]() if loan_field else None
         if loan is not None and repo_field["get_value"]() != loan.collection:
             loan_field["clear"]()
         _apply_prefix()
@@ -607,6 +620,8 @@ def build_specimen_form(
         _set_lock(False)
         _apply_prefix()
         ui.timer(2.0, lambda: (sync_lock(), follow_settings()))
+    if is_edit:
+        _apply_prefix()
 
     def locked_collection() -> str | None:
         """The name of the locked collection, None when nothing is locked."""
@@ -622,8 +637,7 @@ def build_specimen_form(
         """
         if is_edit:
             return False
-        if cat_num is not None and (cat_num.value or "") != _number["filled"] \
-                and (cat_num.value or "").strip() not in _no_number():
+        if (cat_num.value if is_standard else _entered_number() not in ("", _number["filled"])):
             return True
         # preparations is now a Tier-1 default (the flagged preparation, seeded as
         # v_preps) — count it only when the user changed it away from that default,
@@ -647,6 +661,7 @@ def build_specimen_form(
     def reset() -> None:
         if cat_num is not None:
             cat_num.value = "" if is_visiting else None
+            _number["filled"] = ""
         if is_visiting:
             loan_field["reset"]()
             if not _lock["on"]:
@@ -687,7 +702,9 @@ def build_specimen_form(
         "shake_lock":     lambda: (_lock["on"] and _shake_lock(), permit_field["shake"]()),
         "counting":       counting if is_visiting else lambda: None,
         "bump_count":     bump_count,
-        "taken_number":   taken_number,
+        "blockers":       blockers,
+        "collect":        collect,
+        "values":         values,
         "unlock":         lambda: (is_visiting and (_set_lock(False), loan_field["unlock"]()), permit_field["unlock"]()),
         "rem_in":         rem_in,
         "othercat_in":    othercat_in,

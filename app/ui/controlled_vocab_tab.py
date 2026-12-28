@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from app.models import Namespace
 import app.services.labels as lbl_svc
 import app.services.persons as persons_svc
 import app.services.repositories as repo_svc
@@ -199,7 +200,7 @@ def _build_repository_section(session_factory) -> None:
         with session_factory() as s:
             people = {p.id: p.full_name for p in persons_svc.list_persons(s)}
             return [{"id": str(r.id), "ccode": r.collection_code or "", "cname": r.collection_full_name,
-                     "prefix": r.catalog_number_prefix or "",
+                     "prefix": s.get(Namespace, r.namespace_id).catalog_number_prefix or "",
                      "incr": "yes" if r.catalog_number_incremental else "", "own": bool(r.is_default),
                      "icode": r.institution_code or "", "iname": r.institution_full_name or "",
                      "person": people.get(r.person_id, ""),
@@ -218,8 +219,9 @@ def _build_repository_section(session_factory) -> None:
         _, body = form_section("Catalog numbers", "tag")
         with body:
             prefix = text_field("Catalog number prefix", placeholder="e.g. MHC- (with its separator)") \
-                .tooltip("Filled into catalogNumber when you digitize this collection, so you type "
-                         "only the number behind it. Existing records are not changed.")
+                .tooltip("Every new catalog number of this collection begins with it. It stands in front of "
+                         "the field, you type only the number behind it. Existing numbers are not changed.")
+            also = _hint("")
             incremental = ui.checkbox("Incremental catalog numbers") \
                 .tooltip("Its numbers are counted up. Digitizing this collection then offers “+1”: "
                          "add previous number +1. Leave it off for identifiers that are not "
@@ -237,8 +239,21 @@ def _build_repository_section(session_factory) -> None:
                 tw_coll = text_field("TW collection id")
         tw_only(tw_box)
 
+        shown: dict = {"id": None}
+
+        def say_who_else() -> None:
+            """Both can then have the same number, which is no mistake but good to know."""
+            with session_factory() as s:
+                others = repo_svc.same_prefix(s, prefix.value, shown["id"]) if prefix.visible else []
+            also.set_visibility(bool(others))
+            also.set_text(f"{' and '.join(others)} also use{'s' * (len(others) == 1)} {(prefix.value or '').strip()}. "
+                          f"Each of them can have a {(prefix.value or '').strip()}1.")
+
+        prefix.on_value_change(lambda _: say_who_else())
+
         def show(row: dict | None) -> None:
             row = row or {}
+            shown["id"] = int(row["id"]) if row.get("id") else None
             for field, key in ((name, "cname"), (code, "ccode"), (prefix, "prefix"), (inst_code, "icode"),
                                (inst_name, "iname"), (tw_inst, "tw_inst"), (tw_coll, "tw_coll")):
                 field.value = row.get(key, "")
@@ -248,6 +263,7 @@ def _build_repository_section(session_factory) -> None:
             prefix.set_visibility(not is_own)
             incremental.set_visibility(not is_own)
             own.set_visibility(is_own)
+            say_who_else()
 
         return {"name": name, "show": show, "values": lambda: dict(
             collection_full_name=name.value, collection_code=code.value or None,

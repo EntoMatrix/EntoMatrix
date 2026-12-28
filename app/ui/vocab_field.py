@@ -33,6 +33,7 @@ _CODE_CSS = """
     color: var(--tp-base-soft); background: var(--tp-base-muted);
     border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: middle;
 }
+.pf-note { color: var(--tp-base-soft); margin-left: 6px; }
 </style>
 """
 
@@ -46,20 +47,20 @@ def build_vocab_field(
     initial_value: str | None = None,
     on_change=None,
     classes: str = "flex-1",
-    row_props=None,
+    notes=None,
 ) -> dict:
     """Render a controlled-vocabulary dropdown field into the current context.
 
     Parameters mirror build_person_field; ``vocab`` is a ``Vocabulary`` instance
-    (provides .options(session) and .get_or_create(session, name)). ``row_props(session)`` →
-    {name: {attribute: value}} puts HTML attributes on the rows, for a script that needs to
-    know more about a row than its name."""
+    (provides .options(session) and .get_or_create(session, name)). ``notes(session)`` → {name: text}:
+    said behind an entry, in the list and when it is chosen, and found by typing it."""
     ui.add_head_html(_CSS)
     ui.add_head_html(_NAV_SCRIPT)
     ui.add_head_html(_CODE_CSS)
 
     with session_factory() as s:
         _entries: list[tuple[str, str | None]] = vocab.entries(s)
+        _notes: dict[str, str] = notes(s) if notes else {}
     # Names only — what the user types is matched against these, and the "✚ add" badge
     # appears when the typed text is not among them.
     # Read-only state. Clearing a value IS an edit, so it must be refused while the field
@@ -141,11 +142,11 @@ def build_vocab_field(
     # ── dropdown ──────────────────────────────────────────────────────────────
 
     def _sel_html(name: str, code: str | None) -> str:
-        """Selected/row markup: the name, with its ISO code as a muted suffix."""
-        if not code:
-            return _html.escape(name)
-        return (f'{_html.escape(name)} '
-                f'<span class="pf-code">{_html.escape(code)}</span>')
+        """Selected/row markup: the name, with its ISO code and its note as muted suffixes."""
+        note = _notes.get(name)
+        return (_html.escape(name)
+                + (f' <span class="pf-code">{_html.escape(code)}</span>' if code else "")
+                + (f' <span class="pf-note">{_html.escape(note)}</span>' if note else ""))
 
     def _add_html(name: str, code: str | None = None) -> str:
         """"✚ add <name>" markup — carrying the code when we know it.
@@ -174,14 +175,9 @@ def build_vocab_field(
             else:
                 with session_factory() as s:
                     entries = vocab.recent_entries(s)
-            extra = {}
-            if row_props:
-                with session_factory() as s:
-                    extra = row_props(s)
             for name, code in entries:
-                if not f or f in name.lower():
+                if not f or f in f"{name} {_notes.get(name, '')}".lower():
                     item = ui.element("div").classes("pf-item")
-                    item._props.update(extra.get(name, {}))
                     with item:
                         ui.html(_sel_html(name, code))
                     item.on("click", lambda _, n=name, c=code:
@@ -239,6 +235,9 @@ def build_vocab_field(
     def refresh() -> None:
         with session_factory() as s:
             new_entries = vocab.entries(s)
+            if notes:
+                _notes.clear()
+                _notes.update(notes(s))
         _entries[:] = new_entries
         _known.clear()
         _known.update(n for n, _ in new_entries)

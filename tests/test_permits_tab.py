@@ -515,18 +515,18 @@ def test_records_shows_and_changes_permits(world):
     page.get_by_role("button", name="open 5").click()
     expect(page.get_by_text("TST-5").first).to_be_visible()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_have_count(0)        # of 2019: in none
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_label("permits / projects").click()
     page.locator(".q-menu .q-item").filter(has_text="Alps, beetles").click()
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="Save changes").click()
+    page.locator(".part-window .dlg-enter").click()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_be_visible()
     expect(page.get_by_text("added by you, not covered")).to_be_visible()
     expect(page.get_by_text("Outside the time frame")).to_be_visible()
     _expect_decisions(engine, [(5, "added")])
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator(".permit-select .q-chip__icon--remove").click()
-    page.get_by_role("button", name="Save changes").click()
+    page.locator(".part-window .dlg-enter").click()
     expect(page.get_by_role("button", name="Reprint")).to_be_visible()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_have_count(0)
     _expect_decisions(engine, [])
@@ -654,20 +654,20 @@ def test_records_keeps_a_mark_set_elsewhere_while_the_form_was_open(world):
 
     page.goto(page.url + "records")
     page.get_by_role("button", name="open 5").click()
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.set_default_timeout(5000)
     page.get_by_role("spinbutton", name="individuals").fill("7")
     with Session(engine) as s, s.begin():
         co = s.get(CollectionObject, 5)
         co.confidential = co.collecting_event.confidential = 1
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
     assert flags() == (1, 1, 7)
-    page.get_by_role("button", name="Edit").click()                      # changed here: written
-    page.get_by_role("checkbox", name="Confidential").last.click()
-    page.get_by_role("button", name="Save changes").click()
-    expect(page.get_by_role("button", name="Save changes")).to_have_count(0)
-    assert sum(flags()[:2]) == 1
+    page.get_by_role("button", name="Edit", exact=True).click()                      # changed here: written
+    page.get_by_role("checkbox", name="Confidential").click()
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".part-window")).to_have_count(0)
+    assert flags()[:2] == (0, 1)
 
 
 def test_permits_and_projects_are_told_apart(world):

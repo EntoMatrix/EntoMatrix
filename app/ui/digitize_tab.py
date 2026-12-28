@@ -17,17 +17,15 @@ from nicegui import ui
 import app.services.person_defaults as pd_svc
 import app.services as svc
 import app.services.identifiers as id_svc
-import app.services.repositories as repo_svc
 import app.services.persons as persons_svc
 from app.config import get_config
 import app.services.events as ev_svc
 import app.services.explore as explore
 import app.services.field_occurrence as fo_svc
 from app.services.label_text import format_event_preview_html
-from app.ui.added_rows import added_list, added_row, added_text, taxon_html
 from app.ui.card_heading import card_heading
 from app.ui.live_select import set_options_if_changed
-from app.ui.association_entry import build_association_entry
+from app.ui.association_entry import build_association_list
 from app.ui.identification_list import build_identification_list
 from app.ui.mounting_session import build_mounting_session_section
 from app.ui.recent_events import build_recent_events_card
@@ -593,102 +591,36 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     .tooltip("Clear staged associations")
             ui.separator()
 
-            entry = build_association_entry(
-                _sf, codes=bio_codes, on_add=lambda: _add_assoc())
-            rel_field, bio_obj_state = entry["relationship"], entry["taxon"]
-            bio_qual = entry["qualifier"]
+            def _assoc_buttons(a: dict) -> None:
+                """Links, media and tags staged with each association; they last across a redraw
+                and go to the new record on Save."""
+                build_annotation_button(
+                    _sf, target="association", staged=True,
+                    staged_store=a.setdefault("annotation_items", []),
+                    tooltip="Association annotations (on Save; stay local)")
+                build_external_id_button(
+                    _sf, target_kind="field_occurrence",
+                    staged=True, staged_store=a.setdefault("extid_items", []),
+                    tooltip="Field occurrence resource identifier "
+                            "(iNaturalist URL, on Save)")
+                build_media_button(
+                    _sf, target_kind="biological_association",
+                    staged=True, staged_store=a.setdefault("media_items", []),
+                    tooltip="Association media (attached on Save)")
 
-            def _add_assoc() -> bool:
-                """Stage the association being entered. True iff it was staged."""
-                rel_name = rel_field["get_value"]()
-                rel_id   = entry["rel_id"]()
-                taxon_id = bio_obj_state["taxon_id"]
-                if not rel_id:
-                    ui.notify("Select a relationship first.", type="warning")
-                    return False
-                if not taxon_id:
-                    ui.notify("Select an associated taxon first.", type="warning")
-                    return False
-                if taxon_id == -1:
-                    ui.notify("Taxon is still being imported — please wait a moment.", type="warning")
-                    return False
-                bio_state["associations"].append({
-                    "rel_id":      rel_id,
-                    "rel_name":    rel_name,
-                    "taxon_id":    taxon_id,
-                    "qualifier":   bio_qual["get_value"](),
-                    "taxon_label": bio_obj_state["label"],
-                    # Per-association staged media + external links; persist
-                    # across list re-renders (passed as staged_store) and are
-                    # committed to the new association id on Save.
-                    "media_items": [],
-                    "extid_items": [],
-                })
-                bio_obj_state["clear"]()
-                rel_field["set_value"](None)
-                bio_qual["set_value"](None)
-                _refresh_assoc_list()
-                return True
+            assocs = build_association_list(
+                _sf, codes=bio_codes, rows=bio_state["associations"], buttons=_assoc_buttons)
 
             def _assoc_blocker() -> dict | None:
                 """What keeps the association being entered from being added: a part of it
                 is missing. None when the row is empty or complete."""
-                rel, taxon = rel_field["get_value"](), bio_obj_state["taxon_id"]
-                if taxon == -1:
-                    what, text = "Associated taxon", "The associated taxon is still importing"
-                elif rel and not taxon:
-                    what, text = "Associated taxon", "Associated taxon is missing"
-                elif not rel and bio_obj_state["unpicked"]() and not taxon:
-                    what, text = "Associated taxon", "Associated taxon is not chosen from the list"
-                elif not rel and (taxon or bio_qual["get_value"]()):
-                    what, text = "Relationship", "Relationship is missing"
-                else:
+                if (lacks := assocs["missing"]()) is None:
                     return None
+                what, text = lacks
                 return {"step": 3, "group": "Biological Associations", "key": "assoc-half",
                         "what": what, "text": text, "error": f"{text}: complete the "
-                        "biological association or clear it.", "clear": entry["clear"],
+                        "biological association or clear it.", "clear": assocs["clear"],
                         "field": "Relationship" if what == "Relationship" else "Type plant"}
-
-            assoc_list_col = added_list()
-
-            def _refresh_assoc_list():
-                assoc_list_col.clear()
-                assoc_list_col.set_visibility(bool(bio_state["associations"]))
-                with assoc_list_col:
-                    for i, a in enumerate(bio_state["associations"]):
-                        with added_row("association"):
-                            ui.icon("eco", size="20px")
-                            added_text(taxon_html(_sf, a["taxon_id"], a.get("qualifier"),
-                                                  a["taxon_label"]), lead=a["rel_name"])
-                            # Per-association staged external link + media
-                            # (committed on Save).
-                            a.setdefault("media_items", [])
-                            a.setdefault("extid_items", [])
-                            a.setdefault("annotation_items", [])
-                            build_annotation_button(
-                                _sf, target="association", staged=True,
-                                staged_store=a["annotation_items"],
-                                tooltip="Association annotations (on Save; stay local)")
-                            build_external_id_button(
-                                _sf, target_kind="field_occurrence",
-                                staged=True, staged_store=a["extid_items"],
-                                tooltip="Field occurrence resource identifier "
-                                        "(iNaturalist URL, on Save)")
-                            build_media_button(
-                                _sf, target_kind="biological_association",
-                                staged=True, staged_store=a["media_items"],
-                                tooltip="Association media (attached on Save)")
-                            (
-                                ui.button("", icon="close")
-                                .props('flat dense round size=sm aria-label="Remove association"')
-                                .on_click(lambda _, idx=i: _remove_assoc(idx))
-                            )
-
-            def _remove_assoc(idx: int):
-                bio_state["associations"].pop(idx)
-                _refresh_assoc_list()
-
-            _refresh_assoc_list()
 
         # ── MOUNTING SESSION SECTION ─────────────────────────────
         # Built here so it appears below Collecting Event + Bio
@@ -806,26 +738,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     }],
                 )
 
-        def _collect_specimen_fields(session) -> dict:
-            # session: needed to resolve the preparations controlled-vocab
-            # name → preparation_id (get_or_create), like the person fields.
-            active = _active_spec[0]
-            ident = active["get_identifier_fields"]()
-            return {
-                "catalog_number":    ident["catalog_number"],
-                # Membership is the repository FK (#75): the default collection
-                # (standard) or the one picked from the vocabulary (visiting).
-                "repository_id":     active["commit_repository"](session),
-                "individual_count":  int(active["count_in"].value or 1),
-                "preparation_id":    active["prep_field"]["commit"](session),
-                "life_stage":        active["stage_sel"].value,
-                "disposition_id":    active["disp_field"]["commit"](session),
-                "basis_of_record":   active["basis_sel"].value,
-                "occurrence_remarks":active["rem_in"].value,
-                "other_catalog_numbers": active["othercat_in"].value,
-                "confidential":      1 if active["conf_chk"].value else 0,
-            }
-
         def _blockers() -> list[dict]:
             """What keeps the specimen from being saved (standard and visiting), in the
             order of the steps. The ONE list behind the colour of Next and Save, their text,
@@ -843,28 +755,9 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             if active is obs:
                 for b in obs["blockers"]():
                     add(0, "obs-" + b["what"], b["what"], b["text"], b["text"] + ".", b["field"])
-            elif active["policy"] == "visiting":
-                # Only the collection is required. A foreign collection's
-                # specimen may have no catalog number at all (migration 0072).
-                if not (active["repo_field"]["get_value"]() or "").strip():
-                    add(0, "spec-collection", "Collection", "Collection is missing",
-                        "Choose the collection this collection object belongs to.", "Collection")
-                taken = active["taken_number"]()
-                if taken:
-                    add(0, "spec-number-taken", "another catalog number",
-                        taken, f"{taken}. Enter another number.",
-                        "catalogNumber")
-            # standard: membership derives from the default collection's code
-            # (#83); institutionCode is optional metadata on the repo.
-            elif not (ident := active["get_identifier_fields"]())["collection_code"]:
-                add(0, "spec-default-collection", "Default collection",
-                    "No default collection is set (Settings)",
-                    "No default collection set. Open Settings to choose one.")
-            elif not ident["catalog_number"]:
-                add(0, "spec-identifier", "Identifier code", "Identifier code is missing",
-                    "Select an identifier code first.", "identifier")
-            if active is not obs and (why := active["other_numbers"]["problem"]()):
-                add(0, "spec-other-number", "otherCatalogNumbers", why, f"{why}.", "Namespace")
+            else:
+                for b in active["blockers"]():
+                    add(0, b["key"], b["what"], b["text"], b["error"], b["field"])
             half = det_state["half_entered"]()
             if det_state["importing"]():
                 add(1, "det-importing", "Taxon name", "The taxon is still importing",
@@ -903,10 +796,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             _active_spec[0]["reset"]()
             # Clear bio associations
             bio_state["associations"].clear()
-            bio_obj_state["clear"]()
-            rel_field["set_value"](None)
-            bio_qual["set_value"](None)
-            _refresh_assoc_list()
+            assocs["clear"]()
+            assocs["draw"]()
             _clear_event_card()
             det_state["clear"]()
 
@@ -929,10 +820,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
 
         def _clear_bio_card():
             bio_state["associations"].clear()
-            bio_obj_state["clear"]()
-            rel_field["set_value"](None)
-            bio_qual["set_value"](None)
-            _refresh_assoc_list()
+            assocs["clear"]()
+            assocs["draw"]()
 
         def _has_any_content() -> bool:
             """Aggregate: does the Digitize form hold unsaved data in any
@@ -950,9 +839,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 or ce["has_content"]()
                 or state.get("event_id") is not None
                 or bool(bio_state["associations"])
-                or bool(rel_field["get_value"]())
-                or bool(bio_qual["get_value"]())
-                or bool(bio_obj_state["taxon_id"])
+                or assocs["entered"]()
                 or any(x["has_content"]() for x in _staged())
                 or event_media["has_content"]()
                 or event_ann["has_content"]()
@@ -967,7 +854,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             if _mode_state["value"] != "mounting" and not det_state[
                     "add_pending" if det_state["has_pending"]() else "edits_done"]():
                 return False
-            return not rel_field["get_value"]() or _add_assoc()
+            return assocs["add_entered"]()
 
         async def _add_entered_for_mounting() -> bool:
             blocker = _assoc_blocker()
@@ -1061,7 +948,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                                 session,
                                 taxon_id=cur_det["taxon_id"],
                                 **event,
-                                specimen_fields=_collect_specimen_fields(session),
+                                specimen_fields=_active_spec[0]["collect"](session),
                                 determination_fields=_det_fields(cur_det) | {
                                     "type_status": cur_det.get("type_status")},
                             )
@@ -1306,10 +1193,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             det_state["clear"]()
             det_state["show_type"](mode != "observation")
             bio_state["associations"].clear()
-            bio_obj_state["clear"]()
-            rel_field["set_value"](None)
-            bio_qual["set_value"](None)
-            _refresh_assoc_list()
+            assocs["clear"]()
+            assocs["draw"]()
             _clear_staged()
             _close_search()
             state["event_id"] = None

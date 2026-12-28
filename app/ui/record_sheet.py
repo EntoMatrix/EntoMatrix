@@ -20,6 +20,7 @@ from nicegui import ui
 
 import app.ui.record_summary as rs
 from app.ui.dwc_help import explain, mark
+from app.ui.form_section import boxed_button
 from app.ui.map_picker import add_map_assets
 from app.ui.printed_labels_view import build_event_labels, build_specimen_labels
 from app.ui.permit_field import KINDS
@@ -62,6 +63,9 @@ _WHY_OBSERVATIONS = (
     "collected. It has its own identification, but no catalog number and no labels.",
     "The hosts of the collection objects from this event are listed too. They are entered with the "
     "collection object and removed there.")
+
+# The parts of a record that are edited in a window of their own (`record_windows`).
+OBJECT, IDENTIFICATIONS, EVENT, ASSOCIATIONS = "object", "identifications", "event", "associations"
 
 CSS = """<style>
 .rsheet-hero  { font-size: 1.5rem; line-height: 1.2; }
@@ -185,7 +189,8 @@ def _association(session, row) -> tuple[dict, list[dict]]:
 
 
 def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on_delete, on_open_event=None) -> None:
-    """Render the specimen sheet into the current container. ``on_changed``: something was
+    """Render the specimen sheet into the current container. ``on_edit(part)``: OBJECT, IDENTIFICATIONS, EVENT or
+    ASSOCIATIONS is to be edited. ``on_changed``: something was
     added with one of its buttons, which save at once; build the sheet anew."""
     ui.add_head_html(rs.CSS)
     ui.add_head_html(CSS)
@@ -574,7 +579,8 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
             with ui.row().classes("items-center gap-2 shrink-0"):
                 add_buttons("collection_object", co_id, "this collection object",
                             link=("collection_object", co_id), tags=True)
-                ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
+                ui.button("Edit", icon="edit", on_click=lambda: on_edit(OBJECT)).props("no-caps unelevated") \
+                    .tooltip("Edit the collection object: collection, numbers, preparations, permits, remarks")
                 # The tooltip lives on a wrapper, not the button: a disabled Quasar
                 # button swallows hover, so a tooltip on the button itself would not
                 # show once it greys out. One tooltip, text updated in place (calling
@@ -601,14 +607,17 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
         with ui.element("div").classes("rsheet-col"):
             if media:
                 _media_panel(media)
-            if det_hist:
-                with _panel("Identifications")[1].classes(remove="gap-2", add="gap-0"):
-                    _det_block(det_hist)
+            _identifications_panel(det_hist, on_edit)
         with ui.element("div").classes("rsheet-col"):
-            _event_panel(place, ev, "Collected by", on_open_event, _specimen_popup(ident, place, ev))
-            if assocs or life_stages or links:
-                with _panel("Life & ecology")[1]:
-                    _ecology_block(assocs, life_stages, links, add_buttons)
+            _event_panel(place, ev, "Collected by", on_open_event, _specimen_popup(ident, place, ev),
+                         on_change=lambda: on_edit(EVENT))
+            head, body = _panel("Life & ecology")
+            with body:
+                _ecology_block(assocs, life_stages, links, add_buttons)
+                if not assocs:
+                    boxed_button("Add biological association", "add", lambda: on_edit(ASSOCIATIONS)).classes("self-start")
+            if assocs:
+                _head_button(head, "edit", "edit", lambda: on_edit(ASSOCIATIONS), "Edit the biological associations")
         with ui.element("div").classes("rsheet-col"):
             with _panel("In the collection")[1]:
                 _grid(curatorial)
@@ -636,12 +645,37 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                                           for r in e.reasons) + "</div>")
 
 
-def _event_panel(place: str, ev: dict, people: str, on_open_event, popup: str) -> None:
+def _head_button(head, text: str, icon: str, on_click, tooltip: str = "") -> None:
+    """In the heading of a panel, what is done with it."""
+    with head:
+        button = ui.button(text, icon=icon, on_click=on_click).props("flat dense no-caps size=sm")
+        if tooltip:
+            button.tooltip(tooltip)
+
+
+def _identifications_panel(dets, on_edit) -> None:
+    head, body = _panel("Identifications")
+    with body:
+        if dets:
+            _head_button(head, "edit", "edit", lambda: on_edit(IDENTIFICATIONS), "Edit the identifications")
+            body.classes(remove="gap-2", add="gap-0")
+            _det_block(dets)
+        else:
+            boxed_button("Add identification", "add", lambda: on_edit(IDENTIFICATIONS)).classes("self-start")
+
+
+def _event_panel(place: str, ev: dict, people: str, on_open_event, popup: str, *, on_change=None) -> None:
     """The event on the sheet of a specimen or an observation. ``people``: what its
-    collectors are called there; ``popup``: the text at the dot on the map."""
-    if not ev["event_id"]:
+    collectors are called there; ``popup``: the text at the dot on the map; ``on_change``: to choose another one."""
+    if not ev["event_id"] and not on_change:
         return
     head, body = _panel("Collecting event")
+    if not ev["event_id"]:
+        with body:
+            boxed_button("Choose collecting event", "add", on_change).classes("self-start")
+        return
+    if on_change:
+        _head_button(head, "change", "swap_horiz", on_change, "Choose another collecting event")
     with body:
         if place:
             ui.html(f'<div class="rsheet-place">{mark("Location", _html.escape(place))}</div>')
@@ -649,10 +683,7 @@ def _event_panel(place: str, ev: dict, people: str, on_open_event, popup: str) -
                people: people_text(ev["recorded_by"]) if ev["recorded_by"] else None,
                "Habitat": ev["habitat"], "Sampling protocol": ev["protocol"]})
         if on_open_event:
-            with head:
-                ui.button("open", icon="open_in_new",
-                          on_click=lambda: on_open_event(ev["event_id"])) \
-                    .props("flat dense no-caps size=sm")
+            _head_button(head, "open", "open_in_new", lambda: on_open_event(ev["event_id"]))
         _sheet_map(ev, [0], lambda _: popup)
 
 
@@ -702,7 +733,8 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
             with ui.row().classes("items-center gap-2 shrink-0"):
                 _adders(session_factory, "field_occurrence", fo_id, "this field occurrence",
                         link=("field_occurrence", fo_id), on_close=on_changed)
-                ui.button("Edit", icon="edit", on_click=on_edit).props("no-caps unelevated")
+                ui.button("Edit", icon="edit", on_click=lambda: on_edit(OBJECT)).props("no-caps unelevated") \
+                    .tooltip("Edit the field occurrence: count, life stage, remarks, links, media")
                 if not hosted:          # a host goes with the association on its specimen
                     _delete_button(on_delete)
 
@@ -710,11 +742,11 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
         with ui.element("div").classes("rsheet-col"):
             if media:
                 _media_panel(media)
-            if dets:
-                with _panel("Identifications")[1].classes(remove="gap-2", add="gap-0"):
-                    _det_block(dets)
+            _identifications_panel(dets, on_edit)
         with ui.element("div").classes("rsheet-col"):
-            _event_panel(place, ev, "Observed by", on_open_event, rs.explore_row_html(row))
+            # A host shares the event of its collection object, so it has none to choose.
+            _event_panel(place, ev, "Observed by", on_open_event, rs.explore_row_html(row),
+                         on_change=None if hosted else lambda: on_edit(EVENT))
         with ui.element("div").classes("rsheet-col"):
             with _panel("Field occurrence")[1]:
                 _grid(facts)

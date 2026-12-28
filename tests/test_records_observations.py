@@ -197,42 +197,10 @@ def test_the_box_of_an_event_is_explained(world):
     expect(_panel(page, "Field occurrences").locator(".ex-spec-row", has_text="Petasites")).to_have_count(1)
 
 
-def test_edit_an_observation_and_give_it_its_own_event(world):
-    page, engine = world[0]("?observation=2"), world[1]
-    page.get_by_role("button", name="Edit", exact=True).click()
-    expect(page.get_by_text("Event #1 — shared by 1 collection object and 1 field occurrence")).to_be_visible()
-    expect(page.get_by_text("typeStatus").filter(visible=True)).to_have_count(0)
-    expect(page.locator("#changed")).to_have_text("clean")
-    page.get_by_label("individualCount").fill("7")
-    expect(page.locator("#changed")).to_have_text("changed")
-    page.get_by_role("button", name="Detach & copy event").click()
-    expect(page.get_by_text("Save or drop your other changes first")).to_be_visible()
-    page.get_by_label("individualCount").fill("3")
-    expect(page.locator("#changed")).to_have_text("clean")
-    page.get_by_role("button", name="Detach & copy event").click()
-    expect(page.get_by_text("Event #2", exact=True)).to_be_visible()
-    page.get_by_label("individualCount").fill("5")
-    expect(page.locator("#changed")).to_have_text("changed")
-    page.get_by_label("locality", exact=True).fill("Isar bank, south")
-    page.get_by_role("button", name="Save changes").click()
-    expect(_panel(page, "Collecting event")).to_contain_text("Isar bank, south")
-    expect(page.locator("#changed")).to_have_text("clean")
-    with Session(engine) as s:
-        fo = s.get(FieldOccurrence, 2)
-        assert (fo.individual_count, fo.collecting_event.locality) == (5, "Isar bank, south")
-        assert s.get(CollectingEvent, 1).locality == "Isar bank"
-        assert s.get(CollectionObject, 1).collecting_event_id == 1
-
-
 def test_the_host_of_a_specimen(world):
     page = world[0]("?observation=1")
     expect(_panel(page, "Host of")).to_contain_text("EXC-1")
     expect(page.get_by_role("button", name="Delete")).to_have_count(0)
-    page.get_by_role("button", name="Edit", exact=True).click()
-    expect(page.get_by_role("button", name="Edit all")).to_be_visible()
-    expect(page.get_by_role("button", name="Detach & copy event")).to_have_count(0)
-    page.get_by_role("button", name="Drop changes").first.click()
-    expect(page.get_by_role("button", name="Edit all")).to_have_count(0)       # drawn anew: a click before is lost
     # Under load the click was lost a few times (2026-12-27) and never alone: a failure tells where it went.
     page.evaluate("""() => { window.seen = []; for (const kind of ['mousedown', 'mouseup', 'click'])
         document.addEventListener(kind, e => seen.push([kind, e.clientY, e.target.id || e.target.className,

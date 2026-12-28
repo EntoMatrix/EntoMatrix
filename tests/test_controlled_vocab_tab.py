@@ -16,7 +16,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import AnnotationTerm, Country, Person, Preparation, Repository
-from app.services import annotations, events, persons
+from app.services import annotations, catalog_numbers, events, persons
 from tests.server_log import read_log
 
 REPO = Path(__file__).resolve().parents[1]
@@ -167,7 +167,13 @@ def test_collections_share_one_form(world):
     expect(_row(page, "MUS-")).to_be_visible()
     with Session(engine) as s:
         museum = s.query(Repository).filter_by(collection_full_name="Museum").one()
-        assert (museum.taxonworks_collection_id, museum.catalog_number_prefix, museum.is_default) == (7, "MUS-", 0)
+        assert (museum.taxonworks_collection_id, catalog_numbers.prefix(s, museum.namespace_id), museum.is_default) == (7, "MUS-", 0)
+    note = dialog.get_by_text("Museum also uses MUS-. Each of them can have a MUS-1.")
+    page.get_by_role("button", name="Add collection").click()                # the same prefix elsewhere: allowed, but said
+    dialog.get_by_label("Catalog number prefix").fill("MUS-")
+    expect(note).to_be_visible()
+    dialog.get_by_label("Catalog number prefix").fill("MUX-")
+    expect(note).to_be_hidden()
 
 
 def test_values_with_code_and_default(world):

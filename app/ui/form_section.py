@@ -85,6 +85,10 @@ CSS = """<style>
 .count-on .count-tab { display: block; }
 .count-taken .q-field.q-field--outlined .q-field__control { box-shadow: 0 0 0 2px var(--tp-danger) !important; }
 .count-taken-note { color: var(--tp-danger); font-size: .8rem; font-weight: 500; padding-top: 4px; }
+.count-taken-note.count-hint { color: var(--tp-base-soft); font-weight: 400; }
+/* The fixed beginning of a catalog number, in line with what is typed behind it. */
+.q-field .q-field__prepend:has(> .number-prefix) { padding-right: 2px; }
+.q-field .number-prefix { font-size: 14px; line-height: 24px; color: var(--tp-base-soft); white-space: pre; }
 .count-chip { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important;
     font-size: 1rem; font-weight: 600; border-radius: 8px; padding: 2px 12px; }
 .boxed-btn { flex-shrink: 0; }

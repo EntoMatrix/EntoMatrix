@@ -90,12 +90,14 @@ def goes_by(co: CollectionObject) -> CatalogNumber | None:
     return next((r for r in same if r.namespace_id == co.repository.namespace_id), same[0] if same else None)
 
 
-def numbered_in(co: CollectionObject) -> set[int]:
-    """The namespaces it needs no number from. Not that of its collection if it goes by another one, which happens when
-    namespaces are merged: then the form offers to choose."""
+def number_there(co: CollectionObject) -> dict[int, str]:
+    """Namespace → the number the object goes by, or would go by, in a collection with that namespace. Not that of its
+    collection if it goes by another one, which happens when namespaces are merged: then the form offers to choose."""
     now = goes_by(co)
-    return {r.namespace_id for r in co.catalog_numbers
-            if r.namespace_id != co.repository.namespace_id or (now is not None and now.namespace_id == r.namespace_id)}
+    there = {r.namespace_id: r.number for r in reversed(co.catalog_numbers) if r.namespace_id != co.repository.namespace_id}
+    if now is not None:
+        there[now.namespace_id] = now.number
+    return there
 
 
 def first_given(co: CollectionObject) -> CatalogNumber | None:
@@ -158,13 +160,15 @@ def why_not_other(session: Session, namespace: int, number: str, *, co_id: int |
     with session.no_autoflush:
         if used := session.query(CatalogNumber).filter_by(namespace_id=namespace, number=number).first():
             name = session.get(Namespace, namespace).name
-            if used.collection_object_id is None:
+            holder = session.get(CollectionObject, used.collection_object_id or 0)
+            if holder is None:
                 who = "by a collection object that was deleted"
-            elif used.collection_object_id == co_id:
+            elif holder.id == co_id:
                 who = "by this collection object"
             else:
-                goes_by = session.get(CollectionObject, used.collection_object_id).catalog_number
-                who = f"by collection object #{used.collection_object_id}" + (f", {goes_by}" if goes_by not in (number, None) else "")
+                who = f"by collection object #{holder.id}"
+                if holder.catalog_number not in (number, None):
+                    who += f", {holder.catalog_number}"
             return f"{number} is used in the namespace {name} already, {who}"
         if repository_id is not None and namespace == namespace_id(session, repository_id) and not (co_id and any(
                 r.namespace_id == namespace for r in of(session, co_id))):

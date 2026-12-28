@@ -134,9 +134,9 @@ def test_merging_never_changes_what_it_goes_by(session, repos):
     namespace_vocab.merge(session, museum.namespace_id, old.id)
     specimens.update_collection_object(session, co.id, repository_id=museum.id, individual_count=3)
     assert _now(session, co)[0] == "NOW-00055"
-    assert museum.namespace_id not in cn.numbered_in(co)                       # so the form offers the field
+    assert museum.namespace_id not in cn.number_there(co)                       # so the form offers the field
     specimens.update_collection_object(session, co.id, catalog_number="L 9")
-    assert _now(session, co)[:2] == ("L 9", "L 9") and museum.namespace_id in cn.numbered_in(co)
+    assert _now(session, co)[:2] == ("L 9", "L 9") and museum.namespace_id in cn.number_there(co)
 
 
 def test_merging_gives_no_number_unasked(session, repos):
@@ -147,7 +147,7 @@ def test_merging_gives_no_number_unasked(session, repos):
     namespace_vocab.merge(session, museum.namespace_id, old.id)
     session.expire_all()
     specimens.update_collection_object(session, co.id, repository_id=museum.id, individual_count=2)
-    assert _now(session, co) == (None, None, "B 9 | B 8") and museum.namespace_id not in cn.numbered_in(co)
+    assert _now(session, co) == (None, None, "B 9 | B 8") and museum.namespace_id not in cn.number_there(co)
     cn.remove_other(session, wrong.id)                                         # still possible
     with pytest.raises(ValueError, match="It has the number B 9 in this collection already"):
         specimens.update_collection_object(session, co.id, catalog_number="B 10")

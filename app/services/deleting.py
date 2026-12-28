@@ -128,6 +128,17 @@ def _plan_object(session: Session, co: CollectionObject) -> Plan:
                 **_alone(session, co.collecting_event_id, (1, len(hosts))))
 
 
+def goes_with_host(session: Session, ba_id: int) -> list[str] | None:
+    """What would go with the field occurrence of an association, beside its identification. None: there is none, or
+    another association names it too, so nothing is asked and it stays."""
+    ba = session.get(BiologicalAssociation, ba_id)
+    host = ba.object_field_occurrence if ba is not None else None
+    if host is None or len(host.object_associations) > 1:
+        return None
+    return [x for x in _goes(session, field_occurrence_id=[host.id], biological_association_id=[ba_id])
+            if not x.endswith(("identification", "identifications"))]
+
+
 def delete(session: Session, kind: str, record_id: int, *, with_event: bool = False) -> list[str]:
     """``with_event``: its event, too, if nothing else uses it by now."""
     found = plan(session, kind, record_id)

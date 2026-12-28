@@ -82,7 +82,7 @@ def test_who_shares_an_event(session, world):
 
 
 def test_a_detached_event_takes_the_host_along(session, world):
-    new = ev_svc.copy_and_relink_event(session, world["co"])
+    new = ev_svc.copy_and_relink_event(session, "collection_object", world["co"])
     assert world["ba"].object_field_occurrence.collecting_event_id == new
     assert world["seen"].collecting_event_id == world["de"].id
 
