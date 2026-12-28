@@ -143,6 +143,12 @@ def test_records_and_batch_know_the_loan(world):  # noqa: F811
     page.get_by_label("Open loan").click()
     page.locator(".q-menu .q-item").filter(has_text="Bea Borrower").click()
     page.get_by_role("button", name="Add", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Add 1 collection object to Outgoing: Bea Borrower")
+    expect(dialog).to_contain_text("1 cannot be added: TST-5 is already in this loan.")
+    with Session(engine) as s:
+        assert [r.collection_object_id for r in s.get(Loan, loan).specimens] == [5]      # only tried so far
+    dialog.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("Added 1 collection object(s) to Outgoing: Bea Borrower")).to_be_visible()
     expect(page.get_by_text("TST-5 is already in this loan")).to_be_visible()
 

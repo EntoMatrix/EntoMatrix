@@ -116,7 +116,11 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             said.append(f"{len(back):,} of them stay{'s' * (len(back) == 1)} excluded")
         ui.notify(", ".join(said) + ".", type="positive" if new or (by_hand and back) else "info")
 
-    def _empty() -> None:
+    async def _empty() -> None:
+        if not await confirm(title=f"Empty the set of {_n(len(st['ids']))}?", action_label="Empty", enter=True,
+                             body="The collection objects themselves are not changed, but you would have to put the set "
+                                  "together and exclude single ones again."):
+            return
         st.update(ids=[], out=set(), find=None)
         _load(None)
         _render_results()
@@ -338,9 +342,26 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             co_ids = _chosen()
             if not co_ids:
                 return
-            if not disp_field["get_value"]() and not await confirm(
-                    title=f"Remove the disposition from {_n(len(co_ids))}?", action_label="Remove", action_color="negative",
-                    body="No disposition is chosen, so the one they have now is taken away."):
+            if typed := disp_field["unpicked"]():
+                ui.notify(f"Choose “{typed}” from the list first.", type="warning")
+                return
+            name = disp_field["get_value"]()
+            try:
+                with session_factory() as s:
+                    names = {d.id: d.name for d in disposition_vocab.list(s)}
+                    now = batch.dispositions_now(s, source_repository_id=st["repo_id"], co_ids=co_ids)
+            except ValueError as exc:
+                ui.notify(str(exc), type="negative")
+                return
+            lost = {names[i]: n for i, n in now.most_common() if i and names[i].lower() != (name or "").lower()}
+            body = "No disposition is chosen, so the one they have now is taken away." if not name else (
+                "It replaces the one they have now." if lost else "None of them has another one now.")
+            if lost:
+                body += " Now: " + ", ".join(f"{n:,} {was}" for was, n in lost.items()) + "."
+            if not await confirm(
+                    title=f"Set the disposition of {_n(len(co_ids))} to “{name}”?" if name
+                    else f"Remove the disposition from {_n(len(co_ids))}?", body=body,
+                    action_label="Set" if name else "Remove", action_color="negative" if lost or not name else "secondary"):
                 return
             try:
                 with session_factory() as s:
@@ -407,18 +428,32 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                       else f"Removed the confidential mark from {what}.", type="positive")
             _after_apply(); _refetch()
 
-        def _apply_permit(permit_sel) -> None:
+        async def _apply_permit(permit_sel) -> None:
             if not permit_sel.value:
                 ui.notify("Choose a permit or project.", type="warning")
                 return
+            co_ids, permit_id = _chosen(), int(permit_sel.value)
+            name = permit_sel.options[permit_sel.value]
             try:
+                with session_factory() as s:
+                    new, excluded = permits_svc.new_of(s, permit_id, co_ids)
+                there = len(co_ids) - len(new) - len(excluded)
+                if new:
+                    body = ["They are marked as added by you, whatever its filters say."]
+                    if there:
+                        body.append(f"{there:,} {'belongs' if there == 1 else 'belong'} to it already.")
+                    if excluded:
+                        body.append(f"{len(excluded):,} excluded there by you {'stays' if len(excluded) == 1 else 'stay'} so.")
+                    if not await confirm(title=f"Add {_n(len(new))} to {name}?", body=" ".join(body), action_label="Add",
+                                         action_color="secondary"):
+                        return
                 with session_factory() as s, s.begin():
-                    new, excluded = permits_svc.new_of(s, int(permit_sel.value), _chosen())
-                    permits_svc.decide(s, int(permit_sel.value), new, permits_svc.ADDED)
+                    new, excluded = permits_svc.new_of(s, permit_id, co_ids)
+                    permits_svc.decide(s, permit_id, new, permits_svc.ADDED)
             except ValueError as exc:
                 ui.notify(str(exc), type="negative")
                 return
-            name, there = permit_sel.options[permit_sel.value], len(_chosen()) - len(new) - len(excluded)
+            there = len(co_ids) - len(new) - len(excluded)
             said = [f"{_n(len(new))} added to {name}."]
             if there:
                 said.append(f"{there:,} {'belongs' if there == 1 else 'belong'} to it already.")
@@ -429,14 +464,25 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if "digitize_checks" in refreshers:
                 refreshers["digitize_checks"]()          # its limits are fuller now
 
-        def _apply_loan(loan_sel) -> None:
+        async def _apply_loan(loan_sel) -> None:
             if not loan_sel.value:
                 ui.notify("Choose a loan.", type="warning")
                 return
+            co_ids, loan_id, name = _chosen(), loan_sel.value, loan_sel.options[loan_sel.value]
             try:
+                with session_factory() as s:            # tried, not written: it says what would be refused
+                    added, problems = loans_svc.add_specimens(s, loan_id, co_ids)
+                    s.rollback()
+                if added:
+                    body = "They are then listed as part of this loan."
+                    if problems:
+                        body += (f" {len(problems):,} cannot be added: " + "; ".join(problems[:3])
+                                 + (" …" if len(problems) > 3 else "") + ".")
+                    if not await confirm(title=f"Add {_n(added)} to {name}?", body=body, action_label="Add",
+                                         action_color="secondary"):
+                        return
                 with session_factory() as s, s.begin():
-                    added, problems = loans_svc.add_specimens(
-                        s, loan_sel.value, _chosen())
+                    added, problems = loans_svc.add_specimens(s, loan_id, co_ids)
             except ValueError as exc:
                 ui.notify(str(exc), type="negative")
                 return
@@ -445,22 +491,22 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             if len(problems) > 5:
                 ui.notify(f"{len(problems) - 5} more were not added.", type="warning", timeout=8000)
             if added:
-                ui.notify(f"Added {added} collection object(s) to {loan_sel.options[loan_sel.value]}.",
+                ui.notify(f"Added {added} collection object(s) to {name}.",
                           type="positive")
 
         async def _apply_move(target_sel) -> None:
-            if not _chosen():
+            co_ids = _chosen()
+            if not co_ids:
                 return
             if not target_sel.value:
                 ui.notify("Choose a target collection.", type="warning")
                 return
             where = target_sel.options[target_sel.value]
             if not await confirm(
-                    title=f"Move {_n(len(_chosen()))} to {where}?",
+                    title=f"Move {_n(len(co_ids))} to {where}?",
                     body=f"They then no longer belong to {st['repo_name']}. Their catalog numbers stay as they are.",
                     action_label="Reassign", action_color="negative"):
                 return
-            co_ids = _chosen()
             try:
                 with session_factory() as s:
                     with s.begin():

@@ -494,7 +494,13 @@ def test_batch_tools_add_to_a_permit(world):
     page.get_by_text("Add to permit / project").click()
     page.get_by_label("Permit or project").click()
     page.locator(".q-menu .q-item").filter(has_text="Weevil project").click()
-    page.get_by_role("button", name="Add", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    for button in ("Cancel", "Add"):
+        _expect_decisions(engine, [])
+        page.get_by_role("button", name="Add", exact=True).click()
+        expect(dialog).to_contain_text("Add 2 collection objects to Weevil project?")
+        dialog.get_by_role("button", name=button, exact=True).click()
+        expect(dialog).to_have_count(0)
     expect(page.get_by_text("2 collection objects added to Weevil project.")).to_be_visible()
     _expect_decisions(engine, [(1, "added"), (2, "added")])
 
@@ -757,6 +763,7 @@ def test_batch_tools_put_a_set_together(world):
         page.get_by_role("button", name=f"Included: TST-{n}, click to switch").click()
     expect(page.get_by_text("Reassign collection")).to_be_hidden()               # nothing to change
     page.get_by_role("button", name="Empty the set").click()
+    page.get_by_role("dialog").get_by_role("button", name="Empty", exact=True).click()
     expect(page.locator(".bt-list")).to_have_count(0)
 
 
@@ -835,12 +842,23 @@ def test_batch_tools_forget_a_disposition_that_got_another_name(world):
     for button, left in (("Cancel", old), ("Remove", None)):
         page.get_by_role("button", name="Apply disposition").click()
         expect(dialog).to_contain_text("Remove the disposition from 2 collection objects?")
+        expect(dialog).to_contain_text("Now: 1 Loaned.")
         dialog.get_by_role("button", name=button).click()
         expect(dialog).to_have_count(0)
         if left is None:
             expect(page.get_by_text("Removed the disposition from 2 collection object(s).")).to_be_visible()
         with Session(engine) as s:
             assert s.get(CollectionObject, 1).disposition_id == left
+    # another one takes the place of what is there: told first
+    with Session(engine) as s, s.begin():
+        s.get(CollectionObject, 1).disposition_id = old
+    field.fill("Another")
+    page.locator(".pf-item", has_text="Another").click()
+    page.get_by_role("button", name="Apply disposition").click()
+    expect(dialog).to_contain_text("Set the disposition of 2 collection objects to “Another”?")
+    expect(dialog).to_contain_text("It replaces the one they have now. Now: 1 Loaned.")
+    dialog.get_by_role("button", name="Set", exact=True).click()
+    expect(page.get_by_text("Set disposition on 2 collection object(s).")).to_be_visible()
 
 
 def test_batch_tools_keep_what_was_decided_in_a_permit(world):
@@ -857,6 +875,9 @@ def test_batch_tools_keep_what_was_decided_in_a_permit(world):
     page.locator(".q-menu .q-item").filter(has_text="Alps, beetles").click()
     page.get_by_role("button", name="send 4 5").click()                          # the choice made is kept
     page.get_by_role("button", name="Add", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("1 excluded there by you stays so.")
+    dialog.get_by_role("button", name="Add", exact=True).click()
     expect(page.get_by_text("1 excluded there by you: not added.")).to_be_visible()
     with Session(engine) as s:
         told = permits.decisions(s, permit)

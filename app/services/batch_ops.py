@@ -17,6 +17,7 @@ re-dispose specimens you physically hold. Bad input is reported loudly, never si
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from sqlalchemy import func
@@ -214,6 +215,11 @@ def apply_confidential(
         co.updated_at = now
     session.flush()
     return len(cos)
+
+
+def dispositions_now(session: Session, *, source_repository_id: int, co_ids: list[int]) -> Counter:
+    """Which disposition they have now (id, None: none), to be told before another one takes its place."""
+    return Counter(co.disposition_id for co in _load_in_scope(session, source_repository_id, co_ids))
 
 
 def event_reach(
