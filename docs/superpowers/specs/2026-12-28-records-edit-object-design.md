@@ -1,0 +1,42 @@
+# Records: editing a collection object
+
+Asked for by the user, 2026-12-28. Mockup: `data/mockups/records_edit.png`. **Not approved yet.**
+
+## Why
+
+- The card "Collection object" is arranged differently from Digitize, so one has to search in it.
+- Where a number of the present collection goes is not visible: the field is in the closed section "Details". The number an
+  object goes by is listed nowhere with its namespace (a specimen moved to another collection shows its first number only in the heading).
+- The whole event form stands in it, locked in most cases, although the event is not what is edited here.
+
+Not touched: editing an event in Records (liked as it is), Digitize, the rules for numbers (`data_model.md`), the database.
+
+## The card "Collection object"
+
+1. **Object**, the rows of Digitize → other collection: Collection | catalogNumber, individuals | preparations, permits.
+   - catalogNumber belongs to the collection beside it. It has one from there: shown, with a lock. None: an open field, "none yet
+     from MHC". It follows the collection at once when another one is chosen.
+2. **Other catalog numbers**: every other number with its namespace. A lock: given in the app, stays. An ✕: entered by hand.
+   "Add a number" opens the line Namespace | number. Closed to its heading while there is none.
+3. **Details**: lifeStage, disposition, basisOfRecord, remarks (and the old text without a namespace, if there is one).
+
+## The card "Collecting Event"
+
+- One field, "Event of this collection object": it shows the present one and is the dropdown to choose another (search by place, date, collector).
+- One sentence: place, date and collectors are edited at the event itself, for how many records at once.
+- After choosing: what it was before, and "Undo". Written with "Save changes", like everything on the page.
+- **Edit event** opens the event's own form, and leads back to the object afterwards.
+- **Detach and copy** (as in Digitize), only if others share the event: an event of its own that begins as a copy, opened to edit.
+- An event nobody else has stays when its object leaves. The page says so; it can be deleted there or in Overview.
+- An associated organism recorded with this object only moves along, as with "Detach and copy" today. One that other objects share stays, and this is said.
+- With other unsaved changes, both buttons ask to save or drop them first, as today.
+
+## Approaches for the numbers
+
+1. **The collection's own number beside the collection, others in their own section** (proposed). The same place as in Digitize.
+2. One list of all numbers, the present one marked. Shorter, but unlike Digitize, and "which one is the catalogNumber" needs explaining.
+3. As now, but with "Details" open. Least work; the number stays far from its collection.
+
+## Open for the user
+
+- The form of a field occurrence has the same event card. Proposal: the same change there, except for the host of an object, whose event is its object's.
