@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.models import (
     CollectionObject, ImportDataset, ImportDatasetRecord, Repository, Taxon,
 )
+from app.services import catalog_numbers
 from app.services import taxa as taxa_svc
 from app.services import dwc_import as dwc_svc
 from app.services import persons as persons_svc
@@ -334,6 +335,11 @@ def stage_occurrence_row(session: Session, row: dict[str, str],
     if repo_err:
         return StagedRow("blocked", resolved_name=f"{catalog} · {rname}",
                          error_message=repo_err)
+
+    # Already there is no error, the row is skipped then; a number used before never comes back.
+    if (session.query(CollectionObject.id).filter_by(repository_id=repo_id, catalog_number=catalog).first() is None
+            and (why := catalog_numbers.why_not(session, repo_id, catalog))):
+        return StagedRow("errored", resolved_name=f"{catalog} · {rname}", error_message=f"{why}. A number is never used twice")
 
     # eventDate / dateIdentified must parse — a DD.MM misread must never land verbatim in
     # dwc:eventDate (§2). normalise_row_dates refuses the row loudly.

@@ -52,7 +52,7 @@ def test_migration_keeps_the_table_and_its_rows(migrated):
     assert strict and has
     engine.dispose()
     downgrade(cfg, "0074")
-    assert state() == (n, True, False, objects)
+    assert state() == (n, True, False, objects - 2)           # without the two triggers of 0091
     engine.dispose()
     upgrade(cfg, "head")
     assert state() == (n, True, True, objects)
@@ -71,7 +71,8 @@ def test_migration_keeps_the_table_and_its_rows(migrated):
 ])
 def test_next_catalog_number(migrated, numbers, stem, expected):
     from app.models import CollectionObject
-    from app.services.specimens import catalog_number_taken, next_catalog_number
+    from app.services.catalog_numbers import why_not
+    from app.services.specimens import next_catalog_number
     with Session(migrated[1]) as s:
         r, other = (repo_svc.create_repository(s, collection_full_name=n) for n in "AB")
         for repo, n in [(r, n) for n in numbers] + [(other, "MHC-7000")]:
@@ -80,8 +81,8 @@ def test_next_catalog_number(migrated, numbers, stem, expected):
             s.flush()
         found = next_catalog_number(s, r.id, stem)
         assert (found and found[1]) == expected
-        assert not catalog_number_taken(s, r.id, "MHC-7000")
-        assert catalog_number_taken(s, other.id, "MHC-7000")
+        assert not why_not(s, r.id, "MHC-7000")
+        assert why_not(s, other.id, "MHC-7000")
 
 
 @pytest.mark.parametrize("numbers, stem, expected", [

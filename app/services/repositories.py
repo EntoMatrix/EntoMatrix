@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject, Loan, Repository
+from app.models import CatalogNumber, CollectionObject, Loan, Repository
 from app.models.base import _utcnow
 from app.services import stored_filters
 
@@ -171,6 +171,9 @@ def delete_repository(session: Session, repo_id: int) -> None:
         )
     if n := session.query(Loan).filter(Loan.repository_id == repo_id).count():
         raise ValueError(f"Cannot delete collection {display_label(r)!r}: {n} loan(s) name it.")
+    if n := session.query(CatalogNumber).filter(CatalogNumber.repository_id == repo_id).count():
+        raise ValueError(f"Cannot delete collection {display_label(r)!r}: it has given {n} catalog number(s), "
+                         f"which stay used.")
     stored_filters.before_delete(session, "repository", r.id, display_label(r))
     session.delete(r)
     session.flush()

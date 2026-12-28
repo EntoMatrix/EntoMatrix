@@ -1094,7 +1094,7 @@ def index(raining: bool = False):
 
                 _overview_handle = build_overview_tab(
                     _sf, _refreshers, on_open_specimen=lambda i: _explore_open_spec(i),
-                    on_open_explore=_open_groups_in_explore,
+                    on_open_explore=_open_groups_in_explore, on_open_event=lambda i: _explore_open_event(i),
                     is_visible=lambda: main_tabs.value == "overview",
                     show=lambda: main_tabs.set_value("overview"))
 

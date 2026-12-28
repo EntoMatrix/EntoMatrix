@@ -13,12 +13,14 @@ class CollectionObject(Base, TimestampMixin):
       which may simply have no number. In the default (own) collection it is required:
       trg_co_default_requires_catalog_number_ins/_upd RAISE otherwise. Once set it is
       never changed. A numberless specimen is never exported.
+      It is the number the object goes by; every number it has had, each in its namespace,
+      is in `catalog_number` (migration 0091), entered there by triggers.
     repository_id is NOT NULL — the FK to the owning collection/institution (migration
       0047, #75). It is the single source of truth for collectionCode / institutionCode /
       ownerInstitutionCode (resolved through the repository at DwC export time); the old
       denormalised dwc:collectionCode + dwc:institutionCode text columns were dropped.
       Re-homing a specimen to another collection (gift/exchange) re-points this FK; the
-      catalog number never changes, so its code prefix may then differ from the repository.
+      number stays with it until the new collection gives its own.
     """
 
     __tablename__ = "collection_object"
@@ -72,6 +74,9 @@ class CollectionObject(Base, TimestampMixin):
 
     collecting_event: Mapped[Optional["CollectingEvent"]] = relationship("CollectingEvent", back_populates="collection_objects")
     repository: Mapped["Repository"] = relationship("Repository")
+    # Written by triggers (migration 0091), so only to read: `services/catalog_numbers.py`.
+    catalog_numbers: Mapped[List["CatalogNumber"]] = relationship(
+        "CatalogNumber", viewonly=True, order_by="CatalogNumber.id")
     preparation: Mapped[Optional["Preparation"]] = relationship("Preparation")
     disposition: Mapped[Optional["Disposition"]] = relationship("Disposition")
     determinations: Mapped[List["TaxonDetermination"]] = relationship(

@@ -56,7 +56,7 @@ _LIGHT = {
     "mode-visiting": "rgb(15,118,110)",
     "mode-observation": "rgb(109,40,217)",
     # ── groups on a map and its legend: on the tiles, not on a surface of the app ──
-    "map-added": "#7c5cd6",
+    "map-check": "#f0a020",               # an orange that stands apart from the red of danger
     "map-excluded": "#8a8a8a",
     # ── the bar at the top ──
     "header": "rgb(82,82,91)",

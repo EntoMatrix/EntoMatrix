@@ -1,5 +1,6 @@
 """Overview tab in a real browser, with a TaxonWorks made for the test (#185)."""
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 pytest.importorskip("playwright.sync_api")
 
@@ -17,8 +19,9 @@ from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import CollectingEvent, CollectionObject, PrintQueue, Taxon, TaxonDetermination, TaxonomyCompare
+from app.models import CollectingEvent, CollectionObject, Media, MediaAttachment, PrintQueue, Taxon, TaxonDetermination, TaxonomyCompare
 from app.ui.overview_tab import _source_html, days_ago, when_text
+from tests.helpers import take_event_away
 from tests.test_taxonomy_tab import REPO, _SERVER as _TAXONOMY_SERVER, _fill
 from tests.server_log import read_log
 
@@ -66,9 +69,13 @@ compare.fetch = fetch
     ui.button('break', on_click=lambda: broken.update(on=True))
     ui.button('no internet', on_click=lambda: offline.update(on=True))
     ui.button('pictures elsewhere', on_click=lambda: setattr(config.get_config(), 'media_dir', '/not/there/media'))
+    if not config.get_config().media_dir:
+        from nicegui import app as ng_app; ng_app.add_media_files('/media', Path(sys.argv[2].removeprefix('sqlite:///')).parent / 'store')
+    if not config.get_config().media_dir:                # a reload keeps what the button below has set
+        config.get_config().media_dir = str(Path(sys.argv[2].removeprefix('sqlite:///')).parent / 'store')
     handle = build_overview_tab(factory, {'x': lambda: told.set_text(str(int(told.text) + 1))},
         on_open_specimen=lambda i: opened.set_text(f'specimen {i}'),
-        show=lambda: opened.set_text('brought to the front'),
+        show=lambda: opened.set_text('brought to the front'), on_open_event=lambda i: opened.set_text(f'event {i}'),
         on_open_explore=lambda g, view: opened.set_text(  # the parts Explore's filter chip is made of
             f"explore {len(g[0]['facets'][0]['key'])} {view}" if g[0]['facets'][0]['tag'] and g[0]['facets'][0]['label'] else '?'))
     ui.timer(0.3, handle['remind'], once=True)""")
@@ -171,11 +178,21 @@ def test_the_figures_of_the_collection(world):
 
 def test_specimens_without_an_event_and_events_without_specimens_are_named(world):
     page, engine, ids = world
+    card = page.locator("[data-card=orphans]")
+    expect(card).to_be_hidden()
     with Session(engine) as s, s.begin():
-        s.query(CollectionObject).first().collecting_event_id = None
+        take_event_away(s, s.query(CollectionObject).first())
         s.add(CollectingEvent(created_at="2026-01-01T00:00:00", updated_at="2026-01-01T00:00:00"))
     page.reload()
     page.wait_for_function("window.did_handshake")
+    objects, events = card.locator(".ce-section").all()
+    expect(objects).to_contain_text("Collection objects without a collecting event")
+    expect(events).to_contain_text("Collecting events without records")
+    objects.get_by_role("button", name="Open").click()
+    expect(page.locator("#opened")).to_contain_text("specimen ")
+    expect(events.locator(".hc-item")).to_contain_text("Event #2")
+    events.get_by_role("button", name="Open").click()
+    expect(page.locator("#opened")).to_have_text("event 2")
     fig = page.locator(".ov-fig").nth(3)
     expect(fig).to_contain_text("0 of 2 collection objects, 0 of 2 collecting events")
     expect(fig).to_contain_text("1 event without collection objects")
@@ -183,6 +200,44 @@ def test_specimens_without_an_event_and_events_without_specimens_are_named(world
     expect(page.locator("#opened")).to_have_text("explore 1 events")
     fig.get_by_role("button", name="show 1 collection object without an event").click()
     expect(page.locator("#opened")).to_have_text("explore 1 specimens")
+
+
+def test_pictures_that_nothing_uses_are_listed_and_deleted(world):
+    page, engine, ids = world
+    store = Path(engine.url.database).parent / "store"
+    paths = [store / (c * 2) / (c * 64 + ".jpg") for c in "abcd"]
+    for path in paths + [store / "aa" / "my own note.txt"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (640, 480), (90, 130, 60)).save(path) if path == paths[1] else path.write_bytes(b"x" * 200_000)
+        if path != paths[3]:                                                # that one was written a moment ago
+            os.utime(path, (1, 1))
+    now = "2026-01-01T00:00:00"
+    with Session(engine) as s, s.begin():
+        used, lone = (Media(sha256=c * 64, relative_path=f"{c * 2}/{c * 64}.jpg", original_filename=f"{c}.jpg", category="Image",
+                            byte_size=200_000, created_at=now, updated_at=now) for c in "ab")
+        s.add_all([used, lone])
+        s.flush()
+        s.add(MediaAttachment(media_id=used.id, collection_object_id=s.query(CollectionObject.id).first()[0],
+                              created_at=now, updated_at=now))
+    page.reload()
+    page.wait_for_function("window.did_handshake")
+    card = page.locator("[data-card=orphans]")
+    expect(card).to_contain_text("Pictures and files without records")
+    expect(card.get_by_role("link")).to_contain_text(["b.jpg", "File without an entry: cccccccccccc….jpg"])
+    expect(card.locator("img")).to_have_count(1)
+    page.wait_for_function("document.querySelector('.ov-thumb img').complete")
+    assert card.locator("img").evaluate_all("l => l.map(i => i.naturalWidth)") == [640]     # the other is no picture: an icon
+    for path in paths[1:3]:
+        card.get_by_role("button", name="Delete").first.click()
+        assert path.exists()                                                # asks first
+        page.get_by_role("dialog").get_by_role("button", name="Delete").click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(card.get_by_text(path.name[:1] + ".jpg" if path == paths[1] else "File without")).to_have_count(0)
+        assert not path.exists()
+    expect(card).to_be_hidden()
+    assert paths[0].exists() and paths[3].exists() and (store / "aa" / "my own note.txt").exists()
+    with Session(engine) as s:
+        assert s.query(Media).count() == 1
 
 
 def test_specimens_can_stay_as_identified(world):

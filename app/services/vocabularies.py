@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.models.catalog_number import CatalogNumber, Namespace
 from app.models.preparation import Preparation
 from app.models.disposition import Disposition
 from app.models.habitat import Habitat
@@ -28,6 +29,7 @@ class VocabSpec:
     help: str           # one-line description under the heading
     add_label: str      # the "Add …" button label
     field_label: str    # the data-entry field label in forms
+    tw_help: str = ""   # added to it while TaxonWorks is set up (#182)
     supports_default: bool = False   # show a "set as autofill default" affordance (#83-style)
 
 
@@ -37,6 +39,31 @@ disposition_vocab = Vocabulary(Disposition, ref_table="disposition", noun="dispo
 habitat_vocab = Vocabulary(Habitat, ref_table="habitat", noun="habitat")
 sampling_protocol_vocab = Vocabulary(
     SamplingProtocol, ref_table="sampling_protocol", noun="sampling protocol")
+
+
+
+class _NamespaceVocabulary(Vocabulary):
+    def merge(self, session, keep_id: int, absorb_id: int) -> None:
+        """How two collections come to share a namespace. A number both have would be there twice."""
+        numbers = [{n for (n,) in session.query(CatalogNumber.number).filter_by(namespace_id=i)} for i in (keep_id, absorb_id)]
+        if both := sorted(numbers[0] & numbers[1]):
+            raise ValueError(f"{len(both)} number{'s are' if len(both) > 1 else ' is'} in both: {', '.join(both[:3])}"
+                             f"{' …' if len(both) > 3 else ''}. A number can be in a namespace only once.")
+        super().merge(session, keep_id, absorb_id)
+
+
+namespace_vocab = _NamespaceVocabulary(Namespace, ref_table="namespace", noun="namespace")
+
+NAMESPACE = VocabSpec(
+    key="namespace",
+    vocab=namespace_vocab,
+    title="Namespaces",
+    help="Series of catalog numbers. Each collection has one of its own; merge two if collections share their numbers. "
+         "A number is in its namespace only once, and stays there when the collection object moves or is deleted.",
+    tw_help=" Name it like the namespace in TaxonWorks.",
+    add_label="Add namespace",
+    field_label="Namespace",
+)
 
 PREPARATION = VocabSpec(
     key="preparations",
@@ -118,6 +145,6 @@ ISLAND = VocabSpec(
 
 # Ordered list consumed by the Controlled Vocabularies tab.
 VOCAB_REGISTRY: list[VocabSpec] = [
-    PREPARATION, DISPOSITION, HABITAT, SAMPLING_PROTOCOL,
+    NAMESPACE, PREPARATION, DISPOSITION, HABITAT, SAMPLING_PROTOCOL,
     COUNTRY, STATE_PROVINCE, ADMINISTRATIVE_REGION, COUNTY, ISLAND,
 ]

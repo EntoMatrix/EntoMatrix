@@ -1551,6 +1551,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   Identifications / Specimens to be labeled = `label` (all in the text colour), Collecting
   Event = `place` blue, Biological Associations = `eco` green. The leaf means associations
   only; Ecology is `forest`.
+- **A toggle is one choice.** What stands beside it, another toggle or a button, keeps clearly more distance than the halves of
+  the toggle have: one rule in `form_section.py` for the whole app (user, 2026-12-28).
 - **Framed sections** — `form_section(title, icon)` (`form_section.py`) returns
   `(header, body)`: icon, title, the section's own actions top right, a thin line, fields in a
   `field_grid`. Related fields share a section. 8 px between fields and between sections.
@@ -1587,6 +1589,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   beside the main button. No Enter: it is a real either/or question.
 - **What was decided is not gone:** "… kept as you have it" / "… old identifications kept" is a closed line below
   the list, where the decision can be taken back. It does not count in the tile.
+- **Orphaned records**, only if there are any: one `form_section` for each kind, its number in the warning colour at the top
+  right and what it means behind the "?"; list rows as above, with "Open" or, for pictures and files, "Delete".
 - **Version** (`app/ui/version_card.py`), the last card: the version, one line on whether there is a newer one,
   "Check now" at the top right, and the switch "Check once a day". A newer one has the only filled button,
   and beside it the warning to back up the data folder first (user, 2026-12-28), with "Open data folder" and "Repository".

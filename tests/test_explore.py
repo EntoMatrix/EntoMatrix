@@ -668,9 +668,9 @@ def test_specimen_rows_by_id_empty_and_numberless(session):
     assert ex.specimen_rows_by_id(session, []) == {}
     _fixture(session)
     co = session.query(CollectionObject).filter_by(catalog_number="A1").one()
-    co.repository_id = ensure_repo(session, "Roe")          # a foreign collection
-    session.flush()
-    co.catalog_number = None
+    co = CollectionObject(repository_id=ensure_repo(session, "Roe"),          # a foreign collection
+                          collecting_event_id=co.collecting_event_id, created_at=co.created_at, updated_at=co.updated_at)
+    session.add(co)
     session.flush()
     assert ex.specimen_rows_by_id(session, [co.id])[co.id].catalog is None
 

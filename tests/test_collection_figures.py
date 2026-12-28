@@ -2,7 +2,7 @@
 from app.models import CollectingEvent, CollectionObject, Taxon, TaxonDetermination
 from app.services.collection_figures import collection_figures, percent
 from app.services.field_occurrence import create_field_occurrence
-from tests.helpers import ensure_repo
+from tests.helpers import ensure_repo, take_event_away
 
 NOW = "2026-01-01T00:00:00"
 
@@ -40,6 +40,10 @@ def test_what_is_counted(session):
         session.add(co)
         session.flush()
         ids.append(co.id)
+        if ev is None:
+            plain = co.collecting_event
+            take_event_away(session, co)
+            session.delete(plain)
         if t:
             session.add(TaxonDetermination(collection_object_id=co.id, taxon_id=t.id, is_current=1,
                                            identification_qualifier=qualifier, created_at=NOW, updated_at=NOW))

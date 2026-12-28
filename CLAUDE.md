@@ -97,7 +97,7 @@ as a possible later analytics layer (do not introduce yet).
 
 ## 4. Data model → `docs/data_model.md`, `docs/vocabularies_geography.md`, `docs/taxonomy.md`
 
-Schema is in production use (migrations through 0090). Rules that apply everywhere:
+Schema is in production use (migrations through 0091). Rules that apply everywhere:
 
 - **DwC column naming:** SQLite columns are named `dwc:columnName` (colon, camelCase);
   SQLAlchemy maps them to snake_case attributes; Mermaid diagrams use plain camelCase.
@@ -105,6 +105,9 @@ Schema is in production use (migrations through 0090). Rules that apply everywhe
   collection must have one — DB-enforced by triggers. It is nullable **only** in a foreign
   collection, NULL is the only spelling of "no number", it is fill-once, and a numberless
   specimen is never exported. A browse surface must not key a row on it.
+- **Numbers belong to a namespace, not to a collection** (0091): an object keeps every number it was given, a number is
+  never given twice, also not after deleting. `catalog_numbers.py` is the only owner; triggers keep the list. Which one is
+  `catalogNumber` and which `otherCatalogNumbers` is computed at export. Deleting goes only through `deleting.py`.
 - **Collection membership is `collection_object.repository_id`** (NOT NULL FK), the single
   source of truth. Never re-introduce `dwc:collectionCode` / `dwc:institutionCode` columns on
   `collection_object`; codes resolve through the repository at export. A collection is
@@ -285,6 +288,10 @@ and the GeoPandas habitat enrichment are **not**.
 
 ### UI conventions (build detail → `docs/design.md`)
 
+- **Everything on a page follows the UI standard, no exception** (user, 2026-12-28: "highly important"). Before building or
+  changing any card, list, dialog or button: read the matching part of `docs/design.md`, open the nearest existing one of
+  its kind and build from the same parts. Before showing it: a screenshot of the whole page, compared with its neighbours.
+  What no shared part covers is asked first, then written into `docs/design.md`.
 - **Colours only by name:** `var(--tp-…)` from `theme_tokens.py`, whose `THEMES` hold every value; never a fixed
   colour, a Tailwind colour or a `.dark` / `dark:` rule elsewhere (`tests/test_theme.py`; a new theme:
   `docs/design.md` "Themes and colours").
