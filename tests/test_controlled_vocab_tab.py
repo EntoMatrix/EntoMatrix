@@ -191,20 +191,37 @@ def test_merging_the_namespaces_of_two_collections_warns_first(world):
     warning = dialog.get_by_text("Only merge these if their collections take their numbers from one series.")
     merge = dialog.get_by_role("button", name="Merge", exact=True)
     expect(warning).to_be_hidden()                                          # nothing chosen yet
-    dialog.get_by_text("Museum C", exact=True).click()
+    dialog.get_by_text("Museum C (MUC-)", exact=True).click()
     expect(dialog.get_by_text("different prefixes: “MUC-” and “MUS-”")).to_be_visible()     # said at once, not after Merge
     expect(merge).to_be_disabled()
     expect(warning).to_be_hidden()
     dialog.get_by_text("Old ledger", exact=True).click()                    # belongs to no collection
     expect(merge).to_be_enabled()
     expect(warning).to_be_hidden()
-    dialog.get_by_text("Museum B", exact=True).click()
+    dialog.get_by_text("Museum B (MUS-)", exact=True).click()
     expect(warning).to_be_visible()
     merge.click()
     expect(page.get_by_text("Merged.")).to_be_visible()
     with Session(engine) as s:
         a, b = (s.query(Repository).filter_by(collection_full_name=n).one() for n in ("Museum A", "Museum B"))
         assert a.namespace_id == b.namespace_id and catalog_numbers.prefix(s, a.namespace_id) == "MUS-"
+    # Whose numbers are in it is said everywhere, whatever it is called.
+    row = _row(page, "Museum A | Museum B")
+    expect(row).to_contain_text("MUS-")
+    row.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_text("Collections: Museum A | Museum B · Number prefix: MUS-")).to_be_visible()
+    dialog.get_by_label("Name *").fill("House numbers")
+    dialog.get_by_role("button", name="Save").click()
+    expect(_row(page, "House numbers")).to_contain_text("Museum A | Museum B")
+    page.get_by_role("button", name="Prev").click()                         # the page beside it
+    expect(page.get_by_role("button", name="Add namespace")).to_be_hidden()
+    expect(_row(page, "Museum A")).to_contain_text("House numbers")
+    expect(_row(page, "Own")).to_contain_text("OWN-")
+    _row(page, "Museum A").get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_text("Namespace: House numbers, shared with Museum B. They also share the prefix.")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Add collection").click()
+    expect(dialog.get_by_text("It gets a namespace of its own for its numbers.")).to_be_visible()
 
 
 def test_values_with_code_and_default(world):

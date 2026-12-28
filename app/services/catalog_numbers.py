@@ -72,6 +72,21 @@ def collections_of(session: Session) -> dict[str, str]:
     return {name: SEPARATOR.join(names) for name, names in found.items() if names != [name]}
 
 
+def overview(session: Session) -> dict[int, dict[str, str]]:
+    """Of every namespace: the ``collections`` whose numbers are in it ("A | B", "" if none) and the ``prefix`` of new ones
+    (two, if the own collection shares it with another)."""
+    found = {n.id: ([], [n.catalog_number_prefix] if n.catalog_number_prefix else []) for n in session.query(Namespace)}
+    for r in session.query(Repository).order_by(Repository.collection_full_name):
+        collections, prefixes = found[r.namespace_id]
+        collections.append(r.collection_full_name)
+        begins = prefix(session, r.namespace_id, r.id)
+        if r.is_default and len(collections) == 1 and session.query(Repository.id).filter_by(namespace_id=r.namespace_id).count() == 1:
+            prefixes.clear()                                                    # its own code alone counts
+        if begins and begins not in prefixes:
+            prefixes.append(begins)
+    return {i: {"collections": SEPARATOR.join(c), "prefix": SEPARATOR.join(p)} for i, (c, p) in found.items()}
+
+
 def of(session: Session, co_id: int) -> list[CatalogNumber]:
     """All numbers of an object, the first given first."""
     return session.query(CatalogNumber).filter_by(collection_object_id=co_id).order_by(CatalogNumber.id).all()

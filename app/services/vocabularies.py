@@ -8,6 +8,7 @@ field automatically.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from app.models.catalog_number import CatalogNumber, Namespace
@@ -19,6 +20,7 @@ from app.models.sampling_protocol import SamplingProtocol
 from app.models.geography import (
     Country, StateProvince, County, Island, AdministrativeRegion,
 )
+from app.services import catalog_numbers
 from app.services.vocab import Vocabulary
 
 
@@ -31,6 +33,10 @@ class VocabSpec:
     add_label: str      # the "Add …" button label
     field_label: str    # the data-entry field label in forms
     tw_help: str = ""   # added to it while TaxonWorks is set up (#182)
+    # More columns of the list, (key, heading), and their texts: ``details(session)`` → {id: {key: text}}. They cannot be
+    # edited here; the window for one entry shows them, too.
+    columns: tuple[tuple[str, str], ...] = ()
+    details: Callable | None = None
     supports_default: bool = False   # show a "set as autofill default" affordance (#83-style)
 
 
@@ -83,11 +89,13 @@ NAMESPACE = VocabSpec(
     key="namespace",
     vocab=namespace_vocab,
     title="Namespaces",
-    help="Series of catalog numbers. Each collection has one of its own; merge two if collections share their numbers. "
+    help="Series of catalog numbers. Each collection has one of its own, made with it; its prefix is set at the collection. Merge two only if their collections take their numbers from one series. "
          "A number is in its namespace only once, and stays there when the collection object moves or is deleted.",
     tw_help=" Name it like the namespace in TaxonWorks.",
     add_label="Add namespace",
     field_label="Namespace",
+    columns=(("collections", "Collections"), ("prefix", "Number prefix")),
+    details=catalog_numbers.overview,
 )
 
 PREPARATION = VocabSpec(

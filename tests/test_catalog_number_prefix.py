@@ -251,3 +251,19 @@ def test_the_prefix_moves_to_the_namespace(tmp_path):
     downgrade(cfg, "0091")
     with engine.connect() as c:
         assert c.execute(text("SELECT catalog_number_prefix FROM repository WHERE id = 903")).scalar() == "B-"
+
+
+def test_deleting_a_collection_takes_its_empty_namespace_along(museum):
+    s, r, ev = museum
+    new = repo_svc.create_repository(s, collection_full_name="Typo", catalog_number_prefix="TY-")
+    s.refresh(new)
+    space = new.namespace_id
+    assert catalog_numbers.overview(s)[space] == {"collections": "Typo", "prefix": "TY-"}
+    repo_svc.delete_repository(s, new.id)
+    assert space not in catalog_numbers.overview(s)
+    sharing = repo_svc.create_repository(s, collection_full_name="Second", catalog_number_prefix="MUS-")
+    s.refresh(sharing)
+    namespace_vocab.merge(s, r.namespace_id, sharing.namespace_id)
+    s.expire_all()
+    repo_svc.delete_repository(s, sharing.id)
+    assert catalog_numbers.overview(s)[r.namespace_id] == {"collections": "Museum", "prefix": "MUS-"}

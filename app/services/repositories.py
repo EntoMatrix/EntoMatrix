@@ -196,8 +196,14 @@ def delete_repository(session: Session, repo_id: int) -> None:
         raise ValueError(f"Cannot delete collection {display_label(r)!r}: it has given {n} catalog number(s), "
                          f"which stay used.")
     stored_filters.before_delete(session, "repository", r.id, display_label(r))
+    namespace = catalog_numbers.namespace_id(session, r.id)
     session.delete(r)
     session.flush()
+    # The namespace came with it. One that holds numbers or belongs to another collection, too, stays.
+    if not session.query(CatalogNumber.id).filter_by(namespace_id=namespace).first() \
+            and not session.query(Repository.id).filter_by(namespace_id=namespace).first():
+        session.delete(session.get(Namespace, namespace))
+        session.flush()
 
 
 def id_by_name(session: Session, name: str | None) -> int | None:
