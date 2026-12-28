@@ -23,6 +23,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.models.base import _utcnow
+from app.services import stored_filters
 from app.services.recency import by_recency, last_used
 
 # Sentinel: "the caller said nothing about the code" — distinct from an explicit None,
@@ -257,6 +258,7 @@ class Vocabulary:
             raise ValueError(
                 f"Cannot delete '{self._name(obj)}': still used by {count} {noun}."
             )
+        stored_filters.refuse_if_used(session, self.model.__tablename__, obj_id, self._name(obj))
         session.delete(obj)
         session.flush()
 
@@ -288,6 +290,7 @@ class Vocabulary:
                 text(f'UPDATE "{table}" SET "{col}" = :keep WHERE "{col}" = :absorb'),
                 {"keep": keep_id, "absorb": absorb_id},
             )
+        stored_filters.repoint(session, self.model.__tablename__, absorb_id, keep_id)
         session.delete(absorb)
         session.flush()
 

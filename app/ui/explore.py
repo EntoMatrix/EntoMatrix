@@ -10,6 +10,7 @@ so nothing about editing is rebuilt. The filtered set is exported on the Export 
 """
 from __future__ import annotations
 
+import copy
 import json
 
 import calendar as _calendar
@@ -1131,8 +1132,9 @@ def build_explore_panel(session_factory, *, on_open_specimen, on_open_event,
 
     def _filter() -> dict | None:
         """The filter itself, for a permit or project that finds its records by it."""
-        return {"groups": [g for g in state["groups"] if g["facets"]], "id_scope": sorted(state["id_scope"])} \
-            if _is_filtered() else None
+        # A copy: the groups go on changing here.
+        return copy.deepcopy({"groups": [g for g in state["groups"] if g["facets"]],
+                              "id_scope": sorted(state["id_scope"])}) if _is_filtered() else None
 
     # ── favorites (saved searches) ────────────────────────────────────────
     def _load_search(groups):

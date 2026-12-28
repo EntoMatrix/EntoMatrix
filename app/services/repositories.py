@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Loan, Repository
 from app.models.base import _utcnow
+from app.services import stored_filters
 
 
 def list_repositories(session: Session) -> list[Repository]:
@@ -170,6 +171,7 @@ def delete_repository(session: Session, repo_id: int) -> None:
         )
     if n := session.query(Loan).filter(Loan.repository_id == repo_id).count():
         raise ValueError(f"Cannot delete collection {display_label(r)!r}: {n} loan(s) name it.")
+    stored_filters.refuse_if_used(session, "repository", r.id, display_label(r))
     session.delete(r)
     session.flush()
 

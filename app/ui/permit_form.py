@@ -257,13 +257,18 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
             lost = svc.permit_only(type_.value, number.value, issued_by.value, map(_maximum, rows))
             if lost and not await confirm_project(lost):
                 return
+            # A project shows none of its own filters beside one from Explore: what is half entered would be in the way.
+            if found_by[0] and (half := next((b for b in _blockers() if b["what"] != "title"), None)):
+                ui.notify(half["text"], type="warning")
+                _show_kind()
+                return
             for field in (type_, number, issued_by):
                 field.set_value("")
             for row in rows:
                 row["maximum"].set_value(None)
         first_choice = permit_id is None and kind[0] is None
         # A new entry follows the suggestion until the user has chosen a mode.
-        if permit_id is None and (first_choice or mode[0] == _KIND_MODE[kind[0]]):
+        if permit_id is None and not found_by[0] and (first_choice or mode[0] == _KIND_MODE[kind[0]]):
             _set_mode(_KIND_MODE[value])
         kind[0] = value
         _show_kind()

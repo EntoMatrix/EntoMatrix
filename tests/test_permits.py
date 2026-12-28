@@ -1,5 +1,6 @@
 """Which specimens a permit covers, which are "to check" and why, and how its limits count."""
 import dataclasses
+import json
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -465,6 +466,10 @@ def test_a_filter_of_explore_replaces_all_others(session, names, world):
 
 def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names):
     p = _by_explore(session, permits.PermitInput(title="P", kind="project"), "Looseidae")
+    # not by the app: refused, as the next new taxon could get its id
+    with pytest.raises(ValueError, match="in the filter of P "):
+        taxa.delete_taxon(session, names["Looseidae"])
+    assert taxa.taxon_usage(session, names["Looseidae"]) == ["1 permit or project"]
     session.delete(session.get(Taxon, names["Looseidae"]))
     session.flush()
     v = permits.view_of(session, p.id)
@@ -478,3 +483,33 @@ def test_a_fixed_list_is_no_filter(session):
         "groups": [{"op": "and", "facets": [explore.catalog_number_chip(["1", "2"])]}], "id_scope": ["current"]})
     with pytest.raises(ValueError, match="fixed list"):
         permits.save_permit(session, None, data)
+    # nothing to look for is not "everything"
+    data.explore_filter = {"groups": [{"op": "and", "facets": []}], "id_scope": ["current"]}
+    with pytest.raises(ValueError, match="empty"):
+        permits.save_permit(session, None, data)
+
+
+def test_a_broken_filter_does_not_stop_other_changes(session, names):
+    p = _by_explore(session, PermitInput(title="P", kind="project"), "Looseidae")
+    session.delete(session.get(Taxon, names["Looseidae"]))
+    session.flush()
+    permits.save_permit(session, p.id, PermitInput(title="Q", kind="project", explore_filter=json.loads(p.explore_filter)))
+    assert permits.view_of(session, p.id).conditions.explore.broken
+
+
+def test_the_filter_follows_a_merge_and_a_new_name(session, names, world):
+    a = world("PTC-1", "Looseidae", people="J. Holder")
+    p = _by_explore(session, PermitInput(title="P", kind="project"), "Looseidae")
+    chip = next(explore.chip_dict(f) for f in explore.search_facets(session, "J. Holder") if f.kind == "collector")
+    data = PermitInput(title="By person", kind="project", explore_filter={
+        "groups": [{"op": "and", "facets": [chip]}], "id_scope": ["current"]})
+    by_person = permits.save_permit(session, None, data)
+    taxa.merge_taxa(session, keep_id=names["Syrphidaea"], absorb_id=names["Looseidae"])
+    who = persons.get_or_create_person(session, full_name="J. Holder")
+    persons.update_person(session, who.id, full_name="Jane Holder")
+    for one in (p, by_person):
+        v = permits.view_of(session, one.id)
+        assert not v.conditions.explore.broken and [e.facts.co_id for e in v.entries] == [a]
+    other = persons.get_or_create_person(session, full_name="Jane B. Holder")
+    persons.merge_persons(session, keep_id=other.id, absorb_id=who.id)
+    assert [e.facts.co_id for e in permits.view_of(session, by_person.id).entries] == [a]

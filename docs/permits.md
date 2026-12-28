@@ -60,7 +60,8 @@ stored and asked anew each time, so what is entered later is found as well. It r
 nothing is "to check" by it. The others stay stored and hold again when it is removed. Of a permit the time frame and the limits stay
 in force, as facts of the document (expired, how many). Only collection objects are found. A fixed list (catalog numbers, a set) is refused:
 that is "Add from Explore". If it names something that no longer exists it finds nothing, the page says so, and an export is
-refused. While digitizing it cannot be asked for an object not saved yet, so it suggests nothing there. **Loans have no filters:** a loan is
+refused. A merge, or a new name of a person, takes the filter along, and what it names cannot be deleted (`stored_filters.py`; the
+favorites of Explore follow as well). While digitizing it cannot be asked for an object not saved yet, so it suggests nothing there. **Loans have no filters:** a loan is
 what really left the house; they have the same "Add from Explore".
 
 ## To check

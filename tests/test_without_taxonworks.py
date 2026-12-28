@@ -132,7 +132,7 @@ async def page(tab: str, step: int = 0):
             ui.tab('labels')
         build_labels_tab(factory, refreshers={}, records_handle={}, main_tabs=tabs)
     elif tab == 'permits':
-        build_permits_tab(factory, {}, explore_records=nothing, on_open_specimen=nothing, on_open_observation=nothing, on_digitize_loan=nothing, on_export=nothing)['on_shown']()
+        build_permits_tab(factory, {}, explore_records=nothing, explore_filter=nothing, on_open_specimen=nothing, on_open_observation=nothing, on_digitize_loan=nothing, on_export=nothing)['on_shown']()
     elif tab == 'overview':
         build_overview_tab(factory, {}, on_open_specimen=nothing, on_open_explore=nothing)
     client = ui.context.client

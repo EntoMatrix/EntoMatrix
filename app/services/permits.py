@@ -716,8 +716,12 @@ def save_permit(session: Session, permit_id: int | None, data: PermitInput) -> P
     permit.date_from, permit.date_to = first, last
     permit.area_wkt, permit.area_name = data.area_wkt or None, data.area_name or None
     permit.area_source = data.area_source or None
-    permit.explore_filter = None
-    if data.explore_filter:
+    # One that is stored already is not looked at again: it may be broken, and only the title be changed.
+    if data.explore_filter is None:
+        permit.explore_filter = None
+    elif permit.explore_filter is None or json.loads(permit.explore_filter) != data.explore_filter:
+        if not any(g["facets"] for g in data.explore_filter["groups"]) and data.explore_filter["id_scope"] != ["past"]:
+            raise ValueError("The filter from Explore is empty: it would find the whole collection.")
         saved_searches.refuse_what_is_not_found_again(
             session, data.explore_filter["groups"], "nothing could be found by it. “Add from Explore” adds such a list")
         permit.explore_filter = json.dumps(data.explore_filter)

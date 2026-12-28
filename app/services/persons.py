@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.person import Person
 from app.models.base import _utcnow
+from app.services import stored_filters
 from app.services.recency import by_recency, last_used
 
 
@@ -158,13 +159,15 @@ def update_person(
     p = session.get(Person, person_id)
     if p is None:
         raise ValueError(f"Person {person_id} not found")
-    p.full_name        = full_name.strip()
+    old, p.full_name = p.full_name, full_name.strip()
     p.abbreviated_name = abbreviated_name.strip() if abbreviated_name else None
     p.orcid            = orcid.strip() if orcid else None
     p.confidential     = 1 if confidential else 0
     p.consent_approved = 1 if consent_approved else 0
     p.updated_at       = _utcnow()
     session.flush()
+    if old != p.full_name:
+        stored_filters.repoint(session, "person", old, p.full_name)
     return p
 
 
@@ -175,6 +178,7 @@ def delete_person(session: Session, person_id: int) -> None:
     blocking = _blocking_description(session, person_id)
     if blocking:
         raise ValueError(f"Cannot delete '{p.full_name}': still used as {blocking}.")
+    stored_filters.refuse_if_used(session, "person", p.full_name, p.full_name)
     session.delete(p)
     session.flush()
 
@@ -242,6 +246,8 @@ def merge_persons(session: Session, keep_id: int, absorb_id: int) -> None:
             text(f'UPDATE "{table}" SET "{col}" = :keep WHERE "{col}" = :absorb'),
             {"keep": keep_id, "absorb": absorb_id},
         )
+
+    stored_filters.repoint(session, "person", absorb.full_name, keep.full_name)
 
     # Close the gaps the dropped places left: the identical-event match counts 2, 3, …
     last, position = None, 0

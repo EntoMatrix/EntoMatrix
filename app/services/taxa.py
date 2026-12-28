@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Taxon
 from app.models.base import _utcnow
+from app.services import stored_filters
 
 
 from app.vocab import IDENTIFICATION_QUALIFIERS, NOMENCLATURAL_CODES
@@ -1190,8 +1191,8 @@ def taxon_usage(session: Session, taxon_id: int) -> list[str]:
             BiologicalAssociation.subject_taxon_id == taxon_id,
             BiologicalAssociation.object_taxon_id == taxon_id)).count(), "association"),
         (session.query(PrintQueue).filter(PrintQueue.taxon_id == taxon_id).count(), "label to print"),
-        (session.query(PermitTaxon.permit_id).filter(PermitTaxon.taxon_id == taxon_id)
-         .distinct().count(), "permit or project"),
+        (session.query(PermitTaxon.permit_id).filter(PermitTaxon.taxon_id == taxon_id).distinct().count()
+         + len(stored_filters.used_by(session, "taxon", taxon_id)), "permit or project"),
     )
     plural = {"name below it": "names below it", "label to print": "labels to print",
               "permit or project": "permits or projects"}
@@ -1242,6 +1243,7 @@ def delete_taxon(session: Session, taxon_id: int) -> None:
     if permits:
         raise ValueError("Cannot delete: taxon is a condition or limit of "
                          + ", ".join(permits) + " (Permits/Projects/Loans)")
+    stored_filters.refuse_if_used(session, "taxon", taxon_id, t.scientific_name)
     session.delete(t)
     session.flush()
 
@@ -1358,6 +1360,8 @@ def merge_taxa(session: Session, keep_id: int, absorb_id: int) -> None:
         session.execute(
             text(f'UPDATE "{table}" SET "{col}" = :keep WHERE "{col}" = :absorb'),
             {"keep": keep_id, "absorb": absorb_id})
+
+    stored_filters.repoint(session, "taxon", absorb_id, keep_id)
 
     # 2. absorb's synonyms become keep's. keep is accepted (terminal, per the guard), so no
     #    chained synonym forms — the trg_taxon_accepted_is_terminal trigger stays satisfied.

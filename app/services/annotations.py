@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Annotation, AnnotationTerm
 from app.models.base import _utcnow
+from app.services import stored_filters
 
 KINDS = ("tag", "data_attribute")
 TARGETS = {
@@ -216,6 +217,7 @@ def delete_term(session: Session, term_id: int) -> None:
     n = term_usage(session, t.id)
     if n:
         raise ValueError(f"Cannot delete '{t.name}': still used by {n} record(s).")
+    stored_filters.refuse_if_used(session, "annotation_term", t.id, t.name)
     session.delete(t)
     session.flush()
 
@@ -295,7 +297,7 @@ def merge_terms(session: Session, keep_id: int, absorb_id: int) -> MergePlan:
         # and still points at the absorbed row, which is deleted next.
         a.term = keep
         a.updated_at = now
-    session.flush()
+    stored_filters.repoint(session, "annotation_term", absorb_id, keep_id)
     session.delete(absorb)
     session.flush()
     return plan
