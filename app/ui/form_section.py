@@ -16,6 +16,8 @@ CSS = """<style>
 /* Include / Exclude: a boxed button in front of a row */
 .boxed-btn.pm-in { color: var(--tp-secondary) !important; border-color: currentColor; }
 .boxed-btn.pm-ex { color: var(--tp-danger) !important; border-color: currentColor; }
+/* A toggle is one choice: what stands beside it is another one, and needs more room than its own halves. */
+.q-btn-toggle + .q-btn-toggle, .q-btn-toggle + .q-btn, .q-btn + .q-btn-toggle { margin-left: 16px; }
 .ce-form { display: grid; gap: 8px; width: 100%; }
 .ce-trio { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-section {

@@ -1551,6 +1551,8 @@ Mounting rows and "Set identification" dialog, the Records edit forms):
   Identifications / Specimens to be labeled = `label` (all in the text colour), Collecting
   Event = `place` blue, Biological Associations = `eco` green. The leaf means associations
   only; Ecology is `forest`.
+- **A toggle is one choice.** What stands beside it, another toggle or a button, keeps clearly more distance than the halves of
+  the toggle have: one rule in `form_section.py` for the whole app (user, 2026-12-28).
 - **Framed sections** — `form_section(title, icon)` (`form_section.py`) returns
   `(header, body)`: icon, title, the section's own actions top right, a thin line, fields in a
   `field_grid`. Related fields share a section. 8 px between fields and between sections.

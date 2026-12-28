@@ -586,6 +586,9 @@ def test_batch_tools_confidential_events(world):
     page.get_by_role("button", name="send 1 2").click()
     page.get_by_role("button", name="Confidential", exact=True).click()
     page.get_by_role("button", name="Collecting events").click()
+    expect(page.get_by_text("Apply to:", exact=True)).to_be_visible()
+    left, right = (page.get_by_role("button", name=n).bounding_box() for n in ("Collecting events", "Mark as confidential"))
+    assert right["x"] - left["x"] - left["width"] >= 20                     # two choices, not one
 
     def flags():
         with Session(engine) as s:

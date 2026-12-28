@@ -284,20 +284,20 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             **({"loan": "Add to loan"} if open_loans else {})},
                            value="disp").props("no-caps").classes("mt-1")
 
-            with ui.row().classes("w-full items-center gap-2 mt-1") as ident_row:
+            with ui.row().classes("w-full items-center gap-2 mt-3") as ident_row:
                 identify = ui.button(ADD, icon="playlist_add_check", on_click=lambda: open_new_identification(
                     session_factory, _chosen(),
                     on_saved=lambda: (_after_apply(), _refetch()))).props("no-caps color=secondary")
                 add_button_help(identify)
 
-            with ui.row().classes("w-full items-end gap-2 mt-1") as disp_row:
+            with ui.row().classes("w-full items-end gap-2 mt-3") as disp_row:
                 disp_field = st["disposition"] = build_vocab_field(
                     session_factory, disposition_vocab, "Disposition")
                 ui.button("Apply disposition", icon="check",
                           on_click=lambda: _apply_disposition(disp_field)) \
                     .props("no-caps color=secondary")
 
-            with ui.row().classes("w-full items-end gap-2 mt-1") as move_row:
+            with ui.row().classes("w-full items-end gap-2 mt-3") as move_row:
                 target_sel = ui.select(
                     options=st["targets"],
                     label="Move to collection", with_input=True,
@@ -306,7 +306,8 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                           on_click=lambda: _apply_move(target_sel)) \
                     .props("no-caps color=negative")
 
-            with ui.row().classes("w-full items-center gap-2 mt-1") as conf_row:
+            with ui.row().classes("w-full items-center gap-2 mt-3") as conf_row:
+                ui.label("Apply to:").classes("text-sm")
                 conf_on = ui.toggle({"specimens": "Collection objects", "events": "Collecting events"},
                                     value="specimens").props("no-caps")
                 ui.button("Mark as confidential", icon="lock",
@@ -316,13 +317,13 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                           on_click=lambda: _apply_confidential(conf_on.value, False)) \
                     .props("no-caps flat")
 
-            with ui.row().classes("w-full items-end gap-2 mt-1") as permit_row:
+            with ui.row().classes("w-full items-end gap-2 mt-3") as permit_row:
                 permit_sel = PermitSelect(session_factory, label="Permit or project") \
                     .classes("flex-1")
                 ui.button("Add", icon="add", on_click=lambda: _apply_permit(permit_sel)) \
                     .props("no-caps color=secondary")
 
-            with ui.row().classes("w-full items-end gap-2 mt-1") as loan_row:
+            with ui.row().classes("w-full items-end gap-2 mt-3") as loan_row:
                 loan_sel = ui.select(open_loans, label="Open loan", with_input=True) \
                     .classes("flex-1")
                 ui.button("Add", icon="add", on_click=lambda: _apply_loan(loan_sel)) \
