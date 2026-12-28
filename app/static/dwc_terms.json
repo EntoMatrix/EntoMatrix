@@ -49,6 +49,12 @@
    "examples": "`Tamias minimus` (valid name for `Eutamias minimus`)",
    "issued": "2025-06-12"
   },
+  "associatedMedia": {
+   "prefix": "dwc",
+   "definition": "A list (concatenated and separated) of associated ac:Media resources.",
+   "examples": "`https://arctos.database.museum/media/10520962 | https://arctos.database.museum/media/10520964`; `https://inaturalist-open-data.s3.amazonaws.com/photos/606894376/original.jpg`",
+   "issued": "2026-10-13"
+  },
   "associatedTaxa": {
    "prefix": "dwc",
    "definition": "A list (concatenated and separated) of identifiers or names of dwc:Taxon records and the associations of this dwc:Occurrence to each of them.",

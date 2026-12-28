@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.services.table_export import FIELDS, is_darwin_core
+from app.services.table_export import FIELDS, MEDIA_FIELD, is_darwin_core
 
 # Labels that are not the term's own name.
 _LABELS = {
@@ -128,7 +128,7 @@ TABS = {
         "places, preparations and more. Correct entries or merge duplicates.",
 }
 # Terms given to ``mark`` or found by a placeholder, beyond those above.
-_UNLABELLED = {"scientificName", *(f for f in FIELDS if is_darwin_core(f))}
+_UNLABELLED = {"scientificName", *(f for f in (*FIELDS, MEDIA_FIELD) if is_darwin_core(f))}
 USED = {*LABELS.values(), *SHEET_LABELS.values(), *CLASSES.values(), *_UNLABELLED}
 
 

@@ -5,9 +5,9 @@ from .base import Base, TimestampMixin
 
 
 class ExportTemplate(Base, TimestampMixin):
-    """The columns of a table export under a name (migration 0087, docs/export.md).
+    """The columns and media of an export under a name (migration 0087, docs/export.md).
 
-    ``payload``: ``{"header": …, "columns": [{"field", "alias", "name"?}]}`` as JSON. In the
+    ``payload``: ``{"header": …, "columns": [{"field", "alias", "name"?}], "media"?: {"on", …}}`` as JSON. In the
     database, like `saved_search`, because it names data attributes, which are rows of it.
     """
 

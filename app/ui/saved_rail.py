@@ -47,6 +47,33 @@ class Actions:
     refuse: Callable[[], str | None] = lambda: None    # why there is nothing to save
 
 
+def ask_name(heading: str, value: str, save: Callable[[str], None], after: Callable[[], None], *, done: str = "",
+             hint: str = "") -> None:
+    """The window for a name. ``save``: a ValueError is shown and the window stays open; then ``after()``. It belongs
+    to the page: asked for from a menu, it would only be there while the menu is open."""
+    with ui.context.client, ui.dialog() as dlg, ui.card().classes("gap-2 min-w-[320px]"):
+        ui.label(heading).classes("text-sm font-medium")
+        if hint:
+            ui.label(hint).classes("text-xs").style("color:var(--tp-base-soft)")
+        name = ui.input("Name", value=value).props("outlined dense autofocus").classes("w-full")
+
+        def on_save() -> None:
+            try:
+                save(name.value)
+            except ValueError as e:
+                ui.notify(str(e), type="warning")
+                return
+            if done:
+                ui.notify(done, type="positive")
+            dlg.close()
+            after()
+        with ui.row().classes("w-full justify-end gap-2"):
+            ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
+            ui.button("Save", on_click=on_save).props("dense no-caps unelevated").classes(dialog_keys.ENTER)
+    dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
+    dlg.open()
+
+
 def build_saved_rail(rail: ui.element, do: Actions, *, title: str, noun: str, empty: str, save_label: str,
                      save_hint: str = "", default_hint: str, mark: Callable[[int], str | None] = lambda _: None,
                      below: Callable[[], None] | None = None,
@@ -54,35 +81,11 @@ def build_saved_rail(rail: ui.element, do: Actions, *, title: str, noun: str, em
     """Fills ``rail``; returns ``refresh``. ``mark(id)``: None, or the entry is the one in use, with
     this text after its name. ``before_save`` and ``below`` draw their own things there."""
 
-    def ask_name(heading: str, value: str, save: Callable[[str], None], done: str) -> None:
-        dlg = ui.dialog()
-        with dlg, ui.card().classes("gap-2 min-w-[320px]"):
-            ui.label(heading).classes("text-sm font-medium")
-            if save_hint:
-                ui.label(save_hint).classes("text-xs").style("color:var(--tp-base-soft)")
-            name = ui.input("Name", value=value).props("outlined dense autofocus").classes("w-full")
-
-            def on_save() -> None:
-                try:
-                    save(name.value)
-                except ValueError as e:
-                    ui.notify(str(e), type="warning")
-                    return
-                if done:
-                    ui.notify(done, type="positive")
-                dlg.close()
-                refresh()
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dlg.close).props("flat dense no-caps")
-                ui.button("Save", on_click=on_save).props("dense no-caps unelevated").classes(dialog_keys.ENTER)
-        dlg.on_value_change(lambda e: dlg.delete() if not e.value else None)
-        dlg.open()
-
     def save_new() -> None:
         if reason := do.refuse():
             ui.notify(reason, type="warning")
             return
-        ask_name(save_label, "", do.create, f"{noun.capitalize()} saved.")
+        ask_name(save_label, "", do.create, refresh, done=f"{noun.capitalize()} saved.", hint=save_hint)
 
     def then_refresh(action: Callable, *args) -> None:
         action(*args)
@@ -110,7 +113,7 @@ def build_saved_rail(rail: ui.element, do: Actions, *, title: str, noun: str, em
                                      lambda i=entry.id, d=entry.is_default: then_refresh(
                                          do.set_default, None if d else i))
                         ui.menu_item("Rename", lambda i=entry.id, n=entry.name: ask_name(
-                            f"Rename {noun}", n, lambda new: do.rename(i, new), ""))
+                            f"Rename {noun}", n, lambda new: do.rename(i, new), refresh, hint=save_hint))
                         ui.menu_item("Delete", lambda i=entry.id: then_refresh(do.delete, i))
             if before_save:
                 before_save()

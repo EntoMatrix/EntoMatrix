@@ -52,7 +52,7 @@ _PRIVACY_STEPS = (
 )
 _PRIVACY_CHOICES = {        # step: (AppConfig attribute, its value for "Not exported", label)
     "collector": ("export_confidential_collector", "left_out", "Confidential collectors"),
-    "unasked": ("tw_export_nonconsent", "consented_only", "Collectors who have not agreed to be named")}
+    "unasked": ("tw_export_nonconsent", "consented_only", "Collectors without a recorded consent to be named")}
 _PRIVACY_RESULT = {"besides": "Without that name", "full": "Exported in full"}       # the others: not exported
 _PRIVACY_CSS = """<style>
 .pv-step { display: grid; grid-template-columns: minmax(0, 1fr) 72px minmax(0, 260px); gap: 12px;

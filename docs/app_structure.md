@@ -120,7 +120,7 @@ arrow-key event, chip styling) is design.md's concern → "Digitize layout modes
 | `app/ui/launch_choice.py` | Browser tab or app window, asked at the first start of an installed app and in Settings |
 | `print_queue.py` | Stage + retrieve + clear print-queue items |
 | `printed_labels.py` | What was printed when with which text (`printed_label`), whether the record still says so, print one label again |
-| `table_export.py`, `export_templates.py` | The table of Import / Export → Export: fields, selection with its privacy rules, file; the saved columns (`export.md`) |
+| `table_export.py`, `export_templates.py` | The table of Import / Export → Export: fields, selection with its privacy rules, file; the saved columns and media (`export.md`) |
 | `dwc_import.py` | Parse DwC CSV, field aliasing, row-to-form-field mapping |
 | `media.py` | Content-addressed media store (store/dedup/verify/delete) + attachment CRUD (attach to specimen/event/association) |
 | `external_ids.py` | External resource identifier CRUD (attach to specimen/association) |
