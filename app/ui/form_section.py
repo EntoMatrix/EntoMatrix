@@ -9,6 +9,8 @@ from typing import Callable
 
 from nicegui import ui
 
+from app.ui.dwc_help import explain
+
 # Added once per page by main.py.
 CSS = """<style>
 .ce-form { display: grid; gap: 8px; width: 100%; }
@@ -84,13 +86,15 @@ CSS = """<style>
 </style>"""
 
 
-def form_section(title: str, icon: str, *, actions_last: bool = False) -> tuple:
+def form_section(title: str, icon: str, *, actions_last: bool = False, help: str | None = None) -> tuple:
     """A framed form section in the current context. Returns (header, body): the header row
     takes the section's own actions (right-aligned), the body its field grids.
 
     ``actions_last``: Tab and Enter reach the header's actions after the fields, as an
-    "Add" button needs; it looks the same."""
+    "Add" button needs; it looks the same. ``help``: the text of its heading behind the "?"."""
     header, body, frame = _build(title, icon)
+    if help:
+        explain(header.parent_slot.parent.default_slot.children[1], title, help)
     if actions_last:
         header.parent_slot.parent.move(target_index=1)
         frame.classes(add="ce-section--actions-last")

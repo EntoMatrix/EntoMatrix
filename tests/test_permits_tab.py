@@ -265,7 +265,7 @@ def test_page_groups_and_decisions(world):
 
 def test_manual_by_number(world):
     page, engine, _ = world
-    page.get_by_role("button", name="Weevil project").click()
+    _open(page, "Weevil project")
     search = page.get_by_label(SEARCH)
     search.fill("TST-2, TST-9 TST-5")
     expect(page.get_by_text("Add these 2 collection objects")).to_be_visible()
@@ -285,7 +285,7 @@ def test_records_are_found_by_name_place_and_number(world):
         fo = field_occurrence.create_field_occurrence(
             s, collecting_event_id=s.get(CollectionObject, 1).collecting_event_id,
             taxon_id=s.query(Taxon).filter_by(scientific_name="Otiora armadillo").one().id).id
-    page.get_by_role("button", name="Weevil project").click()
+    _open(page, "Weevil project")
     search, rows = page.get_by_label(SEARCH), page.locator(".tw-dropdown-item:visible")
     search.fill("armadillo")
     expect(page.locator(".tw-section-label:visible")).to_have_text(["Collection objects", "Field occurrences"])
@@ -420,10 +420,10 @@ def test_changes_are_not_lost_unasked_and_delete(world):
     expect(page.get_by_label("issued by")).to_have_count(0)
     page.get_by_role("button", name="Edit").click()
     page.get_by_label("issued by").fill("Another office")
-    page.get_by_role("button", name="Weevil project").click()
+    _open(page, "Weevil project")
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
     expect(page.get_by_label("issued by")).to_have_value("Another office")
-    page.get_by_role("button", name="Weevil project").click()
+    _open(page, "Weevil project")
     page.get_by_role("button", name="Discard").click()
     expect(page.locator(".text-xl")).to_have_text("Weevil project")
     page.get_by_role("button", name="Edit").click()
@@ -626,7 +626,8 @@ def test_permits_and_projects_are_told_apart(world):
     page.get_by_role("button", name="Permit", exact=True).click()
     expect(page.get_by_text("New permit", exact=True)).to_be_visible()
     expect(page.get_by_label("title *")).to_be_focused()
-    expect(page.get_by_role("radio", name="Find automatically")).to_be_checked()
+    find = page.get_by_role("switch", name="Find collection objects by these conditions")
+    expect(find).to_be_checked()
     page.get_by_label("title *").fill("Study")
     page.get_by_label("reference no.").fill("X-7")
     page.get_by_label("at most (collection objects)").fill("5")
@@ -641,14 +642,14 @@ def test_permits_and_projects_are_told_apart(world):
     expect(page.get_by_text("New project", exact=True)).to_be_visible()
     for gone in ("reference no.", "issued by", "at most (collection objects)"):
         expect(page.get_by_label(gone)).to_be_hidden()
-    expect(page.get_by_role("radio", name="Add manually")).to_be_checked()
+    expect(find).not_to_be_checked()
     expect(page.locator(".ready-note")).to_be_hidden()                    # nothing recommended
-    page.get_by_text("Find automatically", exact=True).click()
+    find.click()
     expect(page.locator(".ready-note")).to_contain_text("Without a condition nothing is found")
     page.get_by_role("button", name="Add taxon").click()                  # a new row has no limit
     expect(page.get_by_placeholder("taxon, with everything in it")).to_have_count(2)
     expect(page.locator('[aria-label="at most (collection objects)"]:visible')).to_have_count(0)
-    page.get_by_text("Add manually", exact=True).click()
+    find.click()
     page.get_by_role("button", name="Save").click()
     expect(page.locator(".text-xl")).to_have_text("Study")
     with Session(engine) as s:
@@ -738,3 +739,29 @@ def test_adding_from_explore_keeps_what_was_decided(world):
     expect(page.get_by_text("1 collection object excluded by you: not added.")).to_be_visible()
     with Session(engine) as s:
         assert [(x.collection_object_id, x.decision) for x in s.query(PermitSpecimen)] == [(1, permits.EXCLUDED)]
+
+
+def test_a_taxon_is_included_or_excluded_and_a_click_on_the_box_opens_the_file_dialog(world):
+    page, engine, _ = world
+    _open(page, "Alps, beetles")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    rows = page.locator(".pm-taxon")
+    expect(rows.first).to_be_visible()
+    before = rows.count()
+    first = rows.first.get_by_role("button", name="Include, click to switch")
+    expect(first).to_have_attribute("data-help-text", re.compile("Will include a taxon and its descendants"))
+    first.click()
+    turned = rows.first.get_by_role("button", name="Exclude, click to switch")
+    expect(turned).to_have_attribute("data-help-text", re.compile("Will exclude the taxon"))
+    expect(rows.first.get_by_label("at most (collection objects)")).to_be_hidden()
+    zone = page.locator(".pm-drop", has_text="Drop PDFs or scans here or click")
+    zone.scroll_into_view_if_needed()
+    box = zone.bounding_box()
+    for part in (0.05, 0.5, 0.95):
+        with page.expect_file_chooser(timeout=3000):
+            page.mouse.click(box["x"] + box["width"] * part, box["y"] + box["height"] / 2)
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".pm-kv")).to_contain_text("Except")
+    with Session(engine) as s:
+        kinds = [t.kind for t in s.query(Permit).filter_by(title="Alps, beetles").one().taxa]
+    assert len(kinds) == before and "except" in kinds

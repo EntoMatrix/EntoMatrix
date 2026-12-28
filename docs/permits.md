@@ -39,15 +39,21 @@ documents and the two modes below, and one calculation (`permits.judge`).
 
 ## Two modes
 
-- **Find automatically** (`auto`): time frame, people, area and taxa decide. A condition that
+The switch "Find collection objects by these conditions" in the card Conditions of the form:
+
+- **On** (`auto`): time frame, people, area and taxa decide. A condition that
   is not set is not checked; with no condition at all nothing is found.
-- **Add manually** (`manual`): only added specimens count. Time frame and people are
+- **Off** (`manual`): only added specimens count. Time frame and people are
   information (when and who may export); a specimen that does not fit the area or the taxa is
   marked, not refused.
 
 **Matches are computed, never stored.** Correct a coordinate or an identification and the
 permit is right at once. Stored are only the user's decisions, *added* and *excluded*, and
 those win over the conditions.
+
+The page of a permit, project or loan begins with the same card, "Add records" (search field, "Add from Explore"), over the
+full width; Conditions (a loan: Details) are below. In the form a taxon row says **Include** (blue) or **Exclude** (red) in
+front, and a click switches it; what is excluded has no limit, and a taxon stands in the list once.
 
 ## To check
 

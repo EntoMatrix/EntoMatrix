@@ -21,7 +21,7 @@ from app.ui.form_section import boxed_button, form_section
 from app.ui.loan_field import CSS as LOAN_CSS
 from app.ui.loan_form import build_loan_form
 from app.ui.permit_field import kind_html, status_html
-from app.ui.permit_form import build_permit_form, confirm_project, kind_choice
+from app.ui.permit_form import CONDITIONS_HELP, build_permit_form, confirm_project, kind_choice
 from app.ui.record_search import add_assets, add_from_explore, build_record_search
 from app.ui.specimen_map import build_specimen_map
 
@@ -90,22 +90,23 @@ CSS = """<style>
 .pm-doc { display: inline-flex; gap: 5px; align-items: center; padding: 4px 9px; max-width: 220px;
           color: var(--tp-secondary) !important; text-decoration: none; font-size: .875rem; }
 .pm-doc span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pm-mode { display: flex; gap: 10px; align-items: flex-start; padding: 5px 6px; cursor: pointer;
-           border-radius: 6px; }
-.pm-mode:hover { background: var(--tp-hover); }
-.pm-mode--on .pm-radio { color: var(--tp-secondary); }
-.pm-taxon { display: grid; grid-template-columns: minmax(0, 1fr) 190px 32px; gap: 8px; align-items: center; }
+.pm-taxon { display: grid; grid-template-columns: 104px minmax(0, 1fr) 190px 32px; gap: 8px; align-items: center; }
 .pm-form--project .pm-g4 { grid-template-columns: minmax(0, 1fr); }
 .pm-taxon > .tw-search-wrap:has(+ .hidden),
-.pm-taxon > .tw-search-wrap:has(+ .q-btn) { grid-column: 1 / 3; }
+.pm-taxon > .tw-search-wrap:has(+ .q-btn) { grid-column: 2 / 4; }
+.pm-taxon .pm-in { color: var(--tp-secondary) !important; border-color: currentColor; }
+.pm-taxon .pm-ex { color: var(--tp-danger) !important; border-color: currentColor; }
+.pm-cards { display: grid; gap: 14px; margin: 14px 0; } .pm-cards > .pm-top { margin: 0; }
 /* A quiet drop zone: the upload widget lies over it, invisible, and takes drop and click. */
 .pm-drop { position: relative; border: 1.5px dashed var(--tp-base-border); border-radius: 6px;
            padding: 12px 10px; text-align: center; color: var(--tp-base-soft); font-size: .85rem; }
 .pm-drop:hover { border-color: var(--tp-secondary); color: var(--tp-secondary); }
 .pm-drop .q-uploader { position: absolute; inset: 0; width: 100%; max-height: none; opacity: 0; }
-.pm-drop .q-uploader__header, .pm-drop .q-uploader__header-content { height: 100%; }
+/* Its file field is inside a small button: with nothing positioned in between it covers the whole zone. */
+.pm-drop .q-uploader__header, .pm-drop .q-uploader__header-content, .pm-drop .q-uploader .q-btn,
+.pm-drop .q-uploader .q-btn__content { position: static; }
 .pm-drop .q-uploader__list { display: none; }
-.pm-drop .q-uploader__input { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.pm-drop .q-uploader__input { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; z-index: 1; }
 </style>"""
 
 _SOFT, _WARN, _BAD = "pm-soft", "pm-warn", "pm-bad"
@@ -363,19 +364,19 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                     .tooltip("Its records as a table, or their pictures and files. Not what is still to check.") \
                     .props("no-caps").classes("btn-save shrink-0")
 
-            with ui.element("div").classes("pm-top w-full"):
+            with ui.element("div").classes("pm-cards w-full"):
+                header, body = form_section("Add records", "playlist_add",
+                                            help="Add records (collection objects/field occurrences) manually.")
+                with header:
+                    add_from_explore(explore_records, _add_all, to=c.title, observations=True)
+                with body:
+                    build_record_search(session_factory, _add, observations=True)
+                cards = ui.element("div").classes("pm-top" if auto or v.limits else "ce-grid ce-g1")
+            with cards:
                 if auto:
                     _draw_map(v)
-                else:
-                    header, body = form_section("Add records", "playlist_add")
-                    with header:
-                        add_from_explore(explore_records, _add_all, to=c.title, observations=True)
-                    with body:
-                        ui.label("Only what you add counts: while digitizing, with the Batch tools, "
-                                 "in Records, or here.").classes("text-sm")
-                        _search_field()
                 with ui.element("div").classes("min-w-0"):
-                    _, body = form_section("Conditions", "rule")
+                    _, body = form_section("Conditions", "rule", help=CONDITIONS_HELP)
                     unset = "all" if auto else "not set"
                     with body, ui.element("div").classes("pm-kv"):
                         for label, value, empty in (
@@ -389,11 +390,12 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                                 ui.label(label)
                                 ui.label(value or empty).classes("" if value else _SOFT) \
                                     .style("white-space:pre-line")
-                    if v.limits:
+                    if v.limits and auto:
                         ui.element("div").style("height:8px")
-                        _, body = form_section("Limits", "speed")
-                        with body:
-                            ui.html("".join(map(_limit_html, v.limits)))
+                        _draw_limits(v)
+                if v.limits and not auto:
+                    with ui.element("div").classes("min-w-0"):
+                        _draw_limits(v)
 
             with ui.row().classes("w-full items-center gap-2"):
                 for g in groups:
@@ -406,6 +408,10 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                         .on("click", lambda _, k=g: (st.update(group=k, shown=_PAGE), _draw_page()))
             with ui.element("div").classes("w-full"):
                 _draw_rows(v)
+
+    def _draw_limits(v: svc.PermitView) -> None:
+        with form_section("Limits", "speed")[1]:
+            ui.html("".join(map(_limit_html, v.limits)))
 
     async def _tell_kind(permit_id: int, kind: str, permit_only: list[str]) -> None:
         if kind == svc.PROJECT and permit_only and not await confirm_project(permit_only):
@@ -473,11 +479,6 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         page = entries[:st["shown"]]
         with session_factory() as s:
             rows = _rows(s, [e.facts.co_id for e in page])
-        if group == svc.ADDED and v.conditions.mode == svc.AUTO:
-            with ui.row().classes("w-full items-center gap-2 mb-2 no-wrap"):
-                with ui.element("div").classes("grow min-w-0"):
-                    _search_field()
-                add_from_explore(explore_records, _add_all, to=v.conditions.title, observations=True)
         if not entries:
             empty = {svc.COVERED: "No collection object meets the conditions."
                      if v.conditions.any_condition else
@@ -550,9 +551,6 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         new = [i for i in co_ids if groups.get(i) not in (svc.COVERED, svc.ADDED, svc.EXCLUDED)]
         if new or fo_ids or not excluded:
             _add(new, fo_ids)
-
-    def _search_field() -> None:
-        build_record_search(session_factory, _add, observations=True)
 
     def _draw_field_occurrences(v: svc.PermitView) -> None:
         ui.label("Added by you. Limits and totals do not count them.").classes("text-sm pm-soft")

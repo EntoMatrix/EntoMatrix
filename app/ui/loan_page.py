@@ -142,59 +142,54 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
             ui.button("All returned", icon="check", on_click=_all_returned) \
                 .props("no-caps").classes(main).set_enabled(bool(v.away))
 
-    # ── contents and details ─────────────────────────────────────────────────
-    with ui.element("div").classes("pm-top w-full"):
-        with ui.element("div").classes("min-w-0"):
-            header, body = form_section("Contents" if incoming else "Add collection objects",
-                                        "inventory_2" if incoming else "playlist_add")
-            with body:
-                if incoming:
-                    left = (v.expected or 0) - v.entered
-                    text = f"{_many(v.entered)} digitized" if not v.expected else (
-                        f"{v.entered} of {_many(v.expected)} digitized"
-                        + (f", {left} to go" if left > 0 else ""))
-                    ui.label(text)
-                    if v.expected:
-                        ui.html(bar_html(v.entered, v.expected)).classes("w-full")
-                        if left < 0:
-                            ui.label(f"{-left} more than the number entered for this loan.") \
-                                .classes("text-sm pm-warn")
-                    if description:
-                        ui.label(description).classes("text-sm pm-soft")
-                if done:
-                    ui.label("This loan is returned. To add collection objects, undo that first.") \
-                        .classes("text-sm pm-soft")
-                else:
-                    ui.label("Collection objects that are already in the database:" if incoming else
-                             "Here, or many at once with the Batch tools.") \
-                        .classes("text-sm pm-soft")
+    # ── add, contents, details ───────────────────────────────────────────────
+    with ui.element("div").classes("pm-cards w-full"):
+        header, body = form_section("Add collection objects", "playlist_add",
+                                    help="Add collection objects manually, of those already in the database.")
+        with body:
+            if done:
+                ui.label("This loan is returned. To add collection objects, undo that first.") \
+                    .classes("text-sm pm-soft")
+            else:
+                def _add(found: list[int], _=()) -> None:
+                    try:
+                        with session_factory() as s, s.begin():
+                            added, problems = svc.add_specimens(s, v.id, found)
+                    except ValueError as exc:
+                        ui.notify(str(exc), type="negative", timeout=8000)
+                        return
+                    for text in problems[:5]:
+                        ui.notify(text + ".", type="warning", timeout=8000)
+                    if problems[5:]:
+                        ui.notify(f"{len(problems) - 5:,} more could not be added either.", type="warning", timeout=8000)
+                    if added:
+                        ui.notify(f"{added} added.", type="positive")
+                        on_changed()
 
-                    def _add(found: list[int], _=()) -> None:
-                        try:
-                            with session_factory() as s, s.begin():
-                                added, problems = svc.add_specimens(s, v.id, found)
-                        except ValueError as exc:
-                            ui.notify(str(exc), type="negative", timeout=8000)
-                            return
-                        for text in problems[:5]:
-                            ui.notify(text + ".", type="warning", timeout=8000)
-                        if problems[5:]:
-                            ui.notify(f"{len(problems) - 5:,} more could not be added either.", type="warning", timeout=8000)
-                        if added:
-                            ui.notify(f"{added} added.", type="positive")
-                            on_changed()
-
-                    def _add_all(found: list[int], _) -> None:
-                        """From Explore: only what is refused is told singly, not what is there already."""
-                        there = {row[0] for row in rows}
-                        if new := [i for i in found if i not in there]:
-                            _add(new)
-                        else:
-                            ui.notify("Already added.", type="info")
-                    build_record_search(session_factory, _add,
-                                        repository_id=repository_id if incoming else None)
-                    with header:
-                        add_from_explore(explore_records, _add_all, to=v.title)
+                def _add_all(found: list[int], _) -> None:
+                    """From Explore: only what is refused is told singly, not what is there already."""
+                    there = {row[0] for row in rows}
+                    if new := [i for i in found if i not in there]:
+                        _add(new)
+                    else:
+                        ui.notify("Already added.", type="info")
+                build_record_search(session_factory, _add,
+                                    repository_id=repository_id if incoming else None)
+                with header:
+                    add_from_explore(explore_records, _add_all, to=v.title)
+        cards = ui.element("div").classes("pm-top" if incoming else "ce-grid ce-g1")
+    with cards:
+        if incoming:
+            with ui.element("div").classes("min-w-0"), form_section("Contents", "inventory_2")[1]:
+                left = (v.expected or 0) - v.entered
+                ui.label(f"{_many(v.entered)} digitized" if not v.expected else (
+                    f"{v.entered} of {_many(v.expected)} digitized" + (f", {left} to go" if left > 0 else "")))
+                if v.expected:
+                    ui.html(bar_html(v.entered, v.expected)).classes("w-full")
+                    if left < 0:
+                        ui.label(f"{-left} more than the number entered for this loan.").classes("text-sm pm-warn")
+                if description:
+                    ui.label(description).classes("text-sm pm-soft")
         with ui.element("div").classes("min-w-0"):
             _, body = form_section("Details", "list_alt")
             with body, ui.element("div").classes("pm-kv"):
