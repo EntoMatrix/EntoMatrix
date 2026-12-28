@@ -206,6 +206,7 @@ def test_escape_cancels_and_asks_only_after_a_change(world):  # noqa: F811
     _specimen(page)
     page.get_by_role("button", name="Edit", exact=True).click()
     win = page.locator(".part-window")
+    expect(win).to_be_visible()
     page.wait_for_timeout(500)
     page.keyboard.press("Escape")
     expect(win).to_have_count(0)
