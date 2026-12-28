@@ -80,8 +80,9 @@ def number_in(session: Session, co: CollectionObject, repository_id: int, new: s
     here = _in_namespace(of(session, co.id), namespace_id(session, repository_id), co.catalog_number)
     if new and here is not None and here.number != new:
         raise ValueError(f"It has the number {here.number} in this collection already. A catalog number is never exchanged.")
-    number = new or (here.number if here else co.catalog_number)
-    if number and (number != co.catalog_number or repository_id != co.repository_id) \
+    stays = repository_id == co.repository_id
+    number = new or (here.number if here and not stays else co.catalog_number)
+    if number and (number != co.catalog_number or not stays) \
             and (why := why_not(session, repository_id, number, co.id)):
         raise ValueError(f"{why}. A catalog number is never used twice.")
     return number
@@ -100,6 +101,10 @@ def add_other(session: Session, co_id: int, namespace: int, number: str) -> Cata
         name = session.get(Namespace, namespace).name
         raise ValueError(f"{number} is used in the namespace {name} already"
                          + ("." if used.collection_object_id != co_id else ", by this collection object."))
+    co = session.get(CollectionObject, co_id)
+    if namespace == namespace_id(session, co.repository_id) and _in_namespace(of(session, co_id), namespace, None) is None:
+        # It would be its catalogNumber in every export, while the app goes on calling it something else.
+        raise ValueError(f"{number} is a number of the collection it is in. Enter it as catalogNumber.")
     row = CatalogNumber(namespace_id=namespace, number=number, collection_object_id=co_id,
                         created_at=_utcnow(), updated_at=_utcnow())
     session.add(row)

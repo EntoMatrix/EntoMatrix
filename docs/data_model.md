@@ -256,8 +256,8 @@ several numbers, each from its namespace. Moving it changes nothing about them.
   same whatever happens later.
 - `dwc:otherCatalogNumbers` holds only texts from before, or from an import, without a namespace. The form shows that field
   only if it holds one.
-- What the migration did: a number that begins with a collection's code (`JJPC-`) went to that collection's namespace, also
-  if the object lies elsewhere; any other to the collection it is in. Numbers deleted before are unknown.
+- What the migration did: a number that begins as those of the collection it is in, or with no collection's code, went to
+  that one's namespace; else to the collection whose code it begins with (`JJPC-`), unless that gave it to another object. Numbers deleted before are unknown.
 - Known limit: `UNIQUE(repository_id, dwc:catalogNumber)` is still there (dropping it would rebuild the table), so two
   objects cannot go by the same text in one collection, even from two namespaces. Refused with words.
 - TaxonWorks: `taxonworks.md`, "Numbers of another namespace".

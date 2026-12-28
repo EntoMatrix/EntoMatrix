@@ -116,10 +116,35 @@ def test_other_numbers_by_hand(session, repos):
     assert _now(session, co)[2] == "ex coll. Smith 7"
     with pytest.raises(ValueError, match="stays used"):
         cn.remove_other(session, cn.of(session, co.id)[0].id)
+    batch_ops.apply_repository(session, source_repository_id=own.id, co_ids=[other.id], target_repository_id=museum.id)
+    with pytest.raises(ValueError, match="MU 51 is a number of the collection it is in. Enter it as catalogNumber"):
+        cn.add_other(session, other.id, museum.namespace_id, "MU 51")
     # A number of the museum known before it moved there: it goes by that one there.
     cn.add_other(session, co.id, museum.namespace_id, "MU 50")
     specimens.update_collection_object(session, co.id, repository_id=museum.id)
     assert _now(session, co)[:2] == ("MU 50", "MU 50")
+
+
+def test_merging_never_changes_what_it_goes_by(session, repos):
+    own, museum = repos
+    co = _object(session, own, "NOW-00055")
+    specimens.update_collection_object(session, co.id, repository_id=museum.id)
+    old = namespace_vocab.get_or_create(session, "Old ledger")
+    cn.add_other(session, co.id, old.id, "L 9")
+    namespace_vocab.merge(session, museum.namespace_id, old.id)
+    specimens.update_collection_object(session, co.id, repository_id=museum.id, individual_count=3)
+    assert _now(session, co)[0] == "NOW-00055"
+
+
+def test_a_number_from_elsewhere_is_not_read_with_this_collections_code(session, repos):
+    own, museum = repos
+    old = namespace_vocab.get_or_create(session, "Old shelf")
+    a, b = _object(session, museum, "0457"), _object(session, museum, "12")
+    cn.add_other(session, a.id, old.id, "12")
+    assert record_find.numbers(session)["NMU-12"] == [b.id]
+    assert sorted(record_find.numbers(session)["12"]) == [a.id, b.id]
+    cn.add_other(session, b.id, old.id, "NMU-12")
+    assert record_find.numbers(session)["NMU-12"] == [b.id]
 
 
 def test_it_is_found_by_any_number(session, repos):
@@ -128,6 +153,8 @@ def test_it_is_found_by_any_number(session, repos):
     specimens.update_collection_object(session, co.id, repository_id=museum.id, catalog_number="MU 60")
     for number in ("NOW-00060", "MU 60"):
         assert [r.co_id for r in record_find.find(session, number)] == [co.id]
+        row = next(r for r in specimens.recent_specimens(session) if r.collection_object_id == co.id)
+        assert number in (row.catalog_number, *row.other_numbers)
         groups = [{"op": "and", "facets": [{"kind": "catalog_numbers", "key": (number,)}]}]
         assert [r.co_id for r in explore.query_specimens(session, groups)] == [co.id]
         assert number in [f.label for f in explore.search_facets(session, number)]
@@ -213,6 +240,21 @@ def test_taxonworks_knows_it_by_an_earlier_number(session, repos):
     assert [(r.catalog_number, r.local_collection) for r in ours.moved] == [("NOW-00080", "NMU")] and not ours.orphaned
 
 
+def test_a_shared_namespace_is_no_wrong_collection(session, repos):
+    from app.services import tw_compare
+    own, museum = repos
+    here, there = _object(session, own, "S-1"), _object(session, museum, "S-2")
+    namespace_vocab.merge(session, own.namespace_id, museum.namespace_id)
+    session.expire_all()
+    entries = tuple(tw_compare.TwCatalogEntry(catalog_number=f"S-{i}", identifier=str(i), tw_object_id=i, namespace_id=1,
+                                              namespace_short_name="NOW") for i in (1, 2, 3))
+    index = tw_compare.CatalogIndex(entries=entries, by_catalog_number={e.catalog_number: (e,) for e in entries})
+    for repo in repos:
+        found = tw_compare.compare_repository(session, {}, repository_id=repo.id, index=index)
+        assert not found.collection_mismatch and not found.moved
+        assert [r.catalog_number for r in found.orphaned] == ["S-3"]
+
+
 def test_the_numbers_there_were_before(tmp_path):
     from alembic.command import downgrade, upgrade
     from alembic.config import Config
@@ -221,10 +263,12 @@ def test_the_numbers_there_were_before(tmp_path):
     upgrade(cfg, "0090")
     engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
     with engine.begin() as c:
-        for repo in ((901, "A", "AB"), (902, "B", None), (903, "AB", None)):
+        for repo in ((901, "A", "AB"), (902, "B", None), (903, "AB", None), (904, "C", None)):
             c.execute(text('INSERT INTO repository (id, collection_full_name, "dwc:collectionCode", created_at, updated_at) '
                            f"VALUES (:i, :n, :c, '{NOW}', '{NOW}')"), dict(zip("inc", repo)))
-        for i, (repo, number) in enumerate(((902, "AB-1"), (902, "AB-2"), (901, "AB-2"), (902, "ABC-3"), (902, None)), 1):
+        c.execute(text("UPDATE repository SET catalog_number_prefix = 'AB-' WHERE id = 903"))
+        for i, (repo, number) in enumerate(((902, "AB-1"), (902, "AB-2"), (901, "AB-2"), (902, "ABC-3"), (902, None),
+                                            (902, "AB-9"), (904, "AB-9"), (904, "X-1"), (903, "AB-7")), 1):
             c.execute(text('INSERT INTO collection_object (id, repository_id, "dwc:catalogNumber", created_at, updated_at) '
                            "VALUES (:i, :r, :n, :t, :t)"), {"i": i, "r": repo, "n": number, "t": NOW})
     engine.dispose()
@@ -235,8 +279,10 @@ def test_the_numbers_there_were_before(tmp_path):
         assert [tuple(r) for r in rows] == [
             ("AB-1", 1, "AB", 901),                 # given away
             ("AB-2", 2, "B", 902),                  # A has given this one to another object
-            ("AB-2", 3, "AB", 901), ("ABC-3", 4, "B", 902)]
+            ("AB-2", 3, "AB", 901), ("ABC-3", 4, "B", 902),
+            ("AB-9", 6, "AB", 901), ("AB-9", 7, "C", 904),              # both given away: only one can be A's
+            ("X-1", 8, "C", 904), ("AB-7", 9, "AB (numbers)", 903)]     # numbered like this itself
         assert c.execute(text("SELECT n.name FROM repository r JOIN namespace n ON n.id = r.namespace_id WHERE r.id > 900 "
-                              "ORDER BY r.id")).scalars().all() == ["AB", "B", "AB (numbers)"]
+                              "ORDER BY r.id")).scalars().all() == ["AB", "B", "AB (numbers)", "C"]
     engine.dispose()
     downgrade(cfg, "0090")

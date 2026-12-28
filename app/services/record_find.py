@@ -61,15 +61,17 @@ def numbers(session: Session, *, repository_id: int | None = None) -> dict[str, 
     collection ("EXC 12" as `identifiers.format_catalog_display` shows it, "EXC-12"). Read once for a
     whole list: one search per number held up the app."""
     co = CollectionObject
-    wanted = select(co.id, CatalogNumber.number, Repository.collection_code) \
+    wanted = select(co.id, CatalogNumber.number, Repository.collection_code, or_(
+            CatalogNumber.namespace_id == Repository.namespace_id, CatalogNumber.number == co.catalog_number)) \
         .join(CatalogNumber, CatalogNumber.collection_object_id == co.id) \
         .join(Repository, co.repository_id == Repository.id).order_by(co.id)
     if repository_id is not None:
         wanted = wanted.where(co.repository_id == repository_id)
     out: dict[str, list[int]] = {}
-    for id_, number, code in session.execute(wanted):
-        for text in (number, f"{code} {number}", f"{code}-{number}") if code else (number,):
-            out.setdefault(text, []).append(id_)
+    for id_, number, code, here in session.execute(wanted):         # not "MHC-12" for a 12 from elsewhere
+        for text in (number, f"{code} {number}", f"{code}-{number}") if code and here else (number,):
+            if id_ not in (meant := out.setdefault(text, [])):
+                meant.append(id_)
     return out
 
 

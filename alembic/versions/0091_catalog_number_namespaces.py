@@ -8,8 +8,7 @@ number the object goes by, and triggers enter it here: nothing can write a numbe
 Also from now on: a number cannot be taken away or exchanged within a namespace, and a collection object needs a
 collecting event.
 
-Existing numbers: one that begins with the code of a collection ("JJPC-") goes to that collection's namespace, any other
-to the namespace of the collection it is in. Nothing is rebuilt.
+Existing numbers: `_enter_existing`. Nothing is rebuilt.
 
 Revision ID: 0091
 Revises: 0090
@@ -85,6 +84,34 @@ _TRIGGERS = {
 }
 
 
+def _enter_existing(connection) -> None:
+    """Whose number is it? That of the collection it is in, if it begins as its numbers do; else of the collection
+    whose code it begins with, unless that gave it to another object already."""
+    repos = connection.exec_driver_sql(
+        'SELECT id, namespace_id, "dwc:collectionCode", catalog_number_prefix FROM repository ORDER BY id').fetchall()
+    namespace = {r[0]: r[1] for r in repos}
+    objects = connection.exec_driver_sql(
+        'SELECT id, repository_id, "dwc:catalogNumber" FROM collection_object '
+        'WHERE "dwc:catalogNumber" IS NOT NULL ORDER BY id').fetchall()
+    home, elsewhere = {}, []
+    for co_id, repo_id, number in objects:
+        coded = sorted((r for r in repos if r[2] and number.startswith(f"{r[2]}-")), key=lambda r: (-len(r[2]), r[0]))
+        prefix = next(r[3] for r in repos if r[0] == repo_id)
+        if not coded or (prefix and number.startswith(prefix)) or repo_id in [r[0] for r in coded]:
+            home[co_id] = repo_id
+        else:
+            elsewhere.append((co_id, repo_id, number, coded[0][0]))
+    used = {(home[co_id], number) for co_id, _, number in objects if co_id in home}
+    for co_id, repo_id, number, giver in elsewhere:
+        home[co_id] = repo_id if (giver, number) in used else giver
+        used.add((home[co_id], number))
+    for co_id, _, number in objects:
+        connection.exec_driver_sql(
+            'INSERT INTO catalog_number (namespace_id, "dwc:catalogNumber", collection_object_id, repository_id, '
+            f"created_at, updated_at) VALUES (?, ?, ?, ?, {_NOW}, {_NOW})",
+            (namespace[home[co_id]], number, co_id, home[co_id]))
+
+
 def upgrade() -> None:
     op.execute("""
         CREATE TABLE namespace (
@@ -125,20 +152,7 @@ def upgrade() -> None:
         connection.exec_driver_sql(f"INSERT INTO namespace (name, created_at, updated_at) VALUES (?, {_NOW}, {_NOW})", (name,))
         connection.exec_driver_sql("UPDATE repository SET namespace_id = (SELECT id FROM namespace WHERE name = ?) "
                                    "WHERE id = ?", (name, repo_id))
-    op.execute(f"""
-        INSERT INTO catalog_number (namespace_id, "dwc:catalogNumber", collection_object_id, repository_id, created_at, updated_at)
-        SELECT home.namespace_id, co."dwc:catalogNumber", co.id, home.id, {_NOW}, {_NOW}
-        FROM collection_object co JOIN repository home ON home.id = COALESCE(
-            (SELECT r.id FROM repository r
-             WHERE substr(co."dwc:catalogNumber", 1, length(r."dwc:collectionCode") + 1) = r."dwc:collectionCode" || '-'
-               -- given a second time there already: then this one is not from there
-               AND NOT EXISTS (SELECT 1 FROM collection_object there WHERE there.repository_id = r.id AND there.id <> co.id
-                               AND there."dwc:catalogNumber" = co."dwc:catalogNumber")
-             ORDER BY r.id = co.repository_id DESC, length(r."dwc:collectionCode") DESC, r.id LIMIT 1),
-            co.repository_id)
-        WHERE co."dwc:catalogNumber" IS NOT NULL
-        ORDER BY co.id
-    """)
+    _enter_existing(connection)
     for name, body in _TRIGGERS.items():
         op.execute(f"CREATE TRIGGER {name} {body}")
 

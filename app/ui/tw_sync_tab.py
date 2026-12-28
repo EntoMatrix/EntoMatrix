@@ -728,6 +728,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
                 catalog_numbers = [co.catalog_number for co in cos]
                 local_ids = {co.catalog_number: co.id for co in cos}
                 first_read_ids = {co.id for co in cos}
+                there = {co.catalog_number: tw_compare.number_there(co, index) for co in cos}
                 every_number = [r.number for co in cos for r in co.catalog_numbers]
 
             # Identity first, fields second — and in that order for a
@@ -893,7 +894,7 @@ def build_tw_sync_tab(session_factory, refreshers: dict | None = None, open_expl
         # entry) get no TW id here and are handled by the builder.
         tw_ids = {cat: entries[0].tw_object_id
                   for cat in local_ids
-                  if len(entries := index.get(cat)) == 1}
+                  if len(entries := index.get(there.get(cat, cat))) == 1}
         failed = {k: v for k, v in (
             ("association", assoc_error), ("annotation", ann_error),
             ("media", media_error)) if v is not None}

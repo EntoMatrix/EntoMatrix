@@ -71,8 +71,8 @@ from sqlalchemy.orm import Session
 from collections.abc import Iterable
 
 from app.config import get_config
-from app.models import CatalogNumber, CollectionObject, Repository, Taxon, TaxonDetermination
-from app.services import dwc_export, taxa
+from app.models import CatalogNumber, CollectionObject, Namespace, Repository, Taxon, TaxonDetermination
+from app.services import catalog_numbers, dwc_export, taxa
 import app.services.taxonworks as tw_svc
 from app.services.taxonworks import (
     PaginationTracker, TaxonWorksUnreachable, explain_tw_error, web_base,
@@ -287,6 +287,10 @@ class CatalogIndex:
 
     def get(self, catalog_number: str) -> tuple[TwCatalogEntry, ...]:
         return self.by_catalog_number.get(catalog_number, ())
+
+
+def _namespace_name(session: Session, repo: Repository) -> str:
+    return session.get(Namespace, catalog_numbers.namespace_id(session, repo.id)).name
 
 
 def number_there(co: CollectionObject, index: CatalogIndex | None) -> str | None:
@@ -759,6 +763,7 @@ def compare_repository(
     cos = cos_q.all()
     repo = session.get(Repository, repository_id)
     local_code = str((repo.collection_code if repo is not None else "") or "").strip()
+    namespace_name = _namespace_name(session, repo) if repo is not None else None
 
     not_on_tw: list[str] = []
     synced: list[str] = []
@@ -821,13 +826,15 @@ def compare_repository(
                     field_diffs=_diff_one(session, co, matches[0]) if matches else (),
                 ))
 
-        # Filed under a namespace that is neither this collection's nor that of the collection that
-        # gave the number. A number stays in its namespace when the object moves, there as here.
+        # Filed under a namespace that is neither this collection's nor the number's own. A number
+        # stays in its namespace when the object moves, there as here.
         if local_code:
-            given = next((r.repository.collection_code for r in co.catalog_numbers
-                          if r.number == there and r.repository is not None), None)
+            right = {local_code, namespace_name}
+            for r in co.catalog_numbers:
+                if r.number == there:
+                    right |= {r.namespace.name, r.repository.collection_code if r.repository else None}
             for entry in entries:
-                if entry.namespace_short_name and entry.namespace_short_name not in (local_code, given):
+                if entry.namespace_short_name and entry.namespace_short_name not in right:
                     collection_mismatch.append(CollectionMismatch(
                         catalog_number=cat,
                         tw_object_id=entry.tw_object_id,
@@ -855,7 +862,7 @@ def compare_repository(
             ))
 
     moved, excluded_by_scope, orphaned = _orphans(
-        session, index, local_code=local_code, local_cats_here=local_cats_here
+        session, index, repo=repo, local_code=local_code, local_cats_here=local_cats_here
     )
 
     return CompareResult(
@@ -878,7 +885,7 @@ def compare_repository(
 
 
 def _orphans(
-    session: Session, index: CatalogIndex | None, *,
+    session: Session, index: CatalogIndex | None, *, repo: Repository | None,
     local_code: str, local_cats_here: set[str],
 ) -> tuple[tuple[OrphanRow, ...], tuple[OrphanRow, ...], tuple[OrphanRow, ...]]:
     """Split what TaxonWorks holds under our namespace but `local_cats_here` does not
@@ -902,20 +909,22 @@ def _orphans(
     """
     if index is None or not local_code:
         return (), (), ()
+    ours = {local_code} | ({_namespace_name(session, repo)} if repo is not None else set())
     candidates = [
         e for e in index.entries
-        if e.namespace_short_name == local_code
+        if e.namespace_short_name in ours
         and e.catalog_number not in local_cats_here
     ]
     if not candidates:
         return (), (), ()
     elsewhere: dict[str, str] = {}
+    theirs: set[str] = set()                # given by a collection that shares the namespace, and still there
     cats = [e.catalog_number for e in candidates]
     for chunk_start in range(0, len(cats), 500):        # keep the IN list well inside
         chunk = cats[chunk_start:chunk_start + 500]     # SQLite's bound-parameter limit
-        for cat, code, name in (
-            session.query(CatalogNumber.number, Repository.collection_code,
-                          Repository.collection_full_name)
+        for cat, code, name, held_by, giver, namespace in (
+            session.query(CatalogNumber.number, Repository.collection_code, Repository.collection_full_name,
+                          Repository.id, CatalogNumber.repository_id, CatalogNumber.namespace_id)
             .join(CollectionObject, CollectionObject.id == CatalogNumber.collection_object_id)
             .join(Repository, CollectionObject.repository_id == Repository.id)
             .filter(CatalogNumber.number.in_(chunk))
@@ -925,6 +934,9 @@ def _orphans(
             # "Frank Lange collection" must still read as MOVED there, never fall
             # through to `None` below, which means "gone from the database".
             elsewhere[cat] = code or name
+            if repo is not None and giver == held_by != repo.id and namespace == repo.namespace_id:
+                theirs.add(cat)
+    candidates = [e for e in candidates if e.catalog_number not in theirs]
     moved: list[OrphanRow] = []
     excluded: list[OrphanRow] = []
     gone: list[OrphanRow] = []

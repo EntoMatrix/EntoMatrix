@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from sqlalchemy import and_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
     Repository,
@@ -67,6 +67,7 @@ class RecentRow:
     recorded_by_state: str = ""
     determination_reasons: tuple = ()
     confidential_taxon: str = ""        # the flagged taxon it belongs to
+    other_numbers: tuple = ()           # it is found by them, too
 
 
 def _require_catalog_number_in_own_collection(
@@ -545,7 +546,7 @@ def recent_specimens(session: Session, limit: int = 200, *, also: int | None = N
     """
     query = (
         session.query(CollectionObject, TaxonDetermination, CollectingEvent, Taxon)
-        .options(joinedload(CollectionObject.repository))
+        .options(joinedload(CollectionObject.repository), selectinload(CollectionObject.catalog_numbers))
         .outerjoin(
             TaxonDetermination,
             and_(
@@ -591,6 +592,7 @@ def recent_specimens(session: Session, limit: int = 200, *, also: int | None = N
             date_identified=(td.date_identified if td else None),
             identification_qualifier=(td.identification_qualifier if td else None),
             confidential_taxon=decision.confidential_taxon,
+            other_numbers=tuple(n.number for n in co.catalog_numbers if n.number != co.catalog_number),
             recorded_by_state=decision.recorded_by_state,
             determination_reasons=decision.determination_reasons,
         ))

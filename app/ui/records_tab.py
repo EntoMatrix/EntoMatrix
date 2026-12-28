@@ -156,7 +156,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 )
                 out.append({
                     "value": r.collection_object_id,
-                    "label": rs.specimen_plain(**common),
+                    "label": rs.specimen_plain(**common)
+                    + (f"  (also {', '.join(r.other_numbers)})" if r.other_numbers else ""),
                     "html":  rs.specimen_html(rank=r.taxon_rank,
                                               confidential=r.confidential,
                                               event_confidential=r.event_confidential,
