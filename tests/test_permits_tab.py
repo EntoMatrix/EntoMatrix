@@ -267,14 +267,47 @@ def test_page_groups_and_decisions(world):
     page.locator(".pm-row").nth(0).get_by_role("button", name="Count it").click()
     expect(page.get_by_role("button", name="To check 1")).to_be_visible()     # redrawn; still open
     page.locator(".pm-row").get_by_role("button", name="Exclude").click()
-    expect(page.get_by_role("button", name="Added by you 1")).to_be_visible()
+    expect(page.get_by_role("button", name="Covered by the permit 6")).to_be_visible()
     _expect_decisions(engine, [(3, "added"), (4, "excluded")])
     page.get_by_role("button", name="Excluded by you 1").click()
     page.get_by_role("button", name="Undo").click()
     expect(page.get_by_role("button", name="To check 1")).to_be_visible()
-    page.get_by_role("button", name="Covered 5").click()
+    page.get_by_role("button", name="Covered by the permit 6").click()
+    expect(page.locator(".pm-row", has_text="TST-3")).to_contain_text("Added by you")
+    expect(page.locator(".pm-row", has_text="TST-1")).to_contain_text("Found by the filters")
     page.locator(".pm-row .ex-spec-row").first.click()
     expect(page.locator("#opened")).to_have_text("open 1")
+
+
+def test_what_the_permit_does_not_cover_is_shown_and_removed(world):
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        far = events.create_collecting_event(s, event_date="2024-06-15", decimal_latitude=47.5, decimal_longitude=12.5,
+                                             coordinate_uncertainty_in_meters=100, **persons.recorded_by_ids(s, "Ann Holder"))
+        s.get(CollectionObject, 2).collecting_event_id = far.id
+        s.get(CollectionObject, 5).collecting_event.decimal_latitude = 47.08       # a dot of its own
+        permits.decide(s, s.query(Permit).filter_by(title="Alps, beetles").one().id, [1], permits.ADDED)
+    page.reload()
+    _open(page, "Alps, beetles")
+    page.get_by_label(SEARCH).fill("TST-2 TST-5")
+    page.get_by_text("Add these 2 collection objects").click()
+    expect(page.locator(".pm-seg--on")).to_have_text("Not covered by the permit 4")
+    rows = page.locator(".pm-row")
+    expect(rows).to_have_count(2)
+    expect(rows.filter(has_text="TST-2")).to_contain_text("Outside the area")
+    expect(rows.filter(has_text="TST-5")).to_contain_text("Outside the time frame")
+    expect(page.locator(".pm-item--on")).to_contain_text("4 not covered")
+    expect(page.locator(".pm-lim").nth(1)).to_contain_text("0 of 4")            # they do not count
+
+    page.locator(".sp-dot--not_covered").first.click()
+    page.locator(".sp-act", has_text="Remove").click()
+    expect(rows).to_have_count(1)
+    page.get_by_role("button", name="Remove all 1").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Remove 1 collection object from “Alps, beetles”?")
+    dialog.get_by_role("button", name="Remove").click()
+    expect(page.locator(".pm-seg--on")).to_have_text("Not covered by the permit 0")
+    _expect_decisions(engine, [(1, "added")])
 
 
 def test_manual_by_number(world):
@@ -477,7 +510,8 @@ def test_records_shows_and_changes_permits(world):
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator(".rsheet-hd", has_text="Permits")).to_be_visible()
-    expect(page.get_by_text("Does not match the filters")).to_be_visible()
+    expect(page.get_by_text("added by you, not covered")).to_be_visible()
+    expect(page.get_by_text("Outside the time frame")).to_be_visible()
     _expect_decisions(engine, [(5, "added")])
     page.get_by_role("button", name="Edit").click()
     page.locator(".permit-select .q-chip__icon--remove").click()
@@ -875,8 +909,8 @@ def test_adding_from_explore_keeps_what_was_decided(world):
     _open(page, "Alps, beetles")
     page.locator(".pm-row", has_text="TST-1").get_by_role("button", name="Exclude").click()
     expect(page.locator(".pm-seg", has_text="Excluded by you 2")).to_be_visible()          # each click draws the page anew
-    page.locator(".pm-seg", has_text="Added by you").click()
-    expect(page.locator(".pm-seg--on")).to_contain_text("Added by you")
+    page.locator(".pm-seg", has_text="Not covered").click()
+    expect(page.locator(".pm-seg--on")).to_contain_text("Not covered by the permit 0")
     page.get_by_role("button", name="filter Explore").click()
     page.get_by_role("button", name="Add from Explore").click()
     page.get_by_role("dialog").get_by_role("button", name="Add", exact=True).click()

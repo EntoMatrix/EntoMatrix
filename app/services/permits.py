@@ -35,7 +35,7 @@ AUTO, MANUAL = "auto", "manual"
 # What an entry is. None: made before the two were told apart; the user is asked.
 PERMIT, PROJECT = "permit", "project"
 ACTIVE, NOT_YET, EXPIRED = "active", "not yet valid", "expired"
-COVERED, CHECK, ADDED, EXCLUDED = "covered", "check", "added", "excluded"
+COVERED, CHECK, NOT_COVERED, ADDED, EXCLUDED = "covered", "check", "not_covered", "added", "excluded"
 
 # A point outside the area without an uncertainty: how far out is it still worth a look? Not
 # a guess about the point, only about which ones are shown. Everything further away without
@@ -362,13 +362,26 @@ def misfits(c: Conditions, f: Facts, tree: TaxonTree) -> list[str]:
     return out
 
 
+def misses(c: Conditions, f: Facts, tree: TaxonTree) -> list[str]:
+    """Which filters clearly do not fit."""
+    if c.explore and c.explore.broken:
+        return ["The filter names something that no longer exists"]
+    if c.explore:
+        out = [] if f.co_id in c.explore.co_ids else [NO_MATCH]
+        return out + (["Outside the time frame"] if _judge_explore_date(c, f)[0] == OUT else [])
+    return [text for one, text in ((_judge_date, "Outside the time frame"), (_judge_people, "Not one of the collectors"),
+                                   (_judge_area, "Outside the area"), (_judge_taxa, "Not one of the taxa"))
+            if one(c, f, tree)[0] == OUT]
+
+
 # ── a permit with its specimens ──────────────────────────────────────────────
 
 @dataclass(frozen=True)
 class Entry:
     facts: Facts
-    group: str                          # covered | check | added | excluded
+    group: str                          # covered | check | not_covered | excluded; by hand only: added
     reasons: tuple[str, ...] = ()
+    added: bool = False                 # by the user; it stays whatever the filters say
 
 
 @dataclass(frozen=True)
@@ -408,7 +421,7 @@ def _limits(c: Conditions, entries: list[Entry], tree: TaxonTree) -> list[LimitS
             continue
         sure = unsure = 0
         for e in entries:
-            if e.group == EXCLUDED:
+            if e.group in (EXCLUDED, NOT_COVERED):
                 continue
             place = IN
             if row.taxon_id is not None:
@@ -435,14 +448,16 @@ def view(c: Conditions, decisions: dict[int, str], facts: list[Facts],
         decision = decisions.get(f.co_id)
         if c.mode == MANUAL:
             if decision == ADDED:
-                entries.append(Entry(f, ADDED, tuple(misfits(c, f, tree))))
+                entries.append(Entry(f, ADDED, tuple(misfits(c, f, tree)), True))
             continue
         state, reasons = judge(c, f, tree) if c.any_condition else (OUT, [])
         if decision == EXCLUDED:
             entries.append(Entry(f, EXCLUDED, tuple(reasons)))
-        elif decision == ADDED:
-            why = reasons or ([] if state == IN else [NO_MATCH])
-            entries.append(Entry(f, ADDED, tuple(why)))
+        elif decision == ADDED and not c.any_condition:
+            entries.append(Entry(f, ADDED, (), True))
+        elif decision == ADDED:         # settles a doubt, but does not make a clear no covered
+            entries.append(Entry(f, NOT_COVERED, tuple(misses(c, f, tree)), True) if state == OUT
+                           else Entry(f, COVERED, tuple(reasons), True))
         elif state != OUT:
             entries.append(Entry(f, COVERED if state == IN else CHECK, tuple(reasons)))
     return PermitView(c, entries, _limits(c, entries, tree))
@@ -483,7 +498,7 @@ def record_ids(session: Session, permit_id: int) -> tuple[list[int], list[int], 
     v = view_of(session, permit_id)
     if v.conditions.mode == AUTO and v.conditions.explore and v.conditions.explore.broken:
         raise ValueError(f"The filter of “{v.conditions.title}” names something that no longer exists. Set it again there.")
-    return ([e.facts.co_id for e in v.entries if e.group in (COVERED, ADDED)],
+    return ([e.facts.co_id for e in v.entries if e.group in (COVERED, NOT_COVERED, ADDED)],
             field_occurrence_ids(session, permit_id), [e.facts.co_id for e in v.group(CHECK)])
 
 
@@ -561,6 +576,8 @@ class Checker:
                             verdict, doubt = one(c, f)
                             if verdict != IN:
                                 why.append(text if verdict == OUT else doubt)
+                        if c.any_condition and judge(c, f, self.tree)[0] == OUT and not (c.explore and f.co_id is None):
+                            state = OUT                           # added all the same, but no limit counts it
                     why = [w for w in why if w not in _NOT_ENTERED]
                 else:
                     state, why = judge(c, f, self.tree)
@@ -771,7 +788,7 @@ def decide(session: Session, permit_id: int, co_ids, decision: str | None) -> No
 def new_of(session: Session, permit_id: int, co_ids) -> tuple[list[int], list[int]]:
     """(to be added, excluded by the user) of many added at once, not looked at one by one: what belongs to it already
     stays as it is, and so does what the user excluded."""
-    belongs = {e.facts.co_id for e in view_of(session, permit_id).entries if e.group in (COVERED, ADDED)}
+    belongs = {e.facts.co_id for e in view_of(session, permit_id).entries if e.group in (COVERED, NOT_COVERED, ADDED)}
     # From the decisions: when nothing is found by filters, the entries do not say it.
     out = {i for i, d in decisions(session, permit_id).items() if d == EXCLUDED}
     co_ids = list(dict.fromkeys(co_ids))

@@ -80,10 +80,13 @@ CSS = """<style>
 .pm-seg { border: 1px solid var(--tp-base-border); border-radius: 20px; padding: 5px 14px;
           font-size: .875rem; font-weight: 500; color: inherit; background: none; cursor: pointer; }
 .pm-seg--warn { color: var(--tp-warning); border-color: var(--tp-warning); }
+.pm-seg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
+.pm-seg--on i { box-shadow: 0 0 0 1.5px var(--tp-on-fill); }
 .pm-seg--on { background: var(--tp-secondary); color: var(--tp-on-fill); border-color: transparent; }
 .pm-row { display: flex; gap: 10px; align-items: center; padding: 8px 4px;
           border-top: 1px solid var(--tp-base-border); }
 .pm-row .ex-spec-row { flex: 1; min-width: 0; border: 0; cursor: pointer; }
+.pm-whys { display: flex; flex-wrap: wrap; column-gap: 16px; }
 .pm-why { display: flex; gap: 5px; align-items: center; font-size: .8rem; margin-top: 2px; }
 .pm-map { position: relative; border: 1px solid var(--tp-base-border); border-radius: 8px; overflow: hidden; }
 .pm-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 5px 10px; font-size: .78rem; }
@@ -109,10 +112,11 @@ CSS = """<style>
 </style>"""
 
 _SOFT, _WARN, _BAD = "pm-soft", "pm-warn", "pm-bad"
-_COLOURS = {svc.COVERED: "var(--tp-secondary)", svc.CHECK: "var(--tp-warning)",
-            svc.ADDED: "var(--tp-map-added)", svc.EXCLUDED: "var(--tp-map-excluded)"}
-_GROUPS = {svc.COVERED: "Covered", svc.CHECK: "To check", svc.ADDED: "Added by you",
+_COLOURS = {svc.COVERED: "var(--tp-secondary)", svc.CHECK: "var(--tp-map-check)",
+            svc.NOT_COVERED: "var(--tp-danger)", svc.EXCLUDED: "var(--tp-map-excluded)"}
+_GROUPS = {svc.COVERED: "Covered by the permit", svc.CHECK: "To check", svc.NOT_COVERED: "Not covered by the permit",
            svc.EXCLUDED: "Excluded by you"}
+_PROJECT = _GROUPS | {svc.COVERED: "Matches the filters", svc.NOT_COVERED: "Does not match the filters"}
 _SEEN = "field occurrences"                 # the group of these, only on the page
 
 
@@ -147,7 +151,10 @@ def _limit_html(lim: svc.LimitState) -> str:
 def _item_html(v: svc.PermitView) -> str:
     c = v.conditions
     line = " · ".join(filter(None, [c.reference_number, dates_text(c)]))
-    parts = [f'<span class="{_SOFT}">{_many(v.individuals(svc.COVERED, svc.ADDED))}</span>']
+    parts = [f'<span class="{_SOFT}">{_many(v.individuals(svc.COVERED, svc.NOT_COVERED, svc.ADDED))}</span>']
+    if n := v.individuals(svc.NOT_COVERED):
+        parts.append(f'<span class="{_BAD}">{n} not covered</span>' if c.kind != svc.PROJECT
+                     else f'<span class="{_SOFT}">{n} not matching</span>')
     if n := v.individuals(svc.CHECK):
         parts.append(f'<span class="{_WARN}">{n} to check</span>')
     if n := len(v.field_occurrences):
@@ -328,7 +335,8 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 return
             c = v.conditions
             auto = c.mode == svc.AUTO
-            groups = (list(_GROUPS) if auto else [svc.ADDED]) + ([_SEEN] if v.field_occurrences else [])
+            groups = (list(_GROUPS) if auto and c.any_condition else
+                      [svc.ADDED] + [svc.EXCLUDED] * bool(v.group(svc.EXCLUDED))) + ([_SEEN] if v.field_occurrences else [])
             if st["group"] not in groups:
                 st["group"] = groups[0]
             with session_factory() as s:
@@ -404,13 +412,15 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                         _draw_limits(v)
 
             with ui.row().classes("w-full items-center gap-2"):
+                called = {svc.ADDED: "Added by you", _SEEN: "Field occurrences"} | (
+                    _PROJECT if c.kind == svc.PROJECT else _GROUPS)
                 for g in groups:
                     n = len(v.field_occurrences) if g == _SEEN else v.individuals(g)
                     on = g == st["group"]
-                    ui.html(f"{_GROUPS.get(g, 'Field occurrences')} {n}", tag="button").props(
+                    ui.html((f'<i style="background:{_COLOURS[g]}"></i>' if g in _COLOURS and auto else "")
+                            + f"{called[g]} {n}", tag="button").props(
                         f'type=button aria-pressed={"true" if on else "false"}').classes(
-                        "pm-seg" + (" pm-seg--on" if on else "")
-                        + (" pm-seg--warn" if g == svc.CHECK and n and not on else "")) \
+                        "pm-seg" + (" pm-seg--on" if on else "")) \
                         .on("click", lambda _, k=g: (st.update(group=k, shown=_PAGE), _draw_page()))
             with ui.element("div").classes("w-full"):
                 _draw_rows(v)
@@ -440,7 +450,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 .props("no-caps").classes("btn-save mt-2")
 
     def _draw_map(v: svc.PermitView) -> None:
-        kinds = {svc.CHECK: "check", svc.ADDED: "added", svc.EXCLUDED: "excluded"}
+        kinds = {svc.CHECK: "check", svc.NOT_COVERED: "not_covered", svc.EXCLUDED: "excluded"}
         here = [e for e in v.entries if e.facts.lat is not None and e.facts.lon is not None]
         points = [(e.facts.co_id, e.facts.lat, e.facts.lon, e.facts.uncertainty_m,
                    kinds.get(e.group)) for e in here]
@@ -451,30 +461,36 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 row = _rows(s, [co_id]).get(co_id)
             if row is None:
                 return "This collection object no longer exists."
-            return rs.explore_row_html(row) + _why_html(reasons[co_id])
+            return rs.explore_row_html(row) + _why_html(v, reasons[co_id])
 
         with ui.element("div").classes("pm-map"):
             wkt = None if v.conditions.explore else v.conditions.area_wkt
             build_specimen_map(points, _popup, height="290px", on_open=on_open_specimen,
+                               actions=lambda i: [(str(k), t) for k, (t, _, _) in enumerate(_offered(v, reasons[i]))],
+                               on_action=lambda k, i: _decide([i], _offered(v, reasons[i])[int(k)][2]),
+                               keep_view=st.pop("keep_view", False),
                                wheel_zoom=False, key=f"permit-{v.conditions.id}",
                                area=permit_area.outline(wkt) if wkt else None)
             missing = len(v.entries) - len(here)
-            ui.html("".join(f'<span><i style="background:{_COLOURS[g]}"></i>{_GROUPS[g].lower()}</span>'
-                            for g in _GROUPS if v.group(g))
-                    + (f'<span class="{_SOFT}">{missing} without coordinates</span>' if missing else "")) \
-                .classes("pm-legend")
+            if missing:
+                ui.html(f'<span class="{_SOFT}">{missing} without coordinates</span>').classes("pm-legend")
 
     def _rows(s, co_ids: list[int]) -> dict:
         return {r.co_id: r for r in explore.query_specimens(s, [{"kind": "co_ids", "key": co_ids}])} \
             if co_ids else {}
 
-    def _why_html(e: svc.Entry) -> str:
-        if not e.reasons:
-            return ""
-        colour = _WARN if e.group in (svc.CHECK, svc.ADDED) else _SOFT
-        return "".join(f'<div class="pm-why {colour}"><span class="material-icons" '
-                       f'style="font-size:15px">warning_amber</span>{html.escape(r)}</div>'
-                       for r in e.reasons)
+    def _why_html(v: svc.PermitView, e: svc.Entry) -> str:
+        """How it got here, and what is unclear or does not fit."""
+        def _line(icon: str, text: str, look: str) -> str:
+            return (f'<div class="pm-why {look}"><span class="material-icons" style="font-size:15px">{icon}</span>'
+                    f'{html.escape(text)}</div>')
+        by_filters = v.conditions.mode == svc.AUTO and v.conditions.any_condition
+        how = ""
+        if by_filters and e.group != svc.EXCLUDED:
+            how = _line("person_add", "Added by you", _SOFT) if e.added else _line("filter_alt", "Found by the filters", _SOFT)
+        look = {svc.CHECK: _WARN, svc.ADDED: _WARN, svc.NOT_COVERED: _BAD}.get(e.group, _SOFT)
+        lines = how + "".join(_line("warning_amber", r, look) for r in e.reasons)
+        return f'<div class="pm-whys">{lines}</div>' if lines else ""
 
     def _draw_rows(v: svc.PermitView) -> None:
         group = st["group"]
@@ -491,12 +507,17 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                      "There is no filter yet, so nothing is found.",
                      svc.CHECK: "Nothing to check."}.get(group, "None.")
             ui.label(empty).classes("text-sm pm-soft py-3")
+        if group == svc.NOT_COVERED and entries:
+            with ui.row().classes("w-full items-center gap-3 no-wrap").style("padding:4px 4px 8px"):
+                ui.label("Added by you, but the filters do not fit them.").classes("text-sm pm-soft")
+                ui.space()
+                boxed_button(f"Remove all {len(entries)}", "close", lambda: _remove_all(entries)).classes("shrink-0")
         for e in page:
             row = rows.get(e.facts.co_id)
             if row is None:            # deleted in this moment, in another window
                 continue
             with ui.element("div").classes("pm-row"):
-                ui.html(rs.explore_row_html(row) + _why_html(e)).classes("ex-spec-row") \
+                ui.html(rs.explore_row_html(row) + _why_html(v, e)).classes("ex-spec-row") \
                     .on("click", lambda _, i=row.co_id: on_open_specimen(i))
                 _actions(v, e)
         if len(entries) > len(page):
@@ -505,19 +526,22 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 st.update(shown=st["shown"] + 4 * _PAGE), _draw_page())) \
                 .props("flat no-caps dense")
 
-    def _actions(v: svc.PermitView, e: svc.Entry) -> None:
-        def _button(text: str, icon: str, decision: str | None) -> None:
-            boxed_button(text, icon, lambda: _decide([e.facts.co_id], decision)) \
-                .classes("shrink-0")
+    def _offered(v: svc.PermitView, e: svc.Entry) -> list[tuple[str, str, str | None]]:
         if e.group == svc.CHECK:
-            _button("Count it", "check", svc.ADDED)
-            _button("Exclude", "block", svc.EXCLUDED)
-        elif e.group == svc.COVERED:
-            _button("Exclude", "block", svc.EXCLUDED)
-        elif v.conditions.mode == svc.MANUAL:
-            _button("Remove", "close", None)
-        else:
-            _button("Undo", "undo", None)
+            return [("Count it", "check", svc.ADDED), ("Exclude", "block", svc.EXCLUDED)]
+        if e.group == svc.COVERED:
+            return ([("Undo", "undo", None)] if e.added and e.reasons else []) + [("Exclude", "block", svc.EXCLUDED)]
+        return [("Undo", "undo", None) if e.group == svc.EXCLUDED else ("Remove", "close", None)]
+
+    def _actions(v: svc.PermitView, e: svc.Entry) -> None:
+        for text, icon, decision in _offered(v, e):
+            boxed_button(text, icon, lambda d=decision: _decide([e.facts.co_id], d)).classes("shrink-0")
+
+    async def _remove_all(entries: list[svc.Entry]) -> None:
+        if await confirm(title=f"Remove {_many(len(entries))} from “{_view().conditions.title}”?", action_label="Remove",
+                         action_color="negative",
+                         body="You added them, but the filters do not fit them. They stay in your collection."):
+            _decide([e.facts.co_id for e in entries], None)
 
     def _decide(co_ids: list[int], decision: str | None) -> None:
         try:
@@ -525,11 +549,12 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 svc.decide(s, st["id"], co_ids, decision)
         except ValueError as exc:
             ui.notify(str(exc), type="negative")
+        st["keep_view"] = True              # of the map: one dot changed, not the place looked at
         refresh()
         _others_changed()
 
     def _add(co_ids: list[int], fo_ids: list[int]) -> None:
-        there = {e.facts.co_id for e in _view().group(svc.ADDED)}
+        there = {e.facts.co_id for e in _view().entries if e.added}
         new = [i for i in co_ids if i not in there]
         try:
             with session_factory() as s, s.begin():
@@ -545,7 +570,9 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         else:
             ui.notify("Already added.", type="info")
         if n:
-            st["group"] = svc.ADDED if co_ids else _SEEN
+            with session_factory() as s:
+                now = {e.facts.co_id: e.group for e in svc.view_of(s, st["id"]).entries}
+            st["group"] = next((g for g in (svc.NOT_COVERED, svc.COVERED, svc.ADDED) if g in {now.get(i) for i in new}), _SEEN)
         refresh()
         _others_changed()
 

@@ -621,7 +621,10 @@ def _render_specimen(ident, curatorial, det_hist, assocs, life_stages, links, me
                         ui.html(_loan_html(v, back))
                     for c, e in sorted(permits, key=lambda p: kinds.index(p[0].kind)):
                         how = {"covered": "matches its filters" if c.kind == permits_svc.PROJECT
-                               else "covered", "added": "added by you"}.get(e.group, "to check")
+                               else "covered", "not_covered": "added by you, does not match its filters" if c.kind == permits_svc.PROJECT
+                               else "added by you, not covered", "added": "added by you"}.get(e.group, "to check")
+                        if e.group == "covered" and e.added:
+                            how += ", added by you"
                         kind = f"{KINDS[c.kind][0].lower()}, " if len(title) > 1 and c.kind else ""
                         ui.html(f'<div>{_html.escape(c.title)} <span class="rsheet-muted">· {kind}{how}</span>'
                                 + "".join(f'<div class="rsheet-muted">{_html.escape(r)}</div>'

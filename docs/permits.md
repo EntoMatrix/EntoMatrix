@@ -64,6 +64,13 @@ refused. A merge, or a new name of a person, takes the filter along, and what it
 favorites of Explore follow as well). While digitizing it cannot be asked for an object not saved yet, so it suggests nothing there. **Loans have no filters:** a loan is
 what really left the house; they have the same "Add from Explore".
 
+**Covered or not, and how it got there, are two things** (user, 2026-12-28). The groups and the dots on the map say only the first:
+*covered*, *to check*, *not covered* (added by the user, and a filter clearly does not fit: the row says which one) and *excluded*; a
+project says "matches the filters". Each row says the second: "Found by the filters" or "Added by you". Adding settles what
+is to check ("Count it" does just that), so such a record is covered and keeps the doubt as a quiet note; it never makes a clear no
+covered. Not covered ones belong to it and are exported, but **no limit counts them**. They can be removed one by one,
+from the map, or all at once. Without filters there is only "Added by you".
+
 ## To check
 
 `permits.judge` is the only place that decides, also for a specimen still being typed.

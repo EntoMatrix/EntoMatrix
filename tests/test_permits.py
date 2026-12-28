@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import (CollectionObject, Permit, PermitPerson, PermitSpecimen, Repository, Taxon,
                         TaxonDetermination)
 from app.services import events, explore, media, permits, persons, taxa
-from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, OUT, UNSURE, Conditions,
+from app.services.permits import (ADDED, CHECK, COVERED, EXCLUDED, IN, NOT_COVERED, OUT, UNSURE, Conditions,
                                   Facts, PermitInput, TaxonRow, TaxonTree, judge)
 
 NOW = "2026-01-01T00:00:00"
@@ -213,9 +213,12 @@ def test_groups_decisions_and_limits(session, names, world):
     permits.decide(session, permit.id, [d], ADDED)
     permits.decide(session, permit.id, [b], EXCLUDED)
     v = _view(session, permit)
-    assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [d], EXCLUDED: [b]}
-    assert v.group(ADDED)[0].reasons == ("Does not match the filters",)
-    assert v.limits[0].sure == 8 and v.limits[0].over == 3 and v.limits[1].sure == 0
+    assert _groups(v) == {COVERED: [a, c], CHECK: [], ADDED: [], EXCLUDED: [b]}
+    (not_covered,) = v.group(NOT_COVERED)
+    assert (not_covered.facts.co_id, not_covered.reasons, not_covered.added) == (d, ("Not one of the collectors",), True)
+    assert v.limits[0].sure == 3 and v.limits[1].sure == 0 and v.limits[2].sure == 5          # d counts nowhere
+    assert permits.record_ids(session, permit.id)[0] == [a, c, d]                             # but belongs to it
+    assert permits.new_of(session, permit.id, [d]) == ([], [])
     permits.decide(session, permit.id, [b, d], None)
     assert _groups(_view(session, permit))[COVERED] == [a, b, c]
 
@@ -228,6 +231,10 @@ def test_to_check_is_counted_apart(session, names, world):
     v = _view(session, permit)
     assert _groups(v)[CHECK] == [x] and v.individuals(COVERED) == 4
     assert (v.limits[0].sure, v.limits[0].unsure, v.limits[0].may_be_over) == (4, 2, True)
+    permits.decide(session, permit.id, [x], ADDED)              # the user's word settles it, the doubt stays to be read
+    v = _view(session, permit)
+    assert [(e.added, len(e.reasons)) for e in v.group(COVERED)] == [(False, 0), (True, 1)] and not v.group(CHECK)
+    assert (v.limits[0].sure, v.limits[0].unsure) == (6, 0)
 
 
 def test_manual_permit_holds_only_what_was_added_and_warns(session, names, world):
