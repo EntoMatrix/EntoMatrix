@@ -340,4 +340,4 @@ def test_the_version_card(world):
     page.reload()
     page.wait_for_function("window.did_handshake")
     expect(card.get_by_role("checkbox", name="Check once a day")).not_to_be_checked()
-    expect(card).to_contain_text("Copy the pictures and files, too: /not/there/media")
+    expect(card).to_contain_text(f"Copy the pictures and files, too: {Path('/not/there/media').resolve()}")

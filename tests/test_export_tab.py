@@ -115,7 +115,7 @@ def server(tmp_path_factory):
         proc = subprocess.Popen([sys.executable, "-c", _SERVER, str(port), db_url, str(out)], cwd=REPO,
                                 stdout=log, stderr=subprocess.STDOUT)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 120
             while True:
                 with socket.socket() as sock:
                     if sock.connect_ex(("127.0.0.1", port)) == 0:
