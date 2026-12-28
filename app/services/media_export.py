@@ -119,7 +119,19 @@ class Found:
 
 def count(marked: frozenset, sources, kinds) -> int:
     """How many files."""
-    return len({path for of, kind, path in marked if of in sources and kind in kinds})
+    return len(_paths(marked, sources, kinds))
+
+
+def _paths(marked: frozenset, sources, kinds) -> set[str]:
+    return {path for of, kind, path in marked if of in sources and kind in kinds}
+
+
+def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
+    """How many files are (withheld as confidential, exported without the photographer's name, exported with a name nobody
+    has agreed to). A file is one, whatever it belongs to: withheld at one record and exported with another, it is exported."""
+    exported = {items[0].path for _, items in p.files}
+    return (len(_paths(found.left_files, sources, kinds) - exported), len(_paths(found.unnamed, sources, kinds) & exported),
+            len(_paths(found.named_unasked, sources, kinds) & exported))
 
 
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,

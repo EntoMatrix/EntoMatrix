@@ -126,8 +126,20 @@ def tests_with(old: str) -> list[str]:
             for n, line in enumerate(p.read_text("utf-8").splitlines(), 1) if part in line]
 
 
+def left_over(edits: dict, done: dict, texts) -> dict:
+    """The edits without those that are in the code now (``done``); a note stays, at the text as it reads now."""
+    now, out = {(t.file, t.text): t.id for t in texts}, {}
+    for ident, e in edits.items():
+        if ident not in done or e["new"] is None or e["new"] != done[ident]["new"]:
+            out[ident] = e
+        elif e["note"]:
+            out[now.get((e["file"], e["new"]), ident)] = e | {"new": None}
+    return out
+
+
 def main(name: str, write: bool) -> int:
-    edits = json.loads((HERE / "edits" / f"{name}.json").read_text("utf-8"))
+    path = HERE / "edits" / f"{name}.json"
+    edits = json.loads(path.read_text("utf-8"))
     files, said, refused = plan(name, edits)
     print("\n".join(said) or "Nothing to change.")
     if notes := [f"  “{e['old']}”: {e['note']}" for e in edits.values() if e["note"]]:
@@ -140,7 +152,12 @@ def main(name: str, write: bool) -> int:
     if write:
         for file, code in files.items():
             (ROOT / file).write_text(code, "utf-8")
-        print(f"\nWritten: {', '.join(files)}")
+        # Read again: the page may have saved something meanwhile.
+        left = left_over(json.loads(path.read_text("utf-8")), edits, importlib.import_module(f"pages.{name}").texts())
+        new = path.with_suffix(".new")
+        new.write_text(json.dumps(left, indent=1, ensure_ascii=False), "utf-8")
+        new.replace(path)
+        print(f"\nWritten: {', '.join(files)}\nThese edits are off the list; reload the page to edit in.")
     return 0
 
 

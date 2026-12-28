@@ -5,7 +5,8 @@
     python tools/texts/apply.py export --write    # changes the code, all or nothing
     python tools/texts/shoot.py export            # new pictures, after the page has changed
 
-Use the Python of the conda env `collection`. Edits are in `edits/export.json`. The pictures show an invented
+Use the Python of the conda env `collection`. Edits are in `edits/export.json`; those put into
+the code are taken off it, notes stay. The pictures show an invented
 collection in a temporary folder; the user's database is never opened.
 
 Not listed: field names and definitions of Darwin Core (the standard's own), bare counts ("5 rows."), the words

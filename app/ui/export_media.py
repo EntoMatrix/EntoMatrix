@@ -221,15 +221,16 @@ class MediaCard:
                         f"see {where}.")
         for why, n in Counter(why for why, _ in {(why, i.owner) for i, why in p.left}).items():
             calm.append(f"{n:,} {why}, see {where}.")
-        if n := svc.count(found.left_files, of, kinds):
+        withheld, unnamed, unasked = svc.told(found, p, of, kinds)
+        if n := withheld:
             warn.append(f"{_n(n, 'file')} will not be exported (confidential).")
         marked = sum(any(i.confidential for i in items) for _, items in p.files)
         if marked and not table_marked:
             warn.append(f"{marked:,} confidential in the folder. A column to mark confidential records was added to {where}.")
-        if n := svc.count(found.unnamed, of, kinds):
+        if n := unnamed:
             warn.append(f"{_n(n, 'file')} will be exported without the photographer’s name "
                         "(a collector who is not to be named).")
-        if n := svc.count(found.named_unasked, of, kinds):
+        if n := unasked:
             warn.append(f"{_n(n, 'file')} will be exported with the name of a photographer "
                         "without a recorded consent to be named.")
         return [f"{_n(len(p.files), 'file')}, {svc.size_text(p.size)}."], calm + warn, bool(warn)

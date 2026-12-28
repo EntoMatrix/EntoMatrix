@@ -462,6 +462,10 @@ def test_a_template_with_media(page, server):
     expect(entry).to_contain_text("With pictures · changed")
     _button(page, "Save the changes").click()
     expect(entry).not_to_contain_text("changed")
+    _pick(page, "For TaxonWorks")                                              # counts anew, and is a change as well
+    expect(entry).to_contain_text("With pictures · changed")
+    _pick(page, "Taxon name")
+    expect(entry).not_to_contain_text("changed")
     # one saved before there were media in it, and a ready-made one, leave them as they are
     with Session(engine) as s, s.begin():
         s.add(ExportTemplate(name="Old", payload='{"header": "alias", "columns": [{"field": "catalogNumber", "alias": ""}]}',

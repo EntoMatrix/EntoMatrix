@@ -116,6 +116,32 @@ def test_the_folder(session, tmp_path, filled):
     assert dict(table[1:])[first] == f"{first}_2.jpg"                           # nor named as if it were there
 
 
+def test_only_what_happens_to_a_file_is_told():
+    """One photo of an object and of its confidential host is exported; one left out for want of a number is not."""
+    items = (_item(1, "A", path="a/x.jpg"), _item(2, None, path="b/x.jpg"))
+    found = mx.Found(items, left_files=frozenset({("association", "Image", "a/x.jpg"), ("association", "Image", "c/x.jpg")}),
+                     unnamed=frozenset({("collection_object", "Image", "a/x.jpg"), ("collection_object", "Image", "b/x.jpg")}),
+                     named_unasked=frozenset({("collection_object", "Image", "b/x.jpg")}))
+    both = ("collection_object", "association")
+    assert mx.told(found, mx.plan(found, LEAVE_OUT, ALL, both), both, ALL) == (1, 1, 0)
+    assert mx.told(found, mx.plan(found, USUAL, ALL, both), both, ALL) == (1, 2, 1)
+    assert mx.told(found, mx.plan(found, None, ALL), OWN, {"Image"}) == (0, 1, 0)
+
+
+def test_names_too_long_for_a_cell_of_excel_are_refused(session, filled):
+    """openpyxl would cut them in the middle of a name and say nothing."""
+    co = filled[0]
+    found = mx.Found(tuple(_item(co.id, "N" * 90, path=f"{i}/x.jpg", record=("collection_object", co.id)) for i in range(400)))
+    files = mx.plan(found, USUAL, ALL).by_record()
+
+    def build(kind):
+        columns = [table_export.Column(table_export.MEDIA_FIELD, "Bilder")]
+        return table_export.build(session, table_export.select(session), columns, "alias", kind, files=files)
+    with pytest.raises(ValueError, match="Bilder.*Choose CSV"):
+        build("xlsx")
+    assert build("csv").count(b".jpg") == 400
+
+
 def _write(session, p, parent, kind="xlsx", **which):
     title, missing = "Museum 2026-12-27", mx.gone(p)
     columns = [table_export.Column("catalogNumber"), table_export.Column(table_export.MEDIA_FIELD, "Bilder")]

@@ -499,10 +499,17 @@ def csv_bytes(rows: list[list]) -> bytes:
     return out.getvalue().encode("utf-8-sig")
 
 
+EXCEL_CELL = 32_767             # characters; openpyxl cuts what is longer and says nothing (cell.py, `check_string`)
+
+
 def _fill(sheet, title: str, head: list[list], table: list[list]) -> None:
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
     sheet.title = title
+    for row in table:
+        for name, value in zip(head[-1], row):
+            if isinstance(value, str) and len(value) > EXCEL_CELL:
+                raise ValueError(f"A value in “{name}” is too long for Excel. Choose CSV instead.")
     for row in [*head, *table]:
         record_values.append_row(sheet, row)
     for i in range(len(head[0])):

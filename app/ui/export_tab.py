@@ -201,12 +201,12 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     def _media_changed(recount: bool):
         """In the card: ticked, other files, other names."""
         _media_column()
+        rail_refresh()
         if recount:
             _lock()
             return _count()
         _tell()
         _show_examples()
-        rail_refresh()
         _check()
         return None
 

@@ -117,6 +117,7 @@ Mockup agreed on by the user, 2026-12-28 (`data/mockups/export_with_media.png`).
 - **More than one file always goes into a new folder** (user, 2026-12-28: "otherwise it can create a mess"), called like the table (template, or permit,
   project, loan, and the date), never into one that exists.
 - **The list:** the sheet "Media" of the Excel file, or `media.csv` beside the CSV. No file may take the name of the table or of the list.
+- **Too much for a cell of Excel** (32,767 characters, some hundred file names): refused with the reason, never cut; CSV has no such limit.
 - **Nothing to export as media:** Export is off and says why; it does not quietly write only the table.
 
 - **Which:** of the chosen records, ticked each: the files of the collection objects themselves (at first only these), of

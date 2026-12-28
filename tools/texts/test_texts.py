@@ -49,6 +49,17 @@ def test_what_the_program_needs_or_no_longer_has_is_refused():
     assert apply.plan("export", {"gone": {"file": "x", "old": "a", "new": "b", "note": "", "ok": False}})[2]
 
 
+def test_what_was_put_in_is_off_the_list():
+    """Otherwise the next run would find its text no longer and refuse everything."""
+    a, b, c = [t for t in export.texts() if not t.by_hand][:3]
+    done = edit(a, b.text) | edit(c, "Gone for good")          # as if a had become what b says
+    done[c.id]["note"] = "ask"
+    later = edit(b, "typed meanwhile")
+    left = apply.left_over(done | later, done, export.texts())
+    assert left == later | {c.id: done[c.id] | {"new": None}}
+    assert not apply.plan("export", {c.id: left[c.id]})[2]
+
+
 @pytest.mark.parametrize("source, expected", [("f'{n:,} of {len(x)}'", "{number} of {number 2}"),
                                               ("f\"{'is' if n else 'are'} left\"", "{is/are} left")])
 def test_names_of_changing_parts(source, expected):
