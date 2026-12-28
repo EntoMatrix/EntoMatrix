@@ -1,4 +1,4 @@
-"""The prefix of the catalog numbers (migrations 0075, 0092), whether they are counted up (0076), and "+1"."""
+"""The prefix of the catalog numbers (migrations 0075, 0092, 0093), whether they are counted up (0076), and "+1"."""
 import pytest
 from alembic.command import downgrade, upgrade
 from alembic.config import Config
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 import app.services.repositories as repo_svc
 from app.models import LabelCode, Namespace, CollectionObject
-from app.services import bulk_import, catalog_numbers, events, specimens
+from app.services import bulk_import, catalog_numbers, events, identifiers, labels, specimens
 from app.services.vocabularies import namespace_vocab
 
 
@@ -55,7 +55,7 @@ def test_migration_keeps_the_table_and_its_rows(migrated):
     assert strict and has
     engine.dispose()
     downgrade(cfg, "0074")
-    assert state() == (n, True, False, objects - 2)           # without the two triggers of 0091
+    assert state() == (n, True, False, objects - 4)           # without the two triggers of 0091 and of 0093
     engine.dispose()
     upgrade(cfg, "head")
     assert state() == (n, True, True, objects)
@@ -169,12 +169,73 @@ def test_another_number_by_hand_has_it_too_and_the_form_is_told_before(museum):
     assert not {"Other", "Old ledger"} & set(catalog_numbers.collections_of(s))
 
 
-def test_the_own_collection_has_its_code_and_an_older_prefix_does_no_harm(museum):
+def _own(s, prefix=None):
+    own = repo_svc.create_repository(s, collection_full_name="Mine", collection_code="MINE", catalog_number_prefix=prefix)
+    repo_svc.set_default(s, own.id)
+    return own
+
+
+def test_the_own_collection_follows_the_same_rule(museum):
+    s, r, ev = museum
+    own = _own(s)
+    assert catalog_numbers.prefix(s, own.namespace_id) == "MINE-"               # it had none: from its code, once
+    assert repo_svc.prefix_as_default(s, own.id) is repo_svc.prefix_as_default(s, r.id) is None
+    assert identifiers.reserve_sequential_codes(s, "MINE-", 1)[1] == ["MINE-00001"]
+    with pytest.raises(ValueError, match="does not begin with MINE-"):
+        _new(s, own, ev, "77")
+    with pytest.raises(IntegrityError, match="begins with the prefix"), s.begin_nested():
+        s.execute(text("INSERT INTO catalog_number (namespace_id, \"dwc:catalogNumber\", created_at, updated_at) "
+                       "VALUES (:n, '77', 'x', 'x')"), {"n": own.namespace_id})
+
+    def change(**new):
+        repo_svc.update_repository(s, own.id, **{"collection_full_name": "Mine", "collection_code": "MINE", **new})
+    change(collection_code="OTHER", catalog_number_prefix="MINE-")              # the code no longer counts
+    assert repo_svc.catalog_number_settings(s, "Mine")[0] == "MINE-"
+    for wrong, why in ((None, "needs a catalog number prefix"), ("M2", "cannot end with a digit")):
+        with pytest.raises(ValueError, match=why):
+            change(catalog_number_prefix=wrong)
+    with pytest.raises(IntegrityError, match="needs a prefix"), s.begin_nested():
+        s.execute(text("UPDATE namespace SET catalog_number_prefix = NULL WHERE id = :n"), {"n": own.namespace_id})
+
+    change(catalog_number_prefix="NEW ")                                        # what is reserved is perhaps printed
+    assert _new(s, own, ev, "MINE-00001").catalog_number == "MINE-00001"
+    with pytest.raises(ValueError, match="does not begin with NEW"):
+        _new(s, own, ev, "MINE-00002")
+    assert identifiers.reserve_sequential_codes(s, "NEW ", 1)[1] == ["NEW 00001"]
+    s.add(LabelCode(code="MINE-00009"))
+    s.flush()
+    assert catalog_numbers.reserved_before(s, own.namespace_id) == {"MINE-00009", "MINE-00001"}
+    assert catalog_numbers.reserved_before(s, r.namespace_id) == frozenset()    # not the own collection
+    _new(s, own, ev, "NEW 00001")
+    shown = [identifiers.format_catalog_display(row.collection_code, row.catalog_number, row.prefix)
+             for row in specimens.recent_specimens(s, limit=1)]
+    assert shown == ["NEW 00001"]                                               # not as if it came from elsewhere
+    for begins, code in (("mine-", "MINE-00009"), ("MIN", "MINE-00009")):       # other letters, or a shorter one
+        change(catalog_number_prefix=begins)
+        assert code in catalog_numbers.reserved_before(s, own.namespace_id), begins
+    change(catalog_number_prefix="NEW ")
+    names = repo_svc.name_map(s)
+    assert labels._collection_of("NEW 00001", names) == "Mine" and labels._collection_of("MUS-1", names) == "Museum"
+
+
+def test_a_collection_that_becomes_the_own_one_keeps_its_prefix(museum):
     s, r, ev = museum
     repo_svc.update_repository(s, r.id, collection_full_name="Museum", collection_code="MUS", catalog_number_prefix="OLD-")
     repo_svc.set_default(s, r.id)
-    assert catalog_numbers.prefix(s, r.namespace_id) == "MUS-"
-    assert _new(s, r, ev, "MUS-00001").catalog_number == "MUS-00001"
+    assert catalog_numbers.prefix(s, r.namespace_id) == "OLD-"
+    assert _new(s, r, ev, "OLD-00001").catalog_number == "OLD-00001"
+    plain = repo_svc.create_repository(s, collection_full_name="Plain", collection_code="PL")
+    repo_svc.create_repository(s, collection_full_name="Wet", namespace_id=plain.namespace_id)
+    with pytest.raises(ValueError, match="also be that of Wet"):                # none is given to another unasked
+        repo_svc.set_default(s, plain.id)
+    assert repo_svc.get_default(s).id == r.id
+
+
+def test_a_prefix_with_a_wildcard_finds_only_its_own_numbers(museum):
+    s, r, ev = museum
+    s.add(LabelCode(code="MUSX00077"))
+    s.flush()
+    assert identifiers.reserve_sequential_codes(s, "MUS_", 1)[1] == ["MUS_00001"]
 
 
 def test_codes_that_differ_only_in_case_and_prefixes_that_are_the_same(museum):
@@ -206,16 +267,16 @@ def test_a_merge_keeps_the_prefix_and_changes_none_unasked(museum):
     assert r.namespace_id == ledger.id and catalog_numbers.prefix(s, ledger.id) == "MUS-"
 
 
-def test_who_shares_the_namespace_of_the_own_collection_has_a_prefix_of_its_own(museum):
+def test_sharing_with_the_own_collection_is_sharing_its_prefix(museum):
     s, r, ev = museum
-    own = repo_svc.get_default(s) or repo_svc.create_repository(s, collection_full_name="Mine", collection_code="MINE")
-    repo_svc.set_default(s, own.id)
+    own = _own(s)
+    with pytest.raises(ValueError, match="“MINE-” and “MUS-”"):
+        namespace_vocab.merge(s, own.namespace_id, r.namespace_id)
+    repo_svc.update_repository(s, r.id, collection_full_name="Museum", collection_code="MUS", catalog_number_prefix="MINE-")
     namespace_vocab.merge(s, own.namespace_id, r.namespace_id)
     s.expire_all()
-    assert repo_svc.catalog_number_settings(s, "Museum")[0] == "MUS-"
-    assert repo_svc.catalog_number_settings(s, own.collection_full_name)[0] == f"{own.collection_code}-"
-    assert _new(s, own, ev, f"{own.collection_code}-00001")
-    assert catalog_numbers.prefix(s, own.namespace_id) == ""                    # as another number: of either of them
+    assert repo_svc.catalog_number_settings(s, "Museum")[0] == repo_svc.catalog_number_settings(s, "Mine")[0] == "MINE-"
+    assert catalog_numbers.overview(s)[own.namespace_id] == {"collections": "Mine | Museum", "prefix": "MINE-"}
 
 
 def test_an_import_row_without_the_prefix_is_refused(museum):
@@ -251,6 +312,34 @@ def test_the_prefix_moves_to_the_namespace(tmp_path):
     downgrade(cfg, "0091")
     with engine.connect() as c:
         assert c.execute(text("SELECT catalog_number_prefix FROM repository WHERE id = 903")).scalar() == "B-"
+
+
+def test_the_own_collection_is_written_down_from_its_code(tmp_path):
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{tmp_path / 'old.db'}")
+    upgrade(cfg, "0092")
+    engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+
+    def begins():
+        with engine.connect() as c:
+            found = c.execute(text("SELECT n.catalog_number_prefix FROM repository r JOIN namespace n ON n.id = r.namespace_id "
+                                   "WHERE r.id = 901")).scalar()
+        engine.dispose()
+        return found
+    with engine.begin() as c:
+        c.execute(text("UPDATE repository SET is_default = 0"))
+        c.execute(text("INSERT INTO repository (id, collection_full_name, \"dwc:collectionCode\", is_default, created_at, "
+                       "updated_at) VALUES (901, 'Mine', 'MINE', 1, 'x', 'x')"))
+        c.execute(text("INSERT INTO catalog_number (namespace_id, \"dwc:catalogNumber\", created_at, updated_at) "
+                       "SELECT namespace_id, 'old 5', 'x', 'x' FROM repository WHERE id = 901"))
+    engine.dispose()
+    upgrade(cfg, "head")
+    assert begins() == "MINE-"
+    with engine.connect() as c:                                                 # what is there stays
+        assert c.execute(text("SELECT count(*) FROM catalog_number WHERE \"dwc:catalogNumber\" = 'old 5'")).scalar() == 1
+    engine.dispose()
+    downgrade(cfg, "0092")
+    assert begins() is None
 
 
 def test_deleting_a_collection_takes_its_empty_namespace_along(museum):
@@ -305,8 +394,7 @@ def test_a_new_collection_can_take_its_numbers_from_a_series_that_is_there(museu
 
 def test_nobody_uses_up_the_reserved_identifiers_of_the_own_collection(museum):
     s, r, ev = museum
-    own = repo_svc.create_repository(s, collection_full_name="Mine", collection_code="MINE")
-    repo_svc.set_default(s, own.id)
+    own = _own(s, "MUS-")
     s.add(LabelCode(code="MUS-00501"))
     s.flush()
     assert catalog_numbers.why_not(s, r.id, "MUS-00501") is None                # another series

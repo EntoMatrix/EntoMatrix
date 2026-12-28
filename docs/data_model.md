@@ -253,11 +253,13 @@ several numbers, each from its namespace. Moving it changes nothing about them.
 - **Prefix** (`namespace.catalog_number_prefix`, migration 0092; user, 2026-12-28: "If a collection has a prefix, it is always at
   the start of the catalognumber", as in TaxonWorks). A trigger refuses a new number without it, also from an import, which is
   never completed. NULL = numbers are taken as typed. It is for new numbers only: those there are already stay, while
-  TaxonWorks would rewrite them all (`identifier/local.rb`, `build_cached` @ `897f385`). The own collection takes its numbers
-  from its code and is left out of the trigger. The migration took over the prefix of the collections; where those sharing a
+  TaxonWorks would rewrite them all (`identifier/local.rb`, `build_cached` @ `897f385`). **One rule for every collection**
+  (migration 0093; user, 2026-12-28: "shouldnt it be consistent across all collections"): the own collection's reserved identifiers
+  are its prefix + number, too. It always has a prefix (triggers): one that has none when it becomes the own collection gets its
+  collectionCode + "-", once; a code changed later changes no number. It cannot end with a digit, or the label could not tell it from
+  the number. An identifier reserved before the prefix changed can still be used, as its label may be printed; the field takes one as it is typed. Settings asks before a collection gets a prefix by becoming the default one. The migration took over the prefix of the collections; where those sharing a
   namespace had different ones, none. Merging two namespaces whose collections have different prefixes is refused; sharing one is only for collections that
-  take their numbers from one series, and the merge window warns of that (user, 2026-12-28). A collection that shares the
-  own one's namespace has the prefix of the namespace, the own one its code. The same prefix in two namespaces is allowed, and said at the collection. A code that
+  take their numbers from one series, and the merge window warns of that (user, 2026-12-28). The same prefix in two namespaces is allowed, and said at the collection. A code that
   differs from another only in upper and lower case is refused, as in TaxonWorks (`namespace.rb`).
 - `catalog_number`: every number there is or was, once per namespace, with the object that has it. `repository_id` = the
   collection that gave it, NULL = entered by hand. A given number's row is never deleted; when its object is, the row

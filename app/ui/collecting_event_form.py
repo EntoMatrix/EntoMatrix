@@ -364,6 +364,8 @@ def build_collecting_event_form(
         return fields or {}
 
     def _on_map_change(lat: float, lon: float, unc):
+        if not _st["editable"]:
+            return                      # a locked event: nothing the map says may change it or detach it
         lat_in.value    = str(round(lat, 7))
         lon_in.value    = str(round(lon, 7))
         uncert_in.value = str(int(round(unc))) if unc else ""
@@ -378,16 +380,16 @@ def build_collecting_event_form(
                 lat = float(lat_in.value)
                 lon = float(lon_in.value)
             except (TypeError, ValueError):
-                _map["open"]()
                 _map["set_readonly"](ro)
+                _map["open"]()
                 return
             unc = None
             try:
                 unc = float(uncert_in.value) if uncert_in.value else None
             except ValueError:
                 pass
-            _map["fly_to"](lat, lon, unc)
             _map["set_readonly"](ro)
+            _map["fly_to"](lat, lon, unc)
 
         (
             ui.button("Map", icon="map", on_click=_open_map)
@@ -776,6 +778,7 @@ def build_collecting_event_form(
         "set_readonly":   _set_readonly,
         "recby_refresh":  recby_state["refresh"],
         "recby_get":      recby_state["get_value"],
+        "recby_names":    recby_state["names"],     # one by one: a known name can have a "|" in it
         # Name getters for the FK-backed vocab fields — used by value-based
         # unsaved-changes detection (#47) to snapshot current values without a
         # session (no get_or_create side effect).

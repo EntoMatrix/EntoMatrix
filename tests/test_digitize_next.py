@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from tests.server_log import read_log
 from app.models import BiologicalRelationship, CollectingEvent, Repository, Taxon
+from app.services import events, persons
 from app.services import repositories as repo_svc
 from app.services.identifiers import reserve_sequential_codes
 from app.services.validation import missing_event_fields
@@ -199,7 +200,7 @@ def server(tmp_path_factory):
         s.add(Repository(collection_code="TEST", collection_full_name="Test Collection",
                          is_default=1, created_at=now, updated_at=now))
         s.flush()
-        reserve_sequential_codes(s, "TEST", 5)
+        reserve_sequential_codes(s, "TEST-", 5)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -960,6 +961,67 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     _incremental(server, 0)
 
 
+def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open_page, server):
+    with Session(server[1]) as s, s.begin():
+        ev = events.create_collecting_event(s, locality="Taken moor", municipality="Moorstadt", event_date="2020-03-19",
+                                            field_number="F 7", **persons.recorded_by_ids(s, "Ada Moor")).id
+        persons.create_person(s, full_name="A. Moor | B. Moor")                 # an old entry
+    page = open_page("normal")
+    chip, where = page.locator(".ev-chip"), page.get_by_label("locality", exact=True)
+    date, number = page.get_by_label("eventDate", exact=True), page.get_by_label("fieldNumber")
+    town = page.get_by_label("municipality")
+    who = page.locator(".pf-selected-display", has_text="recordedBy").locator(".pf-selected-content").filter(visible=True)
+    again = page.get_by_role("button", name="Reuse locality")
+    search = page.get_by_label("Search localities")
+
+    def choose(how):
+        page.get_by_role("button", name=how).first.click()
+        page.get_by_label("Search events to").fill("Taken moor")
+        page.locator(".q-menu .q-item").first.click()
+        expect(date).to_have_value("2020-03-19")
+        expect(who).to_have_text("Ada Moor")
+
+    def is_new_event_there(day):
+        expect(chip).to_have_text(re.compile(f"Locality from #{ev}"))
+        expect(where).to_have_value("Taken moor")
+        expect(town).to_have_value("Moorstadt")
+        expect(date).to_have_value(day)
+        expect(number).to_have_value("")
+        expect(who).to_have_count(0)
+        expect(where).to_be_editable()
+        expect(page.get_by_text("Detach & copy to edit")).to_have_count(0)
+        expect(search).to_be_hidden()
+
+    choose("Reuse existing event")
+    again.click()
+    is_new_event_there("")
+    again.click()                                                               # another place, perhaps
+    expect(search).to_be_visible()
+
+    choose("Detach and copy")
+    expect(chip).to_have_text(re.compile(f"Copied from #{ev}"))
+    date.fill("2021-04-05")
+    date.press("Tab")
+    again.click()
+    is_new_event_there("2021-04-05")                                            # typed for the new event: it stays
+
+    choose("Detach and copy")
+    page.locator(".pf-selected-display", has_text="recordedBy").locator(".pf-clear-btn").click()
+    page.get_by_label("recordedBy").first.fill("A. Moor")
+    page.locator(".pf-item:visible", has_text="A. Moor | B. Moor").first.click()
+    again.click()
+    expect(chip).to_have_text(re.compile("Locality from"))
+    expect(who).to_have_text("A. Moor | B. Moor")                              # one old entry, not two people
+
+    choose("Detach and copy")
+    town.fill("Elsewhere")
+    town.press("Tab")
+    again.click()                                                               # its place is no longer that of the event
+    expect(search).to_be_visible()
+    expect(town).to_have_value("Elsewhere")
+    expect(date).to_have_value("2020-03-19")
+
+
 def test_collection_objects_are_added_from_an_event_in_records(open_page, server):
     """#203."""
     page = open_page("normal")
@@ -973,6 +1035,17 @@ def test_collection_objects_are_added_from_an_event_in_records(open_page, server
     there = _rows(server, 'SELECT "dwc:locality" FROM collecting_event WHERE id = 1')[0][0]
     expect(locality).to_have_value(there)
     expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # linked, not copied
+    search = page.get_by_label("Search events to reuse…").filter(visible=True)
+    expect(page.locator("button.active", has_text="Reuse existing event").filter(visible=True)).to_have_count(1)
+    expect(search).to_have_value(re.compile(re.escape(there)))                  # as if it was picked there
+    page.get_by_role("button", name="Map", exact=True).filter(visible=True).click()             # locked there, too
+    overlay = page.locator(".mp-overlay:visible")
+    expect(overlay.get_by_text("No coordinates")).to_be_visible()
+    overlay.locator(".leaflet-container").click(position={"x": 200, "y": 300})
+    page.wait_for_timeout(400)
+    expect(page.locator(".leaflet-marker-icon:visible")).to_have_count(0)
+    overlay.get_by_role("button", name="Done").click()
+    expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # still linked
     start.click()                                                               # only the event: nothing would be lost
     window.get_by_role("button", name="Mounting Session").click()
     expect(where).to_have_text("in mounting")

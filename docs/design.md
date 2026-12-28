@@ -684,7 +684,7 @@ field is visible until one is clicked; clicking the active one again closes it.
 
 | Button | Searches | A pick |
 |---|---|---|
-| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open |
+| Reuse existing event | events | links it, read-only, "Detach & copy to edit" banner; the search stays open. An event chosen elsewhere (Records, Mounting's recent events, the check panel) is shown just the same |
 | Detach and copy | events | everything copied into a new, editable event; search closes |
 | Reuse locality | distinct places (`events.locality_options`) | fills the Place section only; search closes |
 
@@ -723,6 +723,9 @@ default: many identifiers are not consecutive, some not numerical).
 "Reuse locality" rules:
 - It copies exactly `events.PLACE_FIELDS`. **Ecology is never reused with a place** (one place
   has several habitats, and a wrong one is easy to miss), nor are date, collector or labels.
+- **With an event already linked or copied, a click takes the place of that event at once** (user, 2026-12-28): the form is as if
+  "Reuse locality" had been used first, with the chip "Locality from #104". A second click opens the search for another place.
+  In a copy, what was changed since stays; if its place was changed, the search opens instead.
 - Fields already entered stay. If an event was *linked*, it is let go together with its data:
   its date and collector were never entered for the new event.
 - The place of a confidential event sets **Confidential** on the new event (with a notice);
@@ -1356,12 +1359,12 @@ external-id buttons; returns `{button, refresh, has_content, commit, clear, stag
 
 ## CatalogNumber and printing workflow
 
-CatalogNumber format: `"collectionCode" + "-" + 5-digit zero-padded ascending number`
+CatalogNumber format: `prefix of the own collection's namespace + 5-digit zero-padded ascending number`
 (e.g. `JJPC-00001`, `JJPC-03963`). Generated via `id_svc.reserve_sequential_codes()`.
 
 Code label layout (a **fixed 18 × 7 mm box**; follows the user's own template): the **QR on
 the left**, and to its right a left-aligned stack — the full collection name (tiny), the
-collection-code **prefix with its hyphen** (`JJPC-`, since the DB codes are `JJPC-00304`), and
+**prefix with its separator** (`JJPC-`, since the DB codes are `JJPC-00304`), and
 the sequence **number** (large, regular weight). The QR encodes the whole `JJPC-00304`. The
 box never changes size; the text shrinks to fit it (`labels._id_layout`, from the bundled
 font's own advance widths, identical for both PDF backends and the preview):

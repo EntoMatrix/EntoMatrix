@@ -642,7 +642,10 @@ def _qr_data_url(data: str) -> str:
 
 def _split_identifier_code(code: str) -> tuple[str, str]:
     """Split 'JJPC-03963' into ('JJPC-', '03963').
-    Returns ('', code) for codes without a hyphen (legacy format)."""
+    The number is the digits at the end, whatever separates them; else what is behind the last hyphen.
+    Returns ('', code) if there is neither (legacy format)."""
+    if m := _re.match(r"(.*[^0-9])([0-9]+)$", code):
+        return m[1], m[2]
     idx = code.rfind("-")
     if idx < 0:
         return "", code
@@ -779,13 +782,13 @@ def _id_layout(code: str, collection_name: str) -> _IdLayout:
     return _IdLayout(lines, name_pt, num_pt)
 
 
-def identifier_name_problem(collection_name: str, collection_code: str | None) -> str | None:
+def identifier_name_problem(collection_name: str, prefix: str | None) -> str | None:
     """Why identifier labels of this collection could not print, or None if they can.
     Checked against a 6-digit number — longer than any code the app issues today."""
-    if not collection_code or not (collection_name or "").strip():
-        return None              # codeless collections print no identifier labels
+    if not prefix or not (collection_name or "").strip():
+        return None              # without a prefix it prints no identifier labels
     try:
-        _id_layout(f"{collection_code}-000000", collection_name.strip())
+        _id_layout(f"{prefix}000000", collection_name.strip())
     except LabelDoesNotFit as exc:
         return str(exc)
     return None
@@ -852,11 +855,11 @@ _ID_TEXT_CSS = f"""
 
 
 def _collection_of(code: str, names: dict[str, str] | None) -> str:
-    """Full collection name for a code, by its prefix (``JJPC-00304`` → ``JJPC``)."""
+    """Full collection name for a code, by its prefix (``JJPC-00304`` → ``JJPC-``), else by the collectionCode."""
     if not names:
         return ""
     prefix, _ = _split_identifier_code(code)
-    return names.get(prefix.rstrip("-"), "")
+    return names.get(prefix) or names.get(prefix.rstrip("-"), "")
 
 
 # ---------------------------------------------------------------------------

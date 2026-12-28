@@ -2,7 +2,7 @@
 from playwright.sync_api import expect
 from sqlalchemy.orm import Session
 
-from app.models import CollectionObject
+from app.models import CollectionObject, LabelCode
 from app.services import catalog_numbers, deleting, repositories, specimens
 from app.services.vocabularies import namespace_vocab
 from tests.test_delete_record import _open
@@ -144,3 +144,30 @@ def test_a_number_from_a_merged_namespace_can_be_chosen_without_the_prefix(world
     win.get_by_label("catalogNumber", exact=True).filter(visible=True).fill("L 9")
     _save(page)
     assert _numbers(engine)[0] == "L 9"
+
+
+def test_an_identifier_reserved_before_the_prefix_changed_is_taken_as_it_is(world):  # noqa: F811
+    page, engine, _ = world
+    with Session(engine) as s, s.begin():
+        museum = repositories.create_repository(s, collection_full_name="City Museum", collection_code="CMU")
+        own = repositories.get_default(s)
+        name = own.collection_full_name
+        ev = s.get(CollectionObject, 1).collecting_event_id
+        co = specimens.create_collection_object(s, collecting_event_id=ev, catalog_number="M 5", repository_id=museum.id).id
+        s.add_all([LabelCode(code="TST-00900"), LabelCode(code="TST-00901")])
+        repositories.update_repository(s, own.id, collection_full_name=name, collection_code=own.collection_code,
+                                       catalog_number_prefix="tst-")
+    page.goto(page.url + "records")
+    _open(page, "Collection objects", "M 5")
+    win = _edit(page)
+    _choose(page, _cleared(win), name, name)
+    number = win.get_by_label("catalogNumber", exact=True).filter(visible=True)
+    prefix = win.locator(".number-prefix").filter(visible=True)
+    expect(prefix).to_have_text("tst-")
+    number.fill("TST-00900")                                                 # on a printed label
+    expect(prefix).to_have_count(0)
+    number.press("Tab")
+    expect(number).to_have_value("TST-00900")                                # not cut on leaving the field
+    _save(page)
+    with Session(engine) as s:
+        assert s.get(CollectionObject, co).catalog_number == "TST-00900"

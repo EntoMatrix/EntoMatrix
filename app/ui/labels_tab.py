@@ -19,7 +19,7 @@ import app.services.repositories as repo_svc
 import app.services.print_queue as pq_svc
 import app.services.printed_labels as printed_svc
 from app.config import get_config, printed_pdf_dir
-from app.services import file_manager
+from app.services import catalog_numbers, file_manager
 from app.ui.form_section import boxed_button
 from app.ui.labels_help import help_for
 from app.ui.printed_labels_view import add_label_css
@@ -422,16 +422,14 @@ def build_labels_tab(session_factory, *, refreshers, records_handle, main_tabs):
                     n = int(count_input.value or 1)
                     with _sf() as session:
                         with session.begin():
-                            # The catalog-number prefix comes from the default
-                            # collection (#83), not a config string.
                             _default_repo = repo_svc.get_default(session)
                             if _default_repo is None:
                                 ui.notify(
                                     "No default collection set — open Settings "
                                     "to choose one.", type="negative")
                                 return
-                            coll_code = _default_repo.collection_code
-                            batch_id, _ = id_svc.reserve_sequential_codes(session, coll_code, n)
+                            batch_id, _ = id_svc.reserve_sequential_codes(
+                                session, catalog_numbers.prefix(session, _default_repo.namespace_id), n)
                             # Enqueue the freshly reserved batch through the one
                             # shared seam (dedup + "New identifiers" group) — the
                             # same path as "Add to print queue" for an existing

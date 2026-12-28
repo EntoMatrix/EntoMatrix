@@ -114,5 +114,5 @@ def build_people_field(session_factory, label: str, *, used_in, further_label: s
             f["set_readonly"](ro)
         _refresh_button()
 
-    return {"get_value": get_value, "set_value": set_value, "commit": commit,
+    return {"get_value": get_value, "names": _names, "set_value": set_value, "commit": commit,
             "refresh": refresh, "set_readonly": set_readonly}

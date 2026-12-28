@@ -9,6 +9,7 @@ from sqlalchemy import and_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
+    Namespace,
     Repository,
     CollectionObject,
     CollectingEvent,
@@ -40,6 +41,7 @@ class RecentRow:
     collection_object_id: int
     catalog_number: str | None
     collection_code: str | None
+    prefix: str                # of the numbers of its collection, "" if none
     scientific_name: str       # composed name, WITHOUT authorship
     authorship: str | None     # kept separate so callers can style it (upright)
     taxon_rank: str | None     # italics are a function of rank — see taxa.scientific_name_html
@@ -566,6 +568,7 @@ def recent_specimens(session: Session, limit: int = 200, *, also: int | None = N
     out = []
     hidden = confidential_taxa(session)
     typed = typed_determinations(session, [co.id for co, *_ in rows]) if hidden else {}
+    prefixes = dict(session.query(Namespace.id, Namespace.catalog_number_prefix).all())
     for co, td, ce, t in rows:
         # Single source of truth (#170), same discipline as explore.py's query_specimens
         # — `determination=td` reuses the current determination this query already
@@ -576,6 +579,7 @@ def recent_specimens(session: Session, limit: int = 200, *, also: int | None = N
             collection_object_id=co.id,
             catalog_number=co.catalog_number,
             collection_code=co.repository.collection_code,
+            prefix=prefixes.get(co.repository.namespace_id) or "",
             scientific_name=(t.scientific_name or "") if t else "",
             authorship=(t.scientific_name_authorship if t else None),
             taxon_rank=(t.taxon_rank if t else None),

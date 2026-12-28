@@ -135,7 +135,7 @@ async def open_setup_assistant(session_factory) -> bool:
     async def forward() -> None:
         if text := missing():
             say(text)
-        elif at[0] == 1 and not await label_fit_ok(collection.value, code.value):
+        elif at[0] == 1 and not await label_fit_ok(collection.value, f"{(code.value or '').strip()}-"):
             return
         elif at[0] < len(_STEPS) - 1:
             show(at[0] + 1)

@@ -96,7 +96,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None, on_a
             out: list[dict] = []
             for r in rows:
                 common = dict(
-                    catalog=id_svc.format_catalog_display(r.collection_code, r.catalog_number),
+                    catalog=id_svc.format_catalog_display(r.collection_code, r.catalog_number, r.prefix),
                     name=r.scientific_name or "",
                     authorship=r.authorship,
                     qualifier=r.identification_qualifier,

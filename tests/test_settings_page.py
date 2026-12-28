@@ -1,5 +1,6 @@
 """The Settings page in a real browser, with a database and a config.json made for the test."""
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -107,8 +108,11 @@ def _tab(page, name):
     page.get_by_role("tab", name=name).click()
 
 
-def _save(page):
+def _save(page, prefix=False):
     page.get_by_role("button", name="Save", exact=True).click()
+    if prefix:                                                  # a default collection without one gets it, and is told
+        expect(page.get_by_text(re.compile("new numbers will begin with “.+-”"))).to_be_visible()
+        page.get_by_role("button", name="Make it the default collection").click()
 
 
 def test_saves_every_category_and_keeps_the_rest(world):
@@ -133,7 +137,7 @@ def test_saves_every_category_and_keeps_the_rest(world):
     page.get_by_role("button", name="None").first.click()
     _tab(page, "TaxonWorks")
     page.get_by_label("Project token").fill("")                 # clearing sticks
-    save.click()
+    _save(page, prefix=True)
     expect(page.locator("#log")).to_contain_text("saved")
     expect(save).to_be_hidden()
     data = json.loads(config.read_text())
@@ -249,7 +253,7 @@ def test_says_which_part_was_saved(world):
     page.get_by_role("button", name="US Letter").click()
     config.unlink()
     config.mkdir()                                              # cannot be written
-    _save(page)
+    _save(page, prefix=True)
     expect(page.get_by_text("The default collection and names were saved, the other settings not")).to_be_visible()
     with Session(engine) as s:
         assert s.query(Repository).filter_by(is_default=1).one().collection_full_name == "Museum"

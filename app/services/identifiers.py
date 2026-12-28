@@ -5,7 +5,7 @@ Legacy random 4-char codes (e.g. "AB3C") may still exist in the table from befor
 the format change, but are no longer generated.
 
 Workflow:
-  reserve_sequential_codes(session, coll_code, n) → create a batch of n sequential codes
+  reserve_sequential_codes(session, prefix, n) → create a batch of n sequential codes
   all_batches_with_reserved(session)→ batches with ≥1 reserved code, newest first (viewer)
   codes_for_batch(session, batch_id)→ reserved codes in a specific batch
   assign_code(session, code, co_id) → link a reserved code to a CollectionObject
@@ -109,7 +109,7 @@ _USUAL_DIGITS = 6
 
 # REVIEW 0.2.1: Catalog numbers cannot be changed later: no number may be given out twice, and one odd number
 # must not move all others up for good.
-def _next_sequential_number(session: Session, collection_code: str) -> int:
+def _next_sequential_number(session: Session, prefix: str) -> int:
     """The number after the highest one behind this prefix: among the labels, which the app gave out itself,
     and among the catalog numbers, as what came with an import or was typed never was a label (#201).
 
@@ -118,12 +118,11 @@ def _next_sequential_number(session: Session, collection_code: str) -> int:
     up, for good. Compared as numbers: as text "99999" sorts after "100000", and "0005200" is 5200.
     """
     from sqlalchemy import Integer, String, cast, func, union
-    prefix = f"{collection_code}-"
 
     def numbers(column):
         suffix = func.substr(column, len(prefix) + 1)
         return session.query(cast(suffix, Integer).label("n")).filter(
-            column.like(f"{prefix}%"), suffix != "", suffix.op("NOT GLOB")("*[^0-9]*"), func.length(suffix) < 16)
+            column.startswith(prefix, autoescape=True), suffix != "", suffix.op("NOT GLOB")("*[^0-9]*"), func.length(suffix) < 16)
     labels = numbers(LabelCode.code)
     # A union: a label that was used is a catalog number, too, and counts once.
     each = union(labels, numbers(CatalogNumber.number)).subquery().c.n
@@ -147,7 +146,7 @@ def catalog_label(catalog_number: str | None) -> str:
     return (catalog_number or "").strip() or NO_CATALOG_NUMBER
 
 
-def format_catalog_display(collection_code: str | None, catalog_number: str | None) -> str:
+def format_catalog_display(collection_code: str | None, catalog_number: str | None, prefix: str = "") -> str:
     """Render a specimen identifier for display without doubling the collection code.
 
     ``catalog_number`` embeds the collection-code prefix (``JJPRC-00001``) and is
@@ -163,6 +162,8 @@ def format_catalog_display(collection_code: str | None, catalog_number: str | No
       * no catalog number (a specimen in a foreign collection may have none) →
         ``ABC · no number``, or just ``no number`` for a collection without a code.
 
+    ``prefix``: that of the collection's namespace, which need not be its code; a number with it is at home, too.
+
     Display-only; never mutates the stored fields (catalog_number must keep its
     prefix for TaxonWorks matching).
     """
@@ -170,23 +171,28 @@ def format_catalog_display(collection_code: str | None, catalog_number: str | No
     cn = (catalog_number or "").strip()
     if not cn:
         return f"{cc} · {NO_CATALOG_NUMBER}" if cc else NO_CATALOG_NUMBER
+    if prefix and cn.startswith(prefix):
+        return cn
     if cc and (cn == cc or cn.startswith(f"{cc}-") or cn.startswith(f"{cc} ")):
         return cn
     return f"{cc} {cn}".strip()
 
 
 def reserve_sequential_codes(
-    session: Session, collection_code: str, count: int
+    session: Session, prefix: str, count: int
 ) -> tuple[int, list[str]]:
-    """Generate `count` sequential codes like 'JJPC-03963' and reserve them in a new batch.
+    """Generate `count` sequential codes like 'JJPC-03963' and reserve them in a new batch. ``prefix``: that of the own
+    collection's namespace, separator included ("JJPC-").
 
     Returns (batch_id, codes).
     Codes are reserved; call assign_code() per specimen after creating CollectionObjects.
     """
-    start = _next_sequential_number(session, collection_code)
+    if not prefix:
+        raise ValueError("Your own collection has no catalog number prefix. Enter it in Controlled Vocabularies first.")
+    start = _next_sequential_number(session, prefix)
     taken = {n for column in (CatalogNumber.number, LabelCode.code)
-             for (n,) in session.query(column).filter(column.like(f"{collection_code}-%"))}
-    free = (code for n in itertools.count(start) if (code := f"{collection_code}-{n:05d}") not in taken)
+             for (n,) in session.query(column).filter(column.startswith(prefix, autoescape=True))}
+    free = (code for n in itertools.count(start) if (code := f"{prefix}{n:05d}") not in taken)
     codes = list(itertools.islice(free, count))
 
     now = _utcnow()

@@ -94,7 +94,7 @@ def test_codeless_default_rejected_at_db_level(session, lange):
 
 
 def test_default_collection_cannot_lose_its_code(session, home):
-    with pytest.raises(ValueError, match="needs a collection code"):
+    with pytest.raises(ValueError, match="needs a collectionCode"):
         repo_svc.update_repository(
             session, home, collection_full_name="HOME72", collection_code=None)
 
@@ -185,7 +185,7 @@ def test_filling_a_number_already_used_there_is_refused(session, lange):
 # ── transfers out of the own collection ──────────────────────────────────────
 
 def test_transfer_keeps_the_catalog_number_and_never_reuses_it(session, home, lange):
-    _batch, codes = id_svc.reserve_sequential_codes(session, "HOME72", 1)
+    _batch, codes = id_svc.reserve_sequential_codes(session, "HOME72-", 1)
     co = _co(session, home, codes[0])
     id_svc.assign_code(session, codes[0], co.id)
 
@@ -193,7 +193,7 @@ def test_transfer_keeps_the_catalog_number_and_never_reuses_it(session, home, la
     assert co.repository_id == lange
     assert co.catalog_number == codes[0]
 
-    _batch, more = id_svc.reserve_sequential_codes(session, "HOME72", 1)
+    _batch, more = id_svc.reserve_sequential_codes(session, "HOME72-", 1)
     assert more[0] != codes[0]
     assert int(more[0].split("-")[1]) == int(codes[0].split("-")[1]) + 1
 

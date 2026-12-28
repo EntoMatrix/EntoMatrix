@@ -176,7 +176,7 @@ class TestSchema:
     def test_plain_fields_cannot_ride_on_a_non_plain_row(self, session):
         from app.models import LabelCode
         from app.services.identifiers import reserve_sequential_codes
-        reserve_sequential_codes(session, "TEST", 1)
+        reserve_sequential_codes(session, "TEST-", 1)
         lc = session.query(LabelCode).order_by(LabelCode.id.desc()).first()
         self._raw(session, label_type="identifier", label_code_id=lc.id, sex="male")
 

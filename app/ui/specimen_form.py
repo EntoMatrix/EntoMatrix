@@ -398,8 +398,9 @@ def build_specimen_form(
         untouched = number["get"]() in ("", _number["filled"])
         with session_factory() as s:
             prefix, _number["incremental"] = repo_svc.catalog_number_settings(s, repo_field["get_value"]())
+            whole = repo_svc.reserved_before(s, repo_field["get_value"]())
         changed = prefix != number["prefix"]()
-        number["set_prefix"](prefix)
+        number["set_prefix"](prefix, whole)
         if is_edit:
             _show_given()
             return

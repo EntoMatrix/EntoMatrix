@@ -93,16 +93,16 @@ def test_pictures_follow_the_name_of_the_photographer(session):
 def test_new_numbers_go_on_after_those_in_the_collection(session):
     repo = _repo(session, "HUNT", "Home", default=True)
     event = events.create_collecting_event(session)
-    for number in ("HUNT-00041", "HUNT-7b", "HUNT 99", "OTHER-00500"):
+    for number in ("HUNT-00041", "HUNT-7b", "HUNT-9 9"):
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
-    assert reserve_sequential_codes(session, "HUNT", 2)[1] == ["HUNT-00042", "HUNT-00043"]
-    assert reserve_sequential_codes(session, "HUNT", 1)[1] == ["HUNT-00044"]
+    assert reserve_sequential_codes(session, "HUNT-", 2)[1] == ["HUNT-00042", "HUNT-00043"]
+    assert reserve_sequential_codes(session, "HUNT-", 1)[1] == ["HUNT-00044"]
     # a date or a mistake does not move all others up, and no number is given twice
     for number in ("HUNT-20190512", "HUNT-99999999999999999999", "HUNT-1000000"):
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
-    assert reserve_sequential_codes(session, "HUNT", 1)[1] == ["HUNT-00045"]
+    assert reserve_sequential_codes(session, "HUNT-", 1)[1] == ["HUNT-00045"]
     specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number="HUNT-999999")
-    assert reserve_sequential_codes(session, "HUNT", 2)[1] == ["HUNT-1000001", "HUNT-1000002"]
+    assert reserve_sequential_codes(session, "HUNT-", 2)[1] == ["HUNT-1000001", "HUNT-1000002"]
 
 
 LONG = [f"LONG-{n}" for n in (1000001, 1000002, 1003999, 1004000)]
@@ -123,9 +123,9 @@ LONG = [f"LONG-{n}" for n in (1000001, 1000002, 1003999, 1004000)]
 def test_long_numbers_can_be_the_rule(session, numbers, labels, following):
     repo = _repo(session, "LONG", "Home", default=True)
     event = events.create_collecting_event(session)
-    for number in [*(reserve_sequential_codes(session, "LONG", labels)[1] if labels else []), *numbers]:
+    for number in [*(reserve_sequential_codes(session, "LONG-", labels)[1] if labels else []), *numbers]:
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
-    assert reserve_sequential_codes(session, "LONG", 1)[1] == [following]
+    assert reserve_sequential_codes(session, "LONG-", 1)[1] == [following]
 
 
 def test_the_numbers_go_on_after_the_labels_given_out(session):
@@ -133,10 +133,10 @@ def test_the_numbers_go_on_after_the_labels_given_out(session):
     event = events.create_collecting_event(session)
     for number in LONG:
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
-    assert reserve_sequential_codes(session, "LONG", 2)[1] == ["LONG-1004001", "LONG-1004002"]
+    assert reserve_sequential_codes(session, "LONG-", 2)[1] == ["LONG-1004001", "LONG-1004002"]
     for n in range(1, 21):                  # old records come later
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=f"LONG-{n:05d}")
-    assert reserve_sequential_codes(session, "LONG", 1)[1] == ["LONG-1004003"]
+    assert reserve_sequential_codes(session, "LONG-", 1)[1] == ["LONG-1004003"]
 
 
 def test_the_default_preparation_stays_one_when_merged(session):
