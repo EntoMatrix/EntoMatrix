@@ -14,6 +14,7 @@ Workflow:
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -103,6 +104,9 @@ def assign_code(session: Session, code: str, collection_object_id: int) -> Label
     return lc
 
 
+_MAX_DIGITS = 6             # of a catalog number that the new ones go on after
+
+
 def _next_sequential_number(session: Session, collection_code: str) -> int:
     """Return the next 1-based sequence number for the given collection_code prefix.
 
@@ -117,15 +121,18 @@ def _next_sequential_number(session: Session, collection_code: str) -> int:
     from sqlalchemy import func, cast, Integer
     prefix = f"{collection_code}-"
 
-    def highest(column) -> int:
+    def highest(column, *only) -> int:
         suffix = func.substr(column, len(prefix) + 1)
         return session.query(func.max(cast(suffix, Integer))).filter(
             column.like(f"{prefix}%"),
             suffix != "",
             suffix.op("NOT GLOB")("*[^0-9]*"),  # suffix is entirely digits
+            *(condition(suffix) for condition in only),
         ).scalar() or 0
-    # Also what came with an import or was typed: such a number never was a label code (#201).
-    return max(highest(LabelCode.code), highest(CollectionObject.catalog_number)) + 1
+    # Also what came with an import or was typed: such a number never was a label code (#201). A long one
+    # is a date or a mistake ("JJPC-20190512"): it would move all further numbers up, for good.
+    return max(highest(LabelCode.code),
+               highest(CollectionObject.catalog_number, lambda s: func.length(s) <= _MAX_DIGITS)) + 1
 
 
 # How a specimen WITHOUT a catalog number is named wherever a number would stand. Such
@@ -175,7 +182,10 @@ def reserve_sequential_codes(
     Codes are reserved; call assign_code() per specimen after creating CollectionObjects.
     """
     start = _next_sequential_number(session, collection_code)
-    codes = [f"{collection_code}-{start + i:05d}" for i in range(count)]
+    taken = {n for (n,) in session.query(CollectionObject.catalog_number)
+             .filter(CollectionObject.catalog_number.like(f"{collection_code}-%"))}
+    free = (code for n in itertools.count(start) if (code := f"{collection_code}-{n:05d}") not in taken)
+    codes = list(itertools.islice(free, count))
 
     now = _utcnow()
     batch = LabelBatch(created_at=now, updated_at=now)

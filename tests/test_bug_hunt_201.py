@@ -97,6 +97,12 @@ def test_new_numbers_go_on_after_those_in_the_collection(session):
         specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
     assert reserve_sequential_codes(session, "HUNT", 2)[1] == ["HUNT-00042", "HUNT-00043"]
     assert reserve_sequential_codes(session, "HUNT", 1)[1] == ["HUNT-00044"]
+    # a date or a mistake does not move all others up, and no number is given twice
+    for number in ("HUNT-20190512", "HUNT-99999999999999999999", "HUNT-1000000"):
+        specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
+    assert reserve_sequential_codes(session, "HUNT", 1)[1] == ["HUNT-00045"]
+    specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number="HUNT-999999")
+    assert reserve_sequential_codes(session, "HUNT", 2)[1] == ["HUNT-1000001", "HUNT-1000002"]
 
 
 def test_the_default_preparation_stays_one_when_merged(session):
