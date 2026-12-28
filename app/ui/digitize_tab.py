@@ -1424,6 +1424,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _apply_digitize_layout()
 
     return {"reset_layout": _reset_layout, "use_event": _use_event,
+            "mode": lambda: _mode_state["value"],
             "event_exists": lambda eid: _with_session(lambda s: s.get(CollectingEvent, eid) is not None),
             "has_entries": lambda: _has_any_content(linked_event=False),
             "start_loan": spec_visiting["loan_field"]["start"]}

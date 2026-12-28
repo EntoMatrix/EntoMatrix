@@ -1003,6 +1003,9 @@ def test_collection_objects_are_added_from_an_event_in_records(open_page, server
     window.get_by_role("button", name="Digitize other Collection").click()
     expect(locality).to_have_value(there)
     expect(_locked(page)).to_have_count(1)                                      # stays in the mode that is open
+    start.click()
+    expect(window.locator(".dlg-enter")).to_have_text(re.compile("Digitize other Collection"))      # Enter keeps it
+    window.get_by_role("button", name="Cancel").click()
     page.get_by_role("button", name="To standard").click()
     page.get_by_role("button", name="Objects for event 999").click()
     window.get_by_role("button", name="Mounting Session").click()

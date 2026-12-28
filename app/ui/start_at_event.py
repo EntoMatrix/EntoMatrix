@@ -13,8 +13,10 @@ _FOR = {"standard": "One after another, for your own collection.",
         "visiting": "Held in another collection, or on loan."}
 
 
-async def _pick_mode(modes: list[tuple[str, str, str, str]]) -> str | None:
-    """``modes`` as in the bar of Digitize: (value, label, icon, colour)."""
+async def _pick_mode(modes: list[tuple[str, str, str, str]], now: str) -> str | None:
+    """``modes`` as in the bar of Digitize: (value, label, icon, colour). Enter takes the one that is open there (``now``):
+    another one lets go of what is locked."""
+    now = now if now in _FOR else "standard"
     with ui.dialog() as dlg, ui.card().classes("mode-window gap-2 w-[520px] max-w-full"):
         ui.label("Add collection objects").classes("text-lg font-medium")
         ui.label("Opens Digitization with this collecting event. How do you want to work?") \
@@ -25,7 +27,7 @@ async def _pick_mode(modes: list[tuple[str, str, str, str]]) -> str | None:
                 if value not in _FOR:                           # field occurrences have a button of their own
                     continue
                 boxed_button(label, icon, lambda v=value: dlg.submit(v)) \
-                    .classes("w-full" + (f" {dialog_keys.ENTER}" if value == "standard" else ""))
+                    .classes("w-full" + (f" {dialog_keys.ENTER}" if value == now else ""))
                 ui.label(_FOR[value]).classes("text-sm").style("color:var(--tp-base-soft)")
         with ui.row().classes("w-full justify-end"):
             ui.button("Cancel", on_click=lambda: dlg.submit(None)).props("flat no-caps")
@@ -45,7 +47,7 @@ async def start_at_event(ev_id: int, *, digitize: dict, modes: list, set_mode: C
         ui.notify("Digitization holds data that is not saved. Save or clear it first.", type="warning")
         return True
 
-    if busy() or (mode := await _pick_mode(modes)) is None or busy():
+    if busy() or (mode := await _pick_mode(modes, digitize["mode"]())) is None or busy():
         return
     if not digitize["event_exists"](ev_id):                     # said before anything there is changed
         ui.notify("That event no longer exists.", type="warning")
