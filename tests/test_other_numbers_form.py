@@ -156,16 +156,18 @@ def test_an_identifier_reserved_before_the_prefix_changed_is_taken_as_it_is(worl
         co = specimens.create_collection_object(s, collecting_event_id=ev, catalog_number="M 5", repository_id=museum.id).id
         s.add_all([LabelCode(code="TST-00900"), LabelCode(code="TST-00901")])
         repositories.update_repository(s, own.id, collection_full_name=name, collection_code=own.collection_code,
-                                       catalog_number_prefix="NEW-")
+                                       catalog_number_prefix="tst-")
     page.goto(page.url + "records")
     _open(page, "Collection objects", "M 5")
     win = _edit(page)
     _choose(page, _cleared(win), name, name)
     number = win.get_by_label("catalogNumber", exact=True).filter(visible=True)
     prefix = win.locator(".number-prefix").filter(visible=True)
-    expect(prefix).to_have_text("NEW-")
+    expect(prefix).to_have_text("tst-")
     number.fill("TST-00900")                                                 # on a printed label
     expect(prefix).to_have_count(0)
+    number.press("Tab")
+    expect(number).to_have_value("TST-00900")                                # not cut on leaving the field
     _save(page)
     with Session(engine) as s:
         assert s.get(CollectionObject, co).catalog_number == "TST-00900"

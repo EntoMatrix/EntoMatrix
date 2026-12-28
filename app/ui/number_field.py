@@ -38,7 +38,7 @@ def build_number_field(label: str, *, placeholder: str = "", tooltip: str = "", 
 
     def tidy() -> None:
         """Pasted with its prefix: the field shows at once what is taken for the number."""
-        if (field.value or "") != rest[0]:
+        if (field.value or "") != rest[0] and (field.value or "").strip() not in whole[0]:
             rest[0] = catalog_numbers.without_prefix(prefix[0], field.value)
             field.value = rest[0]
 

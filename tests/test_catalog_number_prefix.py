@@ -210,6 +210,10 @@ def test_the_own_collection_follows_the_same_rule(museum):
     shown = [identifiers.format_catalog_display(row.collection_code, row.catalog_number, row.prefix)
              for row in specimens.recent_specimens(s, limit=1)]
     assert shown == ["NEW 00001"]                                               # not as if it came from elsewhere
+    for begins, code in (("mine-", "MINE-00009"), ("MIN", "MINE-00009")):       # other letters, or a shorter one
+        change(catalog_number_prefix=begins)
+        assert code in catalog_numbers.reserved_before(s, own.namespace_id), begins
+    change(catalog_number_prefix="NEW ")
     names = repo_svc.name_map(s)
     assert labels._collection_of("NEW 00001", names) == "Mine" and labels._collection_of("MUS-1", names) == "Museum"
 

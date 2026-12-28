@@ -778,6 +778,7 @@ def build_collecting_event_form(
         "set_readonly":   _set_readonly,
         "recby_refresh":  recby_state["refresh"],
         "recby_get":      recby_state["get_value"],
+        "recby_names":    recby_state["names"],     # one by one: a known name can have a "|" in it
         # Name getters for the FK-backed vocab fields — used by value-based
         # unsaved-changes detection (#47) to snapshot current values without a
         # session (no get_or_create side effect).

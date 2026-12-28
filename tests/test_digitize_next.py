@@ -965,10 +965,12 @@ def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open
     with Session(server[1]) as s, s.begin():
         ev = events.create_collecting_event(s, locality="Taken moor", municipality="Moorstadt", event_date="2020-03-19",
                                             field_number="F 7", **persons.recorded_by_ids(s, "Ada Moor")).id
+        persons.create_person(s, full_name="A. Moor | B. Moor")                 # an old entry
     page = open_page("normal")
     chip, where = page.locator(".ev-chip"), page.get_by_label("locality", exact=True)
     date, number = page.get_by_label("eventDate", exact=True), page.get_by_label("fieldNumber")
-    town, who = page.get_by_label("municipality"), page.get_by_label("recordedBy").first
+    town = page.get_by_label("municipality")
+    who = page.locator(".pf-selected-display", has_text="recordedBy").locator(".pf-selected-content").filter(visible=True)
     again = page.get_by_role("button", name="Reuse locality")
     search = page.get_by_label("Search localities")
 
@@ -977,6 +979,7 @@ def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open
         page.get_by_label("Search events to").fill("Taken moor")
         page.locator(".q-menu .q-item").first.click()
         expect(date).to_have_value("2020-03-19")
+        expect(who).to_have_text("Ada Moor")
 
     def is_new_event_there(day):
         expect(chip).to_have_text(re.compile(f"Locality from #{ev}"))
@@ -984,7 +987,7 @@ def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open
         expect(town).to_have_value("Moorstadt")
         expect(date).to_have_value(day)
         expect(number).to_have_value("")
-        expect(who).to_have_value("")
+        expect(who).to_have_count(0)
         expect(where).to_be_editable()
         expect(page.get_by_text("Detach & copy to edit")).to_have_count(0)
         expect(search).to_be_hidden()
@@ -1001,6 +1004,14 @@ def test_reuse_locality_takes_the_place_of_the_event_that_is_chosen_already(open
     date.press("Tab")
     again.click()
     is_new_event_there("2021-04-05")                                            # typed for the new event: it stays
+
+    choose("Detach and copy")
+    page.locator(".pf-selected-display", has_text="recordedBy").locator(".pf-clear-btn").click()
+    page.get_by_label("recordedBy").first.fill("A. Moor")
+    page.locator(".pf-item:visible", has_text="A. Moor | B. Moor").first.click()
+    again.click()
+    expect(chip).to_have_text(re.compile("Locality from"))
+    expect(who).to_have_text("A. Moor | B. Moor")                              # one old entry, not two people
 
     choose("Detach and copy")
     town.fill("Elsewhere")

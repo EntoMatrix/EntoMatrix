@@ -601,7 +601,7 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                 if place is None or not any(v is not None for v in place.values()):
                     return False
                 if state["event_id"] is None:
-                    ce["load"]({**changed, "collectors": (changed.get("recorded_by") or "").split(" | ")})
+                    ce["load"]({**changed, "collectors": ce["recby_names"]()})
                 return _reuse_locality(eid)
 
             def _use_event(eid: int) -> bool:

@@ -42,12 +42,12 @@ def full(prefix: str, typed: str | None) -> str:
 
 
 def reserved_before(session: Session, namespace: int | None) -> frozenset[str]:
-    """Identifiers of the own collection that are reserved and begin otherwise, from before its prefix was changed: whoever
-    types one means it as it is."""
+    """Identifiers of the own collection that are reserved and would become another number behind its prefix, from before that
+    was changed: whoever types one means it as it is."""
     begins = prefix(session, namespace)
     if not begins or not session.query(Repository.id).filter_by(namespace_id=namespace, is_default=1).first():
         return frozenset()
-    return frozenset(c for (c,) in session.query(LabelCode.code).filter_by(status="reserved") if not c.startswith(begins))
+    return frozenset(c for (c,) in session.query(LabelCode.code).filter_by(status="reserved") if full(begins, c) != c)
 
 
 def prefix_missing(session: Session, namespace: int, number: str) -> str | None:
