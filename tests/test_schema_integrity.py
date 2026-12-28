@@ -44,6 +44,7 @@ STRICT_TABLES = sorted({
     "taxonomy_compare", "taxonomy_finding",  # 0081
     "identification_kept",  # 0083
     "permit_field_occurrence",  # 0088
+    "file_name_template",  # 0090
 })
 
 # Tables whose constraints were dropped + restored — checked in extra detail below.

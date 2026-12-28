@@ -147,11 +147,11 @@ def _button(page, name):
 
 
 def _columns(page):
-    return page.locator(".xt-c")
+    return page.locator(".xt[data-row=table] .xt-c")
 
 
 def _names(page, *expected):
-    expect(page.locator(".xt-f > div:first-child")).to_have_text(list(expected))
+    expect(page.locator(".xt[data-row=table] .xt-f > div:first-child")).to_have_text(list(expected))
 
 
 def _files(out):
@@ -177,10 +177,10 @@ def test_from_the_first_field_to_the_file(page, server):
     expect(_button(page, "Export")).to_be_disabled()
     expect(page.get_by_text("Add at least one field.")).to_be_visible()
     for name in ("catalogNumber", "locality", "scientificName"):
-        page.locator(".xa-f").get_by_text(name, exact=True).click()
-        expect(page.locator(".xt-f").get_by_text(name, exact=True)).to_be_visible()
+        page.locator(".xa-f:visible").get_by_text(name, exact=True).click()
+        expect(page.locator(".xt[data-row=table] .xt-f").get_by_text(name, exact=True)).to_be_visible()
     expect(_columns(page).first).to_contain_text("EXC-1")                      # the example
-    expect(page.locator(".xa-f").get_by_text("locality", exact=True)).to_have_count(0)
+    expect(page.locator(".xa-f:visible").get_by_text("locality", exact=True)).to_have_count(0)
 
     alias = page.get_by_label("Alias of locality")
     alias.fill("Fundort")
@@ -195,7 +195,7 @@ def test_from_the_first_field_to_the_file(page, server):
     _names(page, "locality", "catalogNumber", "scientificName")
     expect(page.get_by_label("Alias of locality")).to_be_focused()
     expect(page.get_by_label("Alias of locality")).to_have_value("Fundort")
-    names = page.locator(".xt-f > div:first-child")
+    names = page.locator(".xt[data-row=table] .xt-f > div:first-child")
     names.nth(2).drag_to(_columns(page).nth(0), target_position={"x": 5, "y": 12})        # … and the mouse
     _names(page, "scientificName", "locality", "catalogNumber")
 
@@ -216,7 +216,7 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     _button(page, "Save as a new template").click()
     page.locator(".q-dialog").get_by_label("Name").fill("Museum & \\x")
     page.locator(".q-dialog").get_by_role("button", name="Save").click()
-    entry = page.locator(".ex-fav--on")
+    entry = page.locator(".ex-fav--on:visible")
     expect(entry).to_contain_text("Museum")
     expect(_button(page, "Save the changes")).to_have_count(0)
 
@@ -224,7 +224,7 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     expect(entry).to_contain_text("Museum & \\x · changed")
     _button(page, "Save the changes").click()
     expect(entry).not_to_contain_text("changed")
-    page.locator(".ex-fav", has_text="Everything").click()
+    page.locator(".ex-fav:visible", has_text="Everything").click()
     expect(page.get_by_text("All fields are in the table.")).to_be_visible()
     page.locator(".ex-fav", has_text="Museum").click()
     expect(_columns(page)).to_have_count(8)
@@ -236,11 +236,11 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
     page.reload()
     page.wait_for_function("window.did_handshake")
     _button(page, "Show all").click()
-    expect(page.locator(".ex-fav--on")).to_contain_text("Museum")              # the default opens
+    expect(page.locator(".ex-fav--on:visible")).to_contain_text("Museum")              # the default opens
     expect(_columns(page)).to_have_count(8)
     _button(page, "Menu of Museum & \\x").click()
     page.get_by_text("Delete").click()
-    expect(page.locator(".ex-fav--on")).to_have_count(0)
+    expect(page.locator(".ex-fav--on:visible")).to_have_count(0)
 
 
 def test_confidential_only_when_switched_off_and_on_again_next_time(page, server):
@@ -284,7 +284,7 @@ def test_an_attribute_deleted_meanwhile_is_not_exported(page, server):
     _button(page, "Show all").click()
     expect(_columns(page)).to_have_count(9)
     expect(_button(page, "Export")).to_be_enabled()
-    page.locator(".xa-f", has_text="attribute: C:").click()
+    page.locator(".xa-f:visible", has_text="attribute: C:").click()
     expect(page.get_by_label("Alias of attribute: C:\\users")).to_be_visible()
     before = _files(out)
     with Session(engine) as s, s.begin():
@@ -310,7 +310,7 @@ def test_working_while_it_counts(page, server):
         expect(page.get_by_label("Alias of locality")).to_have_value("Fundort im Feld")
         expect(page.get_by_label("Alias of locality")).to_be_focused()
         expect(_button(page, "Export")).to_be_enabled()
-        expect(page.locator(".xa-f", has_text="attribute: elytra")).to_be_visible()
+        expect(page.locator(".xa-f:visible", has_text="attribute: elytra")).to_be_visible()
 
         for file in out.glob("*"):
             file.unlink()
@@ -337,55 +337,93 @@ def test_pictures_and_files(page, server):
     _, engine, out = server
     _button(page, "Show all").click()
     _button(page, "Pictures and files").click()
-    expect(page.locator(".xt")).to_be_hidden()
+    expect(page.locator(".xt[data-row=table]")).to_be_hidden()
     expect(page.get_by_text("Also the field occurrences")).to_be_visible()
     expect(page.get_by_text("3 files, 1 kB. 1 confidential left out.")).to_be_visible()
     names = page.locator(".xm-ex b")
     expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "media.xlsx"])
-    _button(page, "Taxon name and catalog number").click()
-    page.get_by_role("group", name="Between the parts").or_(page.locator("[aria-label='Between the parts']")) \
-        .get_by_role("button", name="-", exact=True).click()
-    expect(names.first).to_have_text("Otiorhynchus-EXC-2.jpg")
+    page.locator(".ex-fav:visible", has_text="Taxon name and catalog number").click()
+    page.locator("[aria-label='Instead of spaces']").get_by_role("button", name="-", exact=True).click()
+    expect(names.first).to_have_text("Otiorhynchus_EXC-2.jpg")
     page.get_by_text("Collecting events (1)").click()
-    expect(names).to_have_text(["Otiorhynchus-EXC-2.jpg", "Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav",
-                                "event-2024-05-12-Mittenwald.jpg", "media.xlsx"])
+    expect(names).to_have_text(["Otiorhynchus_EXC-2.jpg", "Otiorhynchus_EXC-1_1.jpg, Otiorhynchus_EXC-1_2.wav",
+                                "EXC-2_event.jpg", "media.xlsx"])
     expect(page.get_by_text("4 files, ")).to_be_visible()
     page.get_by_text("Collecting events (1)").click()
     page.get_by_text("Sounds (1)").click()
-    expect(names).to_have_text(["Otiorhynchus-EXC-1.jpg", "media.xlsx"])
+    expect(names).to_have_text(["Otiorhynchus_EXC-1.jpg", "media.xlsx"])
     before = _files(out)
     _button(page, "Export").filter(visible=True).click()
     expect(page.get_by_text(re.compile("2 files saved in .*Pictures and files"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.name not in before)
-    assert _files(folder) == ["Otiorhynchus-EXC-1.jpg", "Otiorhynchus-EXC-2.jpg", "media.xlsx"]
-    # remembered for the next time; the table is as it was
+    assert _files(folder) == ["Otiorhynchus_EXC-1.jpg", "Otiorhynchus_EXC-2.jpg", "media.xlsx"]
+    _button(page, "Table").click()
+    expect(page.locator(".xt[data-row=table]")).to_be_visible()
+    expect(page.locator(".ex-fav", has_text="Short list")).to_be_visible()
+
+
+def test_a_file_name_put_together(page, server):
+    """The example of #200: habitat pictures of the event named after its collection objects."""
+    _button(page, "Show all").click()
+    _button(page, "Pictures and files").click()
+    page.get_by_text("Collecting events (1)").click()
+    _button(page, "Clear").filter(visible=True).click()
+    expect(page.get_by_text("Add at least one field to the file name.")).to_be_visible()
+    expect(_button(page, "Export").filter(visible=True)).to_be_disabled()
+    pill = lambda name: page.locator(".xa-f:visible").get_by_text(name, exact=True)  # noqa: E731
+    cells = page.locator(".xt[data-row=name] .xt-c")
+    for n, name in enumerate(("increment", "catalogNumber", "separator if needed", "if collecting event"), 1):
+        pill(name).click()
+        expect(cells).to_have_count(n)
+    expect(page.get_by_text("A text is missing in the file name.")).to_be_visible()
+    text = page.get_by_label("Text of if collecting event")
+    text.press_sequentially("Hab/itat", delay=60)
+    expect(page.get_by_text("“/” cannot stand in a file name.")).to_be_visible()
+    text.fill("Habitat")
+    cells.nth(0).locator(".xt-f > div").first.drag_to(cells.nth(3), target_position={"x": 85, "y": 12})
+    expect(cells.nth(3)).to_contain_text("increment")
+    names = page.locator(".xm-ex b")
+    expect(names).to_have_text(["EXC-2.jpg", "EXC-1_1.jpg, EXC-1_2.wav", "EXC-2_Habitat.jpg", "media.xlsx"])
+    expect(cells.nth(0).locator(".xt-e")).to_have_text(re.compile("EXC-"))
+    page.get_by_label("Text of separator if needed").press("Alt+ArrowLeft")
+    expect(cells.nth(0)).to_contain_text("separator if needed")
+    expect(page.get_by_label("Text of separator if needed")).to_be_focused()
+    page.keyboard.press("Alt+ArrowRight")
+    expect(cells.nth(0)).to_contain_text("catalogNumber")
+
+    _button(page, "Save as a new template").filter(visible=True).click()
+    page.locator(".q-dialog").get_by_label("Name").fill("With habitat")
+    page.locator(".q-dialog").get_by_role("button", name="Save").click()
+    expect(page.locator(".ex-fav--on:visible")).to_have_text(re.compile("With habitat"))
+    _button(page, "Menu of With habitat").click()
+    page.get_by_text("Set as default").click()
+    page.locator(".ex-fav:visible", has_text="Taxon name and").click()
     page.reload()
     page.wait_for_function("window.did_handshake")
     _button(page, "Show all").click()
-    expect(page.locator(".xt")).to_be_visible()
     _button(page, "Pictures and files").click()
-    expect(names.nth(1)).to_have_text("Otiorhynchus-EXC-1-1.jpg, Otiorhynchus-EXC-1-2.wav")
-    _button(page, "Catalog number").click()
-    _button(page, "Show one").click()
-    expect(page.get_by_text("2 files, 1 kB.")).to_be_visible()
+    expect(cells).to_have_count(4)                                             # the default opens
+    _button(page, "Menu of With habitat").click()
+    page.get_by_text("Delete").click()
+    expect(page.locator(".ex-fav:visible", has_text="With habitat")).to_have_count(0)
 
 
 def test_pictures_for_taxonworks(page, server):
     out = server[2]
     _button(page, "Show all").click()
     _button(page, "Pictures and files").click()
-    _button(page, "For TaxonWorks").click()
+    page.locator(".ex-fav", has_text="For TaxonWorks").click()
     names = page.locator(".xm-ex b")
     expect(names).to_have_text(["EXC-1.jpg", "media.xlsx"])         # the sound is no picture
-    expect(page.get_by_text("Between the parts")).to_be_hidden()
+    expect(page.locator(".xt[data-row=name]")).to_be_hidden()
     expect(page.get_by_text("Collecting events (1)")).to_be_hidden()
     before = _files(out)
     _button(page, "Export").filter(visible=True).click()
     expect(page.get_by_text(re.compile("2 files saved in .*Pictures for TaxonWorks"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.name not in before)
     assert _files(folder) == ["EXC-1.jpg", "EXC-2.jpg", "media.xlsx"]
-    _button(page, "Catalog number").click()
-    expect(page.get_by_text("Between the parts")).to_be_visible()
+    page.locator(".ex-fav:visible", has_text="Catalog number").first.click()
+    expect(page.locator(".xt[data-row=name]")).to_be_visible()
 
 
 def _choose(page, what, answer):

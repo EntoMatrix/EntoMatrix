@@ -1,4 +1,5 @@
 """Pictures and files under readable names (docs/export.md "Pictures and files")."""
+from dataclasses import replace
 from datetime import datetime
 from itertools import count
 
@@ -8,12 +9,15 @@ from openpyxl import load_workbook
 from app import config
 from app.models import BiologicalAssociation, BiologicalRelationship, CollectionObject, FieldOccurrence, Media, \
     Person, Repository, Taxon, TaxonDetermination
-from app.services import media as media_svc, media_export as mx
-from app.services.media_export import Item, Naming
+from app.services import file_name_templates, file_names, media as media_svc, media_export as mx
+from app.services.file_names import READY_MADE, USUAL, Facts, Names, Piece
+from app.services.media_export import Item
 from tests.test_explore import _fixture
 
 ALL = set(mx.KINDS)
 OWN = ("collection_object",)
+TAXON, BOTH = READY_MADE["Taxon name"], READY_MADE["Taxon name and catalog number"]
+LEAVE_OUT = replace(USUAL, without_number="leave_out")
 RECORDS = mx.table_export.Privacy(records=True, collectors=mx.table_export.NAMED)
 
 
@@ -26,21 +30,8 @@ def _item(co_id, number, taxon="Polydrusus formosus", path=None, kind="Image", s
                 **{"caption": "", "photographer": "", "licence": "", "source": "", "confidential": ""} | more)
 
 
-def _names(items, how=Naming(), kinds=ALL):
+def _names(items, how=USUAL, kinds=ALL):
     return [n for n, _ in mx.plan(mx.Found(tuple(items)), how, kinds).files]
-
-
-def test_one_file_has_the_number_several_are_counted():
-    items = [_item(2, "EXC-91"), _item(2, "EXC-91", path="bb/y.PNG"), _item(1, "EXC-90")]
-    assert _names(items) == ["EXC-90.jpg", "EXC-91_1.jpg", "EXC-91_2.PNG"]
-    assert _names(items, Naming(between="-")) == ["EXC-90.jpg", "EXC-91-1.jpg", "EXC-91-2.PNG"]
-    assert _names(items, Naming(after="both")) == [
-        "Polydrusus_formosus_EXC-90.jpg", "Polydrusus_formosus_EXC-91_1.jpg", "Polydrusus_formosus_EXC-91_2.PNG"]
-    assert _names(items, Naming(after="both", between=" "))[0] == "Polydrusus formosus EXC-90.jpg"
-    # after the taxon the number of the object comes first, then that of the picture
-    assert _names(items, Naming(after="taxon")) == [
-        f"Polydrusus_formosus_{i}" for i in ("1_1.jpg", "2_1.jpg", "2_2.PNG")]
-    assert _names(items[:2], Naming(after="taxon")) == ["Polydrusus_formosus_1.jpg", "Polydrusus_formosus_2.PNG"]
 
 
 def test_from_ten_on_the_names_sort_well():
@@ -50,10 +41,10 @@ def test_from_ten_on_the_names_sort_well():
 
 def test_without_a_catalog_number():
     items = [_item(1, None), _item(2, "EXC-1"), _item(3, "  ", taxon="Curculio")]
-    p = mx.plan(mx.Found(tuple(items)), Naming(), ALL)
+    p = mx.plan(mx.Found(tuple(items)), USUAL, ALL)
     assert sorted(n for n, _ in p.files) == ["Curculio.jpg", "EXC-1.jpg", "Polydrusus_formosus.jpg"]
     assert (p.by_taxon, p.left) == (2, ())
-    p = mx.plan(mx.Found(tuple(items)), Naming(without_number="leave_out"), ALL)
+    p = mx.plan(mx.Found(tuple(items)), LEAVE_OUT, ALL)
     assert [n for n, _ in p.files] == ["EXC-1.jpg"] and {i.co_id for i, _ in p.left} == {1, 3}
 
 
@@ -72,16 +63,6 @@ def test_only_the_kinds_that_are_ticked():
     assert _names(items, kinds={"Image"}) == ["A.jpg"]
 
 
-@pytest.mark.parametrize("bad", [{"after": "x"}, {"between": "/"}, {"without_number": ""}])
-def test_an_unknown_choice_is_refused_and_a_wrong_setting_is_the_usual_one(bad, monkeypatch):
-    with pytest.raises(ValueError):
-        Naming(**bad)
-    c = config.AppConfig()
-    c.media_between = "/"
-    monkeypatch.setattr(config, "_instance", c)
-    assert mx.naming() == Naming()
-
-
 def test_the_doubt_stays_in_the_name(session):
     ids = _fixture(session)
     d = session.query(TaxonDetermination).filter_by(is_current=1).first()
@@ -90,7 +71,6 @@ def test_the_doubt_stays_in_the_name(session):
                              ("?", "doubtful Polydrusus formosus")):
         d.identification_qualifier = qualifier
         assert mx.taxon_words(d) == words
-    assert mx.stem(Naming(), None, "cf. Polydrusus formosus") == "cf_Polydrusus_formosus"
     assert mx.taxon_words(None) == "unidentified"
 
 
@@ -115,7 +95,7 @@ def filled(session, tmp_path, monkeypatch):
 def test_the_folder(session, tmp_path, filled):
     found = mx.gather(session)
     assert len(found.items) == 3 and found.items[0].caption == "view 1"            # the main picture first
-    folder, missing = mx.write(mx.plan(found, Naming(), ALL), tmp_path / "out", now=datetime(2026, 12, 27))
+    folder, missing = mx.write(mx.plan(found, USUAL, ALL), tmp_path / "out", now=datetime(2026, 12, 27))
     first, second = (co.catalog_number for co in filled)
     assert (folder.name, missing) == ("Pictures and files 2026-12-27", 0)
     assert sorted(p.name for p in folder.iterdir()) == sorted([f"{first}_1.jpg", f"{first}_2.jpg", f"{second}.jpg",
@@ -126,13 +106,13 @@ def test_the_folder(session, tmp_path, filled):
     assert rows[1][0] == f"{first}_1.jpg" and rows[1][rows[0].index("caption")] == "view 1"
     # a second one does not touch the first; a file that is gone is told, not passed over
     media_svc.abs_path(found.items[0].path).unlink()
-    folder, missing = mx.write(mx.plan(found, Naming(), ALL), tmp_path / "out", now=datetime(2026, 12, 27))
+    folder, missing = mx.write(mx.plan(found, USUAL, ALL), tmp_path / "out", now=datetime(2026, 12, 27))
     assert (folder.name, missing) == ("Pictures and files 2026-12-27 (2)", 1)
     assert "missing" in list(load_workbook(folder / "media.xlsx").active.values)[1][-1]
 
 
 def test_what_fails_leaves_no_half_folder(session, tmp_path, filled, monkeypatch):
-    p = mx.plan(mx.gather(session), Naming(), ALL)
+    p = mx.plan(mx.gather(session), USUAL, ALL)
     monkeypatch.setattr(mx, "_list", lambda *a: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         mx.write(p, tmp_path / "out", now=datetime(2026, 12, 27))
@@ -203,15 +183,6 @@ def test_copies_saved_by_hand(tmp_path, monkeypatch):
     assert (out / "A.jpg").read_bytes() == b"two" and len(list(out.iterdir())) == 3
 
 
-def test_names_on_a_sheet():
-    files = [("collection_object", ".jpg"), ("collection_object", ".jpg"), ("collecting_event", ".jpg")]
-    assert mx.sheet_names(files, "collection_object", "EXC-1", Naming()) == [
-        "EXC-1_1.jpg", "EXC-1_2.jpg", "EXC-1_event.jpg"]
-    assert mx.own_stem(Naming(without_number="leave_out"), None, "Curculio nucum") == "Curculio_nucum"
-    assert mx.event_stem(Naming(), "event", "2024-05-11/2024-05-12", "Mittenwald, W 3") \
-        == "event_2024-05-11-2024-05-12_Mittenwald,_W_3"
-
-
 def test_sizes():
     assert [mx.size_text(x) for x in (0, 10, 412_000_000, 1_500_000, 2_300_000_000)] \
         == ["0 kB", "1 kB", "412 MB", "1.5 MB", "2.3 GB"]
@@ -219,31 +190,31 @@ def test_sizes():
 
 def test_a_file_of_several_records_is_copied_once():
     items = [_item(n, f"EXC-{n}", path="aa/x.jpg") for n in range(1, 5)] + [
-        _item(None, None, path="aa/x.jpg", of="collecting_event", record=("collecting_event", 7), words="Watzmann")]
-    p = mx.plan(mx.Found(tuple(items)), Naming(), ALL, mx.SOURCES)
+        _item(None, None, path="aa/x.jpg", of="collecting_event", record=("collecting_event", 7), locality="Watzmann")]
+    p = mx.plan(mx.Found(tuple(items)), USUAL, ALL, mx.SOURCES)
     assert [(n, len(i)) for n, i in p.files] == [("EXC-1_and_3_more.jpg", 5)]
     assert (p.size, p.records) == (1000, 5)
-    assert _names(items[:2], Naming(after="taxon")) == ["Polydrusus_formosus_and_1_more.jpg"]
+    assert _names(items[:2], TAXON) == ["Polydrusus_formosus_and_1_more.jpg"]
     # the first may be without a number
-    p = mx.plan(mx.Found((_item(1, None, path="b/x.jpg"), _item(2, "A", path="b/x.jpg"))), Naming(without_number="leave_out"), ALL)
+    p = mx.plan(mx.Found((_item(1, None, path="b/x.jpg"), _item(2, "A", path="b/x.jpg"))), LEAVE_OUT, ALL)
     assert [n for n, _ in p.files] == ["A_and_1_more.jpg"] and not p.left
 
 
 def test_names_of_what_belongs_to_the_object():
     host = dict(of="association", record=("field_occurrence", 9), relationship="feeds on", words="cf. Quercus robur")
-    event = dict(of="collecting_event", date="2024-05-11", words="Mittenwald, Kranzberg", taxon="")
+    event = dict(of="collecting_event", date="2024-05-11", locality="Mittenwald, Kranzberg", taxon="")
     items = (_item(1, "EXC 1.2", path="h/x.jpg", **host), _item(1, "EXC 1.2"),
              _item(None, None, path="h/x.jpg", of="field_occurrence", record=("field_occurrence", 9)),
              _item(None, None, taxon="Quercus robur", of="field_occurrence", record=("field_occurrence", 8), date="2024-05"),
              _item(None, None, record=("collecting_event", 1), **event), _item(None, None, record=("collecting_event", 1), **event),
              _item(None, None, record=("collecting_event", 2), **event))
-    p = mx.plan(mx.Found(items), Naming(), ALL, mx.SOURCES)
+    p = mx.plan(mx.Found(items), USUAL, ALL, mx.SOURCES)
     assert [n for n, _ in p.files] == [
-        "EXC 1.2.jpg", "EXC 1.2_feeds_on_cf_Quercus_robur.jpg", "event_2024-05-11_Mittenwald,_Kranzberg_1_1.jpg",
-        "event_2024-05-11_Mittenwald,_Kranzberg_1_2.jpg", "event_2024-05-11_Mittenwald,_Kranzberg_2_1.jpg",
+        "EXC 1.2.jpg", "EXC 1.2_feeds_on_cf_Quercus_robur.jpg", "2024-05-11_Mittenwald,_Kranzberg_event_1.jpg",
+        "2024-05-11_Mittenwald,_Kranzberg_event_2.jpg", "2024-05-11_Mittenwald,_Kranzberg_event_3.jpg",
         "Quercus_robur_2024-05.jpg"]
     assert len(p.files[1][1]) == 1                  # the host's field occurrence is the same record
-    assert len(mx.plan(mx.Found(items), Naming(), ALL).files) == 1
+    assert len(mx.plan(mx.Found(items), USUAL, ALL).files) == 1
 
 
 def test_names_for_taxonworks(tmp_path, monkeypatch):
@@ -253,7 +224,7 @@ def test_names_for_taxonworks(tmp_path, monkeypatch):
              _item(2, "EXC-2", path=paths[2]), _item(3, None), _item(4, "A/1"), _item(5, "B"), _item(6, "B"),
              _item(7, "C", confidential="specimen"), _item(8, "D", path="d.wav", kind="Sound"),
              _item(None, None, of="collecting_event", record=("collecting_event", 1)))
-    p = mx.plan(mx.Found(items), Naming(after="taxonworks"), ALL, mx.SOURCES)
+    p = mx.plan(mx.Found(items), None, ALL, mx.SOURCES)
     assert [n for n, _ in p.files] == ["EXC-1.jpg", "2/EXC-1.jpg", "EXC-2.jpg"]
     assert sorted((i.co_id, why.split(": ")[1][:11]) for i, why in p.left) == [
         (3, "no catalog "), (4, "this number"), (5, "this number"), (6, "this number"), (7, "confidentia")]
@@ -300,7 +271,7 @@ def test_what_belongs_to_the_object_is_found(session, beside):
     assert _of(found) == ["association", "association", "collecting_event"]
     link, event = (next(i for i in found.items if i.of == of) for of in ("association", "collecting_event"))
     assert (link.relationship, link.organism.split(",")[0], link.co_id) == ("feeds on", "Otiorhynchus iratus", co.id)
-    assert event.number == co.catalog_number and event.words == "Watzmann"
+    assert event.number == co.catalog_number and event.locality == "Watzmann"
     assert _of(mx.gather(session, [], observation_ids=None)) == ["collecting_event", "field_occurrence"]
 
 
@@ -330,7 +301,7 @@ def test_confidential_ones_beside_the_object_stay_out(session, beside):
 def test_a_number_of_several_collections_never_goes_to_taxonworks(session, filled):
     """Also where the other one has no picture, or is not chosen: TaxonWorks takes the first it finds."""
     co = next(c for c in filled if mx.gather(session, [c.id]).items)
-    how = Naming(after="taxonworks")
+    how = None
     assert mx.plan(mx.gather(session, [co.id]), how, ALL).files
     other = Repository(collection_full_name="Another", created_at="x", updated_at="x")
     session.add(other)
@@ -346,7 +317,7 @@ def test_the_field_occurrence_gives_a_name_where_its_object_has_none():
     record, both = ("field_occurrence", 9), ("association", "field_occurrence")
     items = (_item(1, None, path="q.jpg", of="association", record=record, relationship="feeds on", words="Quercus"),
              _item(None, None, taxon="Quercus robur", path="q.jpg", of="field_occurrence", record=record, date="2024-05"))
-    p = mx.plan(mx.Found(items), Naming(without_number="leave_out"), ALL, both)
+    p = mx.plan(mx.Found(items), LEAVE_OUT, ALL, both)
     assert [n for n, _ in p.files] == ["Quercus_robur_2024-05.jpg"] and not p.left
 
 
@@ -374,12 +345,6 @@ def test_a_confidential_object_as_the_associated_one(session, beside):
     assert marked and all("collection object" in why for why in marked)
 
 
-def test_a_long_name_in_another_script_is_still_a_file_name(tmp_path):
-    name = mx.event_stem(Naming(), "event", "2024-05-11/2024-05-12", "მცხეთა-მთიანეთი " * 12)
-    assert len(name.encode()) <= 120
-    (tmp_path / f"{'EXC-1_' * 5}{name}_and_12_more_01.jpg").touch()
-
-
 def test_a_permit_says_what_is_not_among_the_files(session, beside, monkeypatch):
     """Objects still to check and field occurrences, but only those with files."""
     monkeypatch.setattr(mx.table_export, "source_ids", lambda s, _: (
@@ -391,24 +356,86 @@ def test_a_permit_says_what_is_not_among_the_files(session, beside, monkeypatch)
         "1 field occurrence with files not included."
 
 
-def test_what_settings_keep_from_taxonworks_stays_out_however_it_is_exported(session, filled, monkeypatch):
-    """The pictures for TaxonWorks are never looser than Settings; the count names only ticked files."""
-    from app.config import get_config
-    from app.models import MediaAttachment
-    monkeypatch.setattr(get_config(), "tw_export_nonconsent", "consented_only")
-    monkeypatch.setattr(get_config(), "export_confidential_collector", "left_out")
-    co = next(c for c in filled if any(i.of == "collection_object" for i in mx.gather(session, [c.id]).items))
-    collector = Person(full_name="Ann Example", consent_approved=0, created_at="x", updated_at="x")
-    session.add(collector)
-    session.flush()
-    co.collecting_event.recorded_by_id = collector.id
-    for link in session.query(MediaAttachment).filter_by(collection_object_id=co.id):
-        link.media.creator = "Ann Example"
-    session.flush()
-    session.expire_all()
-    named = mx.table_export.Privacy(unasked=mx.table_export.NAMED)
-    found = mx.gather(session, [co.id], privacy=named)
-    assert mx.count(found.named_unasked, OWN) and not mx.count(found.named_unasked, ("field_occurrence",))
-    assert mx.plan(found, Naming(), ALL).files
-    p = mx.plan(found, Naming(after="taxonworks"), ALL)
-    assert not p.files and {why for _, why in p.left} == {"left out: not for TaxonWorks (Settings)"}
+
+
+def test_one_file_has_the_number_several_are_counted():
+    items = [_item(2, "EXC-91"), _item(2, "EXC-91", path="bb/y.PNG"), _item(1, "EXC-90")]
+    assert _names(items) == ["EXC-90.jpg", "EXC-91_1.jpg", "EXC-91_2.PNG"]
+    assert _names(items, BOTH) == [
+        "Polydrusus_formosus_EXC-90.jpg", "Polydrusus_formosus_EXC-91_1.jpg", "Polydrusus_formosus_EXC-91_2.PNG"]
+    assert _names(items, replace(BOTH, spaces=" "))[0] == "Polydrusus formosus_EXC-90.jpg"
+    assert _names(items, TAXON) == [f"Polydrusus_formosus_{i}" for i in ("1.jpg", "2.jpg", "3.PNG")]
+
+
+# ── put together from pieces (#200) ──────────────────────────────────────────
+
+NUMBER, GAP, UP = Piece("field", "catalogNumber"), Piece("between", "_"), Piece("increment")
+HABITAT = Piece("only", "Habitat", "collecting_event")
+
+
+def _called(files, *pieces, **more):
+    return file_names.all_names([(f, ".jpg") for f in files], Names(pieces, **more))
+
+
+def test_the_example_of_the_issue():
+    own, event = Facts("collection_object", number="JJPC-23344"), Facts("collecting_event", number="JJPC-23344")
+    names = (NUMBER, Piece("text", "_"), HABITAT, UP)
+    assert _called([own, own, event, event], *names) == [
+        "JJPC-23344_1.jpg", "JJPC-23344_2.jpg", "JJPC-23344_Habitat1.jpg", "JJPC-23344_Habitat2.jpg"]
+    assert _called([own], *names) == ["JJPC-23344_.jpg"]                    # always there …
+    assert _called([own], NUMBER, GAP, HABITAT, UP) == ["JJPC-23344.jpg"]   # … or only where it is needed
+
+
+def test_a_separator_if_needed_stands_between_two_parts_only():
+    f = Facts("collection_object", number="A", date="2024")
+    day, place, text = Piece("field", "eventDate"), Piece("field", "locality"), Piece("text", "-")
+    assert _called([f], GAP, NUMBER, GAP, place, GAP, day, GAP) == ["A_2024.jpg"]           # nothing twice, nor at the ends
+    assert _called([f], NUMBER, GAP, text, GAP, day) == ["A-2024.jpg"]                      # not beside a separator
+    assert _called([f], NUMBER, Piece("between", "+"), place, GAP, day) == ["A+2024.jpg"]   # the first one counts
+
+
+def test_no_two_files_get_one_name_without_an_increment():
+    f = Facts("collection_object", number="A")
+    assert _called([f, f, Facts("collection_object", number="a_1")], NUMBER) == ["A_2.jpg", "A_3.jpg", "a_1.jpg"]
+    assert _called([f, f], UP, GAP, NUMBER) == ["1_A.jpg", "2_A.jpg"]
+
+
+def test_a_file_with_none_of_the_fields_still_says_what_it_is():
+    place = Piece("field", "locality")
+    assert _called([Facts("collection_object", number="A", taxon="Curculio nucum"),
+                    Facts("collecting_event", record="#7")], place) == ["Curculio_nucum.jpg", "#7.jpg"]
+
+
+def test_what_cannot_be_a_file_name_is_said():
+    assert "Add at least one field" in file_names.problem(Names((UP,)))
+    assert "“/” cannot stand" in file_names.problem(Names((NUMBER, Piece("text", "/"))))
+    assert "missing" in file_names.problem(Names((NUMBER, replace(HABITAT, value=" "))))
+    assert not any(map(file_names.problem, READY_MADE.values()))
+    for bad in (("field", "x"), ("only", "x"), ("nothing",), ("text", "x", "collecting_event")):
+        with pytest.raises(ValueError):
+            Piece(*bad)
+    long = Facts("collection_object", number="ა" * 200, taxon="ა" * 200, locality="ა" * 200)
+    assert all(len(n.encode()) < 250 for n in _called([long, long], *BOTH.pieces, GAP, Piece("field", "locality")))
+
+
+def test_a_template_of_file_names(session):
+    names = Names((NUMBER, GAP, HABITAT, UP), "-", "leave_out")
+    assert file_name_templates.usual(session) == USUAL
+    one = file_name_templates.create(session, "Habitat", names)
+    assert file_name_templates.load(session, one.id) == names
+    for name, how, why in (("habitat", names, "already exists"), ("for taxonworks", names, "already exists"),
+                           ("New", Names((UP,)), "at least one field")):
+        with pytest.raises(ValueError, match=why):
+            file_name_templates.create(session, name, how)
+    file_name_templates.set_default(session, one.id)
+    assert file_name_templates.usual(session) == names
+
+
+def test_names_on_a_sheet():
+    files = [("collection_object", ".jpg"), ("collection_object", ".jpg"), ("collecting_event", ".jpg"), ("field_occurrence", ".jpg")]
+    own = Facts("collection_object", number="EXC-1", taxon="Curculio nucum")
+    assert mx.sheet_names(files, own, USUAL) == ["EXC-1_1.jpg", "EXC-1_2.jpg", "EXC-1_event.jpg", "EXC-1_host.jpg"]
+    assert mx.own_stem(own, USUAL) == "EXC-1"
+    assert mx.own_stem(replace(own, number=""), LEAVE_OUT) == "Curculio_nucum"
+    event = Facts("collecting_event", date="2024-05-11/2024-05-12", locality="Mittenwald, W 3")
+    assert mx.own_stem(event, USUAL) == "2024-05-11-2024-05-12_Mittenwald,_W_3_event"

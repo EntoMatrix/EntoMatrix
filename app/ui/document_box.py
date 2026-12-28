@@ -10,7 +10,7 @@ import html
 
 from nicegui import ui
 
-from app.services import media_export
+from app.services import file_names, media_export
 from app.ui import save_to
 from app.ui.form_section import boxed_button
 
@@ -88,7 +88,7 @@ def document_links(docs: list[tuple[str, str]]) -> None:
 @save_to.on_page
 async def _save_copy(name: str, path: str) -> None:
     try:
-        target = await save_to.save_file(media_export.file_name(name))
+        target = await save_to.save_file(file_names.file_name(name))
         if target is None:
             return
         await asyncio.to_thread(media_export.save_copy, path, target)

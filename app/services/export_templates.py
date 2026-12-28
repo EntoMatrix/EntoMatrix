@@ -6,33 +6,12 @@ import json
 from sqlalchemy.orm import Session
 
 from app.models import ExportTemplate
-from app.models.base import _utcnow
 from app.services.table_export import HEADERS, READY_MADE, Column, still_there
+from app.services.template_store import TemplateStore
 
-
-def list_templates(session: Session) -> list[ExportTemplate]:
-    return session.query(ExportTemplate).order_by(ExportTemplate.sort_order, ExportTemplate.id).all()
-
-
-def get_default(session: Session) -> ExportTemplate | None:
-    return session.query(ExportTemplate).filter(ExportTemplate.is_default == 1).first()
-
-
-def _get(session: Session, template_id: int) -> ExportTemplate:
-    template = session.get(ExportTemplate, template_id)
-    if template is None:
-        raise ValueError("This template no longer exists.")
-    return template
-
-
-def _free_name(session: Session, name: str, own_id: int | None = None) -> str:
-    name = (name or "").strip()
-    if not name:
-        raise ValueError("A template needs a name.")
-    taken = [t.name for t in list_templates(session) if t.id != own_id] + list(READY_MADE)
-    if name.casefold() in {n.casefold() for n in taken}:
-        raise ValueError(f"A template named “{name}” already exists.")
-    return name
+_store = TemplateStore(ExportTemplate, READY_MADE)
+list_templates, get_default, rename, delete, set_default = (
+    _store.list_templates, _store.get_default, _store.rename, _store.delete, _store.set_default)
 
 
 def _payload(columns: list[Column], header: str) -> str:
@@ -45,47 +24,17 @@ def _payload(columns: list[Column], header: str) -> str:
 
 
 def create(session: Session, name: str, columns: list[Column], header: str) -> ExportTemplate:
-    name, payload, now = _free_name(session, name), _payload(columns, header), _utcnow()
-    last = max((t.sort_order for t in list_templates(session)), default=-1)
-    template = ExportTemplate(name=name, payload=payload, sort_order=last + 1, created_at=now, updated_at=now)
-    session.add(template)
-    session.flush()
-    return template
+    return _store.create(session, name, _payload(columns, header))
 
 
 def update(session: Session, template_id: int, columns: list[Column], header: str) -> None:
-    template = _get(session, template_id)
-    template.payload, template.updated_at = _payload(columns, header), _utcnow()
-    session.flush()
-
-
-def rename(session: Session, template_id: int, name: str) -> None:
-    template = _get(session, template_id)
-    template.name, template.updated_at = _free_name(session, name, template_id), _utcnow()
-    session.flush()
-
-
-def delete(session: Session, template_id: int) -> None:
-    if (template := session.get(ExportTemplate, template_id)) is not None:
-        session.delete(template)
-        session.flush()
-
-
-def set_default(session: Session, template_id: int | None) -> None:
-    """The template Export opens with; None: none."""
-    chosen = _get(session, template_id) if template_id is not None else None
-    if (old := get_default(session)) is not None:
-        old.is_default, old.updated_at = 0, _utcnow()
-        session.flush()                        # first, or two would be the default for a moment
-    if chosen is not None:
-        chosen.is_default, chosen.updated_at = 1, _utcnow()
-        session.flush()
+    _store.update(session, template_id, _payload(columns, header))
 
 
 def load(session: Session, template_id: int) -> tuple[list[Column], str, list[str]]:
     """(columns, header, what no longer exists, see `table_export.still_there`). A renamed attribute
     is gone too, and said to be."""
-    saved = json.loads(_get(session, template_id).payload)
+    saved = json.loads(_store.get(session, template_id).payload)
     columns, gone = still_there(session, [
         Column(c["field"], c.get("alias", ""), c.get("name", "")) for c in saved["columns"]])
     return columns, saved["header"], gone

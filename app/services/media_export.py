@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import shutil
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -17,46 +17,19 @@ from pathlib import Path
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.config import get_config
 from app.models import BiologicalAssociation, CollectionObject, FieldOccurrence, MediaAttachment, \
     Person, Repository
 from app.services import biological, media as media_svc, record_values, table_export, taxa
+from app.services.file_names import SOURCES, Facts, Names, all_names, clean, join, values
 from app.services.label_text import format_place
 
-NAMED_AFTER = {"number": "Catalog number", "taxon": "Taxon name", "both": "Taxon name and catalog number",
-               "taxonworks": "For TaxonWorks"}
-BETWEEN = {"_": "_", "-": "-", ".": ".", " ": "space"}
-WITHOUT_NUMBER = {"leave_out": "Leave out", "taxon": "Use the taxon name"}
 KINDS = {"Image": "Pictures", "Sound": "Sounds", "Video": "Videos", "Document": "Documents",
          "Sequence": "Sequences", "Other": "Other files"}
-# What the files belong to. In this order one that belongs to several is named.
-SOURCES = {"collection_object": "Collection objects", "association": "Associated organisms",
-           "collecting_event": "Collecting events", "field_occurrence": "Field occurrences"}
 LIST_NAME = "media.xlsx"
 _HEAD = ("file", "belongs to", "catalogNumber", "collection", "scientificName", "relationship", "associated organism",
          "eventDate", "place", "kind", "caption", "photographer", "licence", "source", "note")
 _BELONGS = {"collection_object": "collection object", "association": "associated organism",
             "collecting_event": "collecting event", "field_occurrence": "field occurrence"}
-
-
-@dataclass(frozen=True)
-class Naming:
-    after: str = "number"
-    between: str = "_"
-    without_number: str = "taxon"
-
-    def __post_init__(self):
-        if self.after not in NAMED_AFTER or self.between not in BETWEEN or self.without_number not in WITHOUT_NUMBER:
-            raise ValueError(f"No such way to name files: {self}")
-
-
-def naming() -> Naming:
-    """The one chosen last; the usual one where config.json holds something else."""
-    c = get_config()
-    try:
-        return Naming(c.media_named_after, c.media_between, c.media_without_number)
-    except (ValueError, TypeError):
-        return Naming()
 
 
 # ── the names ────────────────────────────────────────────────────────────────
@@ -81,99 +54,22 @@ def _words(taxon, qualifier: str | None) -> str:
     return taxa.compose_name_with_qualifier(name, qualifier)
 
 
-def _clean(text: str, between: str | None = None) -> str:
-    """``text`` as a part of a file name for every system. ``between``: put in place of the spaces."""
-    text = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "-", text)
-    if between is not None:
-        text = between.join(re.sub(r"[().\[\]]", " ", text).split())
-    return " ".join(text.split()).strip(". ")[:120].rstrip(". ")
+_BESIDES = {"collecting_event": "collecting_event", "biological_association": "association",
+            "field_occurrence": "association", "collection_object": "collection_object"}
 
 
-def file_name(name: str) -> str:
-    """A name a file came with, allowed on every system."""
-    out = _clean(Path(name).stem) or "document"
-    return f"{'_' if record_values.reserved_name(out) else ''}{out}{_clean(Path(name).suffix)and Path(name).suffix}"
+def sheet_names(files: list[tuple[str, str]], own: Facts, names: Names) -> list[str]:
+    """Names for (target kind, ending) of all files on the sheet of a record: as in the export, those of
+    its event or host with a word for it: "EXC-1_event.jpg". Without a number after the taxon."""
+    return all_names([(own if kind == own.of else replace(
+        own, of=_BESIDES[kind], relationship={"biological_association": "association", "field_occurrence": "host"}.get(kind, "")),
+        ending) for kind, ending in files], replace(names, without_number="taxon"))
 
 
-def stem(naming: Naming, number: str | None, taxon: str) -> str | None:
-    """The name without its numbering and ending. None: left out, it has no catalog number."""
-    number = _clean(number or "")
-    name = _clean(taxon, naming.between) or "unidentified"
-    if naming.after == "taxon":
-        out = name
-    elif not number:
-        if naming.without_number == "leave_out":
-            return None
-        out = name
-    else:
-        out = f"{name}{naming.between}{number}" if naming.after == "both" else number
-    return f"_{out}" if record_values.reserved_name(out) else out
-
-
-def number_files(stems: list[tuple[str, str]], between: str, taken: set[str] = frozenset(),
-                 counted: set[int] = frozenset()) -> list[str]:
-    """The file names for (stem, ending) in the given order. One file of a stem has just that name,
-    several are numbered 1, 2 … (01, 02 … from ten on, to sort well), whatever their ending is; also
-    a single one at the places ``counted``. No name stands twice, also where the system does not tell
-    capitals apart."""
-    keys = [(s.casefold(), i in counted) for i, (s, _) in enumerate(stems)]
-    count = Counter(keys)
-    used, out = {t.casefold() for t in taken}, [""] * len(stems)
-    for i, (s, ending) in enumerate(stems):          # these first: their name cannot give way
-        name = f"{s}{ending}"
-        if count[keys[i]] == 1 and i not in counted and name.casefold() not in used:
-            out[i] = name
-            used.add(name.casefold())
-    at: dict[tuple, int] = defaultdict(int)
-    for i, (s, ending) in enumerate(stems):
-        key = keys[i]
-        while not out[i]:
-            at[key] += 1
-            name = f"{s}{between}{at[key]:0{len(str(count[key]))}d}{ending}"
-            if name.casefold() not in used:
-                out[i] = name
-                used.add(name.casefold())
-    return out
-
-
-def number_records(files: list[tuple[str, tuple, str]], between: str, taken: set[str] = frozenset()) -> list[str]:
-    """The file names for (stem, record, ending). Where several records have one stem (a taxon name),
-    the number of the record comes first, then that of the file: "Curculio_nucum_1_1", "…_1_2",
-    "…_2_1". The numbers of the records count within one export only."""
-    records: dict[str, dict[tuple, int]] = defaultdict(dict)
-    for s, record, _ in files:
-        records[s.casefold()].setdefault(record, len(records[s.casefold()]) + 1)
-    out, counted = [], set()
-    for s, record, ending in files:
-        alike = records[s.casefold()]
-        if len(alike) > 1:
-            s = f"{s}{between}{alike[record]:0{len(str(len(alike)))}d}"
-            counted.add(len(out))
-        out.append((s, ending))
-    return number_files(out, between, taken, counted)
-
-
-_BESIDES = {"collecting_event": "event", "biological_association": "association", "field_occurrence": "field_occurrence",
-            "collection_object": "collection_object"}
-
-
-def own_stem(naming: Naming, number: str | None, taxon: str) -> str:
-    """For a single specimen, saved by hand: without a number always after the taxon."""
-    return stem(replace(naming, without_number="taxon"), number, taxon)
-
-
-def event_stem(naming: Naming, *words: str | None) -> str:
-    """For what has no number: "event_2024-05-11_Mittenwald". Cut by its bytes: Linux allows a name 255,
-    and a Georgian letter takes three."""
-    text = naming.between.join(filter(None, (_clean(w or "", naming.between) for w in words)))
-    return text.encode()[:120].decode(errors="ignore")
-
-
-def sheet_names(files: list[tuple[str, str]], own_kind: str, own: str, naming: Naming) -> list[str]:
-    """Names for (target kind, ending) of all files on a sheet: those of its record as in the export,
-    those of its event or host with a word for it: "EXC-1_event.jpg"."""
-    return number_files([(own if kind == own_kind else f"{own}{naming.between}{_BESIDES[kind]}", ending)
-                         for kind, ending in files], naming.between)
+def own_stem(own: Facts, names: Names) -> str:
+    """The folder for all files of a sheet."""
+    names = replace(names, without_number="taxon")
+    return join(names.pieces, values(own, names))
 
 
 # ── what there is ────────────────────────────────────────────────────────────
@@ -198,9 +94,10 @@ class Item:
     record: tuple[str, int] = ("", 0)   # what it is attached to
     relationship: str = ""
     organism: str = ""          # the associated one, for the list
-    words: str = ""             # the same, or the place of an event, for the file name
+    words: str = ""             # the same for the file name
     date: str = ""
     place: str = ""
+    locality: str = ""
 
     @property
     def ending(self) -> str:
@@ -220,7 +117,6 @@ class Found:
     unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
     named_unasked: frozenset = frozenset()  # (of, path) with a photographer who has not agreed to be named
-    withheld: frozenset = frozenset()       # collection objects that Settings keep from TaxonWorks
     to_check: int = 0                       # as in `table_export.Selection`, but only those with files of any kind
     not_taken: int = 0
 
@@ -293,7 +189,9 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
                 photographer=photographer, licence=media.license or "", source=media.source or "",
                 confidential=", ".join(dict.fromkeys(why)), of=of, record=target,
-                date=(event.event_date if event is not None else "") or "", place=format_place(event), **values))
+                date=(event.event_date if event is not None else "") or "", place=format_place(event),
+                locality=(event.locality or event.municipality or event.verbatim_locality or "") if event is not None else "",
+                **values))
 
     def named(determination) -> dict:
         return {"taxon": taxon_words(determination), "name": taxa.compose_name_with_qualifier(
@@ -346,7 +244,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
         why = tuple(x for x in records[0][1] if x in of_event)
         add("collecting_event", ("collecting_event", event_id), event, records[0][2], why,
             co_id=None, number=" | ".join(sorted(numbers)) or None, collection="", taxon="", name="",
-            words=event.locality or event.municipality or event.verbatim_locality or f"#{event_id}")
+            words="")
 
     for records, marked in ((selection.hidden, left_out), (selection.unasked, no_consent)):
         for r in records:
@@ -359,16 +257,10 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                     ("biological_association", x.id) in files or
                     ("field_occurrence", x.object_field_occurrence_id) in files for x in r.subject_associations):
                 marked.add(("association", (kind, r.id)))
-    # This export may hold what Settings keep from TaxonWorks; pictures named for it may not.
-    settings, withheld = table_export.Privacy.from_settings(), set()
-    if privacy != settings:
-        usual = table_export.select(session, [r.id for r, *_ in selection.records if isinstance(r, CollectionObject)],
-                                    privacy=settings)
-        withheld = {r.id for r in (*usual.hidden, *usual.unasked)}
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
     return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
-                 frozenset(named_unasked), frozenset(withheld),
+                 frozenset(named_unasked),
                  len(objects & set(unsure)), len(seen & set(not_taken)))
 
 
@@ -396,9 +288,9 @@ class Plan:
 NO_NUMBER = "left out: no catalog number"
 
 
-def plan(found: Found, how: Naming, kinds, sources=("collection_object",)) -> Plan:
-    """Every file once, however many records it belongs to."""
-    if how.after == "taxonworks":
+def plan(found: Found, names: Names | None, kinds, sources=("collection_object",)) -> Plan:
+    """Every file once, however many records it belongs to. ``names`` None: for TaxonWorks."""
+    if names is None:
         return _plan_for_taxonworks(found)
     at = {of: n for n, of in enumerate(SOURCES)}
     files: dict[str, dict] = defaultdict(dict)
@@ -409,31 +301,24 @@ def plan(found: Found, how: Naming, kinds, sources=("collection_object",)) -> Pl
     for group in files.values():
         # The field occurrence of an associated organism is one record, also where both are ticked;
         # told as such only where that gives it a name.
-        hosts = {i.record for i in group.values() if i.of == "association" and _item_stem(i, how) is not None}
+        hosts = {i.record for i in group.values() if i.of == "association" and values(facts(i), names) is not None}
         items = [i for i in group.values() if not (i.of == "field_occurrence" and i.record in hosts)]
-        first = next((i for i in items if _item_stem(i, how) is not None), None)
+        first = next((i for i in items if values(facts(i), names) is not None), None)
         if first is None:
             left += [(i, NO_NUMBER) for i in items]
             continue
         items.sort(key=lambda i: i is not first)
-        others = len({i.owner for i in items if i.of == first.of}) - 1
-        more = f"{how.between}and{how.between}{others}{how.between}more" if others else ""
-        named.append((_item_stem(first, how) + more, first.owner, first.ending, tuple(items)))
-        if how.after != "taxon" and first.co_id is not None and not (first.number or "").strip():
+        named.append((facts(first, len({i.owner for i in items if i.of == first.of}) - 1), first.ending, tuple(items)))
+        if names.uses("catalogNumber") and first.co_id is not None and not (first.number or "").strip():
             by_taxon.add(first.owner)
-    names = number_records([(s, owner, ending) for s, owner, ending, _ in named], how.between, {LIST_NAME})
-    return Plan(tuple(zip(names, (items for *_, items in named))), tuple(left), len(by_taxon))
+    done = all_names([(f, ending) for f, ending, _ in named], names, {LIST_NAME})
+    return Plan(tuple(zip(done, (items for *_, items in named))), tuple(left), len(by_taxon))
 
 
-def _item_stem(i: Item, how: Naming) -> str | None:
-    if i.of == "collecting_event":
-        return event_stem(how, "event", i.date, i.words)
-    if i.of == "field_occurrence":
-        return event_stem(how, i.taxon, i.date)
-    own = stem(how, i.number, i.taxon)
-    if i.of == "association" and own is not None:
-        return f"{own}{how.between}{event_stem(how, i.relationship, i.words)}"
-    return own
+def facts(i: Item, others: int = 0) -> Facts:
+    numbers = (i.number or "").split(" | ") if i.of == "collecting_event" else [i.number or ""]
+    return Facts(i.of, number=numbers[0], taxon=i.taxon, date=i.date, locality=i.locality, collection=i.collection,
+                 relationship=i.relationship, organism=i.words, others=others or len(numbers) - 1, record=f"#{i.record[1]}")
 
 
 def _plan_for_taxonworks(found: Found) -> Plan:
@@ -450,10 +335,9 @@ def _plan_for_taxonworks(found: Found) -> Plan:
     left, files = [], defaultdict(list)
     for i in sorted(items, key=lambda i: ((i.number or "").casefold(), i.owner)):
         number = (i.number or "").strip()
-        why = ("left out: confidential" if i.confidential else "left out: not for TaxonWorks (Settings)"
-               if i.co_id in found.withheld else NO_NUMBER if not number else
+        why = ("left out: confidential" if i.confidential else NO_NUMBER if not number else
                "left out: this number stands in several collections" if len(has[number]) > 1 or number in found.repeated else
-               "left out: this number cannot be a file name" if _clean(number) != number
+               "left out: this number cannot be a file name" if clean(number) != number
                or record_values.reserved_name(number) else "")
         if why:
             left.append((i, why))
@@ -521,7 +405,7 @@ def _list(p: Plan, missing: set[str], after: str = "") -> bytes:
 
 def write(p: Plan, parent: Path, *, now: datetime, after: str = "", progress: Callable[[int], None] = lambda n: None) -> tuple[Path, int]:
     """Copy the files and the list into a new folder. Returns it and how many files were missing in
-    the store (they stand in the list). ``after``: `Naming.after`. Whole or not at all: what fails takes its folder with it."""
+    the store (they stand in the list). ``after`` "taxonworks": named for it. Whole or not at all: what fails takes its folder with it."""
     parent.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(parent).free < p.size + 50_000_000:
         raise OSError(f"Not enough space: {size_text(p.size)} are needed in {parent}")

@@ -1,5 +1,8 @@
 """Import / Export → Export → "Pictures and files": the files of the specimens, copied into a folder
 under names one can read. Which specimens is chosen above it (`export_tab`), the service is `media_export`.
+
+The file name is put together from cells like the columns of the table (`pill_cells`, `file_names`), and
+can be saved as a template (#200).
 """
 from __future__ import annotations
 
@@ -11,19 +14,22 @@ from datetime import datetime
 
 from nicegui import ui
 
-from app.config import get_config, save_value
-from app.services import media_export as svc
-from app.ui import save_to
-from app.ui.dwc_help import explain
+from app.config import get_config
+from app.services import file_name_templates as templates, media_export as svc, table_export
+from app.services.file_names import FIELDS, READY_MADE, SOURCES, SPACES, USUAL, WITHOUT_NUMBER, Names, Piece, \
+    problem, values
+from app.ui import pill_cells, save_to, saved_rail
+from app.ui.dwc_help import explain, mark
 from app.ui.form_section import boxed_button, form_section
+from app.ui.saved_rail import Actions, build_saved_rail, read_as
 
 CSS = """<style>
-.xm-names { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 22px; align-items: center;
-            justify-items: start; }
+.xm-opt { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 22px; align-items: center;
+          justify-items: start; }
 .xm-ex { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px 18px; width: 100%;
          padding-top: 10px; border-top: 1px solid var(--tp-base-border); font-size: .86rem; color: var(--tp-base-soft); }
 .xm-ex b { font-family: monospace; font-weight: 400; color: var(--tp-heading); overflow-wrap: anywhere; }
-@media (max-width: 640px) { .xm-names, .xm-ex { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+@media (max-width: 640px) { .xm-opt, .xm-ex { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 </style>"""
 
 
@@ -34,16 +40,55 @@ _TAXONWORKS = (
     "Drop the pictures of the folder there, then those of the folders 2, 3 … one after the other: several pictures "
     "of one object have the same name.",
     "Pictures only. Captions, photographers and licences are not taken over. A picture of several objects is shown "
-    "with the first one only. TaxonWorks calls the task a prototype: try it with a few first.")
+    "with the first one only. TaxonWorks calls the task a prototype: try it with a few first.",
+    "What is confidential is decided by Settings, not by the choice above.")
+
+# The cells of a file name: (what is offered, what the "?" says)
+_OWN_FIELDS = {
+    "collectionName": "The full name of the collection.",
+    "relationship": "For a file of an associated organism: the relationship, e.g. feeds on.",
+    "associatedOrganism": "For a file of an associated organism: its name.",
+}
+_TITLES = {"text": "separator", "between": "separator if needed", "others": "and … more", "increment": "increment"}
+_ONLY = {"collection_object": "if collection object", "association": "if associated organism",
+         "collecting_event": "if collecting event", "field_occurrence": "if field occurrence"}
+_HELP = {
+    "text": "Any text. It is always there.",
+    "between": "Any text. Left out where nothing stands before or after it, or another separator does.",
+    "others": "“and 2 more”, where one file belongs to several records.",
+    "increment": "1, 2 … where file names would be the same. The main picture comes first.",
+    "only": "Any text. It is there only for files of this kind.",
+}
+_OFFERED = {
+    "Fields": [Piece("field", f) for f in FIELDS],
+    "Text": [Piece("text", "_"), Piece("between", "_"), *(Piece("only", "", of) for of in SOURCES)],
+    "Numbers": [Piece("increment"), Piece("others")],
+}
 
 
 def _n(n: int, one: str) -> str:
     return f"{n:,} {one}{'' if n == 1 else 's'}"
 
 
-def _examples(p: svc.Plan, how: svc.Naming) -> list[tuple[str, str]]:
+def _title(p: Piece) -> str:
+    return p.value if p.kind == "field" else _ONLY[p.of] if p.kind == "only" else _TITLES[p.kind]
+
+
+def _draw_title(p: Piece) -> None:
+    text = html.escape(_title(p))
+    if p.kind == "field" and p.value not in _OWN_FIELDS:
+        shown = ui.html(mark(p.value, text))
+        if p.value == "scientificName":
+            explain(shown, "scientificName", "The name as identified now, with its doubt (cf.), without author and subgenus.")
+        return
+    own = p.kind == "field"
+    explain(ui.html(text + (' <span class="xt-own" title="Not a Darwin Core term">*</span>' if own else "")), _title(p),
+            _OWN_FIELDS[p.value] if own else _HELP[p.kind])
+
+
+def _examples(p: svc.Plan, names: Names | None) -> list[tuple[str, str]]:
     """(names, what they are), of the user's own files: one of each sort that is there."""
-    if how.after == "taxonworks":
+    if names is None:
         first = next((n for n, _ in p.files if "/" not in n), None)
         more = next((n for n, _ in p.files if "/" in n), None)
         return [(n, what) for n, what in ((first, "exactly the catalog number"),
@@ -54,7 +99,7 @@ def _examples(p: svc.Plan, how: svc.Naming) -> list[tuple[str, str]]:
         i = items[0]
         shared = sum(x.of == i.of for x in items) > 1
         sort = (i.of if i.of != "collection_object" else "shared" if shared else
-                "without" if how.after != "taxon" and not (i.number or "").strip() else "own")
+                "without" if names.uses("catalogNumber") and not (i.number or "").strip() else "own")
         groups.setdefault(sort, {}).setdefault(i.owner, []).append(name)
     own = list(groups.get("own", {}).values())
     out = []
@@ -71,55 +116,134 @@ def _examples(p: svc.Plan, how: svc.Naming) -> list[tuple[str, str]]:
     return out + [(svc.LIST_NAME, _LIST)]
 
 
-def build_export_media(session_factory) -> dict:
-    """The sections and the button, in the current context. Returns ``count(choice)``, to call when the
-    specimens changed (``choice``: the arguments of `media_export.gather`)."""
+def build_export_media(session_factory, rail: ui.element) -> dict:
+    """The sections and the button, in the current context; the templates of file names go into ``rail``. Returns
+    ``count(choice)``, to call when the specimens changed (``choice``: the arguments of `media_export.gather`)."""
     ui.add_head_html(CSS)
-    how, names = svc.naming(), dict(svc.NAMED_AFTER)
-    if not get_config().taxonworks_enabled:
-        del names["taxonworks"]
-        if how.after == "taxonworks":
-            how = replace(how, after="number")
+    # "names" None: for TaxonWorks. "template": the id of a saved one or the name of a ready-made one, with what it held.
     st: dict = {"found": None, "choice": None, "plan": None, "turn": 0, "busy": False, "done": 0, "off": set(),
-                "of": {"collection_object"}}
+                "of": {"collection_object"}, "names": USUAL, "template": next(iter(READY_MADE)), "kept": USUAL,
+                "examples": []}
+
+    def _with(fn):
+        with session_factory() as s:
+            return fn(s)
+
+    def _write(fn):
+        with session_factory() as s, s.begin():
+            return fn(s)
+    if (default := _with(lambda s: (d.id, templates.load(s, d.id)) if (d := templates.get_default(s)) else None)):
+        st.update(template=default[0], names=default[1], kept=default[1])
 
     with ui.element("div").classes("ce-form"):
         with ui.element("div").classes("w-full") as which, form_section("Files", "folder_open")[1]:
             sources = ui.row().classes("items-center gap-x-6 gap-y-1").props('role=group aria-label="Files of"')
             kinds = ui.row().classes("items-center gap-x-6 gap-y-1").props('role=group aria-label="Kinds of files"')
-        with form_section("File names", "drive_file_rename_outline")[1]:
-            with ui.element("div").classes("xm-names"):
-                def choose(label: str, options: dict, value: str):
+        head, body = form_section("File name", "drive_file_rename_outline")
+        with head:
+            clear = ui.button("Clear", icon="backspace", on_click=lambda: _use(Names((), "_"), None)) \
+                .props("flat dense no-caps size=sm")
+            explain(clear, "File name", "Put the name together from fields and text. Drag a cell by its name to move it, or "
+                                        "press Alt+← or Alt+→ in its text. Below are examples of your own files.")
+        with body:
+            for_taxonworks = ui.label("TaxonWorks finds a collection object by the file name, so it is exactly the catalog "
+                                      "number.").classes("text-sm")
+            explain(for_taxonworks, templates.TAXONWORKS, *_TAXONWORKS)
+            cells = ui.element("div").classes("w-full")
+            with ui.element("div").classes("xm-opt") as options:
+                def choose(label: str, offered: dict, field: str):
                     text = ui.label(label).classes("text-sm")
-                    toggle = ui.toggle(options, value=value).props(
+                    toggle = ui.toggle(offered).props(
                         f"no-caps dense unelevated padding='4px 12px' aria-label=\"{label}\"")
-                    toggle.on_value_change(lambda _: _renamed())
+                    toggle.on("update:model-value", lambda _: _change(replace(st["names"], **{field: toggle.value})))
                     return text, toggle
-                _, after = choose("Named after", names, how.after)
-                if "taxonworks" in names:
-                    explain(after, "For TaxonWorks", *_TAXONWORKS)
-                between = choose("Between the parts", svc.BETWEEN, how.between)
-                without = choose("Without a catalog number", svc.WITHOUT_NUMBER, how.without_number)
+                spaces = choose("Instead of spaces", SPACES, "spaces")
+                without = choose("Without a catalog number", WITHOUT_NUMBER, "without_number")
             examples = ui.html("").classes("w-full")
+        with ui.element("div").classes("w-full") as offer, form_section("Add to the file name", "add")[1]:
+            for title, pieces in _OFFERED.items():
+                pill_cells.pills(title, pieces, _draw_title, lambda p: _add(p))
     with ui.row().classes("items-center gap-3"):
         note = ui.label().classes("text-sm")
         again = boxed_button("Count again", "refresh", lambda: count(st["choice"]))
         again.set_visibility(False)
     with ui.row().classes("w-full items-center justify-end gap-3"):
+        wrong = ui.label().classes("text-sm").style("color:var(--tp-danger)")
         go = ui.button("Export", icon="save_alt").props("no-caps").classes("btn-save")
 
-    def _how() -> svc.Naming:
-        return svc.Naming(after.value, between[1].value, without[1].value)
+    # ── the file name ─────────────────────────────────────────────────────────
+    def _use(names: Names | None, template):
+        """Returns the count to be awaited, where other files are concerned."""
+        other = (names is None) != (st["names"] is None)
+        st.update(names=names, template=template, kept=names if template is not None else None)
+        _draw()
+        return count(st["choice"]) if other and st["choice"] is not None else None
 
-    def _renamed() -> None:
-        now = _how()
-        try:
-            for name, value in (("media_named_after", now.after), ("media_between", now.between),
-                                ("media_without_number", now.without_number)):
-                save_value(name, value)
-        except OSError as e:
-            ui.notify(f"The choice could not be kept for the next time: {e}", type="warning")
+    def _change(names: Names, *, draw: bool = False) -> None:
+        st["names"] = names
+        if draw:
+            _draw()
+        else:
+            _show()
+            rail_refresh()
+
+    def _put(pieces: list[Piece]) -> None:
+        _change(replace(st["names"], pieces=tuple(pieces)), draw=True)
+
+    def _add(piece: Piece) -> None:
+        if st["names"] is not None:
+            _put([*st["names"].pieces, piece])
+
+    def _move(at: int, to: int) -> None:
+        pieces = list(st["names"].pieces)
+        if 0 <= at < len(pieces) and 0 <= to < len(pieces):
+            pieces.insert(to, pieces.pop(at))
+            _put(pieces)
+
+    def _leave_out(at: int) -> None:
+        _put([p for i, p in enumerate(st["names"].pieces) if i != at])
+
+    def _type(at: int, text: str | None) -> None:
+        pieces = list(st["names"].pieces)
+        pieces[at] = replace(pieces[at], value=text or "")
+        _change(replace(st["names"], pieces=tuple(pieces)))
+
+    def _draw() -> None:
+        names = st["names"]
+        cells.clear()
+        st["examples"] = []
+        if names is not None:
+            spaces[1].value, without[1].value = names.spaces, names.without_number
+            with cells:
+                if not names.pieces:
+                    ui.label("Add fields and text below, or choose a template.").classes("text-sm") \
+                        .style("color:var(--tp-base-soft)")
+                with pill_cells.row("name", wrap=True):
+                    for i, p in enumerate(names.pieces):
+                        with pill_cells.cell(i):
+                            with ui.element("div").classes("xt-f"):
+                                _draw_title(p)
+                                read_as(ui.button(icon="close", on_click=lambda _, i=i: _leave_out(i)).props(
+                                    "flat dense round size=xs"), f"Leave out {_title(p)}")
+                            if p.kind in ("text", "between", "only"):
+                                with ui.element("div").classes("xt-a"):
+                                    field = read_as(ui.input(
+                                        value=p.value, placeholder="text", on_change=lambda e, i=i: _type(i, e.value)).props(
+                                            "outlined dense debounce=250 maxlength=40"), f"Text of {_title(p)}")
+                                    pill_cells.move_by_keys(field, "name", i, _move, cells)
+                                st["examples"].append(None)
+                            else:
+                                st["examples"].append(ui.label().classes("xt-e"))
         _show()
+        rail_refresh()
+
+    def _show_examples(p: svc.Plan) -> None:
+        """In each cell what it says for the first file that has something there."""
+        found = [values(svc.facts(items[0], len({i.owner for i in items if i.of == items[0].of}) - 1),
+                        st["names"]) for _, items in p.files[:200]]
+        for at, (piece, shown) in enumerate(zip(st["names"].pieces, st["examples"])):
+            if shown is not None:
+                shown.set_text("1, 2 …" if piece.kind == "increment" else next((v[at] for v in found if v and v[at]), ""))
 
     def _say(text: str, colour: str = "base-soft") -> None:
         note.set_text(text)
@@ -130,7 +254,7 @@ def build_export_media(session_factory) -> dict:
         there = Counter(of for of, _ in {(i.of, i.path) for i in items})
         sources.clear()
         with sources:
-            for of, title in svc.SOURCES.items():
+            for of, title in SOURCES.items():
                 if there[of]:
                     ui.checkbox(f"{title} ({there[of]:,})", value=of in st["of"],
                                 on_change=lambda e, k=of: (st["of"].add(k) if e.value else st["of"].discard(k),
@@ -149,19 +273,37 @@ def build_export_media(session_factory) -> dict:
 
     def _show() -> None:
         """Names, examples and numbers; reads nothing."""
-        for_tw = after.value == "taxonworks"        # then all of it is fixed
+        names = st["names"]
+        for_tw = names is None                      # then all of it is fixed
         for x in without:
-            x.set_visibility(after.value in ("number", "both"))
-        for x in (*between, which):
+            x.set_visibility(not for_tw and names.uses("catalogNumber"))
+        for x in (cells, options, offer, clear, which):
             x.set_visibility(not for_tw)
+        for_taxonworks.set_visibility(for_tw)
+        reason = None if for_tw else problem(names)
+        wrong.set_text(reason or "")
+        if reason:
+            st["plan"] = None
+            examples.set_content("")
+            _say("")
+            go.disable()
+            return
         found = st["found"]
         if found is None:
             return
-        p = st["plan"] = svc.plan(found, _how(), set(svc.KINDS) - st["off"], st["of"])
+        try:
+            p = st["plan"] = svc.plan(found, names, set(svc.KINDS) - st["off"], st["of"])
+        except ValueError as e:                     # a name too long
+            st["plan"] = None
+            wrong.set_text(str(e))
+            go.disable()
+            return
         of = {"collection_object"} if for_tw else st["of"]
         examples.set_content('<div class="xm-ex">' + "".join(
-            f"<b>{html.escape(names)}</b><span>{html.escape(what)}</span>" for names, what in _examples(p, _how()))
+            f"<b>{html.escape(shown)}</b><span>{html.escape(what)}</span>" for shown, what in _examples(p, names))
             + "</div>" if p.files else "")
+        if not for_tw:
+            _show_examples(p)
         parts = [f"{_n(len(p.files), 'file')}, {svc.size_text(p.size)}."]
         calm = True
         if p.by_taxon:
@@ -195,6 +337,9 @@ def build_export_media(session_factory) -> dict:
         go.set_enabled(bool(p.files) and not st["busy"])
 
     def _read(choice: dict) -> svc.Found:
+        """For TaxonWorks privacy is what Settings say, whatever this export may hold otherwise."""
+        if st["names"] is None:
+            choice = choice | {"privacy": table_export.Privacy.from_settings()}
         with session_factory() as s:
             return svc.gather(s, **choice)
 
@@ -219,7 +364,7 @@ def build_export_media(session_factory) -> dict:
 
     @save_to.on_page
     async def _export() -> None:
-        choice, told, p, named = st["choice"], st["found"], st["plan"], after.value
+        choice, told, p, named = st["choice"], st["found"], st["plan"], "" if st["names"] else "taxonworks"
         st.update(busy=True, done=0)
         go.disable()
         parent = None
@@ -258,6 +403,72 @@ def build_export_media(session_factory) -> dict:
                       f"See {svc.LIST_NAME}.", type="negative", timeout=10000)
         await save_to.written(folder / svc.LIST_NAME, f"{_n(len(p.files) - missing, 'file')} saved in {folder}")
 
+    # ── the templates ─────────────────────────────────────────────────────────
+    def _changed() -> bool:
+        return st["kept"] is not None and st["kept"] != st["names"]
+
+    def _use_saved(template_id: int):
+        try:
+            names = _with(lambda s: templates.load(s, template_id))
+        except ValueError as e:                # vanished under us
+            rail_refresh()
+            _tell(str(e), "warning")
+            return None
+        return _use(names, template_id)
+
+    def _tell(text: str, kind: str) -> None:
+        with cells:                            # it stays; what was clicked in the list may be drawn anew by now
+            ui.notify(text, type=kind)
+
+    def _create(name: str) -> None:
+        st["template"], st["kept"] = _write(lambda s: templates.create(s, name, st["names"]).id), st["names"]
+
+    def _delete(template_id: int) -> None:
+        _write(lambda s: templates.delete(s, template_id))
+        if st["template"] == template_id:
+            st.update(template=None, kept=None)
+
+    def _save_changes() -> None:
+        try:
+            _write(lambda s: templates.update(s, st["template"], st["names"]))
+        except ValueError as e:
+            ui.notify(str(e), type="warning")
+            return
+        st["kept"] = st["names"]
+        rail_refresh()
+        _tell("Template saved.", "positive")
+
+    def _changes_button() -> None:
+        if isinstance(st["template"], int) and _changed():
+            ui.button("Save the changes", icon="save", on_click=_save_changes) \
+                .props("flat dense no-caps size=sm").classes("mt-1 self-start")
+
+    def _mark(template) -> str | None:
+        return None if st["template"] != template else " · changed" if _changed() else ""
+
+    def _ready_made() -> None:
+        ui.html('<div class="ex-fav-hd" style="margin-top:10px">Ready-made</div>')
+        offered = dict(READY_MADE) | ({templates.TAXONWORKS: None} if get_config().taxonworks_enabled else {})
+        for name, names in offered.items():
+            in_use = _mark(name)
+            with ui.element("div").classes("ex-fav" + (" ex-fav--on" if in_use is not None else "")) as row:
+                saved_rail.name_html(name, in_use or "")
+            row.on("click", lambda _, n=name, x=names: _use(x, n))
+
+    rail_refresh = build_saved_rail(
+        rail, Actions(
+            entries=lambda: _with(templates.list_templates), use=_use_saved, create=_create,
+            rename=lambda i, name: _write(lambda s: templates.rename(s, i, name)), delete=_delete,
+            set_default=lambda i: _write(lambda s: templates.set_default(s, i)),
+            refuse=lambda: "Its names are fixed; there is nothing to save." if st["names"] is None
+            else problem(st["names"])),
+        title="Templates", noun="template", save_label="Save as a new template",
+        save_hint="How the files are named, not the records.",
+        empty="None yet. Put a file name together, then “Save as a new template”.",
+        default_hint="Chosen when Export opens, and for “Save a copy” in Records", mark=_mark,
+        before_save=_changes_button, below=_ready_made)
+
     go.on_click(_export)
-    _show()
+    pill_cells.on_move("name", _move)
+    _draw()
     return {"count": count}

@@ -40,7 +40,8 @@ from app.ui.annotation_panel import build_annotation_button
 from app.ui.external_id_panel import build_external_id_button
 from app.ui.media_panel import build_media_button
 import app.services.print_queue as pq_svc
-from app.services import dwc_export, media_export
+from app.services import dwc_export, file_name_templates, media_export
+from app.services.file_names import Facts
 from app.ui import save_to
 import app.services.explore as explore_svc
 import app.services.field_occurrence as fo_svc
@@ -129,12 +130,17 @@ def _media_items(session, kind: str, target_id: int, source: str) -> list[dict]:
     return out
 
 
-def _name_files(media: list[dict], own_kind: str, own: str) -> None:
-    """What each file is called when it is saved from the sheet (`media_export`)."""
-    names = media_export.sheet_names([(m["kind"], Path(m["rel"]).suffix) for m in media], own_kind, own,
-                                     media_export.naming())
+def _name_files(session, media: list[dict], own: Facts) -> None:
+    """What each file is called when it is saved from the sheet: as set for the export (`media_export`)."""
+    how = file_name_templates.usual(session)
+    names = media_export.sheet_names([(m["kind"], Path(m["rel"]).suffix) for m in media], own, how)
     for m, name in zip(media, names):
-        m.update(file_name=name, folder=own)
+        m.update(file_name=name, folder=media_export.own_stem(own, how))
+
+
+def _event_facts(event) -> dict:
+    return {} if event is None else dict(
+        date=event.event_date or "", locality=event.locality or event.municipality or event.verbatim_locality or "")
 
 
 def _links(session, *targets: tuple[str, int]) -> list[dict]:
@@ -238,8 +244,8 @@ def build_specimen_sheet(session_factory, co_id: int, *, on_edit, on_changed, on
             assoc, its_media = _association(s, row)
             assocs.append(assoc)
             media += its_media
-        _name_files(media, "collection_object", media_export.own_stem(
-            media_export.naming(), co.catalog_number, media_export.taxon_words(cur)))
+        _name_files(s, media, Facts("collection_object", number=co.catalog_number or "", taxon=media_export.taxon_words(cur),
+                                    collection=co.repository.collection_full_name or "", **_event_facts(ev)))
         life_stages = [{"stage": r.life_stage, "basis": r.basis_of_record, "date": r.event_date,
                         "remarks": r.remarks} for r in ls_svc.list_life_stages(s, co_id)]
         links = _links(s, ("collection_object", co_id))
@@ -433,8 +439,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_op
             "Georeference remarks": ev.georeference_remarks,
         }
         media = _media_items(s, "collecting_event", ev_id, "Collecting event")
-        _name_files(media, "collecting_event", media_export.event_stem(
-            media_export.naming(), "event", ev.event_date, ev.locality or f"#{ev_id}"))
+        _name_files(s, media, Facts("collecting_event", record=f"#{ev_id}", **_event_facts(ev)))
         specimens = [_co_summary(s, co) for co in ev.collection_objects]
         observations = explore_svc.query_observations(
             s, where=[FieldOccurrence.collecting_event_id == ev_id])
@@ -662,9 +667,8 @@ def build_observation_sheet(session_factory, fo_id: int, *, on_edit, on_delete, 
             if a.subject_collection_object is not None:
                 hosted.append((a.biological_relationship.name, _co_summary(s, a.subject_collection_object)))
         media += _media_items(s, "collecting_event", fo.collecting_event_id, "Collecting event")
-        _name_files(media, "field_occurrence", media_export.event_stem(
-            media_export.naming(), media_export.taxon_words(next((d for d in fo.determinations if d.is_current), None)),
-            "seen", fo.collecting_event.event_date))
+        _name_files(s, media, Facts("field_occurrence", **_event_facts(fo.collecting_event), taxon=media_export.taxon_words(
+            next((d for d in fo.determinations if d.is_current), None))))
         links = _links(s, *targets)
         facts = {"Individuals": fo.individual_count, "Life stage": fo.life_stage,
                  "Basis of record": fo.basis_of_record, "Occurrence remarks": fo.occurrence_remarks}

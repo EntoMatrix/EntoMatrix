@@ -16,7 +16,7 @@ from nicegui import ui
 
 from app.services import export_templates as templates, record_values, table_export as svc
 from app.services.table_export import Column
-from app.ui import save_to, saved_rail
+from app.ui import pill_cells, save_to, saved_rail
 from app.ui.dwc_help import explain, mark
 from app.ui.export_media import build_export_media
 from app.ui.live_select import set_options_if_changed
@@ -24,57 +24,10 @@ from app.ui.form_section import boxed_button, form_section
 from app.ui.saved_rail import Actions, build_saved_rail, read_as
 
 CSS = """<style>
-.xt { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 8px 0; width: 100%; }
-.xt-c { position: relative; min-width: 0; margin-right: -1px; cursor: grab; background: var(--tp-base-foreground);
-        border: 1px solid var(--tp-control-border); }
-.xt-c:hover { background: var(--tp-hover); }
-.xt-c.xt-drag { opacity: .35; }
-.xt-c.xt-before::before, .xt-c.xt-after::after { content: ""; position: absolute; top: -3px; bottom: -3px; width: 4px;
-        border-radius: 2px; background: var(--tp-secondary); z-index: 2; }
-.xt-c.xt-before::before { left: -3px; } .xt-c.xt-after::after { right: -3px; }
-.xt-f { display: flex; align-items: center; gap: 2px; padding: 3px 2px 3px 8px; font-size: .82rem; font-weight: 600;
-        color: var(--tp-heading); border-bottom: 1px solid var(--tp-base-border); }
-.xt-f > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
-.xt-a { padding: 6px; }
-.xt-a .q-field__control, .xt-a .q-field__marginal { height: 30px !important; min-height: 30px !important;
-        background: transparent !important; }
-.xt-a .q-field__control { padding: 0 8px !important; }
-.xt-a .q-field__native { padding: 0 !important; font-size: .86rem; cursor: text; }
-.xt-plain .xt-a { opacity: .45; }
-.xt-twice { box-shadow: inset 0 0 0 2px var(--tp-danger); }
-.xt-e { padding: 3px 8px 4px; font-size: .78rem; color: var(--tp-base-soft); border-top: 1px solid var(--tp-base-border);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 25px; }
-.xa-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 6px 10px; align-items: baseline; width: 100%; }
-.xa-g { font-size: .82rem; font-weight: 600; color: var(--tp-heading); }
-.xa { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.xa-f { border: 1px solid var(--tp-control-border); border-radius: 13px; padding: 2px 10px; font-size: .82rem;
-        cursor: pointer; color: var(--tp-secondary); background: var(--tp-base-foreground); }
-.xa-f:hover { background: var(--tp-hover); }
-.xt-own { font-weight: 400; color: var(--tp-base-soft); }
-.xt-find .q-field__control, .xt-find .q-field__marginal { height: 28px !important; min-height: 28px !important; }
-@media (max-width: 900px) { .xa-row { grid-template-columns: minmax(0, 1fr); } }
-</style>
-<script>
-(function () {                       // dragging a column; in an alias the mouse selects text instead
-  let from = null;
-  const cell = e => e.target.closest && e.target.closest('.xt-c');
-  const clear = () => document.querySelectorAll('.xt-before, .xt-after').forEach(
-      c => c.classList.remove('xt-before', 'xt-after'));
-  document.addEventListener('mousedown', e => { const c = cell(e); if (c) c.draggable = e.target.tagName !== 'INPUT'; });
-  document.addEventListener('dragstart', e => { const c = cell(e); if (!c) return;
-    from = +c.dataset.at; c.classList.add('xt-drag'); e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', ''); });
-  document.addEventListener('dragend', () => { from = null; clear();
-    document.querySelectorAll('.xt-drag').forEach(c => c.classList.remove('xt-drag')); });
-  document.addEventListener('dragover', e => { const c = cell(e); if (from === null || !c) return;
-    e.preventDefault(); clear(); const r = c.getBoundingClientRect();
-    c.classList.add(e.clientX > r.left + r.width / 2 ? 'xt-after' : 'xt-before'); });
-  document.addEventListener('drop', e => { const c = cell(e); if (from === null || !c) return;
-    e.preventDefault(); let to = +c.dataset.at + (c.classList.contains('xt-after') ? 1 : 0);
-    if (from < to) to--;
-    if (to !== from) emitEvent('tp_export_move', [from, to]); });
-})();
-</script>"""
+.xp { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 24px; align-items: center;
+      justify-items: start; }
+@media (max-width: 800px) { .xp { grid-template-columns: minmax(0, 1fr); } }
+</style>"""
 
 # What is no Darwin Core term says itself what it is.
 _OWN_TEXT = {
@@ -114,6 +67,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     Returns ``on_shown`` and ``take(source)``: the next time it is shown, that permit, project or loan is
     chosen (a key of `table_export.sources`)."""
     ui.add_head_html(CSS)
+    ui.add_head_html(pill_cells.CSS)
     ui.add_head_html(saved_rail.CSS)
     # "template": the id of a saved one or the name of a ready-made one, with what it held.
     st: dict = {"columns": [], "template": None, "kept": None, "example": {}, "counted": None, "attributes": [],
@@ -190,9 +144,12 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                                                   "A German Excel does not split it by itself; choose Excel for that.")
                     go = ui.button("Export", icon="save_alt").props("no-caps").classes("btn-save")
             with ui.column().classes("w-full gap-4") as as_files:
-                media = build_export_media(session_factory)
+                files_rail = ui.column()
+                media = build_export_media(session_factory, files_rail)
             as_files.set_visibility(False)
         rail = ui.column().classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1")
+        files_rail.move(rail.parent_slot.parent)
+        files_rail.classes("ex-fav-rail w-full lg:w-56 shrink-0 gap-1").set_visibility(False)
 
     # ── the specimens ─────────────────────────────────────────────────────────
     def _choice(found: list[int] | None) -> dict:
@@ -313,16 +270,13 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         st["columns"].pop(at)
         _draw()
 
-    def _move(at: int, to: int, *, focus: bool = False) -> None:
+    def _move(at: int, to: int) -> None:
         if not (0 <= at < len(st["columns"]) and 0 <= to < len(st["columns"])):
             return
         column = st["columns"].pop(at)
         st["columns"].insert(to, column)
         _draw_table()
         rail_refresh()
-        if focus:
-            with table:                        # the field that was typed in is drawn anew
-                ui.run_javascript(f"document.querySelector('.xt-c[data-at=\"{to}\"] input')?.focus()")
 
     def _alias(at: int, text: str | None) -> None:
         st["columns"][at] = replace(st["columns"][at], alias=text or "")
@@ -336,9 +290,9 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
             if not st["columns"]:
                 ui.label("Add the fields you need below, or choose a template.").classes("text-sm") \
                     .style("color:var(--tp-base-soft)")
-            with ui.element("div").classes("xt"):
+            with pill_cells.row("table"):
                 for i, column in enumerate(st["columns"]):
-                    with ui.element("div").classes("xt-c").props(f"draggable=true data-at={i}") as cell:
+                    with pill_cells.cell(i) as cell:
                         with ui.element("div").classes("xt-f"):
                             _field(column)
                             read_as(ui.button(icon="close", on_click=lambda _, i=i: _leave_out(i)).props(
@@ -348,8 +302,7 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                                 value=column.alias, placeholder="Add an alias",
                                 on_change=lambda e, i=i: _alias(i, e.value)).props("outlined dense"),
                                 f"Alias of {column.title}").classes("w-full")
-                            alias.on("keydown.alt.left.prevent", lambda _, i=i: _move(i, i - 1, focus=True))
-                            alias.on("keydown.alt.right.prevent", lambda _, i=i: _move(i, i + 1, focus=True))
+                            pill_cells.move_by_keys(alias, "table", i, _move, table)
                         st["examples"].append(ui.label(_example(column)).classes("xt-e"))
                     st["cells"].append(cell)
         _check()
@@ -377,15 +330,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
                 if not hits:
                     continue
                 found = True
-                with ui.element("div").classes("xa-row"):
-                    ui.label(name).classes("xa-g")
-                    with ui.element("div").classes("xa"):
-                        for c in hits:
-                            with ui.element("div").classes("xa-f").props("tabindex=0 role=button") as chip:
-                                _field(c)
-                            for event in ("click", "keydown.enter", "keydown.space.prevent"):
-                                chip.on(event, lambda _, c=c: _add([c]))
-                        ui.button("Add all", on_click=lambda _, h=hits: _add(h)).props("flat dense no-caps size=sm")
+                with pill_cells.pills(name, hits, _field, lambda c: _add([c])):
+                    ui.button("Add all", on_click=lambda _, h=hits: _add(h)).props("flat dense no-caps size=sm")
             if not found:
                 ui.label("No field left with this name." if term else "All fields are in the table.") \
                     .classes("text-sm").style("color:var(--tp-base-soft)")
@@ -550,9 +496,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
     async def _show_what() -> None:
         table_ = what.value == "table"
         intro.set_text(WHAT[what.value])
-        for x in (as_table, rail):
-            x.set_visibility(table_)
-        as_files.set_visibility(not table_)
+        for x, shown in ((as_table, table_), (rail, table_), (as_files, not table_), (files_rail, not table_)):
+            x.set_visibility(shown)
         await _count()
 
     go.on_click(_export)
@@ -562,6 +507,6 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         control.on("update:model-value", lambda _: _count())
     search.on_value_change(lambda _: _draw_pick())
     header.on_value_change(lambda _: (_check(), rail_refresh()))
-    ui.on("tp_export_move", lambda e: _move(*e.args))
+    pill_cells.on_move("table", _move)
     _draw()
     return {"on_shown": _on_shown, "take": _take}

@@ -406,10 +406,10 @@ def test_a_copy_of_a_picture(world, tmp_path):
     page, out = go("?observation=2"), tmp_path / "exports"
     panel = _panel(page, "Media")
     panel.get_by_role("button", name="Save a copy").filter(visible=True).click()
-    expect(page.get_by_text(re.compile("Saved as Aus_cus_seen.*_1.jpg"))).to_be_visible()
+    expect(page.get_by_text(re.compile("Saved as Aus_cus_2024.*_1.jpg"))).to_be_visible()
     one = next(out.glob("*.jpg"))
     assert one.read_bytes() == b"one"
     panel.get_by_role("button", name="Save all (2)").click()
-    expect(page.get_by_text(re.compile("2 files saved in .*Aus_cus_seen"))).to_be_visible()
+    expect(page.get_by_text(re.compile("2 files saved in .*Aus_cus_2024"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.is_dir())
     assert sorted(p.read_bytes() for p in folder.iterdir()) == [b"one", b"two"]

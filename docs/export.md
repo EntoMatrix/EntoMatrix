@@ -6,7 +6,7 @@ Since version 0.2.0. Page: `app/ui/export_tab.py`; what is written: `app/service
 Pictures and files: `app/ui/export_media.py`, `app/services/media_export.py`.
 
 **Export** is the third page of **Import / Export**. It has two sides, "Table" and "Pictures and files" (below), with
-the choice of specimens and the privacy switches in common. The table: specimens, one row each, with
+the choice of specimens and the privacy in common. The table: specimens, one row each, with
 the fields the user chooses. Nothing in the database is changed. It is not the TaxonWorks export (`taxonworks.md`
 §5c), and bulk import is not promised to read the file back: today it would lose or change things. Whoever wants to
 move a whole collection copies the data folder.
@@ -73,7 +73,7 @@ Decided by the user, 2026-12-27.
   have three answers: not exported, without the name (`recordedBy` is empty, nothing else), with the name. "Everything" sets all of
   it, "As in Settings" sets it back. It begins as in Settings at every opening and is stored in no template, so that no
   file holds more than one thinks. What is kept out for one reason stays out, whatever the others say. The numbers are always said.
-- **TaxonWorks is not part of this choice:** Settings alone decide there, also for pictures named "For TaxonWorks" (`Found.withheld`).
+- **TaxonWorks is not part of this choice:** Settings alone decide there, also for pictures named "For TaxonWorks".
 - While confidential taxa are left out, one in `associatedTaxa` or `previousIdentifications` is written as "(a
   confidential taxon, not named)" (`record_values._associated`); a host whose own
   field occurrence is confidential likewise, while confidential records are not exported.
@@ -107,25 +107,34 @@ Drafts agreed on by the user, 2026-12-27 (`data/mockups/media_drafts.png`).
 - **Every file once,** however many records it belongs to; `media.xlsx` has one row for each file and record.
 - **Where:** a new folder "Pictures and files <date>" where the user says, never into one that exists. The files are copied as
   they are. Whole or not at all: what fails takes its folder with it, and too little space is said before.
-- **Named after** the catalog number, the taxon, or both, with `_`, `-`, `.` or a space between the parts. One file has
-  just that name, several get 1, 2 … (01, 02 … from ten on), the main picture first. Where several records have the same name (after
-  the taxon), the number of the record comes first: "Otiorhynchus_sulcatus_1_1", "…_1_2", "…_2_1"; it counts within one
-  export only. An associated organism adds the relationship and its name ("EXC-00012_feeds_on_Quercus_robur"), a collecting
-  event is "event_2024-05-11_Mittenwald", a field occurrence has taxon and date. One file of four objects is
-  "EXC-00012_and_3_more". The taxon is the name as determined now, without author and subgenus, but
-  with its doubt ("cf_Polydrusus_formosus"): a file must not say more than the identification. The examples on the page
-  are the user's own files.
-- **Without a catalog number:** named after the taxon (at first), or left out and named in the list. No two files ever get one name,
-  also where capitals make no difference (Windows, macOS).
 - **`media.xlsx`** in the folder tells of every file what it belongs to, catalog number, name, relationship and associated
   organism, date and place, caption, photographer, licence, source; also of those left out and those missing in the media folder.
-- **Privacy** as for the table: the same two switches and the same setting for consent. A file whose rights holder
-  or photographer is confidential is left out with the first switch. A collector whose name the table leaves out for want of
-  consent is not named as the photographer either; other photographers are, as their licences ask for it. Confidential ones are only counted, never listed.
-- The choice of names is remembered in `config.json` and used by **"Save a copy"** and "Save all" on the sheets in Records
+- **Privacy** as for the table: the same choice. A file whose rights holder or photographer is confidential is left out unless
+  confidential collectors are exported with the name. A collector whose name the table leaves out is not named as the
+  photographer either; other photographers are, as their licences ask for it. Confidential ones left out are only counted, never listed.
+
+### File names
+
+Asked for in #200 (2026-12-28): put together like the columns of the table, from the same cells and pills
+(`app/ui/pill_cells.py`; the names: `app/services/file_names.py`, without database or disk).
+
+- **Pieces:** fields; a *separator* (any text, always there); a *separator if needed* (only between two parts that are there and are
+  no separators); *if collection object / associated organism / collecting event / field occurrence* (any text, only for files of that kind);
+  *and … more* (a file of several records); the *increment* (1, 2 …, 01, 02 … from ten on, only where names would be the same).
+  "catalogNumber, separator `_`, if collecting event `Habitat`, increment" gives `JJPC-23344_1.jpg` and `JJPC-23344_Habitat1.jpg`.
+- **No two files ever get one name,** also where capitals make no difference (Windows, macOS): without an increment the number
+  comes at the end. The main picture comes first.
+- A file of a collecting event has the smallest catalog number of its collection objects that are exported. **What has no value
+  for any field** is called after what it is: taxon, or date and locality, so a name is never empty. Without a catalog number: named after
+  the taxon (at first), or left out and named in the list.
+- The taxon is the name as determined now, without author and subgenus, but with its doubt ("cf_Polydrusus_formosus"): a
+  file must not say more than the identification. Characters no system allows are refused in a text and replaced in a value.
+- **Templates** (table `file_name_template`, 0090) as for the table (`template_store.py` holds the rules of both). Ready-made: Catalog number,
+  Taxon name, Taxon name and catalog number, For TaxonWorks.
+- **"Save a copy"** and "Save all" on the sheets in Records name files by the default template, else by "Catalog number"
   (`media_export.sheet_names`): there also the files of the event ("EXC-1_event.jpg") and the hosts. One goes where
-  the user says, several into a new folder of their own there. There is
-  no "open in folder" for the media store: its files are named by checksum and must not be changed.
+  the user says, several into a new folder of their own there. There is no "open in folder" for the media
+  store: its files are named by checksum and must not be changed.
 
 ### For TaxonWorks
 
@@ -139,7 +148,7 @@ For its task "New filename depicting image", only offered with TaxonWorks switch
   objects is shown with the first only. The list says at the others that they are to be added by hand.
 - TaxonWorks calls it a prototype, not for day-to-day work (`config/interface/task_descriptions.yml:993-1001`).
 
-Left out and named in the list: confidential ones whatever the switches say, no number, a number that stands in
+Privacy is as in Settings, whatever the page says otherwise (`export_media._read`). Left out and named in the list: no number, a number that stands in
 two collections (it would get to the wrong object) or that cannot be a file name.
 
 ## Where exports go
