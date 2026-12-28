@@ -1,5 +1,6 @@
 """The table export: what is in the file, who is left out, and the templates."""
 import csv
+from dataclasses import replace
 from datetime import datetime
 from io import BytesIO, StringIO
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from app.models import (
     Annotation, AnnotationTerm, BiologicalRelationship, CollectionObject, ExternalIdentifier, Taxon,
     TaxonDetermination,
 )
-from app.services import biological, export_templates, record_values, persons, table_export as te
+from app.services import biological, export_templates, file_names, record_values, persons, table_export as te
 from app.services.table_export import Column
 from tests.test_permits import names, world  # noqa: F401
 
@@ -36,6 +37,8 @@ def specimens(session, names, world):  # noqa: F811
             "unasked": world("TE-4", "Carabusa auronitens", 5, people="Ann Holder | Not Asked"),
             "taxon": world("TE-5", "Carabusa menetriesi", 5, people="Ann Holder")}
 
+
+OFF = export_templates.Media()
 
 # Confidential records exported, with the collectors' names; confidential taxa exported.
 RECORDS, TAXA = te.Privacy(records=True, collectors=te.NAMED), te.Privacy(taxa=True)
@@ -157,7 +160,14 @@ def test_excel_keeps_text_as_text_and_numbers_as_numbers(session, specimens):
     sheet = load_workbook(BytesIO(data)).active
     assert [[c.value for c in r] for r in sheet.iter_rows()] == [
         ["locality", "individualCount"], ["Ort", None], ["=1+1", 3]]
-    assert sheet["A3"].data_type == "s" and sheet.freeze_panes == "A3"
+    assert sheet["A3"].data_type == "s" and sheet.freeze_panes == "A3" and sheet.title == "Table"
+
+
+def test_the_names_of_files_only_with_an_export_of_media(session, specimens):
+    selection = te.select(session, [specimens["plain"]])
+    with pytest.raises(ValueError, match="only there with an export of media"):
+        te.build(session, selection, [Column(te.MEDIA_FIELD)], "field", "csv")
+    assert te.MEDIA_FIELD not in te.FIELDS                                      # so not in "Everything"
 
 
 def test_file_names_windows_accepts():
@@ -173,24 +183,39 @@ def test_templates(session):
     session.flush()
     attribute = next(c for c in te.attributes(session) if c.name == "elytra")
     columns = [Column("catalogNumber", "Nr."), attribute]
-    one = export_templates.create(session, " Museum ", columns, "both")
-    assert one.name == "Museum" and export_templates.load(session, one.id) == (columns, "both", [])
-    two = export_templates.create(session, "Report", columns[:1], "field")
+    one = export_templates.create(session, " Museum ", columns, "both", OFF)
+    assert one.name == "Museum" and export_templates.load(session, one.id) == (columns, "both", [], OFF)
+    two = export_templates.create(session, "Report", columns[:1], "field", OFF)
     for name in ("museum", "Short list", " "):
         with pytest.raises(ValueError):
-            export_templates.create(session, name, columns, "alias")
+            export_templates.create(session, name, columns, "alias", OFF)
     export_templates.rename(session, two.id, "REPORT")                         # its own name, other case
     export_templates.set_default(session, one.id)
     export_templates.set_default(session, two.id)
     assert export_templates.get_default(session).id == two.id
-    export_templates.update(session, two.id, columns, "alias")
+    export_templates.update(session, two.id, columns, "alias", OFF)
     assert export_templates.load(session, two.id)[1] == "alias"
     # The same id, another attribute: not taken for the one that was chosen.
     term.name = "colour"
     session.flush()
-    assert export_templates.load(session, one.id) == (columns[:1], "both", ["attribute: elytra"])
+    assert export_templates.load(session, one.id) == (columns[:1], "both", ["attribute: elytra"], OFF)
     export_templates.delete(session, one.id)
     assert [t.name for t in export_templates.list_templates(session)] == ["REPORT"]
+
+
+def test_a_template_holds_the_media_too(session):
+    names = replace(file_names.USUAL, spaces="-")
+    media = export_templates.Media(True, frozenset({"collection_object", "collecting_event"}), frozenset({"Sound"}), names)
+    columns = [Column("catalogNumber"), Column(te.MEDIA_FIELD, "Bilder")]
+    one = export_templates.create(session, "With pictures", columns, "alias", media)
+    assert export_templates.load(session, one.id) == (columns, "alias", [], media)
+    export_templates.update(session, one.id, columns, "alias", replace(media, names=None))
+    assert export_templates.load(session, one.id)[3].names is None              # for TaxonWorks
+    with pytest.raises(ValueError, match="at least one field"):
+        export_templates.update(session, one.id, columns, "alias", replace(media, names=file_names.Names(())))
+    # one saved before says nothing of the media
+    one.payload = '{"header": "both", "columns": [{"field": "catalogNumber", "alias": "Nr."}]}'
+    assert export_templates.load(session, one.id) == ([Column("catalogNumber", "Nr.")], "both", [], None)
 
 
 def test_ready_made(session):

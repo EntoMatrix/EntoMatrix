@@ -8,10 +8,8 @@ from __future__ import annotations
 import re
 import shutil
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
-from datetime import datetime
-from io import BytesIO
 from pathlib import Path
 
 from sqlalchemy import func
@@ -25,7 +23,7 @@ from app.services.label_text import format_place
 
 KINDS = {"Image": "Pictures", "Sound": "Sounds", "Video": "Videos", "Document": "Documents",
          "Sequence": "Sequences", "Other": "Other files"}
-LIST_NAME = "media.xlsx"
+LIST_NAME = "media.csv"          # beside a CSV; in an Excel file it is the sheet "Media"
 _HEAD = ("file", "belongs to", "catalogNumber", "collection", "scientificName", "relationship", "associated organism",
          "eventDate", "place", "kind", "caption", "photographer", "licence", "source", "note")
 _BELONGS = {"collection_object": "collection object", "association": "associated organism",
@@ -110,22 +108,18 @@ class Item:
 
 @dataclass(frozen=True)
 class Found:
-    """``left_out`` … : (of, record), to be told only for what is ticked."""
+    """``left_files`` … : (of, kind, path), to be told only for what is ticked (`count`). Records that are left
+    out are told by the table (`table_export.Selection`)."""
     items: tuple[Item, ...] = ()
-    left_out: frozenset = frozenset()       # confidential
-    no_consent: frozenset = frozenset()     # … whose collector has not consented (Settings)
-    unnamed: frozenset = frozenset()        # (of, path) without the photographer's name: that collector again
+    left_files: frozenset = frozenset()     # confidential, although their record is not
+    unnamed: frozenset = frozenset()        # without the photographer's name: a collector who is not to be named
+    named_unasked: frozenset = frozenset()  # with a photographer who has not agreed to be named
     repeated: frozenset = frozenset()       # catalog numbers of several objects in the whole database
-    named_unasked: frozenset = frozenset()  # (of, path) with a photographer who has not agreed to be named
-    to_check: int = 0                       # as in `table_export.Selection`, but only those with files of any kind
-    not_taken: int = 0
 
 
-not_included = table_export.not_included
-
-
-def count(marked: frozenset, sources) -> int:
-    return len({record for of, record in marked if of in sources})
+def count(marked: frozenset, sources, kinds) -> int:
+    """How many files."""
+    return len({path for of, kind, path in marked if of in sources and kind in kinds})
 
 
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,
@@ -134,10 +128,8 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     occurrences ``observation_ids``; the main picture first. None: of all. Who is left out: as in
     the table (`table_export.select`)."""
     privacy = privacy or table_export.Privacy.from_settings()
-    unsure, not_taken = [], []
     if source is not None:
-        co_ids, chosen, unsure = table_export.source_ids(session, source)
-        not_taken = [] if observation_ids is None else chosen
+        co_ids, chosen, _ = table_export.source_ids(session, source)
         observation_ids = chosen if observation_ids is None else ()
 
     def ids_of(query) -> set[int]:
@@ -167,24 +159,25 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
     hidden_people = {p.full_name for p in people.values() if p.confidential}
     hidden_taxa = taxa.confidential_taxa(session)
     out: list[Item] = []
-    left_out, no_consent, unnamed, named_unasked = set(), set(), set(), set()
+    left_files, unnamed, named_unasked = set(), set(), set()
 
     def add(of: str, target: tuple[str, int], event, blank_name: bool, reasons: tuple[str, ...], **values) -> None:
         # The names the table leaves out are not told here either.
         unasked = {p.full_name for p in event.collectors} if blank_name and event is not None else set()
         for x in files.get(target, ()):
             media, holder, why = x.media, people.get(x.media.rights_holder_id), reasons
+            this = (of, media.category, media.relative_path)
             if {media.creator, holder.full_name if holder else None} & hidden_people:
                 if privacy.collectors != table_export.NAMED:
-                    left_out.add((of, _owner(values, target)))
+                    left_files.add(this)
                     continue
                 why = (*reasons, "photographer")
             photographer = media.creator or (holder.full_name if holder else "")
             if photographer in unasked:
                 photographer = ""
-                unnamed.add((of, media.relative_path))
+                unnamed.add(this)
             elif event is not None and photographer in {p.full_name for p in event.collectors if not (p.confidential or p.consent_approved)}:
-                named_unasked.add((of, media.relative_path))
+                named_unasked.add(this)
             out.append(Item(
                 path=media.relative_path, kind=media.category, size=media.byte_size or 0, caption=x.caption or "",
                 photographer=photographer, licence=media.license or "", source=media.source or "",
@@ -225,7 +218,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                 taxon = ["taxon"]
             out_of_it, beside, _ = privacy.judge(own, taxon)
             if out_of_it:
-                left_out.add(("association", ("collection_object", record.id)))
+                left_files |= {("association", x.media.category, x.media.relative_path) for t in targets for x in files[t]}
                 continue
             why = (*reasons, *beside)
             for target in targets:
@@ -246,26 +239,10 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
             co_id=None, number=" | ".join(sorted(numbers)) or None, collection="", taxon="", name="",
             words="")
 
-    for records, marked in ((selection.hidden, left_out), (selection.unasked, no_consent)):
-        for r in records:
-            kind = "field_occurrence" if isinstance(r, FieldOccurrence) else "collection_object"
-            if (kind, r.id) in files:
-                marked.add((kind, (kind, r.id)))
-            if r.collecting_event_id in events and r.collecting_event_id not in at_events:
-                marked.add(("collecting_event", ("collecting_event", r.collecting_event_id)))
-            if kind == "collection_object" and any(
-                    ("biological_association", x.id) in files or
-                    ("field_occurrence", x.object_field_occurrence_id) in files for x in r.subject_associations):
-                marked.add(("association", (kind, r.id)))
     number = func.trim(CollectionObject.catalog_number)
     repeated = {n for (n,) in session.query(number).group_by(number).having(func.count() > 1) if n}
-    return Found(tuple(out), frozenset(left_out), frozenset(no_consent), frozenset(unnamed), frozenset(repeated),
-                 frozenset(named_unasked),
-                 len(objects & set(unsure)), len(seen & set(not_taken)))
-
-
-def _owner(values: dict, target: tuple[str, int]) -> tuple[str, int]:
-    return ("collection_object", values["co_id"]) if values["co_id"] is not None else target
+    left_files -= {(i.of, i.kind, i.path) for i in out}         # there with another record
+    return Found(tuple(out), frozenset(left_files), frozenset(unnamed), frozenset(named_unasked), frozenset(repeated))
 
 
 # ── which file gets which name ───────────────────────────────────────────────
@@ -275,6 +252,8 @@ class Plan:
     files: tuple[tuple[str, tuple[Item, ...]], ...]     # (file name, the records it belongs to; named after the first)
     left: tuple[tuple[Item, str], ...]      # not copied, and why
     by_taxon: int                           # collection objects named after the taxon for want of a number
+    every: tuple[tuple[Item, ...], ...]     # to ``files``: also a field occurrence that is told as the associated organism
+    for_taxonworks: bool = False
 
     @property
     def size(self) -> int:
@@ -284,12 +263,22 @@ class Plan:
     def records(self) -> int:
         return len({i.owner for _, items in self.files for i in items})
 
+    def by_record(self, gone: Collection[str] = ()) -> dict[tuple[str, int], list[str]]:
+        """The names of the files of each collection object, field occurrence and collecting event, but for those ``gone``."""
+        out: dict[tuple[str, int], list[str]] = defaultdict(list)
+        for (name, _), items in zip(self.files, self.every):
+            for owner in dict.fromkeys(i.owner for i in items if name not in gone):
+                out[owner].append(name)
+        return dict(out)
+
 
 NO_NUMBER = "left out: no catalog number"
 
 
-def plan(found: Found, names: Names | None, kinds, sources=("collection_object",)) -> Plan:
-    """Every file once, however many records it belongs to. ``names`` None: for TaxonWorks."""
+def plan(found: Found, names: Names | None, kinds, sources=("collection_object",),
+         taken: Collection[str] = (LIST_NAME,)) -> Plan:
+    """Every file once, however many records it belongs to. ``names`` None: for TaxonWorks. ``taken``: names of
+    other files in the folder."""
     if names is None:
         return _plan_for_taxonworks(found)
     at = {of: n for n, of in enumerate(SOURCES)}
@@ -297,7 +286,7 @@ def plan(found: Found, names: Names | None, kinds, sources=("collection_object",
     for i in sorted((i for i in found.items if i.kind in kinds and i.of in sources),
                     key=lambda i: (at[i.of], (i.number or i.taxon or i.date).casefold(), i.owner)):
         files[i.path][i.of, i.owner, i.record] = i
-    named, left, by_taxon = [], [], set()
+    named, left, by_taxon, every = [], [], set(), []
     for group in files.values():
         # The field occurrence of an associated organism is one record, also where both are ticked;
         # told as such only where that gives it a name.
@@ -308,11 +297,12 @@ def plan(found: Found, names: Names | None, kinds, sources=("collection_object",
             left += [(i, NO_NUMBER) for i in items]
             continue
         items.sort(key=lambda i: i is not first)
+        every.append(tuple(group.values()))
         named.append((facts(first, len({i.owner for i in items if i.of == first.of}) - 1), first.ending, tuple(items)))
         if names.uses("catalogNumber") and first.co_id is not None and not (first.number or "").strip():
             by_taxon.add(first.owner)
-    done = all_names([(f, ending) for f, ending, _ in named], names, {LIST_NAME})
-    return Plan(tuple(zip(done, (items for *_, items in named))), tuple(left), len(by_taxon))
+    done = all_names([(f, ending) for f, ending, _ in named], names, set(taken))
+    return Plan(tuple(zip(done, (items for *_, items in named))), tuple(left), len(by_taxon), tuple(every))
 
 
 def facts(i: Item, others: int = 0) -> Facts:
@@ -350,7 +340,7 @@ def _plan_for_taxonworks(found: Found) -> Plan:
         at[number.casefold()] += 1
         n = at[number.casefold()]
         out.append((f"{'' if n == 1 else f'{n}/'}{number}{group[0].ending}", tuple(group)))
-    return Plan(tuple(out), tuple(left), 0)
+    return Plan(tuple(out), tuple(left), 0, tuple(items for _, items in out), True)
 
 
 # ── the files ────────────────────────────────────────────────────────────────
@@ -368,11 +358,13 @@ def new_folder(parent: Path, title: str) -> Path:
             n += 1
 
 
-def _list(p: Plan, missing: set[str], after: str = "") -> bytes:
-    """One row per file and record."""
-    from openpyxl import Workbook
-    from openpyxl.styles import Font
-    from openpyxl.utils import get_column_letter
+def gone(p: Plan) -> set[str]:
+    """The files that are missing in the store, by the names they would get."""
+    return {name for name, items in p.files if not media_svc.abs_path(items[0].path).is_file()}
+
+
+def list_rows(p: Plan, missing: Collection[str] = ()) -> list[list]:
+    """What tells of every file: the header, then one row per file and record."""
     mark = any(i.confidential for _, items in p.files for i in items) or any(i.confidential for i, _ in p.left)
 
     def row(name: str | None, i: Item, note: str | None) -> list:
@@ -381,49 +373,48 @@ def _list(p: Plan, missing: set[str], after: str = "") -> bytes:
             i.caption, i.photographer, i.licence, i.source, note, *([i.confidential] if mark else []))]
     rows = [[*_HEAD, *([table_export.CONFIDENTIAL] if mark else [])]]
     for name, items in p.files:
-        gone = name in missing
         for i in items:
-            note = "not copied: the file is missing in the media folder" if gone else None
-            if not gone and after == "taxonworks" and i is not items[0]:
+            note = "not copied: the file is missing in the media folder" if name in missing else None
+            if note is None and p.for_taxonworks and i is not items[0]:
                 note = f"TaxonWorks shows it with {items[0].number} only: add it to this one there by hand"
-            rows.append(row(None if gone else name, i, note))
-    rows += [row(None, i, why) for i, why in p.left]
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Media"
-    for r in rows:
-        record_values.append_row(sheet, r)
-    for c in range(len(rows[0])):
-        sheet.cell(1, c + 1).font = Font(bold=True)
-        sheet.column_dimensions[get_column_letter(c + 1)].width = min(
-            max(len(str(r[c])) for r in rows[:200] if r[c] is not None) + 2, 45)
-    sheet.freeze_panes = "A2"
-    data = BytesIO()
-    book.save(data)
-    return data.getvalue()
+            rows.append(row(None if name in missing else name, i, note))
+    return rows + [row(None, i, why) for i, why in p.left]
 
 
-def write(p: Plan, parent: Path, *, now: datetime, after: str = "", progress: Callable[[int], None] = lambda n: None) -> tuple[Path, int]:
-    """Copy the files and the list into a new folder. Returns it and how many files were missing in
-    the store (they stand in the list). ``after`` "taxonworks": named for it. Whole or not at all: what fails takes its folder with it."""
+def table_names(title: str, kind: str) -> tuple[str, ...]:
+    """What the table is called in the folder, and the list of files beside a CSV."""
+    return (f"{title}.{kind}",) if kind == "xlsx" else (f"{title}.{kind}", LIST_NAME)
+
+
+def tables(session: Session, selection: table_export.Selection, columns, header: str, kind: str, p: Plan,
+           missing: Collection[str], title: str) -> dict[str, bytes]:
+    """What lies beside the files: an Excel file with two sheets, or two CSV files."""
+    rows = list_rows(p, missing)
+    table = table_export.build(session, selection, columns, header, kind, files=p.by_record(missing),
+                               media=rows if kind == "xlsx" else None)
+    return dict(zip(table_names(title, kind), (table, table_export.csv_bytes(rows))))
+
+
+def write(p: Plan, parent: Path, title: str, beside: dict[str, bytes], missing: Collection[str] = (), *,
+          progress: Callable[[int], None] = lambda n: None) -> Path:
+    """Copy the files, but for those ``missing``, and write ``beside`` (`tables`) into a new folder called ``title``.
+    Whole or not at all: what fails takes its folder with it."""
     parent.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(parent).free < p.size + 50_000_000:
         raise OSError(f"Not enough space: {size_text(p.size)} are needed in {parent}")
-    folder, missing = new_folder(parent, f"Pictures {'for TaxonWorks' if after == 'taxonworks' else 'and files'} {now:%Y-%m-%d}"), set()
+    folder = new_folder(parent, title)
     try:
         for n, (name, items) in enumerate(p.files, 1):
-            source = media_svc.abs_path(items[0].path)
-            if source.is_file():
+            if name not in missing:
                 (folder / name).parent.mkdir(exist_ok=True)
-                shutil.copyfile(source, folder / name)
-            else:
-                missing.add(name)
+                shutil.copyfile(media_svc.abs_path(items[0].path), folder / name)
             progress(n)
-        (folder / LIST_NAME).write_bytes(_list(p, missing, after))
+        for name, data in beside.items():
+            (folder / name).write_bytes(data)
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)       # ours, made above
         raise
-    return folder, len(missing)
+    return folder
 
 
 def save_copy(path: str, target: Path) -> None:

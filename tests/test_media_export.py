@@ -1,6 +1,6 @@
 """Pictures and files under readable names (docs/export.md "Pictures and files")."""
+import csv
 from dataclasses import replace
-from datetime import datetime
 from itertools import count
 
 import pytest
@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 from app import config
 from app.models import BiologicalAssociation, BiologicalRelationship, CollectionObject, FieldOccurrence, Media, \
     Person, Repository, Taxon, TaxonDetermination
-from app.services import file_name_templates, file_names, media as media_svc, media_export as mx
+from app.services import file_name_templates, file_names, media as media_svc, media_export as mx, table_export
 from app.services.file_names import READY_MADE, USUAL, Facts, Names, Piece
 from app.services.media_export import Item
 from tests.test_explore import _fixture
@@ -50,11 +50,11 @@ def test_without_a_catalog_number():
 
 def test_no_name_stands_twice():
     """Two collections with one number, a number that looks like a counted one, capitals, the list."""
-    items = [_item(1, "A"), _item(1, "A"), _item(2, "A_1"), _item(3, "a"), _item(4, "media", path="x.xlsx", kind="Other"),
+    items = [_item(1, "A"), _item(1, "A"), _item(2, "A_1"), _item(3, "a"), _item(4, "media", path="x.csv", kind="Other"),
              _item(5, "CON"), _item(6, "MNHN/12:3")]
     names = _names(items)
     assert len({n.casefold() for n in names}) == len(items)
-    assert "A_1.jpg" in names and "media.xlsx" not in names
+    assert "A_1.jpg" in names and "media.csv" not in names
     assert "_CON.jpg" in names and "MNHN-12-3.jpg" in names
 
 
@@ -95,27 +95,75 @@ def filled(session, tmp_path, monkeypatch):
 def test_the_folder(session, tmp_path, filled):
     found = mx.gather(session)
     assert len(found.items) == 3 and found.items[0].caption == "view 1"            # the main picture first
-    folder, missing = mx.write(mx.plan(found, USUAL, ALL), tmp_path / "out", now=datetime(2026, 12, 27))
+    folder = _write(session, mx.plan(found, USUAL, ALL), tmp_path / "out")
     first, second = (co.catalog_number for co in filled)
-    assert (folder.name, missing) == ("Pictures and files 2026-12-27", 0)
+    assert folder.name == "Museum 2026-12-27"
     assert sorted(p.name for p in folder.iterdir()) == sorted([f"{first}_1.jpg", f"{first}_2.jpg", f"{second}.jpg",
-                                                              "media.xlsx"])
+                                                              "Museum 2026-12-27.xlsx"])
     assert (folder / f"{first}_1.jpg").read_bytes() == b"01"
-    rows = list(load_workbook(folder / "media.xlsx").active.values)
+    table, rows = _sheets(folder)
+    assert table[0] == ("catalogNumber", "Bilder") and {r[0]: r[1] for r in table[1:] if r[1]} == {
+        first: f"{first}_1.jpg | {first}_2.jpg", second: f"{second}.jpg"}
+    assert len(table) > 3                                                       # those without a file stay in it
     assert rows[0][:4] == ("file", "belongs to", "catalogNumber", "collection") and "confidential" not in rows[0]
     assert rows[1][0] == f"{first}_1.jpg" and rows[1][rows[0].index("caption")] == "view 1"
     # a second one does not touch the first; a file that is gone is told, not passed over
     media_svc.abs_path(found.items[0].path).unlink()
-    folder, missing = mx.write(mx.plan(found, USUAL, ALL), tmp_path / "out", now=datetime(2026, 12, 27))
-    assert (folder.name, missing) == ("Pictures and files 2026-12-27 (2)", 1)
-    assert "missing" in list(load_workbook(folder / "media.xlsx").active.values)[1][-1]
+    folder = _write(session, mx.plan(found, USUAL, ALL), tmp_path / "out")
+    assert folder.name == "Museum 2026-12-27 (2)" and not (folder / f"{first}_1.jpg").exists()
+    table, rows = _sheets(folder)
+    assert "missing" in rows[1][-1] and rows[1][0] is None
+    assert dict(table[1:])[first] == f"{first}_2.jpg"                           # nor named as if it were there
+
+
+def _write(session, p, parent, kind="xlsx", **which):
+    title, missing = "Museum 2026-12-27", mx.gone(p)
+    columns = [table_export.Column("catalogNumber"), table_export.Column(table_export.MEDIA_FIELD, "Bilder")]
+    return mx.write(p, parent, title, mx.tables(session, table_export.select(session, **which), columns, "alias", kind, p,
+                                                missing, title), missing)
+
+
+def _sheets(folder):
+    book = load_workbook(next(folder.glob("Museum*.xlsx")))
+    assert book.sheetnames == ["Table", "Media"]
+    return tuple(list(sheet.values) for sheet in book)
+
+
+def test_the_folder_with_csv(session, tmp_path, filled):
+    p = mx.plan(mx.gather(session), USUAL, ALL, taken=mx.table_names("Museum 2026-12-27", "csv"))
+    folder = _write(session, p, tmp_path, "csv")
+    assert len(list(folder.iterdir())) == 5 and {f.name for f in folder.glob("*.csv")} == {"Museum 2026-12-27.csv", "media.csv"}
+    with (folder / "media.csv").open(encoding="utf-8-sig", newline="") as f:
+        assert next(csv.reader(f))[:3] == ["file", "belongs to", "catalogNumber"]
+
+
+def test_no_file_takes_the_name_of_the_table():
+    named = Names((Piece("field", "locality"),), " ")
+    taken = mx.table_names("Museum 2026-12-27", "xlsx")
+    p = mx.plan(mx.Found((_item(1, "A", path="x.xlsx", kind="Other", locality="museum 2026-12-27"),)), named, ALL, taken=taken)
+    assert p.files[0][0] == "museum 2026-12-27 1.xlsx"
+
+
+def test_a_picture_of_an_event_stands_at_each_of_its_records(session, tmp_path, beside):
+    co, host, _ = beside
+    p = mx.plan(mx.gather(session, observation_ids=None), USUAL, ALL, mx.SOURCES)
+    table, _ = _sheets(_write(session, p, tmp_path, observation_ids=None))
+    of_event = [n for n, items in p.files if items[0].of == "collecting_event"]
+    of_host = [n for n, items in p.files if items[0].of == "association"]
+    mates = [c.catalog_number for c in co.collecting_event.collection_objects]
+    named = {number: (names or "").split(" | ") for number, names in table[1:] if number}
+    assert len(of_event) == 1 and len(of_host) == 2 and all(of_event[0] in named[n] for n in mates)
+    assert set(of_host) <= set(named[co.catalog_number])
+    # the row of the host itself has its own picture, called after the object it belongs to, and the event's
+    [own] = [names.split(" | ") for number, names in table[1:] if number is None and names]
+    assert len(own) == 2 and of_event[0] in own and set(own) - set(of_event) <= set(of_host)
 
 
 def test_what_fails_leaves_no_half_folder(session, tmp_path, filled, monkeypatch):
     p = mx.plan(mx.gather(session), USUAL, ALL)
-    monkeypatch.setattr(mx, "_list", lambda *a: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        mx.write(p, tmp_path / "out", now=datetime(2026, 12, 27))
+    media_svc.abs_path(p.files[1][1][0].path).unlink()                          # after it was looked for
+    with pytest.raises(FileNotFoundError):
+        mx.write(p, tmp_path / "out", "Museum", {}, ())
     assert list((tmp_path / "out").iterdir()) == []
 
 
@@ -123,7 +171,7 @@ def test_confidential_ones_stay_out(session, filled):
     filled[0].confidential = 1
     session.flush()
     found = mx.gather(session)
-    assert ({i.co_id for i in found.items}, mx.count(found.left_out, OWN)) == ({filled[1].id}, 1)
+    assert ({i.co_id for i in found.items}, mx.count(found.left_files, OWN, ALL)) == ({filled[1].id}, 0)    # the table tells
     found = mx.gather(session, privacy=RECORDS)
     assert {i.confidential for i in found.items if i.co_id == filled[0].id} == {"collection object"}
 
@@ -135,7 +183,8 @@ def test_a_confidential_photographer(session, filled):
     session.query(Media).filter_by(relative_path=mx.gather(session).items[0].path).one().rights_holder_id = who.id
     session.flush()
     found = mx.gather(session)
-    assert (len(found.items), mx.count(found.left_out, OWN)) == (2, 1)
+    assert (len(found.items), mx.count(found.left_files, OWN, ALL)) == (2, 1)
+    assert mx.count(found.left_files, OWN, {"Sound"}) == mx.count(found.left_files, ["association"], ALL) == 0
     assert "photographer" in {i.confidential for i in mx.gather(session, privacy=RECORDS).items}
 
 
@@ -144,7 +193,7 @@ def test_a_confidential_photographer_known_by_name_only(session, filled):
     session.query(Media).filter_by(relative_path=mx.gather(session).items[0].path).one().creator = "Bea Hidden"
     session.add(Person(full_name="Bea Hidden", confidential=1, created_at="x", updated_at="x"))
     session.flush()
-    assert (len(mx.gather(session).items), mx.count(mx.gather(session).left_out, OWN)) == (2, 1)
+    assert (len(mx.gather(session).items), mx.count(mx.gather(session).left_files, OWN, ALL)) == (2, 1)
 
 
 def test_a_collector_without_consent_is_not_named_as_photographer(session, filled):
@@ -228,14 +277,13 @@ def test_names_for_taxonworks(tmp_path, monkeypatch):
     assert [n for n, _ in p.files] == ["EXC-1.jpg", "2/EXC-1.jpg", "EXC-2.jpg"]
     assert sorted((i.co_id, why.split(": ")[1][:11]) for i, why in p.left) == [
         (3, "no catalog "), (4, "this number"), (5, "this number"), (6, "this number"), (7, "confidentia")]
-    folder, missing = mx.write(p, tmp_path / "out", now=datetime(2026, 12, 27), after="taxonworks")
-    assert folder.name == "Pictures for TaxonWorks 2026-12-27" and not missing
+    folder = mx.write(p, tmp_path / "out", "Museum", {})
     assert (folder / "2" / "EXC-1.jpg").read_bytes() == b"2"
-    rows = list(load_workbook(folder / "media.xlsx").active.values)
-    assert [r[:3] + r[14:15] for r in rows[2:4]] == [
-        ("2/EXC-1.jpg", "collection object", "EXC-1", None),
-        ("2/EXC-1.jpg", "collection object", "EXC-2",
-         "TaxonWorks shows it with EXC-1 only: add it to this one there by hand")]
+    assert [r[:3] + r[14:15] for r in mx.list_rows(p)[2:4]] == [
+        ["2/EXC-1.jpg", "collection object", "EXC-1", None],
+        ["2/EXC-1.jpg", "collection object", "EXC-2",
+         "TaxonWorks shows it with EXC-1 only: add it to this one there by hand"]]
+    assert p.by_record()["collection_object", 2] == ["2/EXC-1.jpg", "EXC-2.jpg"]
 
 
 @pytest.fixture
@@ -281,8 +329,8 @@ def test_confidential_ones_beside_the_object_stay_out(session, beside):
     session.flush()
     found = mx.gather(session, [co.id], observation_ids=None)
     assert _of(found) == ["collecting_event"]
-    assert mx.count(found.left_out, ["association"]) == mx.count(found.left_out, ["field_occurrence"]) == 1
-    assert mx.count(found.left_out, OWN) == 0
+    assert mx.count(found.left_files, ["association"], ALL) == 2                # its object is in the table, so said here
+    assert mx.count(found.left_files, ["field_occurrence", *OWN], ALL) == 0
     marked = [i.confidential for i in mx.gather(session, [co.id], privacy=RECORDS).items if i.of == "association"]
     assert all("associated field occurrence" in why for why in marked) and len(marked) == 2
     host.confidential, oak.confidential = 0, 1
@@ -295,7 +343,7 @@ def test_confidential_ones_beside_the_object_stay_out(session, beside):
     host.confidential = 1
     session.flush()
     found = mx.gather(session, observation_ids=None)
-    assert _of(found) == [] and mx.count(found.left_out, ["collecting_event"]) == 1
+    assert _of(found) == []
 
 
 def test_a_number_of_several_collections_never_goes_to_taxonworks(session, filled):
@@ -343,19 +391,6 @@ def test_a_confidential_object_as_the_associated_one(session, beside):
     assert "association" not in _of(mx.gather(session, [co.id]))
     marked = [i.confidential for i in mx.gather(session, [co.id], privacy=RECORDS).items if i.of == "association"]
     assert marked and all("collection object" in why for why in marked)
-
-
-def test_a_permit_says_what_is_not_among_the_files(session, beside, monkeypatch):
-    """Objects still to check and field occurrences, but only those with files."""
-    monkeypatch.setattr(mx.table_export, "source_ids", lambda s, _: (
-        [], [i for i, in s.query(FieldOccurrence.id)], [i for i, in s.query(CollectionObject.id)]))
-    found, everything = mx.gather(session, source="permit:1"), mx.gather(session, None)
-    with_files = {i.co_id for i in everything.items if i.co_id}
-    assert found.items == () and 0 < len(with_files) <= found.to_check < session.query(CollectionObject).count()
-    assert mx.not_included(found.to_check, found.not_taken, " with files")[1] == \
-        "1 field occurrence with files not included."
-
-
 
 
 def test_one_file_has_the_number_several_are_counted():

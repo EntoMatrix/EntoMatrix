@@ -55,6 +55,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "Associations, links and tags": ("associatedTaxa", "externalLinks", "tags"),
 }
 FIELDS = tuple(f for names in GROUPS.values() for f in names)
+MEDIA_FIELD = "associatedMedia"               # only while media are exported: the names their files get
 # Not Darwin Core (checked against TDWG's term_versions.csv, 2026-12-27); neither are the attributes.
 OWN = {"collectionName", "lifeStageHistory", "administrativeRegion", "externalLinks", "tags"}
 # How `record_values` calls them.
@@ -98,7 +99,7 @@ def still_there(session: Session, columns: list[Column]) -> tuple[list[Column], 
         AnnotationTerm.kind == "data_attribute")}
     there, gone = [], []
     for c in columns:
-        fits = names.get(c.field) == c.name if c.field.startswith(ATTRIBUTE) else c.field in FIELDS
+        fits = names.get(c.field) == c.name if c.field.startswith(ATTRIBUTE) else c.field in (*FIELDS, MEDIA_FIELD)
         there.append(c) if fits else gone.append(c.title)
     return there, gone
 
@@ -259,11 +260,11 @@ def _load(session: Session, model, ids):
     return [r for i in range(0, len(ids), 500) for r in query.filter(model.id.in_(ids[i:i + 500]))]
 
 
-def not_included(n: int, seen: int, which: str = "") -> list[str]:
+def not_included(n: int, seen: int) -> list[str]:
     """What belongs, or may belong, to the chosen permit or project and is not in the export, in words:
-    collection objects still to check, field occurrences. ``which``: " with files"."""
-    return ([f"{n:,}{which} still to check, not included."] if n else []) + (
-        [f"{seen:,} field occurrence{'' if seen == 1 else 's'}{which} not included."] if seen else [])
+    collection objects still to check, field occurrences."""
+    return ([f"{n:,} still to check, not included."] if n else []) + (
+        [f"{seen:,} field occurrence{'' if seen == 1 else 's'} not included."] if seen else [])
 
 
 def sources(session: Session) -> dict[str, str]:
@@ -436,12 +437,28 @@ def example(session: Session, selection: Selection) -> dict:
     return _Values(session, selection).of(record, blank_name)
 
 
-def rows(session: Session, selection: Selection, columns: list[Column]) -> list[list]:
-    """One row per record; with a last value telling why it is confidential, if any of them is."""
+def media_keys(record) -> tuple[tuple[str, int], ...]:
+    """Under what the files of a record stand (`media_export.Plan.by_record`): its own and those of its event."""
+    own = ("collection_object" if isinstance(record, CollectionObject) else "field_occurrence", record.id)
+    return (own, ("collecting_event", record.collecting_event_id))
+
+
+def media_names(files: dict, keys) -> str | None:
+    """The value of `MEDIA_FIELD`."""
+    return SEPARATOR.join(dict.fromkeys(name for key in keys for name in files.get(key, ()))) or None
+
+
+def rows(session: Session, selection: Selection, columns: list[Column], files: dict | None = None) -> list[list]:
+    """One row per record; with a last value telling why it is confidential, if any of them is.
+    ``files``: the names of the exported files (`media_export.Plan.by_record`)."""
+    if files is None and any(c.field == MEDIA_FIELD for c in columns):
+        raise ValueError(f"{MEDIA_FIELD} is only there with an export of media.")
     values, mark = _Values(session, selection), bool(selection.confidential)
     out = []
     for record, reasons, blank_name in selection.records:
         row = values.of(record, blank_name)
+        if files is not None:
+            row[MEDIA_FIELD] = media_names(files, media_keys(record))
         out.append([row.get(c.field) for c in columns] + ([", ".join(reasons) or None] if mark else []))
     return out
 
@@ -455,24 +472,37 @@ def head_rows(columns: list[Column], header: str, *, mark: bool) -> list[list[st
 
 # ── the file ─────────────────────────────────────────────────────────────────
 
-def build(session: Session, selection: Selection, columns: list[Column], header: str, kind: str) -> bytes:
-    """The file: "xlsx" or "csv"."""
+def build(session: Session, selection: Selection, columns: list[Column], header: str, kind: str, *,
+          files: dict | None = None, media: list[list] | None = None) -> bytes:
+    """The file: "xlsx" or "csv". ``files``: see `rows`. ``media``: the rows of a second sheet, the first its header."""
     if reason := problem(columns, header):
         raise ValueError(reason)
     if header not in HEADERS or kind not in ("xlsx", "csv"):
         raise ValueError(f"No such header or file: {header}, {kind}")
     head = head_rows(columns, header, mark=bool(selection.confidential))
-    table = rows(session, selection, columns)
+    table = rows(session, selection, columns, files)
     if kind == "csv":
-        out = StringIO(newline="")
-        csv.writer(out).writerows([*head, *table])
-        return out.getvalue().encode("utf-8-sig")
+        return csv_bytes([*head, *table])
     from openpyxl import Workbook
+    book = Workbook()
+    _fill(book.active, "Table", head, table)
+    if media is not None:
+        _fill(book.create_sheet(), "Media", media[:1], media[1:])
+    data = BytesIO()
+    book.save(data)
+    return data.getvalue()
+
+
+def csv_bytes(rows: list[list]) -> bytes:
+    out = StringIO(newline="")
+    csv.writer(out).writerows(rows)
+    return out.getvalue().encode("utf-8-sig")
+
+
+def _fill(sheet, title: str, head: list[list], table: list[list]) -> None:
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Export"
+    sheet.title = title
     for row in [*head, *table]:
         record_values.append_row(sheet, row)
     for i in range(len(head[0])):
@@ -483,6 +513,3 @@ def build(session: Session, selection: Selection, columns: list[Column], header:
     sheet.freeze_panes = f"A{len(head) + 1}"
     if table:
         sheet.auto_filter.ref = f"A{len(head)}:{get_column_letter(len(head[0]))}{len(head) + len(table)}"
-    data = BytesIO()
-    book.save(data)
-    return data.getvalue()
