@@ -920,9 +920,16 @@ def test_a_taxon_is_included_or_excluded_and_a_click_on_the_box_opens_the_file_d
     zone = page.locator(".pm-drop", has_text="Drop PDFs or scans here or click")
     zone.scroll_into_view_if_needed()
     box = zone.bounding_box()
-    for part in (0.05, 0.5, 0.95):
-        with page.expect_file_chooser(timeout=3000):
-            page.mouse.click(box["x"] + box["width"] * part, box["y"] + box["height"] / 2)
+    # One listener for all: `expect_file_chooser` turns it on for each click, and the click can be there first.
+    opened = []
+    page.on("filechooser", lambda chooser: opened.append(chooser))
+    page.wait_for_timeout(300)
+    for n, part in enumerate((0.05, 0.5, 0.95), 1):
+        page.mouse.click(box["x"] + box["width"] * part, box["y"] + box["height"] / 2)
+        for _ in range(30):
+            if len(opened) < n:
+                page.wait_for_timeout(100)
+        assert len(opened) == n, part
     page.get_by_role("button", name="Save").click()
     expect(page.locator(".pm-kv")).to_contain_text("Except")
     with Session(engine) as s:
