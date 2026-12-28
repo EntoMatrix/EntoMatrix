@@ -95,3 +95,9 @@ Today the host is deleted with it, without a word. Now ✕ asks "Delete the fiel
 - Not asked: an association not saved yet, one without a field occurrence, or a host that another association still names (it stays).
 - Deleting a whole collection object still takes its hosts along; its window says so already.
 - Changes the rule "A host belongs to its specimen" in `docs/field_occurrence.md` and `CLAUDE.md`.
+
+## Empty cards of the overview (user)
+
+No biological association: the card "Life & ecology" has the button "Add biological association", also below life stages or links, and no
+"edit" in its heading. No identification: the card "Identifications" has "Add identification" in the same way. Each opens the
+window of its card.
