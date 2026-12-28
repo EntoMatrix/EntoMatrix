@@ -104,7 +104,7 @@ def assign_code(session: Session, code: str, collection_object_id: int) -> Label
     return lc
 
 
-_MAX_DIGITS = 6             # of a catalog number that the new ones go on after
+_USUAL = 999_999            # catalog numbers above are the rule in a collection, or mistakes
 
 
 def _next_sequential_number(session: Session, collection_code: str) -> int:
@@ -121,18 +121,24 @@ def _next_sequential_number(session: Session, collection_code: str) -> int:
     from sqlalchemy import func, cast, Integer
     prefix = f"{collection_code}-"
 
-    def highest(column, *only) -> int:
+    def numbers(column):
+        """The rows with nothing but digits behind the prefix, as numbers. 16 and more digits are none."""
         suffix = func.substr(column, len(prefix) + 1)
-        return session.query(func.max(cast(suffix, Integer))).filter(
+        return session.query(cast(suffix, Integer).label("n")).filter(
             column.like(f"{prefix}%"),
             suffix != "",
-            suffix.op("NOT GLOB")("*[^0-9]*"),  # suffix is entirely digits
-            *(condition(suffix) for condition in only),
-        ).scalar() or 0
-    # Also what came with an import or was typed: such a number never was a label code (#201). A long one
-    # is a date or a mistake ("JJPC-20190512"): it would move all further numbers up, for good.
-    return max(highest(LabelCode.code),
-               highest(CollectionObject.catalog_number, lambda s: func.length(s) <= _MAX_DIGITS)) + 1
+            suffix.op("NOT GLOB")("*[^0-9]*"),
+            func.length(suffix) < 16,
+        ).subquery().c.n
+
+    # Also what came with an import or was typed: such a number never was a label code (#201). A few very
+    # high ones are dates or mistakes ("JJPC-20190512"): they would move all further numbers up, for good.
+    label, own = numbers(LabelCode.code), numbers(CollectionObject.catalog_number)
+    usual, high = (session.query(func.count(), func.max(own)).filter(condition).one()
+                   for condition in (own <= _USUAL, own > _USUAL))
+    labels = session.query(func.count()).filter(label <= _USUAL).scalar()
+    in_use = high[1] if high[0] > usual[0] + labels else usual[1]
+    return max(session.query(func.max(label)).scalar() or 0, in_use or 0) + 1
 
 
 # How a specimen WITHOUT a catalog number is named wherever a number would stand. Such

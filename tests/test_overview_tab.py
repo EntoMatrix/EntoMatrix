@@ -65,6 +65,7 @@ compare.fetch = fetch
     opened = ui.label('-').props('id=opened')
     ui.button('break', on_click=lambda: broken.update(on=True))
     ui.button('no internet', on_click=lambda: offline.update(on=True))
+    ui.button('pictures elsewhere', on_click=lambda: setattr(config.get_config(), 'media_dir', '/not/there/media'))
     handle = build_overview_tab(factory, {'x': lambda: told.set_text(str(int(told.text) + 1))},
         on_open_specimen=lambda i: opened.set_text(f'specimen {i}'),
         show=lambda: opened.set_text('brought to the front'),
@@ -322,6 +323,7 @@ def test_the_version_card(world):
     expect(card).to_contain_text("Close the app first, then copy the whole folder to another place.")
     expect(card).to_contain_text(str(Path(engine.url.database).parent))
     expect(card.get_by_role("button", name="Open data folder")).to_be_visible()
+    expect(card).not_to_contain_text("Copy the pictures")
     assert card.get_by_role("link", name="Repository").get_attribute("href") == "https://github.com/EntoMatrix/EntoMatrix"
     page.get_by_role("button", name="no internet").click()
     card.get_by_role("button", name="Check now").click()
@@ -334,6 +336,8 @@ def test_the_version_card(world):
         if saved.exists() and not json.loads(saved.read_text(encoding="utf-8"))["update_check"]:
             break
         time.sleep(0.1)
+    page.get_by_role("button", name="pictures elsewhere").click()
     page.reload()
     page.wait_for_function("window.did_handshake")
     expect(card.get_by_role("checkbox", name="Check once a day")).not_to_be_checked()
+    expect(card).to_contain_text("Copy the pictures and files, too: /not/there/media")

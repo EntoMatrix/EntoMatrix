@@ -105,6 +105,17 @@ def test_new_numbers_go_on_after_those_in_the_collection(session):
     assert reserve_sequential_codes(session, "HUNT", 2)[1] == ["HUNT-1000001", "HUNT-1000002"]
 
 
+@pytest.mark.parametrize("numbers, following", [
+    (["LONG-1000001", "LONG-1004000"], "LONG-1004001"), (["LONG-0000001", "LONG-0004000"], "LONG-04001"),
+    (["LONG-1000001", "LONG-1004000", "LONG-00007"], "LONG-1004001"), (["LONG-00007", "LONG-20190512"], "LONG-00008"), ([], "LONG-00001")])
+def test_long_numbers_can_be_the_rule(session, numbers, following):
+    repo = _repo(session, "LONG", "Home", default=True)
+    event = events.create_collecting_event(session)
+    for number in numbers:
+        specimens.create_collection_object(session, collecting_event_id=event.id, repository_id=repo.id, catalog_number=number)
+    assert reserve_sequential_codes(session, "LONG", 1)[1] == [following]
+
+
 def test_the_default_preparation_stays_one_when_merged(session):
     keep, absorb = (preparation_vocab.get_or_create(session, n) for n in ("on a pin", "pinned, old"))
     preparation_vocab.set_default(session, absorb.id)
