@@ -324,6 +324,7 @@ def test_the_version_card(world):
     expect(card).to_contain_text(str(Path(engine.url.database).parent))
     expect(card.get_by_role("button", name="Open data folder")).to_be_visible()
     expect(card).not_to_contain_text("Copy the pictures")
+    expect(card.get_by_text("This copy runs from its source code: update it there, not with the installer.", exact=True)).to_be_visible()
     assert card.get_by_role("link", name="Repository").get_attribute("href") == "https://github.com/EntoMatrix/EntoMatrix"
     page.get_by_role("button", name="no internet").click()
     card.get_by_role("button", name="Check now").click()
