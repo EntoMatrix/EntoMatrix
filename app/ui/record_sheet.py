@@ -393,7 +393,7 @@ def _co_summary(session, co) -> dict:
 
 
 def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_delete, on_open_specimen=None,
-                      on_open_event=None, on_open_observation=None) -> None:
+                      on_open_event=None, on_open_observation=None, on_add_objects=None) -> None:
     """Read-only collecting-event sheet: the place (map + habitat media), the specimens
     collected and the field observations made there, each linking to its own record."""
     import app.services.events as ev_svc
@@ -465,6 +465,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_de
                       session_factory, ev_id, on_saved=on_changed),
                   on_edit=on_edit, on_delete=on_delete, on_open_specimen=on_open_specimen, on_open_event=on_open_event,
                   on_print_labels=lambda: open_event_locality_dialog(session_factory, ev_id),
+                  on_add_objects=(lambda: on_add_objects(ev_id)) if on_add_objects else None,
                   annotations=ann_html,
                   add_buttons=lambda: _adders(session_factory, "collecting_event", ev_id,
                                               "this collecting event", tags=True, on_close=on_changed),
@@ -472,7 +473,7 @@ def build_event_sheet(session_factory, ev_id: int, *, on_edit, on_changed, on_de
 
 
 def _render_event(place, ev, detail, original, media, specimens, observations, nearby, *,
-                  on_edit, on_delete, on_open_specimen, on_open_event, on_open_observation, on_add_observations, on_print_labels=None,
+                  on_edit, on_delete, on_open_specimen, on_open_event, on_open_observation, on_add_observations, on_print_labels=None, on_add_objects=None,
                   annotations: str = "", add_buttons, labels) -> None:
     # ── locality banner ──
     with ui.card().classes("w-full shadow-sm"):
@@ -511,7 +512,12 @@ def _render_event(place, ev, detail, original, media, specimens, observations, n
                 with _panel("Original label & georeference")[1]:
                     _grid(original)
         with ui.element("div").classes("rsheet-col"):
-            with _panel(f"Collection objects ({len(specimens)})")[1].classes(remove="gap-2", add="gap-0"):
+            head, body = _panel(f"Collection objects ({len(specimens)})")
+            if on_add_objects:
+                with head:
+                    ui.button("Add collection objects", icon="add", on_click=on_add_objects) \
+                        .props("flat dense no-caps size=sm").tooltip("Opens Digitization with this collecting event")
+            with body.classes(remove="gap-2", add="gap-0"):
                 for sp in specimens:
                     _specimen_row(sp, on_open_specimen)
                 if not specimens:

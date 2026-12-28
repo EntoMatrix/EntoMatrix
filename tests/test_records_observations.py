@@ -65,7 +65,8 @@ def page(event: int = 0, observation: int = 0, dark: bool = False, limit: int = 
     for css in (form_section.CSS, ready_button.CSS, dialog_keys.HEAD_HTML, dwc_help.HEAD_HTML):
         ui.add_head_html(css)
     with ui.column().classes('w-full'):
-        handle = records_tab.build_records_tab(sf)
+        added = ui.label('').props('id=added')
+        handle = records_tab.build_records_tab(sf, on_add_objects=lambda i: added.set_text(f'objects for {i}'))
     if event:
         handle['open_event'](event)
     if observation:
@@ -381,3 +382,9 @@ def test_a_copy_of_a_picture(world, tmp_path):
     expect(page.get_by_text(re.compile("2 files saved in .*Aus_cus_2024"))).to_be_visible()
     folder = next(p for p in out.iterdir() if p.is_dir())
     assert sorted(p.read_bytes() for p in folder.iterdir()) == [b"one", b"two"]
+
+
+def test_an_event_leads_to_adding_collection_objects(world):
+    page = world[0]("?event=1")
+    page.get_by_role("button", name="Add collection objects").click()
+    expect(page.locator("#added")).to_have_text("objects for 1")

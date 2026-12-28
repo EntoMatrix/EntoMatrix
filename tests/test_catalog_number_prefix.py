@@ -323,6 +323,11 @@ def test_nobody_uses_up_the_reserved_identifiers_of_the_own_collection(museum):
 def test_the_empty_namespace_of_an_older_collection_goes_with_it(museum):
     s, r, ev = museum
     old = repo_svc.create_repository(s, collection_full_name="Old Museum")
-    s.get(Namespace, old.namespace_id).created_at = "2026-12-28T00:00:00Z"      # when 0091 ran
+    old.created_at = "2025-01-01T00:00:00Z"                                     # its namespace: when 0091 ran
     repo_svc.delete_repository(s, old.id)
     assert "Old Museum" not in {n.name for n in s.query(Namespace)}
+    mine = namespace_vocab.get_or_create(s, "NHMW")                             # made by hand, and chosen
+    mine.created_at = "2025-01-01T00:00:00Z"
+    repo_svc.delete_repository(s, repo_svc.create_repository(
+        s, collection_full_name="Natural History", collection_code="NHMW", namespace_id=mine.id).id)
+    assert "NHMW" in {n.name for n in s.query(Namespace)}

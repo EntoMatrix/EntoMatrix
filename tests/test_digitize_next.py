@@ -148,6 +148,13 @@ def page(layout: str):
         mode['handler'](value)
     for value in ('standard', 'visiting', 'mounting', 'observation'):
         ui.button('To ' + value, on_click=lambda v=value: switch(v))
+    from app.ui.start_at_event import start_at_event
+    where = ui.label('').props('data-testid=where')
+    modes = [(m, l, 'science', '') for m, l in (('standard', 'Standard'), ('mounting', 'Mounting Session'),
+             ('visiting', 'Digitize other Collection'), ('observation', 'Field occurrence'))]
+    for eid in (1, 999):
+        ui.button(f'Objects for event {eid}', on_click=lambda i=eid: start_at_event(
+            i, digitize=handle, modes=modes, restart=switch, show=lambda: where.set_text(f"in {mode['value']}")))
     ui.button('Start loan', on_click=lambda: (switch('visiting'), handle['start_loan'](1)))
 
 async def _place(lat, lon):
@@ -951,6 +958,41 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object '
                          'ORDER BY id DESC LIMIT 1') == [(None,)]
     _incremental(server, 0)
+
+
+def test_collection_objects_are_added_from_an_event_in_records(open_page, server):
+    """#203."""
+    page = open_page("normal")
+    start, window = page.get_by_role("button", name="Objects for event 1", exact=True), page.locator(".mode-window")
+    where, locality = page.get_by_test_id("where"), page.get_by_label("locality", exact=True).filter(visible=True)
+    start.click()
+    expect(window.get_by_role("button")).to_have_count(4)                       # no field occurrence; Cancel
+    window.get_by_role("button", name="Digitize other Collection").click()
+    expect(where).to_have_text("in visiting")
+    expect(page.get_by_text("Collecting event #1 is chosen.")).to_be_visible()
+    there = _rows(server, 'SELECT "dwc:locality" FROM collecting_event WHERE id = 1')[0][0]
+    expect(locality).to_have_value(there)
+    expect(page.get_by_text("Detach & copy to edit").filter(visible=True)).to_have_count(1)     # linked, not copied
+    start.click()                                                               # only the event: nothing would be lost
+    window.get_by_role("button", name="Mounting Session").click()
+    expect(where).to_have_text("in mounting")
+    expect(locality).to_have_value(there)
+    start.click()
+    window.get_by_role("button", name="Standard").click()
+    expect(where).to_have_text("in standard")
+
+    page.get_by_label("individuals").filter(visible=True).fill("7")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(300)
+    start.click()
+    expect(page.get_by_text("Digitization holds data that is not saved. Save or clear it first.")).to_be_visible()
+    expect(window).to_have_count(0)
+    expect(page.get_by_label("individuals").filter(visible=True)).to_have_value("7")
+    page.get_by_role("button", name="To standard").click()
+    page.get_by_role("button", name="Objects for event 999").click()
+    window.get_by_role("button", name="Mounting Session").click()
+    expect(page.get_by_text("That event no longer exists.")).to_be_visible()
+    expect(where).to_have_text("in standard")                                   # stays in Records
 
 
 def test_a_number_typed_in_full_before_its_collection_gets_no_second_prefix(open_page, server):

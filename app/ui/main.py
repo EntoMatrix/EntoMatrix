@@ -47,6 +47,7 @@ from app.ui.remembered import remember, remembered
 from app.ui import main_tabs as main_tabs_list, outside_links
 from app.ui.labels_tab import build_labels_tab
 from app.ui.records_tab import build_records_tab
+from app.ui.start_at_event import start_at_event
 from app.ui.explore import build_explore_panel
 from app.ui.export_tab import build_export_tab
 import app.ui.record_summary as _record_summary
@@ -1137,7 +1138,17 @@ def index(raining: bool = False):
                     _mark_form_clean("Records")
                     for fn in _refreshers.values():
                         fn()
-                _records_handle = build_records_tab(_sf, on_saved=_records_saved)
+                def _restart_digitize(mode: str) -> None:
+                    """Digitize with an empty form in that mode."""
+                    if _mode_state["value"] == mode:
+                        _mode_state["handler"](mode)
+                    else:
+                        _set_mode(mode)
+
+                _records_handle = build_records_tab(
+                    _sf, on_saved=_records_saved, on_add_objects=lambda ev_id: start_at_event(
+                        ev_id, digitize=_digitize_handle, modes=_mode_defs, restart=_restart_digitize,
+                        show=lambda: main_tabs.set_value("digitize")))
 
                 # State-based unsaved-changes detection (#47): poll the loaded form's
                 # real field values (not DOM events) so map/geocode fills are seen.
@@ -1316,10 +1327,7 @@ def index(raining: bool = False):
                          "entered in Digitize and not saved will be lost.",
                     action_label="Discard & start"):
                 return
-            if _mode_state["value"] == "visiting":
-                _mode_state["handler"]("visiting")          # empties the form
-            else:
-                _set_mode("visiting")
+            _restart_digitize("visiting")
             if _digitize_handle["start_loan"](loan_id):
                 main_tabs.set_value("digitize")
             else:

@@ -51,7 +51,7 @@ def _media_btn(session_factory, *, target_kind, target_id, tooltip="Media"):
     )["button"]
 
 
-def build_records_tab(session_factory, *, on_saved: callable | None = None) -> None:
+def build_records_tab(session_factory, *, on_saved: callable | None = None, on_add_objects: callable | None = None) -> None:
     """Render the Records tab content into the current NiceGUI container.
 
     on_saved: called after any successful save so other tabs can refresh.
@@ -405,7 +405,8 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                     on_delete=lambda eid=ev_id: _delete(deleting.EVENT, eid),
                     on_open_specimen=_open_specimen,
                     on_open_observation=_open_observation,
-                    on_open_event=_open_event)
+                    on_open_event=_open_event,
+                    on_add_objects=on_add_objects)
             return
 
         with session_factory() as s:

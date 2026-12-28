@@ -570,8 +570,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                               multi_line=True, timeout=8000)
                 return True
 
-            def _use_event(eid: int) -> None:
-                """Reuse an existing event (check-panel suggestion, Mounting's recent events)."""
+            def _use_event(eid: int) -> bool:
+                """Reuse an existing event (check-panel suggestion, Mounting's recent events, Records). False: it is gone."""
                 _close_search()
                 _select_event(eid)
                 if state["event_id"] != eid:
@@ -579,6 +579,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
                     # the cached suggestion rather than leave a dead "Use" button.
                     ui.notify("That event no longer exists.", type="warning")
                     _refresh_checks()
+                    return False
+                return True
 
         # ── BIOLOGICAL ASSOCIATIONS ───────────────────────────────
         with ui.card().classes("w-full shadow-sm") as bio_card:
@@ -823,11 +825,12 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             assocs["clear"]()
             assocs["draw"]()
 
-        def _has_any_content() -> bool:
+        def _has_any_content(*, linked_event: bool = True) -> bool:
             """Aggregate: does the Digitize form hold unsaved data in any
                     card? Drives the mode-switch confirm. Checks the active mode's
                     specimen surface (standard/visiting card or the mounting table)
-                    plus the shared identification, event and bio cards."""
+                    plus the shared identification, event and bio cards.
+                    ``linked_event=False``: an event that is only chosen, not entered, does not count."""
             mode = _mode_state["value"]
             if mode == "mounting":
                 spec_dirty = ms_state["has_content"]()
@@ -836,8 +839,8 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
             return (
                 spec_dirty
                 or det_state["has_content"]()
-                or ce["has_content"]()
-                or state.get("event_id") is not None
+                or ((linked_event or state.get("event_id") is None)
+                    and (ce["has_content"]() or state.get("event_id") is not None))
                 or bool(bio_state["associations"])
                 or assocs["entered"]()
                 or any(x["has_content"]() for x in _staged())
@@ -1419,5 +1422,6 @@ def build_digitize_tab(session_factory, *, refreshers, mode_state, mark_form_cle
         _visited.clear()
         _apply_digitize_layout()
 
-    return {"reset_layout": _reset_layout,
+    return {"reset_layout": _reset_layout, "use_event": _use_event,
+            "has_entries": lambda: _has_any_content(linked_event=False),
             "start_loan": spec_visiting["loan_field"]["start"]}
