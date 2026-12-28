@@ -84,3 +84,14 @@ allowed, with a note at the collection. While a new number is typed: "Can't be c
 
 In the shared `form_section.collapsed_section`, so everywhere it is used (Details, taxon editor). The bar has the colour of a row under the mouse;
 the arrow stays, for the keyboard.
+
+## Removing an association asks about its field occurrence (user)
+
+Today the host is deleted with it, without a word. Now ✕ asks "Delete the field occurrence as well?": Cancel, Keep it, Delete it
+(no Enter: it is a real choice). It says what else hangs on it (media, links, tags). Written with Save, like the removal.
+
+- Keep: a field occurrence of its own, at the same event. The association's media show the plant, so they move to it.
+  From then on it counts as one of those who share the event.
+- Not asked: an association not saved yet, one without a field occurrence, or a host that another association still names (it stays).
+- Deleting a whole collection object still takes its hosts along; its window says so already.
+- Changes the rule "A host belongs to its specimen" in `docs/field_occurrence.md` and `CLAUDE.md`.
