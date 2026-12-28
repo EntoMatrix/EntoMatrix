@@ -474,6 +474,11 @@ def test_a_filter_of_explore_replaces_people_area_and_taxa(session, names, world
     match = permits.Checker(session)
     assert match.check([permits.Facts(taxon_id=taxon_id)]) == []
     assert not any(m.reasons for m in match.check([permits.Facts(taxon_id=taxon_id)], chosen=[p.id]))
+    # its date can: outside the time frame it fills no limit, as after saving
+    permits.decide(session, p.id, [b], permits.EXCLUDED)
+    inside, outside = (permits.Checker(session).check([permits.Facts(taxon_id=taxon_id, event_date=day)], chosen=[p.id])[0]
+                       for day in ("2024-06-15", "2025-06-01"))
+    assert inside.full and not outside.full and "Outside the time frame" in outside.reasons
 
 
 def test_many_added_at_once_change_no_decision(session, names, world):
@@ -485,8 +490,9 @@ def test_many_added_at_once_change_no_decision(session, names, world):
     assert permits.new_of(session, p.id, ids) == (ids[1:], ids[:1])
 
 
-def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names):
+def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(session, names, world):
     p = _by_explore(session, permits.PermitInput(title="P", kind="project"), "Looseidae")
+    a = world("PTC-1", "Carabusa auronitens")
     # not by the app: refused, as the next new taxon could get its id
     with pytest.raises(ValueError, match="in the filter of P "):
         taxa.delete_taxon(session, names["Looseidae"])
@@ -497,6 +503,9 @@ def test_a_filter_of_explore_that_names_what_is_gone_finds_nothing_and_says_so(s
     assert v.conditions.explore.broken and not v.entries
     with pytest.raises(ValueError, match="no longer exists"):
         permits.record_ids(session, p.id)
+    permits.decide(session, p.id, [a], ADDED)           # nothing can be judged: that is no "not covered"
+    (e,) = permits.view_of(session, p.id).entries
+    assert (e.group, e.reasons, e.added) == (CHECK, ("The filter names something that no longer exists",), True)
 
 
 def test_a_fixed_list_is_no_filter(session):

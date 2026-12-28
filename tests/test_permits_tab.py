@@ -299,9 +299,19 @@ def test_what_the_permit_does_not_cover_is_shown_and_removed(world):
     expect(page.locator(".pm-item--on")).to_contain_text("4 not covered")
     expect(page.locator(".pm-lim").nth(1)).to_contain_text("0 of 4")            # they do not count
 
+    level = "Object.values(spMap.maps).at(-1).getZoom()"
+    page.locator(".pm-map .leaflet-control-zoom-in").click()
+    page.wait_for_timeout(600)
+    near = page.evaluate(level)
     page.locator(".sp-dot--not_covered").first.click()
     page.locator(".sp-act", has_text="Remove").click()
     expect(rows).to_have_count(1)
+    page.locator(".pm-seg", has_text="Covered by the permit").first.click()          # drawn anew: still the same place
+    expect(rows.first).to_contain_text("TST-1")
+    page.locator(".pm-seg", has_text="Not covered").click()
+    expect(rows).to_have_count(1)
+    page.wait_for_timeout(500)
+    assert page.evaluate(level) == near
     page.get_by_role("button", name="Remove all 1").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("Remove 1 collection object from “Alps, beetles”?")

@@ -362,10 +362,11 @@ def misfits(c: Conditions, f: Facts, tree: TaxonTree) -> list[str]:
     return out
 
 
+BROKEN = "The filter names something that no longer exists"
+
+
 def misses(c: Conditions, f: Facts, tree: TaxonTree) -> list[str]:
     """Which filters clearly do not fit."""
-    if c.explore and c.explore.broken:
-        return ["The filter names something that no longer exists"]
     if c.explore:
         out = [] if f.co_id in c.explore.co_ids else [NO_MATCH]
         return out + (["Outside the time frame"] if _judge_explore_date(c, f)[0] == OUT else [])
@@ -455,6 +456,8 @@ def view(c: Conditions, decisions: dict[int, str], facts: list[Facts],
             entries.append(Entry(f, EXCLUDED, tuple(reasons)))
         elif decision == ADDED and not c.any_condition:
             entries.append(Entry(f, ADDED, (), True))
+        elif decision == ADDED and c.explore and c.explore.broken:         # nothing can be judged
+            entries.append(Entry(f, CHECK, (BROKEN,), True))
         elif decision == ADDED:         # settles a doubt, but does not make a clear no covered
             entries.append(Entry(f, NOT_COVERED, tuple(misses(c, f, tree)), True) if state == OUT
                            else Entry(f, COVERED, tuple(reasons), True))
@@ -576,7 +579,9 @@ class Checker:
                             verdict, doubt = one(c, f)
                             if verdict != IN:
                                 why.append(text if verdict == OUT else doubt)
-                        if c.any_condition and judge(c, f, self.tree)[0] == OUT and not (c.explore and f.co_id is None):
+                        # A filter from Explore cannot be asked for an object not saved yet, the time frame can.
+                        verdict = _judge_explore_date(c, f) if c.explore and f.co_id is None else judge(c, f, self.tree)
+                        if c.any_condition and verdict[0] == OUT and not (c.explore and c.explore.broken):
                             state = OUT                           # added all the same, but no limit counts it
                     why = [w for w in why if w not in _NOT_ENTERED]
                 else:

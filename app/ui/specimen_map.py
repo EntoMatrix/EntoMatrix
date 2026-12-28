@@ -208,6 +208,7 @@ window.spMap = (function () {
     else if (area) map.fitBounds(area.getBounds(), {padding: [20, 20]});
     else if (o.points.length) map.fitBounds(withRadii(group.getLayers()), {maxZoom: 8, padding: [30, 30]});
     else map.setView([48.5, 13.5], 4);
+    if (o.key) views[o.key] = {sig: sig, center: map.getCenter(), zoom: map.getZoom()};
     map.addLayer(group);                                // after the view: both need one
     if (place) showCircle(place, radius);
     if (o.key) map.on('moveend', function () {

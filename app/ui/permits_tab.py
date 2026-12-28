@@ -527,7 +527,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 .props("flat no-caps dense")
 
     def _offered(v: svc.PermitView, e: svc.Entry) -> list[tuple[str, str, str | None]]:
-        if e.group == svc.CHECK:
+        if e.group == svc.CHECK and not e.added:
             return [("Count it", "check", svc.ADDED), ("Exclude", "block", svc.EXCLUDED)]
         if e.group == svc.COVERED:
             return ([("Undo", "undo", None)] if e.added and e.reasons else []) + [("Exclude", "block", svc.EXCLUDED)]
@@ -572,7 +572,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
         if n:
             with session_factory() as s:
                 now = {e.facts.co_id: e.group for e in svc.view_of(s, st["id"]).entries}
-            st["group"] = next((g for g in (svc.NOT_COVERED, svc.COVERED, svc.ADDED) if g in {now.get(i) for i in new}), _SEEN)
+            st["group"] = next((g for g in (svc.NOT_COVERED, svc.COVERED, svc.CHECK, svc.ADDED) if g in {now.get(i) for i in new}), _SEEN)
         refresh()
         _others_changed()
 
