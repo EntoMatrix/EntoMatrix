@@ -139,14 +139,36 @@ def test_merging_never_changes_what_it_goes_by(session, repos):
     assert _now(session, co)[:2] == ("L 9", "L 9") and museum.namespace_id in cn.numbered_in(co)
 
 
-def test_merging_gives_one_without_a_number_its_number_at_the_next_save(session, repos):
-    _, museum = repos
+def test_merging_gives_no_number_unasked(session, repos):
+    own, museum = repos
     co, old = _object(session, museum), namespace_vocab.get_or_create(session, "Old box")
     cn.add_other(session, co.id, old.id, "B 9")
+    wrong = cn.add_other(session, co.id, old.id, "B 8")
     namespace_vocab.merge(session, museum.namespace_id, old.id)
     session.expire_all()
+    specimens.update_collection_object(session, co.id, repository_id=museum.id, individual_count=2)
+    assert _now(session, co) == (None, None, "B 9 | B 8") and museum.namespace_id not in cn.numbered_in(co)
+    cn.remove_other(session, wrong.id)                                         # still possible
+    with pytest.raises(ValueError, match="It has the number B 9 in this collection already"):
+        specimens.update_collection_object(session, co.id, catalog_number="B 10")
+    specimens.update_collection_object(session, co.id, catalog_number="B 9")
+    assert _now(session, co) == ("B 9", "B 9", None)
+    before = dwc_export.occurrence_row(session, co)["occurrenceID"]
+    specimens.update_collection_object(session, co.id, repository_id=own.id, catalog_number="NOW-9")
+    session.expire_all()
+    assert dwc_export.occurrence_row(session, co)["occurrenceID"] == before == "NM:NMU:B 9"
+
+
+def test_one_of_several_numbers_there_can_be_chosen(session, repos):
+    own, museum = repos
+    co, old = _object(session, own, "NOW-00056"), namespace_vocab.get_or_create(session, "Old list")
     specimens.update_collection_object(session, co.id, repository_id=museum.id)
-    assert _now(session, co)[:2] == ("B 9", "B 9")
+    for n in ("L 1", "L 2"):
+        cn.add_other(session, co.id, old.id, n)
+    namespace_vocab.merge(session, museum.namespace_id, old.id)
+    session.expire_all()
+    specimens.update_collection_object(session, co.id, catalog_number="L 2")
+    assert _now(session, co) == ("L 2", "L 2", "NOW-00056 | L 1")
 
 
 def test_a_number_from_elsewhere_is_not_read_with_this_collections_code(session, repos):

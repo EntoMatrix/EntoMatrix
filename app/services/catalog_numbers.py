@@ -30,15 +30,10 @@ def having(condition):
         CatalogNumber.collection_object_id.is_not(None), condition))
 
 
-def _in_namespace(rows, namespace: int | None, current: str | None):
-    """The number of ``rows`` from ``namespace``; the one the object goes by, if there are several."""
-    there = [r for r in rows if r.namespace_id == namespace]
-    return next((r for r in there if r.number == current), there[0] if there else None)
-
-
 def exported(co: CollectionObject) -> tuple[str | None, str | None]:
     """(catalogNumber, otherCatalogNumbers) of the object where it is now."""
-    here = _in_namespace(co.catalog_numbers, co.repository.namespace_id, co.catalog_number)
+    now = goes_by(co)
+    here = now if now is not None and now.namespace_id == co.repository.namespace_id else None
     others = [r.number for r in co.catalog_numbers if r is not here] + [t for t in [co.other_catalog_numbers] if t]
     return here.number if here else None, SEPARATOR.join(others) or None
 
@@ -83,15 +78,15 @@ def why_not(session: Session, repository_id: int, number: str, exclude_id: int |
 
 
 def number_in(session: Session, co: CollectionObject, repository_id: int, new: str | None = None) -> str | None:
-    """The number the object goes by in a collection, maybe the one it is in: ``new``, else the one it has from there,
-    else the one it has. Raises if the number cannot be used."""
-    here = _in_namespace(of(session, co.id), namespace_id(session, repository_id), co.catalog_number)
-    if new and here is not None and here.number != new:
-        raise ValueError(f"It has the number {here.number} in this collection already. A catalog number is never exchanged.")
+    """The number the object goes by in a collection, maybe the one it is in: ``new``, else, if it moves, the one it has
+    from there, else the one it has. Raises if the number cannot be used."""
     stays = repository_id == co.repository_id
-    number = new or (here.number if here and not (stays and co.catalog_number) else co.catalog_number)
-    if number and (number != co.catalog_number or not stays) \
-            and (why := why_not(session, repository_id, number, co.id)):
+    there = [r.number for r in of(session, co.id) if r.namespace_id == namespace_id(session, repository_id)]
+    if new and there and new not in there or new and stays and co.catalog_number in there and new != co.catalog_number:
+        has = co.catalog_number if co.catalog_number in there else " and ".join(there)
+        raise ValueError(f"It has the number {has} in this collection already. A catalog number is never exchanged.")
+    number = new or (there[0] if there and not stays and co.catalog_number not in there else co.catalog_number)
+    if number and (number != co.catalog_number or not stays) and (why := why_not(session, repository_id, number, co.id)):
         raise ValueError(f"{why}. A catalog number is never used twice.")
     return number
 
@@ -100,6 +95,11 @@ def place(session: Session, co: CollectionObject, repository_id: int, new: str |
     """Put the object into the collection, under the right number. The caller flushes."""
     number = number_in(session, co, repository_id, new)
     co.repository_id, co.catalog_number = repository_id, number
+    rows = of(session, co.id) if number else []
+    if rows and all(r.repository_id is None for r in rows):         # entered by hand, now the first one given
+        for r in rows:
+            if r.number == number and r.namespace_id == namespace_id(session, repository_id):
+                r.repository_id = repository_id
 
 
 def add_other(session: Session, co_id: int, namespace: int, number: str) -> CatalogNumber:
@@ -110,7 +110,8 @@ def add_other(session: Session, co_id: int, namespace: int, number: str) -> Cata
         raise ValueError(f"{number} is used in the namespace {name} already"
                          + ("." if used.collection_object_id != co_id else ", by this collection object."))
     co = session.get(CollectionObject, co_id)
-    if namespace == namespace_id(session, co.repository_id) and _in_namespace(of(session, co_id), namespace, None) is None:
+    if namespace == namespace_id(session, co.repository_id) and not any(
+            r.namespace_id == namespace for r in of(session, co_id)):
         # It would be its catalogNumber in every export, while the app goes on calling it something else.
         raise ValueError(f"{number} is a number of the collection it is in. Enter it as catalogNumber.")
     row = CatalogNumber(namespace_id=namespace, number=number, collection_object_id=co_id,

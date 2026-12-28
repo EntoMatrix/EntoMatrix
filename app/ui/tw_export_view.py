@@ -83,6 +83,8 @@ def problems(preview: ExportPreview, result: ExportResult) -> list[Fix]:
     for m, cns in alike.items():
         if m.startswith(_NO_CODE):
             out.append(Fix(html.escape(m), specimens(len(cns)), "collection"))
+        elif m.startswith("occurrenceID: "):        # the collection that gave the first number lacks a code
+            out.append(Fix("Another collection has no codes", m, "collection"))
         elif len(cns) == 1:
             out.append(Fix(f'<span class="rs-cat">{html.escape(cns[0])}</span> has a value TaxonWorks would reject',
                            m, "specimen", cns[0]))
