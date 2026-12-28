@@ -1,0 +1,51 @@
+{
+ "66bd75436e": {
+  "file": "app/ui/export_tab.py",
+  "old": "Writes records into a table, one row each, with the columns you choose. Nothing in the database is changed.",
+  "new": "Records are exported into a table, column headers are Darwin Core terms or custom aliases.",
+  "note": "should be below the table / Pictures and files switch, as it adjusts accordingly. Actually it could be a ? tootltip",
+  "ok": false
+ },
+ "e266aa2a2f": {
+  "file": "app/ui/export_tab.py",
+  "old": "With the name",
+  "new": "exported with name",
+  "note": "",
+  "ok": false
+ },
+ "9c9e2db288": {
+  "file": "app/ui/export_tab.py",
+  "old": "Without the name",
+  "new": "exported without name",
+  "note": "",
+  "ok": false
+ },
+ "fdd4bedb52": {
+  "file": "app/ui/export_tab.py",
+  "old": "Collectors who have not agreed to be named",
+  "new": null,
+  "note": "not sure if those are those who disagree or those who did not say anything",
+  "ok": false
+ },
+ "d3251871d3": {
+  "file": "app/ui/export_tab.py",
+  "old": "{nameless} without the collectors’ names.",
+  "new": "{nameless} record will be exported without the collectors’ names.",
+  "note": "",
+  "ok": false
+ },
+ "61ef8649a3": {
+  "file": "app/ui/export_tab.py",
+  "old": "{left out} confidential left out.",
+  "new": "{left out} record will not be exported (confidential).",
+  "note": "",
+  "ok": false
+ },
+ "a825c6d8ae": {
+  "file": "app/ui/export_tab.py",
+  "old": "Header",
+  "new": "Column headers:",
+  "note": "",
+  "ok": false
+ }
+}
