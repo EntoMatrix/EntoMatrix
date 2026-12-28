@@ -32,6 +32,7 @@ import app.services.taxonworks as tw
 from app.models import AnnotationTerm, BiologicalRelationship
 from app.models.base import _utcnow
 from app.services import annotations as ann
+from app.services.same_name import by_name
 from app.services.taxonworks import TaxonWorksUnreachable
 
 KEYWORD = "keyword"
@@ -250,9 +251,8 @@ async def verify(session: Session, kind: str) -> list[VerifyOutcome]:
 def _local_name_taken(session: Session, row, name: str) -> bool:
     if isinstance(row, AnnotationTerm):
         return ann.name_taken(session, row.kind, name, exclude_id=row.id)
-    q = session.query(BiologicalRelationship).filter(
-        func.lower(BiologicalRelationship.name) == name.strip().lower(),
-        BiologicalRelationship.id != row.id)
+    q = by_name(session.query(BiologicalRelationship).filter(BiologicalRelationship.id != row.id),
+                BiologicalRelationship.name, name)
     return session.query(q.exists()).scalar()
 
 

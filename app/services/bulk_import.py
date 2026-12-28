@@ -44,6 +44,7 @@ from app.services import dwc_import as dwc_svc
 from app.services import persons as persons_svc
 from app.services import repositories as repo_svc
 from app.services import specimens as sp_svc
+from app.services.same_name import by_name
 from app.services.vocabularies import (
     habitat_vocab, preparation_vocab, sampling_protocol_vocab,
 )
@@ -296,12 +297,8 @@ def _resolve_repo(session: Session, coll_name: str) -> tuple[int | None, str | N
             return None, ("no collection given and no default collection is set "
                           "(pick one in Settings)")
         return d.id, None
-    r = (session.query(Repository)
-         .filter(func.lower(Repository.collection_full_name) == name.lower())
-         .first()
-         or session.query(Repository)
-         .filter(func.lower(Repository.collection_code) == name.lower())
-         .first())
+    r = (by_name(session.query(Repository), Repository.collection_full_name, name).first()
+         or by_name(session.query(Repository), Repository.collection_code, name).first())
     if r is None:
         return None, (f"collection {name!r} is not set up — add it in "
                       "Controlled Vocabularies first")

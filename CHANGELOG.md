@@ -20,6 +20,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 **Repaired**
 
+- A country, province, habitat or other entry that begins with Ä, Ö, Ü or another accented capital could be saved only once; the next record with it was refused.
 - Batch tools: *Add to permit / project* no longer adds what you have excluded there.
 - Batch tools: *Apply disposition* with an empty field asks before it takes the disposition away.
 - Explore: a date filter finds events of several days that begin on that day or in that month.

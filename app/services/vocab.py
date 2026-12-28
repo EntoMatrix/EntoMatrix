@@ -19,12 +19,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.base import _utcnow
 from app.services import stored_filters
 from app.services.recency import by_recency, last_used
+from app.services.same_name import by_name
 
 # Sentinel: "the caller said nothing about the code" — distinct from an explicit None,
 # which means "clear it". Only meaningful for a code-bearing vocab (see ``code_attr``).
@@ -203,7 +204,7 @@ class Vocabulary:
         which country was meant. Nothing is mutated in either case.
         """
         clean = (name or "").strip()
-        q = session.query(self.model).filter(func.lower(self._name_col()) == clean.lower())
+        q = by_name(session.query(self.model), self._name_col(), clean)
         if self.code_attr:
             clean_code = (code or "").strip().upper() or None
             col = getattr(self.model, self.code_attr)

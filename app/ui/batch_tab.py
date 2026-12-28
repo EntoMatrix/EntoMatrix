@@ -61,11 +61,6 @@ def _n(n: int) -> str:
     return f"{n:,} collection object{'s' * (n != 1)}"
 
 
-def _same(name: str) -> str:
-    """Equal for names that `Vocabulary.get_or_create` takes for one: SQLite's lower() knows only a to z."""
-    return "".join(c.lower() if c.isascii() else c for c in name)
-
-
 def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                     show_in_explore: Callable[[list[dict]], None],
                     explore_records: Callable[[], tuple[list[int], list[int]] | None]) -> dict:
@@ -87,7 +82,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
                             for r in repo_svc.list_repositories(s)
                             if r.id in found and r.id != st["repo_id"]]
             st["rows"] = batch.fetch_by_ids(s, co_ids=st["ids"])
-            st["dispositions"] = {_same(d.name) for d in disposition_vocab.list(s)}
+            st["dispositions"] = {d.name.lower() for d in disposition_vocab.list(s)}
             # What there is to add them to.
             st["permits"] = [(p.id, p.title, p.kind, p.date_from, p.date_to) for p in permits_svc.list_permits(s)]
             st["targets"] = {r.id: repo_svc.display_label(r)
@@ -200,7 +195,7 @@ def build_batch_tab(session_factory, refreshers: dict | None = None, *,
             gone, st["offered_dispositions"] = st.get("offered_dispositions", set()) - st["dispositions"], st["dispositions"]
             field = st["disposition"]
             field["refresh"]()                  # its list, which follows by itself only later
-            if (name := field["get_value"]()) and _same(name) in gone:
+            if (name := field["get_value"]()) and name.lower() in gone:
                 field["set_value"](None)
                 ui.notify(f"The disposition “{name}” no longer exists under this name. Choose it again.",
                           type="warning", timeout=8000)

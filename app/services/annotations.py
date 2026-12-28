@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.models import Annotation, AnnotationTerm
 from app.models.base import _utcnow
 from app.services import stored_filters
+from app.services.same_name import by_name
 
 KINDS = ("tag", "data_attribute")
 TARGETS = {
@@ -143,9 +144,7 @@ def _term(session: Session, term_id: int) -> AnnotationTerm:
 
 def name_taken(session: Session, kind: str, name: str,
                exclude_id: int | None = None) -> bool:
-    q = session.query(AnnotationTerm).filter(
-        AnnotationTerm.kind == kind,
-        func.lower(AnnotationTerm.name) == name.strip().lower())
+    q = by_name(session.query(AnnotationTerm).filter(AnnotationTerm.kind == kind), AnnotationTerm.name, name)
     if exclude_id is not None:
         q = q.filter(AnnotationTerm.id != exclude_id)
     return session.query(q.exists()).scalar()

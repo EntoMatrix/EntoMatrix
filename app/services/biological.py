@@ -11,11 +11,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.base import _utcnow
 from app.models.biological import BiologicalAssociation, BiologicalRelationship
+from app.services.same_name import by_name
 from app.services.vocab import Vocabulary
 
 
@@ -28,8 +28,7 @@ def _clean_relationship_name(session: Session, name: str,
     clean = (name or "").strip()
     if not clean:
         raise ValueError("A relationship needs a name.")
-    q = session.query(BiologicalRelationship).filter(
-        func.lower(BiologicalRelationship.name) == clean.lower())
+    q = by_name(session.query(BiologicalRelationship), BiologicalRelationship.name, clean)
     if exclude_id is not None:
         q = q.filter(BiologicalRelationship.id != exclude_id)
     if session.query(q.exists()).scalar():
