@@ -416,7 +416,8 @@ def test_the_file_for_taxonworks_says_it_too(session, specimens, monkeypatch):
     ("Anna von der Au", "von der Alm", False), ("Juan de la Cruz", "Sierra de la Nieves", False), ("Juan de la Cruz", "leg. Cruz", True),
     ("Müller K.", "leg. Müller", True), ("Müller jun.", "leg. Müller", True), ("Müller jun.", "3. jun. 2020", False),
     ("C. Fidential", "2019_Fidential_garden.jpg", True), ("Karl Müller III", "K. Müller", True), ("Amartya Sen", "leg. A. Sen", True),
-    ("Karl Le", "leg. Le", True)])
+    ("Karl Le", "leg. Le", True), ("Müller senior", "senior synonym", False), ("Müller II", "Form II", False),
+    ("Müller jun", "3. jun. 2020", False), ("Müller jun", "leg. Müller", True)])
 def test_under_which_words_a_collector_is_looked_for(full_name, text, there):
     person = SimpleNamespace(full_name=full_name, confidential=1, consent_approved=0)
     assert bool(record_values.not_to_be_named(SimpleNamespace(collectors=[person])).search(text)) is there
@@ -457,3 +458,17 @@ def test_a_name_in_an_attribute_a_remark_or_a_caption(session, specimens, consen
     session.flush()
     session.expire_all()
     assert (named(), named("locality")) == (1, 2)
+    found = media_export.gather(session, [co.id])
+    glued = file_names.Names((file_names.Piece("field", "locality"), file_names.Piece("text", "foto")))
+    assert media_export.named_in_text(media_export.plan(found, glued, ["Image"])) == 2
+
+
+def test_the_name_hidden_at_a_host_counts_in_the_row_of_the_object():
+    from app.services import media_export as mx
+    person = SimpleNamespace(full_name="Karl Müller", confidential=1, consent_approved=0)
+    name = record_values.not_to_be_named(SimpleNamespace(collectors=[person]))
+    row = mx.Item(path="a.jpg", kind="Image", size=1, of="association", record=("field_occurrence", 1), caption="Müller at the tree",
+                  co_id=1, number="A-1", collection="", taxon="", name="", photographer="", licence="", source="", confidential="")
+    host = replace(row, of="field_occurrence", hidden_name=name)
+    plan = mx.Plan((("a.jpg", (row,)),), (), 0, ((row, host),))
+    assert mx.named_in_text(plan) == 1 and mx.named_in_text(replace(plan, every=((row,),))) == 0

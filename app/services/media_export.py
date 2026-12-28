@@ -137,10 +137,17 @@ def told(found: Found, p: Plan, sources, kinds) -> tuple[int, int, int]:
 
 def named_in_text(p: Plan) -> int:
     """How many files have a name, or a text beside them in the list, that may name a collector who is not to be named."""
-    def says(i: Item, name: str = "") -> bool:
-        return i.hidden_name is not None and any(
-            i.hidden_name.search(text) for text in (name, i.caption, i.source, i.photographer, i.place) if text)
-    return len({i.path for name, items in p.files for i in items if says(i, name)} | {i.path for i, _ in p.left if says(i)})
+    def says(i: Item, hidden, name: str = "") -> bool:
+        texts = [text for text in (name, i.caption, i.source, i.photographer, i.place) if text]
+        # In the file name it may stand right beside another word: "Garten_Müllerfoto.jpg".
+        return any(h.search(text) for h in hidden for text in texts) or any(
+            m.group().casefold() in name.casefold() for h in hidden for m in h.finditer(i.locality))
+
+    def hidden(items) -> set:
+        return {i.hidden_name for i in items} - {None}
+    # From ``every``: the row of a host may be that of the collection object only, whose collector is another one.
+    return len({i.path for (name, items), every in zip(p.files, p.every) for i in items if says(i, hidden(every), name)}
+               | {i.path for i, _ in p.left if says(i, hidden([i]))})
 
 
 def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | None = None,

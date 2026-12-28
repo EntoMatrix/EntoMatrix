@@ -36,7 +36,8 @@ _FREE = {t: _EVENT[t] for t in ("verbatimLabel", "georeferencedBy", "fieldNumber
 UNNAMED = "(a confidential taxon, not named)"
 UNNAMED_HOST = "(a confidential field occurrence, not named)"
 
-_NO_NAME = set("""jun jr junior sen sr senior ii iii iv dr prof von van vom der den dem des del de du da di do dos das della la las le les lo los
+_SUFFIX = {"jun", "jr", "junior", "senior", "sr", "ii", "iii", "iv", "dr", "prof"}       # not "Sen", a last name
+_NO_NAME = _SUFFIX | set("""sen von van vom der den dem des del de du da di do dos das della la las le les lo los
     el al zu zum zur und ten ter af av y e i""".split())
 
 
@@ -51,7 +52,7 @@ def not_to_be_named(event) -> re.Pattern | None:
             usable = [w for w in last.split() if len(w.strip(".")) > 1 and w.strip(".").casefold() not in _NO_NAME]
             if not comma and usable[:1] == last.split()[:1]:
                 # "Müller K.", "Müller jun.": the first word. "Amartya Sen", "Karl Le": also the last one.
-                usable = usable[1:] or usable + [w for w in last.split()[-1:] if len(w) > 1 and not w.endswith(".")]
+                usable = usable[1:] or usable + [w for w in last.split()[-1:] if len(w) > 1 and not w.endswith(".") and w.casefold() not in _SUFFIX]
             words.update(usable or last.split()[-1:])
     letter = r"[^\W\d_]"
     return re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, sorted(words)))})(?!{letter})", re.IGNORECASE) if words else None
