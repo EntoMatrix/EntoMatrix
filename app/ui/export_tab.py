@@ -179,7 +179,8 @@ def build_export_tab(session_factory, *, open_explore: Callable[[], None],
         if selection.left_out:
             parts.append(f"{_n(selection.left_out, 'record')} will not be exported (confidential).")
         if selection.confidential:
-            parts.append(f"{selection.confidential:,} confidential in the file, marked in a last column.")
+            parts.append(f"{selection.confidential:,} confidential in the file. "
+                         "A column to mark confidential records was added to the file.")
         if selection.nameless:
             parts.append(f"{_n(selection.nameless, 'record')} will be exported without the collectors’ names.")
         if selection.no_consent:

@@ -333,7 +333,8 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
             parts.append(f"{_n(n, 'record')} will not be exported (confidential).")
             calm = False
         if inside := len({i.owner for _, items in p.files for i in items if i.confidential}):
-            parts.append(f"{inside:,} confidential in the folder, marked in {svc.LIST_NAME}.")
+            parts.append(f"{inside:,} confidential in the folder. "
+                         f"A column to mark confidential records was added to {svc.LIST_NAME}.")
             calm = False
         if n := svc.count(found.unnamed, of):
             parts.append(f"{n:,} without the photographer’s name in {svc.LIST_NAME} "

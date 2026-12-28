@@ -246,7 +246,7 @@ def test_a_template_is_saved_changed_and_opened_again(page, server):
 def test_confidential_only_when_switched_off_and_on_again_next_time(page, server):
     _, engine, out = server
     _button(page, "Show all").click()
-    said = page.get_by_text("1 confidential in the file, marked in a last column.")
+    said = page.get_by_text("1 confidential in the file. A column to mark confidential records was added to the file.")
     _choose(page, "Confidential collection objects, field occurrences and events", "Exported")
     expect(said).to_be_visible()
     expect(page.get_by_text("3 rows.")).to_be_visible()
