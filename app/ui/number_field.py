@@ -39,6 +39,8 @@ def build_number_field(label: str, *, placeholder: str = "", tooltip: str = "", 
             field.value = rest[0]
 
     def set_prefix(new: str) -> None:
+        if new != prefix[0]:
+            rest[0] = ""                                # typed in full before its collection was chosen
         prefix[0] = new
         shown.set_text(new)
         shown.set_visibility(bool(new))

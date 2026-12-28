@@ -316,3 +316,13 @@ def test_nobody_uses_up_the_reserved_identifiers_of_the_own_collection(museum):
     s.expire_all()
     assert catalog_numbers.why_not(s, r.id, "MUS-00501") == "MUS-00501 is a reserved identifier of Mine"
     assert catalog_numbers.why_not(s, own.id, "MUS-00501") is None
+    co = _new(s, own, ev, "MUS-00501")                                          # as an import does: the code stays reserved
+    assert catalog_numbers.why_not(s, r.id, "MUS-00501", co.id) is None         # its own number moves with it
+
+
+def test_the_empty_namespace_of_an_older_collection_goes_with_it(museum):
+    s, r, ev = museum
+    old = repo_svc.create_repository(s, collection_full_name="Old Museum")
+    s.get(Namespace, old.namespace_id).created_at = "2026-12-28T00:00:00Z"      # when 0091 ran
+    repo_svc.delete_repository(s, old.id)
+    assert "Old Museum" not in {n.name for n in s.query(Namespace)}

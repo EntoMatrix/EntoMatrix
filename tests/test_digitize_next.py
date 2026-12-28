@@ -953,6 +953,18 @@ def test_plus_one_keeps_to_its_series(open_page, server):
     _incremental(server, 0)
 
 
+def test_a_number_typed_in_full_before_its_collection_gets_no_second_prefix(open_page, server):
+    page = open_page("normal")
+    page.get_by_role("button", name="To visiting").click()
+    _replace_number(page, "EXM-F-1")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(300)
+    _choose_collection(page)
+    _save_with_name(page)
+    expect(page.get_by_label("catalogNumber").filter(visible=True)).to_have_value("")
+    assert _rows(server, 'SELECT "dwc:catalogNumber" FROM collection_object ORDER BY id DESC LIMIT 1') == [("EXM-F-1",)]
+
+
 def test_a_number_may_begin_like_its_prefix(open_page, server):
     change = ("UPDATE namespace SET catalog_number_prefix = :p WHERE id = "
               "(SELECT namespace_id FROM repository WHERE collection_full_name = 'Example Museum')")

@@ -215,13 +215,16 @@ def delete_repository(session: Session, repo_id: int) -> None:
         raise ValueError(f"Cannot delete collection {display_label(r)!r}: it has given {n} catalog number(s), "
                          f"which stay used.")
     stored_filters.before_delete(session, "repository", r.id, display_label(r))
-    namespace, made = catalog_numbers.namespace_id(session, r.id), r.created_at
+    namespace, made = session.get(Namespace, catalog_numbers.namespace_id(session, r.id)), r.created_at
+    called = {r.collection_code, r.collection_full_name, f"{r.collection_full_name} (numbers)"}
     session.delete(r)
     session.flush()
-    # The namespace made with it goes, too. One that was there before, holds numbers or has another collection stays.
-    if session.get(Namespace, namespace).created_at == made and not session.query(CatalogNumber.id).filter_by(namespace_id=namespace).first() \
-            and not session.query(Repository.id).filter_by(namespace_id=namespace).first():
-        session.delete(session.get(Namespace, namespace))
+    # The namespace made with it goes, too; that of an older collection (0091) is known by its name. One that was there
+    # before, holds numbers or has another collection stays.
+    if (namespace.created_at == made or namespace.name in called) \
+            and not session.query(CatalogNumber.id).filter_by(namespace_id=namespace.id).first() \
+            and not session.query(Repository.id).filter_by(namespace_id=namespace.id).first():
+        session.delete(namespace)
         session.flush()
 
 
