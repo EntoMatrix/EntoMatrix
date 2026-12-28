@@ -1,0 +1,51 @@
+# Changelog
+
+What is new for users of EntoMatrix, newest version first. The installers are on the
+[releases page](https://github.com/EntoMatrix/EntoMatrix/releases).
+
+## 0.2.1
+
+**New**
+
+- **Permits, projects and loans:** *Add from Explore* adds the records you have filtered in Explore. Permits and projects can use the filter itself instead of single conditions; it stays with them as it was taken. Loans have no filters, because a loan holds what really left.
+- Their pages are rearranged: adding records is at the top, and what was called conditions is one card, *Filters*. Each taxon there is included or excluded with a click.
+- **Export** takes its records from the filter in Explore, from a permit, project or loan, or takes all. The permit report, the loan list and the CSV buttons in Explore and Batch tools are gone; the Export page does their work.
+- **Privacy** is chosen for each export and begins as in Settings. A confidential collector can be left out, exported without the name or with it. Settings show step by step what stays out of an export, with the numbers.
+- **Names of exported pictures and files** are put together from fields and your own text, like the columns of a table, and kept as templates ([#200](https://github.com/EntoMatrix/EntoMatrix/issues/200)).
+- **Import from iNaturalist** fills in recordedBy with the name of the observer, or the user name if there is none. A new person is added to People when you save ([#199](https://github.com/EntoMatrix/EntoMatrix/issues/199)).
+
+**Repaired**
+
+- Permits, projects and loans: a click anywhere on the box for the PDF or scan opens the file dialog.
+- Field occurrences are exported with their occurrenceID.
+
+## 0.2.0 (2026-12-27)
+
+**New**
+
+- **Export**: a new page under Import / Export. Tables with the fields you choose, named as you like or in Darwin Core, kept as templates. Pictures and other files are copied under readable names, by catalog number or taxon, also as TaxonWorks expects them for loading pictures in bulk.
+- Exports ask where to save, with the dialog of your system. Nothing is put into the data folder any more.
+- Records, permits, projects and loans: a button saves a copy of a picture or document.
+- Photos and sounds come along with an observation from iNaturalist.
+- Permits, projects and loans: records are added with a search for number, taxon, place, date or person. Permits and projects can also hold field occurrences.
+- The page the app opens on shows the version and looks for a newer one.
+- The pages use the words of TaxonWorks: *collection object* and *field occurrence*. The tabs are in a new order.
+
+**Repaired (hopefully, couldnt test on Windows and Mac before release**
+
+- Windows: a name could not always be chosen from its list with the mouse, and only the typed text was left in the field.
+- Windows: the app no longer stops when the computer sleeps. Only closing the window stops it.
+- If the app hangs for a while, nothing typed in the meantime gets lost, and the page is not loaded anew.
+- Windows: the app window opens maximized.
+
+## 0.1.1 (2026-12-27)
+
+Repairs for the first release:
+
+- The first taxon of a new collection can be created. In 0.1.0 it was refused.
+- Windows: At the end of the installation "Open EntoMatrix now" should bring the app to the front when it starts (hopefully)
+- If TaxonWorks does not answer while OTU ids are looked up, this is said, and nothing is marked as wrong because of it.
+
+## 0.1.0 (2026-12-27)
+
+The first release.

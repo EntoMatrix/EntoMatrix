@@ -18,6 +18,7 @@ import app.services.inaturalist as inat
 import app.services.media as media_svc
 import app.services.person_defaults as pd_svc
 from app.models import Person
+from app.services import persons
 
 CSS = """<style>
 .if-list { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -56,7 +57,10 @@ def build_inat_files(session_factory, observation: inat.Observation, *, small: b
     ``close()`` (give up what was fetched)."""
     with session_factory() as s:
         me = pd_svc.get_defaults(s)[1]
-    files = [{"file": f, "on": f.open or bool(me and f.photographer == me), "path": None, "task": None, "problem": ""}
+        # The photographer as People write the name, so that what is set for the person holds for the photo too.
+        known = {name: found[0] for name in {f.photographer for f in observation.files}
+                 if len(found := persons.spellings(s, name)) == 1}
+    files = [{"file": f, "on": f.open or bool(me and known.get(f.photographer, f.photographer) == me), "path": None, "task": None, "problem": ""}
              for f in observation.files]
     if not files:
         return {"blockers": list, "commit": lambda session, fo_id: None, "close": lambda: None}
@@ -145,11 +149,13 @@ def build_inat_files(session_factory, observation: inat.Observation, *, small: b
             if not f["on"]:
                 continue
             file = f["file"]
-            people = session.query(Person).filter_by(full_name=file.photographer).all()
+            found = persons.spellings(session, file.photographer)
+            by = found[0] if len(found) == 1 else file.photographer
+            people = session.query(Person).filter_by(full_name=by).all()
             media_svc.attach_stored(
                 session, target_kind="field_occurrence", target_id=fo_id,
                 meta=media_svc.store_bytes(f["path"].read_bytes(), file.name), category=file.kind,
-                license=file.licence, creator=file.photographer, source=file.page,
+                license=file.licence, creator=by, source=file.page,
                 rights_holder_id=people[0].id if len(people) == 1 else None)
 
     def close() -> None:

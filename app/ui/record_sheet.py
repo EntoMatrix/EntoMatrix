@@ -133,9 +133,10 @@ def _media_items(session, kind: str, target_id: int, source: str) -> list[dict]:
 def _name_files(session, media: list[dict], own: Facts) -> None:
     """What each file is called when it is saved from the sheet: as set for the export (`media_export`)."""
     how = file_name_templates.usual(session)
-    names = media_export.sheet_names([(m["kind"], Path(m["rel"]).suffix) for m in media], own, how)
+    folder, names = media_export.sheet_names(
+        [(m["kind"], Path(m["rel"]).suffix, m.get("host", {})) for m in media], own, how)
     for m, name in zip(media, names):
-        m.update(file_name=name, folder=media_export.own_stem(own, how))
+        m.update(file_name=name, folder=folder)
 
 
 def _event_facts(event) -> dict:
@@ -173,7 +174,9 @@ def _association(session, row) -> tuple[dict, list[dict]]:
                 f"{fo.individual_count}×" if fo.individual_count > 1 else "", det.sex if det else None, fo.life_stage))),
             "Field occurrence remarks": fo.occurrence_remarks,
         }
-    media = [m for kind, i in targets for m in _media_items(session, kind, i, short)]
+    host = {"relationship": a.biological_relationship.name,
+            "organism": media_export.words(taxon, qualifier) if taxon else row.object_label or ""}
+    media = [m | {"host": host} for kind, i in targets for m in _media_items(session, kind, i, short)]
     return {"id": a.id, "fo_id": fo.id if fo else None, "short": short,
             "rel": row.rel_name, "name": name, "fields": observed | {"Notes": a.notes},
             "links": _links(session, *targets),

@@ -88,7 +88,7 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             taxon_id = taxon and taxon.id
             linked = s.get(CollectingEvent, p["event_id"]) if p["event_id"] else None
             off = linked and inat.offset(o, linked)
-            person = persons.known_as(s, o.observer) if o.observer else None
+            people = persons.spellings(s, o.observer) if o.observer else []
         name = f"<i>{html.escape(o.name)}</i>{html.escape(o.rank_note)}"
         # ── the name ──
         if not o.name:
@@ -133,11 +133,18 @@ def build_inaturalist_import(session_factory, *, parts: Callable[[], dict]) -> d
             elif here != [str(o.lat), str(o.lon)]:
                 notes.append(f"Coordinates there: {o.lat}, {o.lon}")
             who = p["event"]["recby_get"]()
+            observer = html.escape(o.observer)
             if o.observer and not who:
-                put["recorded_by"] = person or o.observer      # a new one is marked "add" in the field (#199)
-                filled.append("observer")
-            elif o.observer and who != (person or o.observer):
-                notes.append(f"Observer there: {html.escape(o.observer)}")
+                if len(people) > 1:
+                    notes.append(f"Choose recordedBy yourself: <b>{observer}</b> is in People as "
+                                 + " and ".join(map(html.escape, people)))
+                elif not people and "|" in o.observer:         # it would become several people
+                    notes.append(f"Enter recordedBy yourself: the name there is <b>{observer}</b>")
+                else:
+                    put["recorded_by"] = (people or [o.observer])[0]    # a new one is marked "add" in the field (#199)
+                    filled.append("observer")
+            elif o.observer and who != o.observer and who not in people:
+                notes.append(f"Observer there: {observer}")
             p["event"]["fill"](put)
             done["event"] = done["event"] or bool(put)
         # ── the link ──

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.models import BiologicalAssociation, CollectionObject, FieldOccurrence, MediaAttachment, \
     Person, Repository
 from app.services import biological, media as media_svc, record_values, table_export, taxa
-from app.services.file_names import SOURCES, Facts, Names, all_names, clean, join, values
+from app.services.file_names import READY_MADE, SOURCES, USUAL, Facts, Names, all_names, clean, join, refuse_too_long, values
 from app.services.label_text import format_place
 
 KINDS = {"Image": "Pictures", "Sound": "Sounds", "Video": "Videos", "Document": "Documents",
@@ -40,10 +40,10 @@ _QUALIFIERS = {"?": "doubtful"}               # a question mark cannot stand in 
 def taxon_words(determination) -> str:
     """The name for a file: "cf. Polydrusus formosus", without subgenus and author. The doubt stays
     in it: without it the file would say more than the identification."""
-    return _words(determination.taxon, determination.identification_qualifier) if determination else "unidentified"
+    return words(determination.taxon, determination.identification_qualifier) if determination else "unidentified"
 
 
-def _words(taxon, qualifier: str | None) -> str:
+def words(taxon, qualifier: str | None) -> str:
     if taxon is None:
         return "unidentified"
     name = taxon.scientific_name or ""
@@ -58,18 +58,18 @@ _BESIDES = {"collecting_event": "collecting_event", "biological_association": "a
             "field_occurrence": "association", "collection_object": "collection_object"}
 
 
-def sheet_names(files: list[tuple[str, str]], own: Facts, names: Names) -> list[str]:
-    """Names for (target kind, ending) of all files on the sheet of a record: as in the export, those of
-    its event or host with a word for it: "EXC-1_event.jpg". Without a number after the taxon."""
-    return all_names([(own if kind == own.of else replace(
-        own, of=_BESIDES[kind], relationship={"biological_association": "association", "field_occurrence": "host"}.get(kind, "")),
-        ending) for kind, ending in files], replace(names, without_number="taxon"))
-
-
-def own_stem(own: Facts, names: Names) -> str:
-    """The folder for all files of a sheet."""
-    names = replace(names, without_number="taxon")
-    return join(names.pieces, values(own, names))
+def sheet_names(files: list[tuple[str, str, dict]], own: Facts, names: Names) -> tuple[str, list[str]]:
+    """The folder and the names for (target kind, ending, relationship and organism of an association) of all files on
+    the sheet of a record: as in the export, "EXC-1_event.jpg". Without a number after the taxon. A sheet must open
+    whatever the template says: where a name gets too long, after the catalog number or the taxon."""
+    all_ = [(own if kind == own.of else replace(own, of=_BESIDES[kind], **host), ending) for kind, ending, host in files]
+    for how in (names, USUAL, READY_MADE["Taxon name"]):
+        how = replace(how, without_number="taxon")
+        try:
+            return refuse_too_long(join(how.pieces, values(own, how))), all_names(all_, how)
+        except ValueError:
+            continue
+    raise AssertionError("a taxon name is cut to fit")
 
 
 # ── what there is ────────────────────────────────────────────────────────────
@@ -233,7 +233,7 @@ def gather(session: Session, co_ids=None, *, observation_ids=(), source: str | N
                     relationship=link.biological_relationship.name,
                     organism=taxa.compose_name_with_qualifier(taxa.format_scientific_name(host), qualifier)
                     if host is not None else (other.catalog_number or "") if other is not None else "",
-                    words=_words(host, qualifier) if host is not None else
+                    words=words(host, qualifier) if host is not None else
                     (other.catalog_number or "") if other is not None else "")
     for event_id, records in at_events.items():
         event = records[0][0].collecting_event

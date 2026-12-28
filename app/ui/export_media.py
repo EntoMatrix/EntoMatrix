@@ -229,7 +229,7 @@ def build_export_media(session_factory, rail: ui.element) -> dict:
                                 with ui.element("div").classes("xt-a"):
                                     field = read_as(ui.input(
                                         value=p.value, placeholder="text", on_change=lambda e, i=i: _type(i, e.value)).props(
-                                            "outlined dense debounce=250 maxlength=40"), f"Text of {_title(p)}")
+                                            "outlined dense maxlength=40"), f"Text of {_title(p)}")
                                     pill_cells.move_by_keys(field, "name", i, _move, cells)
                                 st["examples"].append(None)
                             else:

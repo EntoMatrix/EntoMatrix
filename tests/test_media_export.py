@@ -414,7 +414,7 @@ def test_what_cannot_be_a_file_name_is_said():
     for bad in (("field", "x"), ("only", "x"), ("nothing",), ("text", "x", "collecting_event")):
         with pytest.raises(ValueError):
             Piece(*bad)
-    long = Facts("collection_object", number="ა" * 200, taxon="ა" * 200, locality="ა" * 200)
+    long = Facts("collection_object", number="A-1", taxon="ა" * 200, locality="ა" * 200)
     assert all(len(n.encode()) < 250 for n in _called([long, long], *BOTH.pieces, GAP, Piece("field", "locality")))
 
 
@@ -432,10 +432,26 @@ def test_a_template_of_file_names(session):
 
 
 def test_names_on_a_sheet():
-    files = [("collection_object", ".jpg"), ("collection_object", ".jpg"), ("collecting_event", ".jpg"), ("field_occurrence", ".jpg")]
+    host = {"relationship": "feeds on", "organism": "cf. Quercus robur"}
+    files = [("collection_object", ".jpg", {}), ("collection_object", ".jpg", {}), ("collecting_event", ".jpg", {}),
+             ("field_occurrence", ".jpg", host)]
     own = Facts("collection_object", number="EXC-1", taxon="Curculio nucum")
-    assert mx.sheet_names(files, own, USUAL) == ["EXC-1_1.jpg", "EXC-1_2.jpg", "EXC-1_event.jpg", "EXC-1_host.jpg"]
-    assert mx.own_stem(own, USUAL) == "EXC-1"
-    assert mx.own_stem(replace(own, number=""), LEAVE_OUT) == "Curculio_nucum"
+    assert mx.sheet_names(files, own, USUAL) == (
+        "EXC-1", ["EXC-1_1.jpg", "EXC-1_2.jpg", "EXC-1_event.jpg", "EXC-1_feeds_on_cf_Quercus_robur.jpg"])
+    assert mx.sheet_names([], replace(own, number=""), LEAVE_OUT)[0] == "Curculio_nucum"
     event = Facts("collecting_event", date="2024-05-11/2024-05-12", locality="Mittenwald, W 3")
-    assert mx.own_stem(event, USUAL) == "2024-05-11-2024-05-12_Mittenwald,_W_3_event"
+    assert mx.sheet_names([], event, USUAL)[0] == "2024-05-11-2024-05-12_Mittenwald,_W_3_event"
+
+
+def test_a_number_is_never_cut_and_a_sheet_opens_whatever_the_template():
+    number = "http://coll.mfn-berlin.de/u/ZMB_Coleoptera_12345"
+    fields = tuple(Piece("field", f) for f in file_names.FIELDS if f != "catalogNumber")
+    f = Facts("collection_object", number=number, taxon="Otiorhynchus " * 9, locality="ა" * 90, collection="Museum " * 20)
+    [name] = _called([f], NUMBER, *fields)
+    assert name.startswith("http-coll.mfn-berlin.de-u-ZMB_Coleoptera_12345Otio") and len(name.encode()) < 250
+    texts = [Piece("text", "x" * 40)] * 6
+    with pytest.raises(ValueError, match="too long"):
+        _called([f], NUMBER, *texts)
+    folder, names = mx.sheet_names([("collection_object", ".jpg", {})], f, Names((NUMBER, *texts)))
+    assert names == [f"{folder}.jpg"] == ["http-coll.mfn-berlin.de-u-ZMB_Coleoptera_12345.jpg"]
+    assert mx.sheet_names([], replace(f, number="9" * 300), USUAL)[0].startswith("Otiorhynchus_")

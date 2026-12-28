@@ -110,6 +110,15 @@ def clean(text: str, spaces: str | None = None) -> str:
     return " ".join(text.split()).strip(". ")
 
 
+def _shares(sizes: list[int], room: int) -> list[int]:
+    """How long each text may be so that all fit into ``room``: short ones stay whole, long ones share what is left."""
+    out = [0] * len(sizes)
+    for left, i in zip(range(len(sizes), 0, -1), sorted(range(len(sizes)), key=sizes.__getitem__)):
+        out[i] = min(sizes[i], max(24, room // left))
+        room -= out[i]
+    return out
+
+
 def _cut(text: str, size: int) -> str:
     return text.encode()[:size].decode(errors="ignore").strip(". ")
 
@@ -130,13 +139,12 @@ def values(f: Facts, names: Names) -> list[str] | None:
             if names.without_number == "leave_out":
                 return None
         own["catalogNumber"] = " ".join(_own_words(f, names))
-    size = max(24, 160 // sum(p.kind == "field" for p in names.pieces))
     out = []
     for p in names.pieces:
         if p.kind == "field":
             # A number keeps its spaces and points: it is looked for as it is.
             as_it_is = p.value == "catalogNumber" and f.number.strip()
-            out.append(_cut(clean(own[p.value], None if as_it_is else names.spaces), size))
+            out.append(clean(own[p.value], None if as_it_is else names.spaces))
         elif p.kind == "only":
             out.append(p.value if p.of == f.of else "")
         elif p.kind == "others":
@@ -146,7 +154,12 @@ def values(f: Facts, names: Names) -> list[str] | None:
     if not any(text for p, text in zip(names.pieces, out) if p.kind == "field"):
         first = next(i for i, p in enumerate(names.pieces) if p.kind == "field")
         rest = replace(names, pieces=())
-        out[first] = _cut(clean(" ".join(_own_words(f, rest)) or f.number or f.record or "unidentified", names.spaces), size)
+        out[first] = clean(" ".join(_own_words(f, rest)) or f.number or f.record or "unidentified", names.spaces)
+    # A number is never cut, it would be another one; nor is what the user typed. If it is too long then, that is said.
+    long = [i for i, p in enumerate(names.pieces) if p.kind == "field" and not (p.value == "catalogNumber" and f.number.strip())]
+    room = _LONGEST - sum(len(text.encode()) for i, text in enumerate(out) if i not in long)
+    for i, size in zip(long, _shares([len(out[i].encode()) for i in long], room)):
+        out[i] = _cut(out[i], size)
     return out
 
 
@@ -190,9 +203,15 @@ def all_names(files: list[tuple[Facts, str]], names: Names, taken: set[str] = fr
             if name.casefold() not in used:
                 out[i] = name
                 used.add(name.casefold())
-    if long := next((n for n in out if n and len(n.encode()) > _LONGEST + 20), None):
-        raise ValueError(f"This file name would be too long: {long[:60]} …")
+    for name in out:
+        refuse_too_long(name or "")
     return out
+
+
+def refuse_too_long(name: str) -> str:
+    if len(name.encode()) > _LONGEST + 20:
+        raise ValueError(f"This file name would be too long: {name[:60]} …")
+    return name
 
 
 def file_name(name: str) -> str:

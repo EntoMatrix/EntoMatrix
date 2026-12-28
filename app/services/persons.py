@@ -110,12 +110,13 @@ def split_people(session: Session, value: str | None) -> list[str]:
     return list(dict.fromkeys(names))
 
 
-def known_as(session: Session, name: str) -> str | None:
-    """How People spell this name, whatever its capitals; None if it is not there, or is there twice."""
+def spellings(session: Session, name: str) -> list[str]:
+    """How People write this name, whatever its capitals and spaces: just as asked, if that is there; else each one."""
     if session.query(Person).filter_by(full_name=name).first():
-        return name
-    found = [n for n in session.scalars(select(Person.full_name)) if n.casefold() == name.casefold()]
-    return found[0] if len(found) == 1 else None
+        return [name]
+    def plain(text: str) -> str:
+        return " ".join(text.split()).casefold()
+    return [n for n in session.scalars(select(Person.full_name).order_by(Person.id)) if plain(n) == plain(name)]
 
 
 def resolve_people(session: Session, value: str | None) -> list[Person]:
