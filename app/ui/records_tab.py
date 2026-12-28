@@ -37,7 +37,7 @@ from app.ui.event_reuse import build_event_share_banner
 from app.ui.media_panel import build_media_button
 from app.ui.annotation_panel import build_annotation_button
 import app.services.media as media_svc
-from app.services import deleting
+from app.services import catalog_numbers, deleting
 from app.ui.delete_record import delete_record
 from app.ui.external_id_panel import build_external_id_button
 from app.ui.life_stage_panel import build_life_stage_button
@@ -417,7 +417,7 @@ def build_records_tab(session_factory, *, on_saved: callable | None = None) -> N
                 "catalog_number":    co.catalog_number,
                 "numbers":           [(r.id, r.namespace.name, r.number, r.repository_id is not None)
                                       for r in co.catalog_numbers],
-                "namespaces":        {r.namespace_id for r in co.catalog_numbers},
+                "namespaces":        catalog_numbers.numbered_in(co),
                 "collection_code": co.repository.collection_code,
                 "collection_name": co.repository.collection_full_name,
                 "individual_count":  co.individual_count,

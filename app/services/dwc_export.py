@@ -662,8 +662,8 @@ def _validate_row(row: dict[str, str]) -> list[RowProblem]:
         problems.append(RowProblem(
             catalog_number=cat_num,
             column="collectionCode" if not row["collectionCode"] else "institutionCode",
-            message=f"the collection it is in has no {missing}, so TaxonWorks cannot tell where it is; "
-                    f"set it on the collection in Controlled Vocabularies before exporting.",
+            message=f"the collection it is in has no {missing}; set it on the collection in "
+                    f"Controlled Vocabularies before exporting. Without it TaxonWorks cannot tell where it is.",
         ))
     if not row["occurrenceID"]:
         # It has its codes, but the one that gave the first number has not.

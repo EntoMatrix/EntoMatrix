@@ -49,6 +49,14 @@ def goes_by(co: CollectionObject) -> CatalogNumber | None:
     return next((r for r in same if r.namespace_id == co.repository.namespace_id), same[0] if same else None)
 
 
+def numbered_in(co: CollectionObject) -> set[int]:
+    """The namespaces it needs no number from. Not that of its collection if it goes by another one, which happens when
+    namespaces are merged: then the form offers to choose."""
+    now = goes_by(co)
+    return {r.namespace_id for r in co.catalog_numbers
+            if r.namespace_id != co.repository.namespace_id or (now is not None and now.namespace_id == r.namespace_id)}
+
+
 def first_given(co: CollectionObject) -> CatalogNumber | None:
     """The first number given in the app. The occurrenceID is made from it, so it stays when the object moves on."""
     return next((r for r in co.catalog_numbers if r.repository_id is not None), None)
@@ -81,7 +89,7 @@ def number_in(session: Session, co: CollectionObject, repository_id: int, new: s
     if new and here is not None and here.number != new:
         raise ValueError(f"It has the number {here.number} in this collection already. A catalog number is never exchanged.")
     stays = repository_id == co.repository_id
-    number = new or (here.number if here and not stays else co.catalog_number)
+    number = new or (here.number if here and not (stays and co.catalog_number) else co.catalog_number)
     if number and (number != co.catalog_number or not stays) \
             and (why := why_not(session, repository_id, number, co.id)):
         raise ValueError(f"{why}. A catalog number is never used twice.")

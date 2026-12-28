@@ -134,6 +134,19 @@ def test_merging_never_changes_what_it_goes_by(session, repos):
     namespace_vocab.merge(session, museum.namespace_id, old.id)
     specimens.update_collection_object(session, co.id, repository_id=museum.id, individual_count=3)
     assert _now(session, co)[0] == "NOW-00055"
+    assert museum.namespace_id not in cn.numbered_in(co)                       # so the form offers the field
+    specimens.update_collection_object(session, co.id, catalog_number="L 9")
+    assert _now(session, co)[:2] == ("L 9", "L 9") and museum.namespace_id in cn.numbered_in(co)
+
+
+def test_merging_gives_one_without_a_number_its_number_at_the_next_save(session, repos):
+    _, museum = repos
+    co, old = _object(session, museum), namespace_vocab.get_or_create(session, "Old box")
+    cn.add_other(session, co.id, old.id, "B 9")
+    namespace_vocab.merge(session, museum.namespace_id, old.id)
+    session.expire_all()
+    specimens.update_collection_object(session, co.id, repository_id=museum.id)
+    assert _now(session, co)[:2] == ("B 9", "B 9")
 
 
 def test_a_number_from_elsewhere_is_not_read_with_this_collections_code(session, repos):
