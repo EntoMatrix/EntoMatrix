@@ -57,14 +57,14 @@ This program comes with absolutely no warranty. It was vibe-coded by me for my p
 ## How to get it running
 Developed and tested mostly on Linux. On Windows, only the setup was tested, it was never tested on macOS.
 
-### Windows
+### Where is the data folder?
+The installed app asks at its first start where to keep the collection. You can change that in *Settings → Data folder*. Updating or removing the app never touches that folder. Choose one on your own disk: the database can be damaged in a folder that is synchronised with the cloud, or on a network drive.
+
+### Windows (limited testing)
 Download `EntoMatrix-…-Windows-Setup.exe` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases) and run it. It needs no administrator rights and brings everything along. Windows may say that it does not know the program: *More info* → *Run anyway*. Then start *EntoMatrix* from the Start menu.
 
-### macOS (Apple silicon)
+### macOS (Apple silicon, not tested at all)
 Not tested: Download `EntoMatrix-…-macOS.dmg` from the [releases](https://github.com/EntoMatrix/EntoMatrix/releases), open it and drag the app to *Applications*. The app has no signature by Apple, so the first start is refused: go to *System Settings → Privacy & Security* and press *Open Anyway*.
-
-### Where your data is
-The installed app asks at its first start where to keep the collection. You can change that in *Settings → Data folder*. Updating or removing the app never touches that folder. Choose one on your own disk: the database can be damaged in a folder that is synchronised with the cloud, or on a network drive.
 
 ### Linux, or from the source
 You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Pango, which most desktops have already:
