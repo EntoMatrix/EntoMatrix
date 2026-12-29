@@ -30,7 +30,7 @@ def build_choice_field(
     recent_fn=None,
     classes: str = "",
 ) -> dict:
-    """Render a closed-list dropdown. Returns {get_value, set_value, set_readonly}.
+    """Render a closed-list dropdown. Returns {get_value, unpicked, set_value, set_readonly}.
 
     ``get_value()`` is the chosen string, or None when cleared (a definite / empty choice).
     ``recent_fn()`` (only for a DB-backed list) returns the options most recently used first;
@@ -102,8 +102,14 @@ def build_choice_field(
     inp.on_value_change(lambda e: _update_dropdown(e.value or ""))
     inp.on("focus", lambda _: _update_dropdown(inp.value or ""))   # open on focus
 
+    def unpicked() -> str:
+        """Typed, but not chosen from the list (yet)."""
+        return (inp.value or "").strip() if _value[0] is None else ""
+
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)               # let a click on a row register first
+        if unpicked() and not inp.is_deleted:
+            ui.notify(f"“{unpicked()}” was not taken over: choose it from the list.", type="warning")
         if _value[0] is None and inp.value:
             inp.value = ""                     # shows the whole list, so before hiding it
         dropdown.style("display:none")
@@ -141,6 +147,7 @@ def build_choice_field(
     return {
         "set_options":  set_options,
         "get_value":    lambda: _value[0],
+        "unpicked":     unpicked,
         "set_value":    lambda v: (_enter_selected(v.strip(), notify=False)
                                    if v and v.strip() else _clear(notify=False)),
         "set_readonly": set_readonly,

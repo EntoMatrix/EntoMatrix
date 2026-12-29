@@ -135,10 +135,16 @@ def build_type_status_field(
 
     inp.on_value_change(_on_input_change)
 
+    def unpicked() -> str:
+        """Typed, but not chosen from the list (yet)."""
+        return (inp.value or "").strip() if _value[0] is None else ""
+
     async def _on_blur(_) -> None:
         await asyncio.sleep(0.2)
         # If user typed but didn't pick from dropdown, discard the text. Emptying shows the
         # whole list, so hide it afterwards.
+        if unpicked() and not inp.is_deleted:
+            ui.notify(f"“{unpicked()}” was not taken over: choose it from the list.", type="warning")
         if _value[0] is None and inp.value:
             inp.value = ""
         dropdown.style("display:none")
@@ -165,4 +171,4 @@ def build_type_status_field(
         else:
             _clear(notify=False)
 
-    return {"get_value": get_value, "set_value": set_value}
+    return {"get_value": get_value, "unpicked": unpicked, "set_value": set_value}

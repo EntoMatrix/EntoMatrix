@@ -1218,9 +1218,11 @@ def test_save_asks_about_an_older_identification_without_a_date_too(open_page):
     _pick_taxon(page, "Enter genus")
     page.get_by_label("dateIdentified", exact=True).filter(visible=True).fill("2020-05-01")
     page.get_by_label("identifiedBy", exact=True).filter(visible=True).fill("Ann Holder")
-    page.keyboard.press("Tab")
+    expect(page.locator(".pf-item:visible", has_text="Ann Holder")).to_be_visible()
+    page.keyboard.press("Enter")
     page.get_by_role("button", name="Add identification").click()
     expect(page.locator(".added:visible")).to_have_count(1)
+    expect(page.locator(".added:visible")).to_contain_text("det. Ann Holder")
     _pick_taxon(page, "Enter genus")                             # a second one, without either
     page.get_by_role("button", name="Save collection object").click()
     expect(page.get_by_role("dialog").filter(visible=True)).to_contain_text(

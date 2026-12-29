@@ -136,6 +136,17 @@ def build_identification_fields(
     return fields
 
 
+def _typed(fields: dict) -> str:
+    """What is typed in a field with a list, but not chosen: it is no value yet, and must not be lost unsaid."""
+    return next((t for k in ("qualifier", "identified_by", "type_status") if (t := fields[k]["unpicked"]())), "")
+
+
+def _typed_refused(fields: dict) -> bool:
+    if typed := _typed(fields):
+        ui.notify(f"“{typed}” is typed but not chosen: choose it from the list.", type="warning")
+    return bool(typed)
+
+
 def build_identification_list(
     session_factory,
     *,
@@ -544,6 +555,8 @@ def build_identification_list(
                               if new_tid is None else
                               "Taxon is still importing — wait a moment.", type="warning")
                     return False
+                if _typed_refused(_e):
+                    return False
                 if _persist:
                     try:
                         with session_factory() as s:
@@ -600,7 +613,7 @@ def build_identification_list(
                 return True
 
             def _edit_values(e=_e):
-                return (e["taxon"]["taxon_id"], e["taxon"]["unpicked"](),
+                return (e["taxon"]["taxon_id"], e["taxon"]["unpicked"](), _typed(e),
                         *(e[k]["get_value"]() for k in ("qualifier", "identified_by", "type_status")),
                         *(e[k].value or "" for k in ("date", "sex", "remarks", "verbatim")))
             was = _edit_values()
@@ -650,7 +663,7 @@ def build_identification_list(
         if new_tid == -1:
             ui.notify("Taxon is still importing — wait a moment.", type="warning")
             return False
-        if not _edits_done():
+        if not _edits_done() or _typed_refused(_add):
             return False
 
         if _persist:
@@ -790,7 +803,7 @@ def build_identification_list(
 
     def _entry_begun() -> bool:
         who, when = add_idby_state["get_value"](), add_dtid.value
-        return bool(add_taxon_state["unpicked"]()
+        return bool(add_taxon_state["unpicked"]() or _typed(_add)
                     or add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
                     or add_rem.value or add_verbatim.value
                     or (when and when != date.today().isoformat())

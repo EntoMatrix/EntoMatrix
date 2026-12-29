@@ -1,4 +1,5 @@
 """Identifications edited in Records, through the real form."""
+import pytest
 from playwright.sync_api import expect
 from sqlalchemy import text
 
@@ -191,3 +192,28 @@ def test_editing_takes_the_place_of_the_new_form(world):  # noqa: F811
     window.get_by_role("button", name="Cancel editing").click()
     page.locator(".part-window .dlg-enter").click()
     expect(page.locator(".q-notification", has_text="Choose a taxon for the identification you started")).to_be_visible()
+
+
+@pytest.mark.parametrize("button", ["Edit identification", "Save identification", "window"])
+def test_typed_but_not_chosen_is_never_lost_unsaid(world, button):  # noqa: F811
+    """The click comes while the cursor is still in the field, which takes the text back only after it."""
+    page, engine, _ = world
+    before = _names(engine)
+    _edit_first(page)
+    page.get_by_role("button", name="Edit identification").click()
+    form = page.locator(".added-edit")
+    expect(form).to_be_visible()
+    target = (page.locator(".part-window .dlg-enter") if button == "window"
+              else page.locator(".part-window").get_by_role("button", name=button))
+    for field, typed in (("identifiedBy", "New Person"), ("qualifier", "cf"), ("typeStatus", "Holo")):
+        if (field, button) == ("typeStatus", "Save identification"):
+            continue                                   # its open list lies over that button
+        form.get_by_label(field, exact=True).first.click()
+        page.keyboard.type(typed)
+        page.wait_for_timeout(400)
+        box = target.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        expect(page.locator(".q-notification", has_text=f"“{typed}” was not taken over")).to_be_visible()
+        expect(form).to_be_visible()
+        expect(form.get_by_label(field, exact=True).first).to_have_value("")
+    assert _names(engine) == before
