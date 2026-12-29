@@ -450,7 +450,7 @@ def test_a_half_entered_second_identification_blocks(open_page):
     expect(note).to_have_text(re.compile("Missing: Identifier code · Taxon name$"))
     save.click()
     expect(page.get_by_text("Select an identifier code first.")).to_be_visible()
-    _button(page, "Clear entry").click()
+    page.locator(".ready-note:visible + .boxed-btn").click()             # the one beside Save
     expect(remarks).to_have_value("")
     expect(note).to_have_text(re.compile("Identifier code is missing$"))
 

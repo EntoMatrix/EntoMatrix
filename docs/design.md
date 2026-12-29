@@ -466,7 +466,10 @@ appears next to what was just typed.
 - Names are written as everywhere (`render_full_name`): italic, author upright.
 - **There is one form, never two:** the pencil of an identification puts "Edit identification" in the place of "New
   identification", with "Cancel editing" and "Save identification"; its pill is filled stronger (`added_row(editing=True)`).
-  What was begun in the form for a new one is hidden, not lost, and comes back. While there are changes,
+  While something is in the form for a new one, the pencil is refused: nothing entered is ever hidden (user, 2026-12-29).
+  "Clear entry" in its heading, there once it holds something, empties it. verbatimIdentification is filled in only where
+  the stored name differs from the taxon's name of today. A saved one has a warning in the heading (`head_warning`): a new
+  identification keeps the history. While there are changes,
   the pencils are refused; only "Cancel editing" drops them. Text typed in a field with a list but not chosen counts as a
   change, and stops "Save identification" and "Add identification" (`_typed`): the field knows it only by `unpicked()`. Rejected: a second form below the pill (user, 2026-12-29).
 - Tried and rejected: a framed box (reads as one more section to fill in), a solid band across

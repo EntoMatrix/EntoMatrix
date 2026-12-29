@@ -51,7 +51,7 @@ from app.ui.filled_mark import filled_field
 from app.ui.date_input import attach_date_validation, append_today_pin
 from app.services.persons import USED_AS_IDENTIFIED_BY
 from app.ui.person_field import build_person_field
-from app.ui.form_section import boxed_button, field_grid, form_section, text_field
+from app.ui.form_section import boxed_button, field_grid, form_section, head_warning, text_field
 from app.ui.choice_field import build_choice_field
 import app.services.specimens as sp_svc
 
@@ -74,17 +74,17 @@ def build_identification_fields(
     ``initial`` uses the keys of the returned dict (taxon: ``taxon_id`` / ``taxon_label``);
     ``filled_in``: identified_by and date in ``initial`` are defaults, so they are marked.
     ``taxon_search`` goes to build_taxon_search. ``last_row`` is the row holding the
-    remarks, for the caller's button.
+    remarks, for the caller's button; ``header`` is the right end of the first heading.
     """
     init = initial or {}
     with ui.element("div").classes("ce-form"):
-        _, name_body = form_section(title, "account_tree")
+        header, name_body = form_section(title, "account_tree")
         with field_grid("ce-g32"):
             _, by_body = form_section("Identified by", "person")
             sex_header, sex_body = form_section("Sex and type", "star_outline")
             sex_title = next(x for x in sex_header.parent_slot.children if isinstance(x, ui.label))
         last_row = ui.row().classes("w-full items-center no-wrap gap-2")
-    fields: dict = {"last_row": last_row, "verbatim": None}
+    fields: dict = {"last_row": last_row, "header": header, "verbatim": None}
     with name_body:
         with field_grid("ce-name"):
             with ui.element("div"):
@@ -477,7 +477,7 @@ def build_identification_list(
     # ── Edit one: in the place of the form for a new one ──────────────────────
 
     def _close_edit() -> None:
-        """The form for a new one comes back, with what was entered there."""
+        """The form for a new one comes back. It is empty: `_toggle_edit` never hides an entry."""
         _edit.clear()
         edit_slot.clear()
         edit_slot.set_visibility(False)
@@ -491,6 +491,9 @@ def build_identification_list(
         """The pencil. It never drops changes, also not those of its own row: only Cancel editing does."""
         if not _edits_done():
             return
+        if _entry_holds():
+            ui.notify("You have started a new identification. Add it or clear it first.", type="warning")
+            return
         again = _edit.get("ix") == ix
         _close_edit()
         if not again:
@@ -500,15 +503,19 @@ def build_identification_list(
     def _open_edit(idx: int, d: dict) -> None:
         new_slot.set_visibility(False)
         edit_slot.set_visibility(True)
+        with session_factory() as s:
+            t = s.get(Taxon, d["taxon_id"])
+            composed = compose_full_name(s, t) if t else ""
+        stored = d.get("verbatim_identification")
+        shown = "" if stored == composed else stored or ""
         with edit_slot:
             # Correcting a mis-picked taxon (#54). This is a *correction*, not a
             # re-identification: it re-points taxon_id and re-freezes the verbatim name
             # on the same determination, leaving identifiedBy / dateIdentified alone. A
             # genuine re-identification is a new determination — use "Add identification"
             # below, which keeps the old one in the history.
-            # The verbatim identification (name as used) is seeded with the current value.
-            # Blank recomposes from the taxon; a value that still equals the composed
-            # name of the loaded taxon counts as "auto", so a taxon correction
+            # The verbatim identification (name as used) is shown only where it says something
+            # else than the taxon above. Blank recomposes from the taxon, so a taxon correction
             # re-freezes it.
             _e = build_identification_fields(
                 session_factory, default_idby=_default_idby, today_pin_always=True,
@@ -517,7 +524,7 @@ def build_identification_list(
                 initial={
                     "taxon_id": d["taxon_id"], "taxon_label": d["taxon_label"],
                     "qualifier": d["identification_qualifier"],
-                    "verbatim": d.get("verbatim_identification"),
+                    "verbatim": shown,
                     "identified_by": d["identified_by"], "date": d["date_identified"],
                     "sex": d.get("sex"), "type_status": d.get("type_status"),
                     "remarks": d["identification_remarks"],
@@ -527,18 +534,13 @@ def build_identification_list(
             e_rem, e_verbatim = _e["remarks"], _e["verbatim"]
 
             def _resolve_edit_verbatim(s, new_tid, loaded_tid, field_val):
-                """The verbatim to store on save: an override the user typed wins; an
-                unchanged/blank field re-freezes from the (possibly new) taxon.
-
-                "Unchanged" = the field still equals the composed name of the taxon that
-                was loaded — so a taxon *correction* re-freezes the name, while a name the
-                user actually customised (a verbatim identification, or a frozen name kept
-                against a later reclassification) is preserved."""
-                field_ver = (field_val or "").strip()
-                loaded_t = s.get(Taxon, loaded_tid) if loaded_tid else None
-                auto_old = compose_full_name(s, loaded_t) if loaded_t else ""
-                if field_ver and field_ver != auto_old:
+                """The verbatim to store on save: what stands in the field wins, also the old name
+                kept with a corrected taxon. Blank as it was opened, with the same taxon: the stored
+                name stays, whatever the taxon was renamed to meanwhile. Otherwise the taxon's name."""
+                if field_ver := (field_val or "").strip():
                     return field_ver
+                if new_tid == loaded_tid and not shown and stored:
+                    return stored
                 new_t = s.get(Taxon, new_tid)
                 return compose_full_name(s, new_t) if new_t else None
 
@@ -617,6 +619,10 @@ def build_identification_list(
                         *(e[k]["get_value"]() for k in ("qualifier", "identified_by", "type_status")),
                         *(e[k].value or "" for k in ("date", "sex", "remarks", "verbatim")))
             was = _edit_values()
+            if d.get("id") is not None:         # one not saved yet has no history to lose
+                with _e["header"]:
+                    head_warning("Editing an identification is usually not advisable. "
+                                 "Create a new identification to keep the history.")
             _edit.update(ix=idx, changed=lambda: _edit_values() != was)
             with _e["last_row"]:
                 boxed_button("Cancel editing", "close", _cancel_edit)
@@ -641,6 +647,12 @@ def build_identification_list(
     add_taxon_state, add_idby_state, add_dtid = _add["taxon"], _add["identified_by"], _add["date"]
     add_sex, add_type, add_qual = _add["sex"], _add["type_status"], _add["qualifier"]
     add_rem, add_verbatim = _add["remarks"], _add["verbatim"]
+
+    def _entry_holds() -> bool:
+        """Is anything at all in the add row, also a default put in by a pin?"""
+        return bool(add_taxon_state["taxon_id"] or add_taxon_state["unpicked"]() or _typed(_add)
+                    or any(_add[k]["get_value"]() for k in ("identified_by", "type_status", "qualifier"))
+                    or any(_add[k].value for k in ("date", "sex", "remarks", "verbatim")))
 
     def _clear_entry() -> None:
         """Empty the add row."""
@@ -765,6 +777,10 @@ def build_identification_list(
 
     with _add["last_row"]:
         boxed_button("Add identification", "add", _do_add)
+    with _add["header"]:
+        clear_btn = boxed_button("Clear entry", "clear", lambda: _clear_entry())
+        clear_btn.set_visibility(False)
+        ui.timer(0.3, lambda: clear_btn.set_visibility(_entry_holds()))
 
     list_col = added_list()             # below the input, the current one on top
     _refresh()
@@ -789,30 +805,19 @@ def build_identification_list(
         including a staged taxon or a push-pin-filled identifiedBy / dateIdentified
         (which are set programmatically, not typed, so value inspection is the only
         reliable signal)."""
-        return bool(_dets) or bool(add_taxon_state["taxon_id"]) \
-            or bool(add_idby_state["get_value"]()) or bool(add_dtid.value) \
-            or bool(add_sex.value) or bool(add_type["get_value"]()) \
-            or bool(add_qual["get_value"]()) or bool(add_rem.value) or bool(add_verbatim.value)
+        return bool(_dets) or _entry_holds()
 
     def _state_half_entered() -> bool:
         """The add row holds something but no taxon. The user and today, as the pins put
         them in, do not count: they are defaults, not information about a specimen."""
-        if _edit or add_taxon_state["taxon_id"]:      # out of sight: see _state_editing
+        if add_taxon_state["taxon_id"]:
             return False
-        return _entry_begun()
-
-    def _entry_begun() -> bool:
         who, when = add_idby_state["get_value"](), add_dtid.value
         return bool(add_taxon_state["unpicked"]() or _typed(_add)
                     or add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
                     or add_rem.value or add_verbatim.value
                     or (when and when != date.today().isoformat())
                     or (who and who != _default_idby()))
-
-    def _state_editing() -> bool:
-        """An edit that has to be finished first: it has changes, or it stands in front of a
-        half-filled new one, which can only be completed once it is seen again."""
-        return _editing() or bool(_edit) and not add_taxon_state["taxon_id"] and _entry_begun()
 
     def _state_importing() -> bool:
         return add_taxon_state["taxon_id"] == -1
@@ -921,7 +926,7 @@ def build_identification_list(
         "half_entered": _state_half_entered,
         "missing": _state_missing,
         "importing": _state_importing,
-        "editing": _state_editing,
+        "editing": _editing,
         "edits_done": _edits_done,
         "clear_entry": _clear_entry,
         "add_pending": _do_add,

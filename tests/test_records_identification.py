@@ -116,7 +116,6 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
             "SELECT collection_object_id, taxon_id, 0, '2021', 'Newer L., 1758', created_at, "
             "updated_at FROM taxon_determination WHERE collection_object_id = 5"))
     _edit_first(page)
-    _enter(page, "Carabusa auronitens", "1990")          # waits behind the edit, and is saved too
     page.get_by_role("button", name="Edit identification").first.click()
     form = page.locator(".added-edit").filter(visible=True)
     expect(form).to_be_visible()
@@ -127,6 +126,7 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
     expect(form.get_by_label("remarks")).to_have_value("seen")
     form.get_by_role("button", name="Save identification").click()
     expect(form).to_have_count(0)                # closing, it moves the button below it
+    _enter(page, "Carabusa auronitens", "1990")          # a second, older one: the current stays
     _saved(page)
     assert [current for _, current in _names(engine)] == [1, 0, 0]
     remarks = text('SELECT "dwc:identificationRemarks" FROM taxon_determination '
@@ -162,18 +162,32 @@ def test_editing_takes_the_place_of_the_new_form(world):  # noqa: F811
     date = window.get_by_label("dateIdentified", exact=True).filter(visible=True)
     pencils = window.get_by_role("button", name="Edit identification")
     new, edit = (window.get_by_text(t, exact=True).filter(visible=True) for t in ("New identification", "Edit identification"))
-    remarks.fill("half")                                   # begun, and not lost by the edit
+    warning = window.locator(".head-warning")
+    clear = window.get_by_role("button", name="Clear entry")
+    expect(clear).to_have_count(0)
+    remarks.fill("half")                                   # begun: it is not hidden by an edit
+    pencils.last.click()
+    expect(page.locator(".q-notification", has_text="You have started a new identification")).to_be_visible()
+    expect(new).to_be_visible()
+    expect(remarks).to_have_value("half")
+    clear.click()
+    expect(remarks).to_have_value("")
+    expect(clear).to_have_count(0)
 
     pencils.last.click()
     expect(edit).to_be_visible()
     expect(new).to_have_count(0)
     expect(remarks).to_have_count(1)                       # one form, not two
     expect(date).to_have_value("1987")
+    expect(warning).to_contain_text("usually not advisable")
+    verbatim = window.get_by_label("verbatimIdentification").filter(visible=True)
+    expect(verbatim).to_have_value("Older L., 1758")       # says something else than the taxon
     assert edit.bounding_box()["y"] < window.locator(".added").first.bounding_box()["y"]
     expect(window.locator(".added--editing")).to_contain_text("Older")
     pencils.first.click()                                  # nothing changed: goes over to the other one
     expect(window.locator(".added--editing")).not_to_contain_text("Older")
     expect(date).not_to_have_value("1987")
+    expect(verbatim).to_have_value("")                     # only repeats it
     expect(remarks).to_have_count(1)
 
     remarks.fill("changed")
@@ -183,15 +197,17 @@ def test_editing_takes_the_place_of_the_new_form(world):  # noqa: F811
     window.get_by_role("button", name="Cancel editing").click()
     expect(new).to_be_visible()
     expect(edit).to_have_count(0)
-    expect(remarks).to_have_value("half")
+    expect(remarks).to_have_value("")
+    expect(warning).to_have_count(0)
 
-    pencils.first.click()                                  # unchanged, but it hides the half-filled one
+    pencils.first.click()                                  # saved without a word in the field: the same name
     expect(edit).to_be_visible()
-    page.locator(".part-window .dlg-enter").click()
-    expect(page.locator(".q-notification", has_text="An identification is still being edited")).to_be_visible()
-    window.get_by_role("button", name="Cancel editing").click()
-    page.locator(".part-window .dlg-enter").click()
-    expect(page.locator(".q-notification", has_text="Choose a taxon for the identification you started")).to_be_visible()
+    remarks.fill("seen")
+    window.get_by_role("button", name="Save identification").click()
+    before = _names(engine)
+    _saved(page)
+    assert _names(engine) == before
+
 
 
 @pytest.mark.parametrize("button", ["Edit identification", "Save identification", "window"])
@@ -217,3 +233,41 @@ def test_typed_but_not_chosen_is_never_lost_unsaid(world, button):  # noqa: F811
         expect(form).to_be_visible()
         expect(form.get_by_label(field, exact=True).first).to_have_value("")
     assert _names(engine) == before
+
+
+def test_the_name_in_use_is_kept_as_typed_and_as_stored(world):  # noqa: F811
+    page, engine, _ = world
+    old = "Otiora armadillo (Rossi, 1792)"
+    with engine.begin() as c:
+        c.execute(text('UPDATE taxon_determination SET "dwc:verbatimIdentification" = :n WHERE collection_object_id = 5'), {"n": old})
+    window, form = page.locator(".part-window"), page.locator(".added-edit")
+    _edit_first(page)
+    page.get_by_role("button", name="Edit identification").click()
+    expect(form.get_by_label("verbatimIdentification")).to_have_value("")
+    with engine.begin() as c:                              # renamed elsewhere while the form is open
+        c.execute(text("UPDATE taxon SET \"dwc:scientificNameAuthorship\" = 'Renamed, 1999' WHERE id = "
+                       "(SELECT taxon_id FROM taxon_determination WHERE collection_object_id = 5)"))
+    form.get_by_label("remarks").fill("seen")
+    window.get_by_role("button", name="Save identification").click()
+    expect(form.filter(visible=True)).to_have_count(0)
+    _saved(page)
+    assert _names(engine) == [(old, 1)]
+
+    with engine.begin() as c:                              # back: the stored name is the taxon's again
+        c.execute(text("UPDATE taxon SET \"dwc:scientificNameAuthorship\" = :a WHERE id = "
+                       "(SELECT taxon_id FROM taxon_determination WHERE collection_object_id = 5)"),
+                  {"a": old[old.index("("):]})
+    _edit_first(page)
+    page.get_by_role("button", name="Edit identification").click()
+    expect(form.get_by_label("verbatimIdentification")).to_have_value("")
+    form.locator(".tw-clear-btn").click()
+    form.get_by_placeholder("Correct the taxon").fill("Carabusa auronitens")
+    page.locator(".tw-dropdown-item:visible").first.click()
+    form.get_by_label("verbatimIdentification").fill(old)
+    window.get_by_role("button", name="Save identification").click()
+    expect(form.filter(visible=True)).to_have_count(0)
+    _saved(page)
+    assert _names(engine) == [(old, 1)]
+    with engine.connect() as c:
+        assert c.execute(text('SELECT t."dwc:scientificName" FROM taxon t JOIN taxon_determination d ON d.taxon_id = t.id '
+                              "WHERE d.collection_object_id = 5")).scalar() == "Carabusa auronitens"

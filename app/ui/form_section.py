@@ -97,6 +97,11 @@ CSS = """<style>
 .boxed-btn { border: 1px solid var(--tp-control-border); border-radius: 8px; padding: 0 6px; }
 .boxed-btn.boxed-recommended { border-color: var(--tp-warning); color: var(--tp-warning) !important; }
 .boxed-btn.active { background: var(--tp-secondary) !important; color: var(--tp-on-fill) !important; }
+/* A warning at the right of a section's heading, beside its actions. */
+.head-warning { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 10px; border-radius: 14px;
+    border: 1px solid var(--tp-warning); color: var(--tp-warning); font-size: .75rem; font-weight: 500; line-height: 1.25;
+    background: color-mix(in srgb, var(--tp-warning) 10%, transparent); }
+.head-warning .q-icon { flex: none; }
 </style>"""
 
 
@@ -159,6 +164,13 @@ def field_grid(columns: str):
 def text_field(label: str, **kwargs):
     """A plain text field in the forms' one look (outlined, like the dropdown fields)."""
     return ui.input(label, **kwargs).props("outlined dense")
+
+
+def head_warning(text: str) -> None:
+    """A warning pill for the header of a section: what one should know before changing its fields."""
+    with ui.element("div").classes("head-warning"):
+        ui.icon("warning_amber", size="16px")
+        ui.label(text)
 
 
 def boxed_button(text: str, icon: str, on_click=None):

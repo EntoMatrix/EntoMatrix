@@ -12,7 +12,8 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 **Repaired**
 
-- **Identifications:** the pencil turns the form for a new identification into the one for editing. Until now a second form opened below the first. What you had begun to enter comes back afterwards.
+- **Identifications:** the pencil turns the form for a new identification into the one for editing. Until now a second form opened below the first. A new identification you have started has to be added or cleared first, with the new button *Clear entry*. For a saved identification a warning says that a new one is usually better, because it keeps the history.
+  - verbatimIdentification is filled in for editing only if it differs from the name of the taxon.
 - **qualifier and typeStatus** say so when typed text was not taken over because nothing was chosen from the list, as identifiedBy already did.
 - *Detect location* fills in the municipality of a town that is its own county or state, such as Reading, Augsburg or Vienna. In Belgium, Hungary and Romania it no longer takes a group of municipalities for the municipality.
 
