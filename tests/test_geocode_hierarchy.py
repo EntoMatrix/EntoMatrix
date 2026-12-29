@@ -39,6 +39,12 @@ def _fields(iso, address, admin):
     ("ie", {6: "County Cork", 8: "Municipal District of Macroom"}, "County Cork", ""),
     ("fi", {7: "Imatran seutukunta", 8: "Ruokolahti"}, "", "Ruokolahti"),
     ("us", {6: "New York County", 7: "Manhattan"}, "New York County", ""),
+    ("br", {8: "Rondinha", 9: "Rondinha"}, "", "Rondinha"),
+    ("cl", {6: "Provincia de Huasco", 8: "Vallenar"}, "Provincia de Huasco", "Vallenar"),
+    ("co", {5: "Sabana Occidente", 6: "Zipacón", 7: "Pueblo de Zipacón"}, "", "Zipacón"),
+    ("in", {5: "Nadia", 6: "Ranaghat - II"}, "Nadia", ""),
+    ("jp", {6: "葦北郡", 7: "芦北町"}, "葦北郡", "芦北町"),
+    ("ph", {4: "Cagayan", 6: "Abulug"}, "Cagayan", "Abulug"),
 ])
 def test_county_and_municipality_levels_are_those_of_the_country(iso, admin, county, municipality):
     f = _fields(iso, {}, {f"level{n}": name for n, name in admin.items()})
@@ -46,10 +52,10 @@ def test_county_and_municipality_levels_are_those_of_the_country(iso, admin, cou
 
 
 def test_a_country_without_levels_is_not_guessed():
-    f = _fields("jp", {"ISO3166-2-lvl4": "JP-13"},
-                {"level4": "Tokyo", "level6": "Sub", "level7": "Minato", "level8": "Part"})
-    assert (f["state"], f["county"], f["municipality"]) == ("Tokyo", "", "")
-    assert not geocoding.knows_levels("JP") and geocoding.knows_levels("GB")
+    f = _fields("eg", {"ISO3166-2-lvl4": "EG-FYM"},
+                {"level4": "Faiyum", "level6": "A", "level7": "B", "level8": "C"})
+    assert (f["state"], f["county"], f["municipality"]) == ("Faiyum", "", "")
+    assert not geocoding.knows_levels("EG") and geocoding.knows_levels("GB")
 
 
 @pytest.mark.parametrize("iso,address,admin,county,municipality", [      # measured 2026-12-29
@@ -65,6 +71,13 @@ def test_a_country_without_levels_is_not_guessed():
      {"level6": "Derby", "level4": "England"}, "Derby", ""),
     ("gb", {"town": "Woodley", "county": "Wokingham", "ISO3166-2-lvl4": "GB-ENG"},
      {"level6": "Wokingham", "level4": "England"}, "Wokingham", ""),
+    ("am", {"city": "Երևան", "ISO3166-2-lvl4": "AM-ER"},      # below it are its quarters
+     {"level4": "Երևան", "level5": "Կենտրոն"}, "", "Երևան"),
+    ("ht", {"city": "Arrondissement de Port-au-Prince", "ISO3166-2-lvl4": "HT-OU"},
+     {"level5": "Arrondissement de Port-au-Prince", "level8": "Port-au-Prince"},
+     "Arrondissement de Port-au-Prince", "Port-au-Prince"),
+    ("mw", {"city": "Lilongwe", "ISO3166-2-lvl3": "MW-C"},     # no municipalities: a district
+     {"level3": "Central Region", "level4": "Lilongwe"}, "Lilongwe", ""),
     ("tr", {"city": "Antalya", "province": "Antalya", "county": "X", "ISO3166-2-lvl4": "TR-07"},
      {"level4": "Antalya"}, "", ""),
     ("us", {"city": "New York", "state": "New York", "county": "New York County",
@@ -110,7 +123,7 @@ def test_state_name_is_not_the_entry_before_its_tag():
     jp = {"quarter": "芝公園", "city": "港区", "ISO3166-2-lvl4": "JP-13", "country_code": "jp"}
     f = resolve_fields(jp, {"country": "Japan", "admin": {"level7": "Minato", "level4": "Tokyo"}},
                        {"level7": "港区", "level4": "東京都"})
-    assert (f["state"], f["state_code"], f["municipality"]) == ("Tokyo", "JP-13", "")
+    assert (f["state"], f["state_code"], f["municipality"]) == ("Tokyo", "JP-13", "港区")
     f = resolve_fields(jp, {"country": "Japan"}, {})         # name not given: no code either
     assert (f["state"], f["state_code"]) == ("", "")
 
@@ -181,7 +194,7 @@ CRETE = dict(country='Greece', country_code='GR', state='Region of Crete', state
 async def fake(lat, lon):
     if lat == 1.0: raise cef.geocoding.LookupFailed('HTTP 502')
     if lat == 3.0: return dict(CRETE, state='', state_code='')
-    if lat == 5.0: return dict(CRETE, country='Japan', country_code='JP', county='', municipality='')
+    if lat == 5.0: return dict(CRETE, country='Egypt', country_code='EG', county='', municipality='')
     if lat == 4.0: await asyncio.sleep(1.5)
     return None if lat == 2.0 else CRETE
 cef.geocoding.lookup = fake
@@ -265,7 +278,7 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     look_up("3.0")          # a gap in a field that is normally there must be named
     expect(page.get_by_text("Not supplied: stateProvince, admin. region.")).to_be_visible()
     look_up("5.0")          # a country whose levels are not known: say why these two are empty
-    expect(page.get_by_text("not set up for Japan")).to_be_visible()
+    expect(page.get_by_text("not set up for Egypt")).to_be_visible()
 
 
 def test_only_a_replaced_level_clears_the_finer_ones_and_never_the_locality(form_page):

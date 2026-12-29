@@ -140,14 +140,27 @@ never touches `locality`, which is the user's own field. (The map's place *searc
   in Belgium (Marche-en-Famenne for La Roche-en-Ardenne), a járás in Hungary and a metropolitan zone
   in Romania. **A country that is not in the table gets neither field, and the message says so.**
   Add one only after reading its line in the wiki and checking a few real points, of a city as well.
-  Left out on purpose: Cyprus (L6 is a municipality or a cluster of communities), Russia (not measured).
-  Ireland (the municipal districts are parts of a county council) and Turkey (below the ilçe there are
-  only quarters and villages) have no municipality level; only the town rule below can fill it (Muratpaşa). In Great Britain it is the district (L8), as
+  *County* is the tier of districts, departments, provinces or cantons below the state; *municipality*
+  only a unit that is one (commune, municipio, gemeente), never a subdistrict, ward or quarter.
+- **How far the table goes (2026-12-29).** The countries from A to Puerto Rico were checked at a large city
+  and two random small places each (GeoNames), and their names compared with GeoNames' second level.
+  **Still to be checked: the countries from Qatar to Zimbabwe outside Europe**, with Palestine, Palau and
+  Paraguay: Nominatim refused this computer (HTTP 629) after about 700 requests in 20 minutes, one per second, and some 350 before.
+  The script then went on asking for some minutes, which it must not: stop at the first refusal of any kind.
+  Measure in small portions on different days. Left out because the wiki and the points do not agree,
+  or the level was not in the answers: Angola, Australia (its local government areas are not
+  supplied), Azerbaijan, Bahrain, Bermuda, Bhutan, Botswana, both Congos, Central African Republic, Djibouti,
+  Egypt, Eritrea, Greenland, Guyana, Isle of Man, Kuwait, Maldives, United Arab Emirates and small islands.
+  Known wrong in the data: Niamey lies in the département Kollo.
+- **Special cases.** Ireland (the municipal districts are parts of a county council) and Turkey (below the ilçe there are
+  only quarters and villages) have no municipality level, so it stays empty there. In Great Britain it is the district (L8), as
   `New Forest`; the civil parish (L10: Woodley, Truro) is not used.
 - **A town that is its own county or state** (Reading, Augsburg, Vienna) is one area, and appears once,
   at that level. `jsonv2` labels the area itself: `town: Reading` without a `county`, but
-  `county: Cornwall`. Where the municipality's own level is empty and the area is labelled `city` or
-  `town`, it is the municipality, too; the county stays filled, because it is both. The name alone does
+  `county: Cornwall`. A state labelled `city` or `town` is the municipality, before any level below it, which
+  holds its quarters (Yerevan). A county labelled so is it where the municipality's own level is empty, and
+  only in countries that have municipalities: elsewhere districts are labelled as towns, too (Lilongwe, a
+  quarter of Phnom Penh). The county stays filled, because it is both. The name alone does
   not do: `city: Antalya, province: Antalya` and `city: New York, state: New York` are a province and a
   state (measured). Still empty for that reason: Derby, Leicester, Cardiff, Glasgow (labelled `county`),
   and points in Bremen where Nominatim leaves out L6.
@@ -170,7 +183,10 @@ never touches `locality`, which is the user's own field. (The map's place *searc
   connections from this computer after ~60 test requests in half an hour. Its mirrors time out or
   hold regional data only (`overpass.osm.ch`: HTTP 200 with zero rows for Germany).
 - **Photon `/reverse`** is a *proximity* search: its city / county / state describe the nearest
-  feature (at 47.68,11.12 it says `Seehausen am Staffelsee`; the point is in `Uffing`).
+  feature (at 47.68,11.12 it says `Seehausen am Staffelsee`; the point is in `Uffing`). Asked again
+  2026-12-29: the same answer. At 50.20,5.55 it gives `city: Cielle`, `county: Marche-en-Famenne`,
+  `state: Luxembourg` (La Roche-en-Ardenne, Luxembourg, Wallonia). It names no admin levels and no ISO
+  codes, so `_LEVELS` can neither be used nor checked with it. Not a fallback, either.
 
 **Language policy is per tier, and `name:en` is not the default (fixed 2026-07-12).** `_admin_name`
 preferred `name:en` for *every* tier, so an Augsburg lookup filed the Regierungsbezirk as **Swabia**

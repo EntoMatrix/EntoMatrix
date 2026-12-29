@@ -7,7 +7,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 **Changed**
 
-- **Detect location** knows for 44 countries (Europe and the USA) which level is the county and which the municipality. In other countries it leaves both empty and says so.
+- **Detect location** knows for 138 countries which level is the county and which the municipality. In other countries it leaves both empty and says so; these are mostly countries from Q to Z outside Europe, which are still to be checked.
 - It no longer fills in admin. region: the service has no Regierungsbezirk, and what came instead was something else in every country. You can still enter it yourself.
 
 **Repaired**

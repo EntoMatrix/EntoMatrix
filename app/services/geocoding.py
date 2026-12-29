@@ -36,41 +36,135 @@ _RETRY_STATUS = (500, 502, 503, 504)      # not 429/403: asking again makes a bl
 # differs by country: (county levels, municipality levels), the first one present counts. From the
 # table at wiki.openstreetmap.org/wiki/Tag:boundary=administrative, each checked against real points
 # (2026-12-29, docs/vocabularies_geography.md). A country is added only like that; one that is
-# missing here gets neither field, never a guess.
+# missing here gets neither field, never a guess. An empty tuple: there is no such level.
 _LEVELS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
     "AD": ((), (7,)),
+    "AF": ((5,), ()),
+    "AG": ((), ()),
     "AL": ((), (7,)),
+    "AM": ((), (5,)),
+    "AR": ((5,), (7,)),
     "AT": ((6,), (8,)),
     "BA": ((5,), (7, 6)),      # općina; a grad is L6
+    "BB": ((), ()),
+    "BD": ((5,), ()),
     "BE": ((6,), (8,)),        # L7 = arrondissement
+    "BF": ((5,), (6,)),
     "BG": ((), (5,)),
+    "BI": ((), (6,)),
+    "BJ": ((), (6,)),
+    "BN": ((6,), ()),           # mukim
+    "BO": ((6,), (8,)),
+    "BR": ((), (8,)),
+    "BS": ((), (8,)),
     "BY": ((6,), (8,)),
+    "BZ": ((), (7, 8)),
+    "CA": ((6,), (8,)),         # a single-tier city (Toronto) is L6: _is_town
     "CH": ((6,), (8,)),
+    "CI": ((5,), (8,)),
+    "CL": ((6,), (8,)),
+    "CM": ((6,), (8,)),
+    "CN": ((6,), ()),           # L5 = prefecture
+    "CO": ((), (6,)),
+    "CR": ((6,), ()),           # cantón
+    "CU": ((), (6,)),
+    "CV": ((), (6,)),
+    "CY": ((), (6,)),           # a municipality or a cluster of communities
     "CZ": ((5,), (8,)),
     "DE": ((6,), (8,)),        # L7 = Verwaltungsgemeinschaft
     "DK": ((), (7,)),
+    "DM": ((), ()),
+    "DO": ((), (6,)),
+    "DZ": ((6,), (8,)),
+    "EC": ((6,), ()),           # cantón
     "EE": ((), (7,)),
     "ES": ((6,), (8,)),        # L7 = comarca
+    "ET": ((5,), ()),           # zone
     "FI": ((), (8,)),          # L7 = seutukunta
+    "FJ": ((6,), ()),
+    "FM": ((), (8,)),
+    "FO": ((6,), (7,)),
     "FR": ((6,), (8,)),        # L7 = arrondissement
+    "GA": ((6,), ()),
     "GB": ((6,), (8, 7)),      # L7 = districts of Northern Ireland
+    "GD": ((), ()),
     "GE": ((), (6,)),
+    "GG": ((), (8,)),
+    "GH": ((6,), ()),
+    "GM": ((5,), ()),
+    "GN": ((6,), (8,)),
+    "GQ": ((6,), ()),
     "GR": ((6,), (7,)),
+    "GT": ((), (6,)),
+    "GW": ((4,), ()),           # the state is L3
+    "HN": ((), (6,)),
     "HR": ((), (7,)),
+    "HT": ((5,), (8,)),
     "HU": ((), (8,)),          # L7 = járás
+    "ID": ((5,), ()),
     "IE": ((6,), ()),          # L8 = municipal districts, parts of a county council
+    "IL": ((5,), (8,)),
+    "IN": ((5,), (8,)),
+    "IQ": ((6,), ()),
+    "IR": ((5,), ()),
     "IS": ((), (6,)),
     "IT": ((6,), (8,)),        # L7 = unione di comuni
+    "JE": ((), (8,)),
+    "JM": ((), ()),             # L5 = counties, above the parishes, which are the state
+    "JO": ((5,), ()),           # liwa
+    "JP": ((6,), (7,)),
+    "KE": ((6,), ()),
+    "KG": ((6,), ()),
+    "KH": ((6,), ()),
+    "KI": ((), (8,)),
+    "KM": ((), (8,)),
+    "KN": ((6,), ()),
+    "KP": ((6,), ()),
+    "KR": ((6,), ()),           # si, gun and gu
+    "KZ": ((6,), ()),
+    "LA": ((6,), ()),
+    "LB": ((5,), ()),           # L7 = municipalities, but quarters in Beirut
+    "LC": ((), ()),
     "LI": ((), (8,)),
+    "LK": ((5,), ()),
+    "LR": ((6,), ()),
+    "LS": ((), ()),
     "LT": ((), (5,)),
     "LU": ((), (8,)),
     "LV": ((), (5,)),
+    "LY": ((), ()),
+    "MA": ((5,), (8,)),
+    "MC": ((), (8,)),
     "MD": ((), (8,)),
     "ME": ((), (6,)),
+    "MG": ((6,), (8,)),
+    "MH": ((), (8,)),
     "MK": ((), (7,)),
+    "ML": ((6,), ()),
+    "MM": ((6,), ()),
+    "MN": ((6,), ()),
+    "MR": ((6,), ()),
     "MT": ((), (8,)),
+    "MU": ((), ()),
+    "MW": ((4,), ()),           # the state is L3
+    "MX": ((), (6,)),
+    "MY": ((6,), ()),
+    "MZ": ((5,), ()),
+    "NA": ((6,), (8,)),
+    "NE": ((6,), ()),
+    "NG": ((6,), ()),
+    "NI": ((), (6,)),
     "NL": ((), (8,)),
     "NO": ((), (7,)),
+    "NP": ((6,), (7,)),
+    "NR": ((), ()),
+    "NZ": ((), (6,)),
+    "OM": ((6,), ()),
+    "PA": ((), (6,)),
+    "PE": ((6,), (8,)),
+    "PG": ((5,), ()),
+    "PH": ((4,), (6,)),         # the state is L3
+    "PK": ((6,), ()),           # L5 = division
     "PL": ((6,), (7,)),
     "PT": ((), (7,)),          # L8 = freguesia
     "RO": ((), (8,)),          # L7 = metropolitan zone
@@ -142,13 +236,15 @@ def resolve_fields(address: dict, english: dict, admin_local: dict) -> dict[str,
 
     # The state is never also the county, but it can be the municipality (Slovenia, Latvia).
     county = first(tuple(v for v in county_levels if v != state_level))
-    municipality = first(municipality_levels)
-    if not municipality:
-        state_local = admin_local.get(f"level{state_level}", "")
-        if _is_town(county, address, ("county",)):
+    state_local = admin_local.get(f"level{state_level}", "")
+    if _is_town(state_local, address, ("state", "province", "region")):
+        municipality = state_local         # first: the levels below hold its quarters (Yerevan)
+    else:
+        municipality = first(municipality_levels)
+        # Only where there are municipalities at all: elsewhere districts and quarters of a town
+        # are labelled as towns, too (Lilongwe District, Bao'an in Shenzhen).
+        if not municipality and municipality_levels and _is_town(county, address, ("county",)):
             municipality = county
-        elif _is_town(state_local, address, ("state", "province", "region")):
-            municipality = state_local
     return {
         "country": english.get("country", ""),
         "country_code": code,
