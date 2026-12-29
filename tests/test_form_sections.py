@@ -162,14 +162,15 @@ def test_identification_fields_arrive_and_can_be_edited(page):
             det["identification_remarks"]) == ("cf.", "2024-05-06", "worn")
 
     box.locator("button", has_text="edit").first.click()
-    remarks = box.get_by_label("remarks").last             # the row's own form, below the new one
-    expect(box.get_by_label("remarks")).to_have_count(2)
+    remarks = box.get_by_label("remarks").filter(visible=True)      # one form, in the place of the new one
+    expect(remarks).to_have_count(1)
     expect(remarks).to_have_value("worn")
     expect(box.get_by_text("Edit identification")).to_be_visible()
-    expect(box.get_by_text("New identification")).to_be_visible()
+    expect(box.get_by_text("New identification")).to_be_hidden()
     remarks.fill("very worn")
-    box.get_by_role("button", name="Save").click()
-    expect(box.get_by_label("remarks").last).to_be_hidden()
+    box.get_by_role("button", name="Save identification").click()
+    expect(box.get_by_text("Edit identification")).to_have_count(0)
+    expect(box.get_by_text("New identification")).to_be_visible()
     page.get_by_role("button", name="dump").click()
     expect(page.locator("#out")).to_contain_text("very worn")
 

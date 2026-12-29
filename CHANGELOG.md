@@ -12,6 +12,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 **Repaired**
 
+- **Identifications:** the pencil turns the form for a new identification into the one for editing. Until now a second form opened below the first. What you had begun to enter comes back afterwards.
 - *Detect location* fills in the municipality of a town that is its own county or state, such as Reading, Augsburg or Vienna. In Belgium, Hungary and Romania it no longer takes a group of municipalities for the municipality.
 
 ## 0.2.1

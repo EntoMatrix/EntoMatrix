@@ -325,26 +325,29 @@ def build_identification_list(
 
     # ── Render ────────────────────────────────────────────────────────────────
 
-    _editors: list[dict] = []        # the edit form of every row shown
+    _edit: dict = {}        # the identification being edited: its "ix" and "changed"; empty: none
 
     def _editing(but: int | None = None) -> bool:
-        """Is something changed in an edit form that is open (of another row than ``but``)?"""
-        return any(e["ix"] != but and e["open"][0] and e["changed"]() for e in _editors)
+        """Is something changed in the edit form that is open (of another row than ``but``)?"""
+        return bool(_edit) and _edit["ix"] != but and _edit["changed"]()
 
     def _edits_done(but: int | None = None) -> bool:
         """False, and a word about it, while an edit is open: drawing the list anew would
         erase it, and taking it over could store something half typed."""
         if _editing(but):
-            ui.notify("You are still editing an identification. Press Save there, or close it "
-                      "with the pencil to drop the changes.", type="warning", timeout=8000)
+            ui.notify("You are still editing an identification. Press Save identification, or "
+                      "Cancel editing to drop the changes.", type="warning", timeout=8000)
             return False
         return True
 
     def _refresh() -> None:
         nonlocal _dets
-        _editors.clear()
+        _close_edit()
         if _persist:
             _dets = _reload_from_db()
+        _draw_rows()
+
+    def _draw_rows() -> None:
         list_col.clear()
         list_col.set_visibility(bool(_dets))     # empty, it would still take the card's gap
         with list_col:
@@ -404,12 +407,9 @@ def build_identification_list(
             ] if p
         ]
 
-        _edit_ref: list = []
-        _edit_visible: list = [False]
-
         with ui.element("div").classes("w-full"):
             # ── info row ──────────────────────────────────────────────────
-            with added_row("current" if d["is_current"] else "earlier"):
+            with added_row("current" if d["is_current"] else "earlier", editing=_edit.get("ix") == idx):
                 if d["is_current"]:
                     is_auto = (
                         _auto_tid[0] is not None
@@ -456,154 +456,162 @@ def build_identification_list(
                     ui.button("Set current", on_click=_do_set_current) \
                         .props("flat no-caps dense size=sm color=secondary")
 
-                def _toggle_edit(_=None, er=_edit_ref, ev=_edit_visible):
-                    if not er:
-                        return
-                    if ev[0]:
-                        er[0].style(add="display:none", remove="display:block")
-                    else:
-                        er[0].style(add="display:block", remove="display:none")
-                    ev[0] = not ev[0]
-
-                ui.button("", icon="edit", on_click=_toggle_edit) \
+                ui.button("", icon="edit", on_click=lambda _=None, ix=idx: _toggle_edit(ix)) \
                     .props('flat dense round size=sm aria-label="Edit identification"') \
                     .tooltip("Edit")
                 ui.button("", icon="close", on_click=lambda _=None, det=d, ix=idx: _do_delete(det, ix)) \
                     .props('flat dense round size=sm aria-label="Remove identification"') \
                     .tooltip("Remove")
 
-            # ── edit panel (hidden by default) ────────────────────────────
-            edit_panel = ui.element("div") \
-                .style("display:none") \
-                .classes("w-full added-edit")
-            _edit_ref.append(edit_panel)
+    # ── Edit one: in the place of the form for a new one ──────────────────────
 
-            with edit_panel:
-                # Correcting a mis-picked taxon (#54). This is a *correction*, not a
-                # re-identification: it re-points taxon_id and re-freezes the verbatim name
-                # on the same determination, leaving identifiedBy / dateIdentified alone. A
-                # genuine re-identification is a new determination — use "Add identification"
-                # below, which keeps the old one in the history.
-                # The verbatim identification (name as used) is seeded with the current value.
-                # Blank recomposes from the taxon; a value that still equals the composed
-                # name of the loaded taxon counts as "auto", so a taxon correction
-                # re-freezes it.
-                _e = build_identification_fields(
-                    session_factory, default_idby=_default_idby, today_pin_always=True,
-                    title="Edit identification", with_type=_with_type[0], sources=_sources,
-                    placeholder="Correct the taxon…",
-                    initial={
-                        "taxon_id": d["taxon_id"], "taxon_label": d["taxon_label"],
-                        "qualifier": d["identification_qualifier"],
-                        "verbatim": d.get("verbatim_identification"),
-                        "identified_by": d["identified_by"], "date": d["date_identified"],
-                        "sex": d.get("sex"), "type_status": d.get("type_status"),
-                        "remarks": d["identification_remarks"],
-                    })
-                e_taxon, e_idby_state, e_dtid = _e["taxon"], _e["identified_by"], _e["date"]
-                e_sex, e_type, e_qual = _e["sex"], _e["type_status"], _e["qualifier"]
-                e_rem, e_verbatim = _e["remarks"], _e["verbatim"]
+    def _close_edit() -> None:
+        """The form for a new one comes back, with what was entered there."""
+        _edit.clear()
+        edit_slot.clear()
+        edit_slot.set_visibility(False)
+        new_slot.set_visibility(True)
 
-                def _resolve_edit_verbatim(s, new_tid, loaded_tid, field_val):
-                    """The verbatim to store on save: an override the user typed wins; an
-                    unchanged/blank field re-freezes from the (possibly new) taxon.
+    def _toggle_edit(ix: int) -> None:
+        if not _edits_done(but=ix):
+            return
+        again = _edit.get("ix") == ix
+        _close_edit()
+        if not again:
+            _open_edit(ix, _dets[ix])
+        _draw_rows()
 
-                    "Unchanged" = the field still equals the composed name of the taxon that
-                    was loaded — so a taxon *correction* re-freezes the name, while a name the
-                    user actually customised (a verbatim identification, or a frozen name kept
-                    against a later reclassification) is preserved."""
-                    field_ver = (field_val or "").strip()
-                    loaded_t = s.get(Taxon, loaded_tid) if loaded_tid else None
-                    auto_old = compose_full_name(s, loaded_t) if loaded_t else ""
-                    if field_ver and field_ver != auto_old:
-                        return field_ver
-                    new_t = s.get(Taxon, new_tid)
-                    return compose_full_name(s, new_t) if new_t else None
+    def _open_edit(idx: int, d: dict) -> None:
+        new_slot.set_visibility(False)
+        edit_slot.set_visibility(True)
+        with edit_slot:
+            # Correcting a mis-picked taxon (#54). This is a *correction*, not a
+            # re-identification: it re-points taxon_id and re-freezes the verbatim name
+            # on the same determination, leaving identifiedBy / dateIdentified alone. A
+            # genuine re-identification is a new determination — use "Add identification"
+            # below, which keeps the old one in the history.
+            # The verbatim identification (name as used) is seeded with the current value.
+            # Blank recomposes from the taxon; a value that still equals the composed
+            # name of the loaded taxon counts as "auto", so a taxon correction
+            # re-freezes it.
+            _e = build_identification_fields(
+                session_factory, default_idby=_default_idby, today_pin_always=True,
+                title="Edit identification", with_type=_with_type[0], sources=_sources,
+                placeholder="Correct the taxon…",
+                initial={
+                    "taxon_id": d["taxon_id"], "taxon_label": d["taxon_label"],
+                    "qualifier": d["identification_qualifier"],
+                    "verbatim": d.get("verbatim_identification"),
+                    "identified_by": d["identified_by"], "date": d["date_identified"],
+                    "sex": d.get("sex"), "type_status": d.get("type_status"),
+                    "remarks": d["identification_remarks"],
+                })
+            e_taxon, e_idby_state, e_dtid = _e["taxon"], _e["identified_by"], _e["date"]
+            e_sex, e_type, e_qual = _e["sex"], _e["type_status"], _e["qualifier"]
+            e_rem, e_verbatim = _e["remarks"], _e["verbatim"]
 
-                def _do_save_edit(
-                    _=None, det=d, ix=idx,
-                    idby=e_idby_state, sx=e_sex, ts=e_type, dt=e_dtid, ql=e_qual, rm=e_rem,
-                    tx=e_taxon, vb=e_verbatim,
-                ) -> bool:
-                    # Kept now: staged, det IS the row, which the new taxon goes into below.
-                    old_tid = det["taxon_id"]
-                    new_tid = tx["taxon_id"]
-                    if new_tid in (None, -1):
-                        ui.notify("Choose a taxon for the identification you are editing."
-                                  if new_tid is None else
-                                  "Taxon is still importing — wait a moment.", type="warning")
-                        return False
-                    if _persist:
-                        try:
-                            with session_factory() as s:
-                                with s.begin():
-                                    idby_id = idby["commit"](s)
-                                    verbatim = _resolve_edit_verbatim(
-                                        s, new_tid, det["taxon_id"], vb.value)
-                                    sp_svc.update_determination_metadata(
-                                        s, det["id"],
-                                        sex=sx.value or None,
-                                        type_status=ts["get_value"]() or None,
-                                        identified_by_id=idby_id,
-                                        date_identified=dt.value or None,
-                                        identification_qualifier=ql["get_value"]() or None,
-                                        identification_remarks=rm.value or None,
-                                        verbatim_identification=verbatim,
-                                    )
-                                    if new_tid != det["taxon_id"]:
-                                        sp_svc.update_determination_taxon(
-                                            s, det["id"], taxon_id=new_tid,
-                                            verbatim_identification=verbatim)
-                            if on_changed:
-                                on_changed()
-                        except Exception as exc:
-                            ui.notify(f"Failed: {exc}", type="negative")
-                            return False
-                    else:
-                        # Staged: nothing is written — not even the person. A new determiner
-                        # typed here used to be created immediately, so abandoning the
-                        # specimen left a stray name in the People list (#60). The NAME is
-                        # held; commit()/the Digitize save resolves it to an id.
-                        _dets[ix].update({
-                            "sex":              sx.value or None,
-                            "type_status":      ts["get_value"]() or None,
-                            "identified_by":    idby["get_value"](),
-                            "identified_by_id": None,
-                            "date_identified":          dt.value or None,
-                            "identification_qualifier": ql["get_value"]() or None,
-                            "identification_remarks":   rm.value or None,
-                        })
-                        if new_tid != _dets[ix]["taxon_id"]:
-                            _dets[ix].update(_taxon_display(new_tid))
-                        # Verbatim / original-combination override (same rule as live mode).
+            def _resolve_edit_verbatim(s, new_tid, loaded_tid, field_val):
+                """The verbatim to store on save: an override the user typed wins; an
+                unchanged/blank field re-freezes from the (possibly new) taxon.
+
+                "Unchanged" = the field still equals the composed name of the taxon that
+                was loaded — so a taxon *correction* re-freezes the name, while a name the
+                user actually customised (a verbatim identification, or a frozen name kept
+                against a later reclassification) is preserved."""
+                field_ver = (field_val or "").strip()
+                loaded_t = s.get(Taxon, loaded_tid) if loaded_tid else None
+                auto_old = compose_full_name(s, loaded_t) if loaded_t else ""
+                if field_ver and field_ver != auto_old:
+                    return field_ver
+                new_t = s.get(Taxon, new_tid)
+                return compose_full_name(s, new_t) if new_t else None
+
+            def _do_save_edit(
+                _=None, det=d, ix=idx,
+                idby=e_idby_state, sx=e_sex, ts=e_type, dt=e_dtid, ql=e_qual, rm=e_rem,
+                tx=e_taxon, vb=e_verbatim,
+            ) -> bool:
+                # Kept now: staged, det IS the row, which the new taxon goes into below.
+                old_tid = det["taxon_id"]
+                new_tid = tx["taxon_id"]
+                if new_tid in (None, -1):
+                    ui.notify("Choose a taxon for the identification you are editing."
+                              if new_tid is None else
+                              "Taxon is still importing — wait a moment.", type="warning")
+                    return False
+                if _persist:
+                    try:
                         with session_factory() as s:
-                            verbatim = _resolve_edit_verbatim(
-                                s, _dets[ix]["taxon_id"], old_tid, vb.value)
-                        _dets[ix]["verbatim_identification"] = verbatim
-                        _dets[ix]["taxon_label"] = verbatim or ""
-                        nb, au = split_scientific_name_authorship(verbatim or "")
-                        _dets[ix]["taxon_name"] = nb
-                        _dets[ix]["authorship"] = au
-                        # The chip re-renders from taxon_name + authorship + the current
-                        # qualifier (see _render_row); _refresh() below repaints the row.
-                    return True
+                            with s.begin():
+                                idby_id = idby["commit"](s)
+                                verbatim = _resolve_edit_verbatim(
+                                    s, new_tid, det["taxon_id"], vb.value)
+                                sp_svc.update_determination_metadata(
+                                    s, det["id"],
+                                    sex=sx.value or None,
+                                    type_status=ts["get_value"]() or None,
+                                    identified_by_id=idby_id,
+                                    date_identified=dt.value or None,
+                                    identification_qualifier=ql["get_value"]() or None,
+                                    identification_remarks=rm.value or None,
+                                    verbatim_identification=verbatim,
+                                )
+                                if new_tid != det["taxon_id"]:
+                                    sp_svc.update_determination_taxon(
+                                        s, det["id"], taxon_id=new_tid,
+                                        verbatim_identification=verbatim)
+                        if on_changed:
+                            on_changed()
+                    except Exception as exc:
+                        ui.notify(f"Failed: {exc}", type="negative")
+                        return False
+                else:
+                    # Staged: nothing is written — not even the person. A new determiner
+                    # typed here used to be created immediately, so abandoning the
+                    # specimen left a stray name in the People list (#60). The NAME is
+                    # held; commit()/the Digitize save resolves it to an id.
+                    _dets[ix].update({
+                        "sex":              sx.value or None,
+                        "type_status":      ts["get_value"]() or None,
+                        "identified_by":    idby["get_value"](),
+                        "identified_by_id": None,
+                        "date_identified":          dt.value or None,
+                        "identification_qualifier": ql["get_value"]() or None,
+                        "identification_remarks":   rm.value or None,
+                    })
+                    if new_tid != _dets[ix]["taxon_id"]:
+                        _dets[ix].update(_taxon_display(new_tid))
+                    # Verbatim / original-combination override (same rule as live mode).
+                    with session_factory() as s:
+                        verbatim = _resolve_edit_verbatim(
+                            s, _dets[ix]["taxon_id"], old_tid, vb.value)
+                    _dets[ix]["verbatim_identification"] = verbatim
+                    _dets[ix]["taxon_label"] = verbatim or ""
+                    nb, au = split_scientific_name_authorship(verbatim or "")
+                    _dets[ix]["taxon_name"] = nb
+                    _dets[ix]["authorship"] = au
+                    # The chip re-renders from taxon_name + authorship + the current
+                    # qualifier (see _render_row); _refresh() below repaints the row.
+                return True
 
-                def _edit_values(e=_e):
-                    return (e["taxon"]["taxon_id"], e["taxon"]["unpicked"](),
-                            *(e[k]["get_value"]() for k in ("qualifier", "identified_by",
-                                                            "type_status")),
-                            *(e[k].value or "" for k in ("date", "sex", "remarks", "verbatim")))
-                _editors.append({"ix": idx, "open": _edit_visible,
-                                 "changed": lambda v=_edit_values, was=_edit_values(): v() != was})
-
-                with ui.row().classes("items-center w-full mt-2"):
-                    ui.space()
-                    boxed_button("Save", "check", lambda save=_do_save_edit, ix=idx: _edits_done(but=ix)
-                                 and save() and _refresh())
+            def _edit_values(e=_e):
+                return (e["taxon"]["taxon_id"], e["taxon"]["unpicked"](),
+                        *(e[k]["get_value"]() for k in ("qualifier", "identified_by", "type_status")),
+                        *(e[k].value or "" for k in ("date", "sex", "remarks", "verbatim")))
+            was = _edit_values()
+            _edit.update(ix=idx, changed=lambda: _edit_values() != was)
+            with _e["last_row"]:
+                boxed_button("Cancel editing", "close", lambda: _toggle_edit(idx))
+                boxed_button("Save identification", "check", lambda: _do_save_edit() and _refresh())
+        # The list may be long: the form is above it, perhaps out of sight.
+        ui.run_javascript(f"getHtmlElement({edit_slot.id})?.scrollIntoView({{block: 'nearest', behavior: 'smooth'}})")
 
     # ── Add new identification ────────────────────────────────────────────────
-    _add = build_identification_fields(session_factory, default_idby=_default_idby,
-                                       title="New identification", with_type=_with_type[0], sources=_sources)
+    # One form is shown: this one, or in its place the one of the identification being edited.
+    with ui.element("div").classes("w-full") as new_slot:
+        _add = build_identification_fields(session_factory, default_idby=_default_idby,
+                                           title="New identification", with_type=_with_type[0], sources=_sources)
+    edit_slot = ui.element("div").classes("w-full added-edit")
 
     def _show_type(on: bool) -> None:
         """Digitize: the list is shared by specimens and observations. Call it when empty."""
@@ -771,14 +779,22 @@ def build_identification_list(
     def _state_half_entered() -> bool:
         """The add row holds something but no taxon. The user and today, as the pins put
         them in, do not count: they are defaults, not information about a specimen."""
-        if add_taxon_state["taxon_id"]:
+        if _edit or add_taxon_state["taxon_id"]:      # out of sight: see _state_editing
             return False
+        return _entry_begun()
+
+    def _entry_begun() -> bool:
         who, when = add_idby_state["get_value"](), add_dtid.value
         return bool(add_taxon_state["unpicked"]()
                     or add_sex.value or add_type["get_value"]() or add_qual["get_value"]()
                     or add_rem.value or add_verbatim.value
                     or (when and when != date.today().isoformat())
                     or (who and who != _default_idby()))
+
+    def _state_editing() -> bool:
+        """An edit that has to be finished first: it has changes, or it stands in front of a
+        half-filled new one, which can only be completed once it is seen again."""
+        return _editing() or bool(_edit) and not add_taxon_state["taxon_id"] and _entry_begun()
 
     def _state_importing() -> bool:
         return add_taxon_state["taxon_id"] == -1
@@ -887,7 +903,7 @@ def build_identification_list(
         "half_entered": _state_half_entered,
         "missing": _state_missing,
         "importing": _state_importing,
-        "editing": _editing,
+        "editing": _state_editing,
         "edits_done": _edits_done,
         "clear_entry": _clear_entry,
         "add_pending": _do_add,

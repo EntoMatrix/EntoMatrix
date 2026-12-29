@@ -23,7 +23,7 @@ def test_a_typed_name_is_stored_and_a_removed_current_one_replaced(world):  # no
     page.get_by_role("button", name="Edit identification").click()
     expect(page.get_by_text("Edit identification", exact=True)).to_be_visible()
     page.get_by_label("verbatimIdentification").filter(visible=True).last.fill("Old name L., 1758")
-    page.locator(".added-edit").get_by_role("button", name="Save", exact=True).click()
+    page.locator(".added-edit").get_by_role("button", name="Save identification").click()
     page.locator(".part-window .dlg-enter").click()
     expect(page.locator(".part-window")).to_have_count(0)
     assert _names(engine) == [("Old name L., 1758", 1)]
@@ -63,7 +63,7 @@ def test_a_corrected_taxon_brings_its_own_name(world):  # noqa: F811
     form.locator(".tw-clear-btn").click()
     form.get_by_placeholder("Correct the taxon").fill("Carabusa auronitens")
     page.locator(".tw-dropdown-item:visible").first.click()
-    page.locator(".added-edit").get_by_role("button", name="Save", exact=True).click()
+    page.locator(".added-edit").get_by_role("button", name="Save identification").click()
     expect(page.locator(".added:visible").first).to_contain_text("Carabusa auronitens")
     _saved(page)
     assert _names(engine) == [("Carabusa auronitens Fabricius, 1792", 1)]
@@ -115,16 +115,16 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
             "SELECT collection_object_id, taxon_id, 0, '2021', 'Newer L., 1758', created_at, "
             "updated_at FROM taxon_determination WHERE collection_object_id = 5"))
     _edit_first(page)
+    _enter(page, "Carabusa auronitens", "1990")          # waits behind the edit, and is saved too
     page.get_by_role("button", name="Edit identification").first.click()
     form = page.locator(".added-edit").filter(visible=True)
     expect(form).to_be_visible()
     form.get_by_label("remarks").fill("seen")
-    _enter(page, "Carabusa auronitens", "1990")
     page.locator(".part-window .dlg-enter").click()
     still = page.locator(".q-notification", has_text="An identification is still being edited")
     expect(still).to_be_visible()
     expect(form.get_by_label("remarks")).to_have_value("seen")
-    form.get_by_role("button", name="Save", exact=True).click()
+    form.get_by_role("button", name="Save identification").click()
     expect(form).to_have_count(0)                # closing, it moves the button below it
     _saved(page)
     assert [current for _, current in _names(engine)] == [1, 0, 0]
@@ -142,3 +142,49 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
     _saved(page)
     with engine.connect() as c:
         assert c.execute(remarks).scalars().first() == "seen"
+
+
+def test_editing_takes_the_place_of_the_new_form(world):  # noqa: F811
+    page, engine, _ = world
+    with engine.begin() as c:
+        c.execute(text(
+            'INSERT INTO taxon_determination (collection_object_id, taxon_id, is_current, '
+            '"dwc:dateIdentified", "dwc:verbatimIdentification", created_at, updated_at) '
+            "SELECT collection_object_id, taxon_id, 0, '1987', 'Older L., 1758', created_at, "
+            "updated_at FROM taxon_determination WHERE collection_object_id = 5"))
+    _edit_first(page)
+    window = page.locator(".part-window")
+    remarks = window.get_by_label("remarks").filter(visible=True)
+    date = window.get_by_label("dateIdentified", exact=True).filter(visible=True)
+    pencils = window.get_by_role("button", name="Edit identification")
+    new, edit = (window.get_by_text(t, exact=True).filter(visible=True) for t in ("New identification", "Edit identification"))
+    remarks.fill("half")                                   # begun, and not lost by the edit
+
+    pencils.last.click()
+    expect(edit).to_be_visible()
+    expect(new).to_have_count(0)
+    expect(remarks).to_have_count(1)                       # one form, not two
+    expect(date).to_have_value("1987")
+    assert edit.bounding_box()["y"] < window.locator(".added").first.bounding_box()["y"]
+    expect(window.locator(".added--editing")).to_contain_text("Older")
+    pencils.first.click()                                  # nothing changed: goes over to the other one
+    expect(window.locator(".added--editing")).not_to_contain_text("Older")
+    expect(date).not_to_have_value("1987")
+    expect(remarks).to_have_count(1)
+
+    remarks.fill("changed")
+    pencils.last.click()                                   # refused, and the change stays
+    expect(page.locator(".q-notification", has_text="still editing an identification")).to_be_visible()
+    expect(remarks).to_have_value("changed")
+    window.get_by_role("button", name="Cancel editing").click()
+    expect(new).to_be_visible()
+    expect(edit).to_have_count(0)
+    expect(remarks).to_have_value("half")
+
+    pencils.first.click()                                  # unchanged, but it hides the half-filled one
+    expect(edit).to_be_visible()
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".q-notification", has_text="An identification is still being edited")).to_be_visible()
+    window.get_by_role("button", name="Cancel editing").click()
+    page.locator(".part-window .dlg-enter").click()
+    expect(page.locator(".q-notification", has_text="Choose a taxon for the identification you started")).to_be_visible()

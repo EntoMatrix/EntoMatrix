@@ -26,7 +26,8 @@ CSS = """<style>
 .added-text { flex: 1; min-width: 0; margin-left: 3px; line-height: 1.3; overflow-wrap: anywhere;
               font-size: 1rem; font-weight: 500; }
 .added-side { font-weight: 400; color: var(--tp-base-soft); }
-.added-edit { padding: 10px 0; }
+/* Its form is open above the list. */
+.added--editing { background: color-mix(in srgb, var(--added) 24%, transparent); box-shadow: 0 0 0 1.5px var(--added); }
 </style>"""
 
 
@@ -36,10 +37,11 @@ def added_list():
     return ui.element("div").classes("added-list")
 
 
-def added_row(look: str):
+def added_row(look: str, *, editing: bool = False):
     """One entry, a pill across the line: an icon, ``added_text``, then its buttons.
-    ``look``: "association", or for an identification "current" / "earlier"."""
-    return ui.element("div").classes(f"added added--{look}").props("role=group")
+    ``look``: "association", or for an identification "current" / "earlier".
+    ``editing``: it is the one in the form above."""
+    return ui.element("div").classes(f"added added--{look}{' added--editing' if editing else ''}").props("role=group")
 
 
 def added_text(name_html: str, *, lead: str = "", note: str = "") -> None:

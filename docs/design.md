@@ -464,6 +464,10 @@ appears next to what was just typed.
   current". Type status, sex, "det. …" and date follow the name, quieter. Removing the current
   one makes the most recent of the others current.
 - Names are written as everywhere (`render_full_name`): italic, author upright.
+- **There is one form, never two:** the pencil of an identification puts "Edit identification" in the place of "New
+  identification", with "Cancel editing" and "Save identification"; its pill is filled stronger (`added_row(editing=True)`).
+  What was begun in the form for a new one is hidden, not lost, and comes back. Going to another pill is refused while
+  there are changes. Rejected: a second form below the pill (user, 2026-12-29).
 - Tried and rejected: a framed box (reads as one more section to fill in), a solid band across
   the card (too loud).
 - Build with `added_list` (after the form), `added_row`, `added_text`.
