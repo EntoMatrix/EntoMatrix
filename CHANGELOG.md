@@ -5,31 +5,33 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 ## 0.2.1
 
-**New**
+**Changed**
 
 - **Permits, projects and loans:** *Add from Explore* adds the records you have filtered in Explore. Permits and projects can use the filter itself instead of single conditions; it stays with them as it was taken. The time frame of a permit still holds beside it. Loans have no filters, because a loan holds a fixed set of specimens.
-- Pages are rearranged: adding records is at the top, and what was called conditions is one card, *Filters*. Each taxon there is included or excluded with a click.
-- A permit shows which of its records are covered: blue, to check: orange, not covered: red, in the list and on the map. Each record says whether the filters found it or you added it, and which filter does not fit. Records that are not covered can be removed one by one, on the map or all at once, and no longer count towards a limit.
+  - Pages are rearranged: adding records is at the top, and what was called conditions is one card, *Filters*. Each taxon there is included or excluded with a click.
+  - A permit shows which of its records are covered: blue, to check: orange, not covered: red, in the list and on the map. Each record says whether the filters found it or you added it, and which filter does not fit. Records that are not covered can be removed one by one, on the map or all at once, and no longer count towards a limit.
 - **Batch tools:** put a set together from Explore, from a permit, project or loan and by searching, then exclude single records manually. One list shows everything that will be changed. Every change asks first and says what it would replace or leave out. *Show in Explore* shows the set on the map and in the dashboard; your filters there come back afterwards. Adding to a permit, project or loan is now done on their own pages.
 - **Export** takes its records from the filter in Explore, from a permit, project or loan, or takes all. The permit report, the loan list and the CSV buttons in Explore and Batch tools are gone; the Export page does their work.
-- **Privacy** is chosen for each export and begins as in the settings for TaxonWorks. A confidential collector can be left out, exported without the name or with it. Settings show step by step what stays out of an export, with the numbers.
-- **Pictures and files go along with the table:** tick *Export media* on the Export page. Table and files are saved together into a new folder, with a list that says which file belongs to which record. One template keeps the columns, the choice of files and their names.
-- **Names of exported pictures and files** are put together from fields and your own text, like the columns of a table, and can be saved for the next time ([#200](https://github.com/EntoMatrix/EntoMatrix/issues/200)).
+  - **Privacy** is chosen for each export and begins as in the settings for TaxonWorks. A confidential collector can be left out, exported without the name or with it. Settings show step by step what stays out of an export, with the numbers.
+  - If the name of a collector is left out of an export, the page says when it may still be in another text, such as the label or the remarks.
+  - **Pictures and files go along with the table:** tick *Export media* on the Export page. Table and files are saved together into a new folder, with a list that says which file belongs to which record. One template keeps the columns, the choice of files and their names.
+  - **Names of exported pictures and files** are put together from fields and your own text, like the columns of a table, and can be saved for the next time ([#200](https://github.com/EntoMatrix/EntoMatrix/issues/200)).
 - **Records:** every card of a collection object has its own button to edit just that part, in a window. A card that is still empty has a button to add something. When you remove an association, you are asked whether its field occurrence should be deleted, too.
 - **Add collection objects to a collecting event:** its page in Records has a button that opens Digitization with this event already chosen ([#203](https://github.com/EntoMatrix/EntoMatrix/issues/203)).
 - **Digitization:** *Reuse locality* also works when an event is already chosen or copied. You get a new event with only the place filled in.
 - **Import from iNaturalist** fills in recordedBy with the name of the observer, or the user name if there is none. A new person is added to People when you save ([#199](https://github.com/EntoMatrix/EntoMatrix/issues/199)).
-- **Explore:** a link from Overview, Taxonomy or TaxonWorks no longer replaces your filters for good. It opens as a temporary filter, and yours come back when you remove it.
-- **Overview:** when there is a newer version, the card *Version* reminds you to back up the data folder first, and opens it.
+- **Explore:**
+  - A link from Overview, Taxonomy or TaxonWorks no longer replaces your filters for good. It opens as a temporary filter, and yours come back when you remove it.
+  - The search field suggests dispositions.
+  - Favorites remember whether past identifications are searched.
+  - *Clear all* also resets which identifications are searched.
+- **Overview:**
+  - When there is a newer version, the card *Version* reminds you to back up the data folder first, and opens it.
+  - The card *Orphaned records* lists collecting events that no record belongs to, and pictures and files that nothing uses. These can be deleted there.
 - **Deleting:** collection objects, and collecting events without records, have a *Delete* button in Records. The question says what is deleted with them and, if TaxonWorks is set up, whether the object is there.
 - **Catalog numbers belong to a namespace**, as in TaxonWorks. A collection object keeps its number when it moves to another collection and can get one there, too. Exports write the number of its collection as catalogNumber and the others as otherCatalogNumbers; the search finds it by any of them. With *Add catalog number* you enter a number it had elsewhere, with its namespace. Each collection has its namespace by itself. Two collections can share one: choose it when you add the collection, or merge them in Controlled Vocabularies.
-- **A namespace can have a prefix**, for example "MHC-". Every new number begins with it: it stands in front of the field, and you type only the rest. The numbers you have stay as they are. Your own collection always has one, at first its collection code and "-".
-- **A catalog number is never used twice** in its namespace, also not after its collection object was deleted.
-- **Overview:** the card *Orphaned records* lists collecting events that no record belongs to, and pictures and files that nothing uses. These can be deleted there.
-- **Explore:** the search field suggests dispositions.
-- If the name of a collector is left out of an export, the page says when it may still be in another text, such as the label or the remarks.
-- Favorites remember whether past identifications are searched.
-- *Clear all* in Explore also resets which identifications are searched.
+  - **A namespace can have a prefix**, for example "MHC-". Every new number begins with it: it stands in front of the field, and you type only the rest. The numbers you have stay as they are. Your own collection always has one, at first its collection code and "-".
+  - **A catalog number is never used twice** in its namespace, also not after its collection object was deleted.
 
 **Repaired**
 
@@ -41,9 +43,10 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 - Merging the default preparation into another one makes that the default.
 - An unknown country code without a country, and a coordinate that is no number, are refused instead of left out.
 - A taxon cannot be placed under one that belongs to it.
-- Explore: a date filter finds events of several days that begin on that day or in that month.
-- Explore: a filter follows when a person is renamed, or names are merged. A favorite of a deleted taxon no longer shows another one.
-- Explore: the field occurrences are shown again after a link had hidden them.
+- Explore:
+  - A date filter finds events of several days that begin on that day or in that month.
+  - A filter follows when a person is renamed, or names are merged. A favorite of a deleted taxon no longer shows another one.
+  - The field occurrences are shown again after a link had hidden them.
 - Export keeps *All collection objects* when you come back to the page.
 - Permits, projects and loans: a click anywhere on the box for the PDF or scan opens the file dialog.
 - Digitization: the map of a chosen event is locked like the rest of it. The point could be moved there, which made a copy of the event unnoticed.
