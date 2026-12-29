@@ -1190,8 +1190,25 @@ def test_an_open_edit_keeps_the_step_from_being_done(open_page):
     page.get_by_role("button", name="Edit identification").click()
     page.locator(".added-edit").get_by_label("remarks").fill("x")
     expect(page.get_by_text("An identification is still being edited").filter(visible=True).first).to_be_visible()
-    page.get_by_role("button", name="Edit identification").click()
+    page.get_by_role("button", name="Cancel editing").click()
     expect(page.get_by_text("An identification is still being edited").filter(visible=True)).to_have_count(0)
+
+
+def test_the_edit_form_is_scrolled_to_below_the_header(open_page):
+    page = open_page("normal")
+    page.set_viewport_size({"width": 1400, "height": 500})
+    _pick_taxon(page, "Enter genus")
+    page.get_by_role("button", name="Add identification").click()
+    pencil = page.get_by_role("button", name="Edit identification")
+    page.evaluate("document.documentElement.style.setProperty('--tp-header-h', '110px')")
+    page.evaluate("document.body.style.paddingTop = '110px'")      # the room the header takes in the app
+    pencil.evaluate("b => window.scrollBy(0, b.getBoundingClientRect().top - 200)")
+    form = page.locator(".added-edit")
+    pencil.evaluate("b => b.click()")                  # as it stands: Playwright would scroll first
+    expect(form).to_be_visible()
+    page.wait_for_function("""() => { const y = document.querySelector('.added-edit').getBoundingClientRect().top;
+        const same = y === window._y; window._y = y; return same; }""", polling=300)
+    assert form.bounding_box()["y"] >= 110
 
 
 def test_save_asks_about_an_older_identification_without_a_date_too(open_page):

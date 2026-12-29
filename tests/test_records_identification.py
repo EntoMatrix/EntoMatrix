@@ -133,11 +133,14 @@ def test_saving_keeps_the_chosen_current_one_and_open_edits(world):  # noqa: F81
     with engine.connect() as c:
         assert c.execute(remarks).scalars().first() == "seen"
 
-    # Closed with the pencil, an edit is dropped and stops nothing.
+    # The pencil does not drop an edit; cancelled, it is dropped and stops nothing.
     page.locator(".q-card", has=page.locator(".rsheet-hd", has_text="Identifications")).get_by_role("button", name="edit").click()
     page.get_by_role("button", name="Edit identification").first.click()
     form.get_by_label("remarks").fill("dropped")
     page.get_by_role("button", name="Edit identification").first.click()
+    expect(page.locator(".q-notification", has_text="still editing an identification")).to_be_visible()
+    expect(form.get_by_label("remarks")).to_have_value("dropped")
+    page.get_by_role("button", name="Cancel editing").click()
     expect(form).to_have_count(0)
     _saved(page)
     with engine.connect() as c:

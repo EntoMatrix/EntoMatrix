@@ -26,6 +26,8 @@ CSS = """<style>
 .added-text { flex: 1; min-width: 0; margin-left: 3px; line-height: 1.3; overflow-wrap: anywhere;
               font-size: 1rem; font-weight: 500; }
 .added-side { font-weight: 400; color: var(--tp-base-soft); }
+/* Scrolled to, it stays clear of the header of the app. */
+.added-edit { scroll-margin-top: calc(var(--tp-header-h, 0px) + 8px); }
 /* Its form is open above the list. */
 .added--editing { background: color-mix(in srgb, var(--added) 24%, transparent); box-shadow: 0 0 0 1.5px var(--added); }
 </style>"""

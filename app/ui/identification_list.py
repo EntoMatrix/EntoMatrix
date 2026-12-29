@@ -472,8 +472,13 @@ def build_identification_list(
         edit_slot.set_visibility(False)
         new_slot.set_visibility(True)
 
+    def _cancel_edit() -> None:
+        _close_edit()
+        _draw_rows()
+
     def _toggle_edit(ix: int) -> None:
-        if not _edits_done(but=ix):
+        """The pencil. It never drops changes, also not those of its own row: only Cancel editing does."""
+        if not _edits_done():
             return
         again = _edit.get("ix") == ix
         _close_edit()
@@ -601,7 +606,7 @@ def build_identification_list(
             was = _edit_values()
             _edit.update(ix=idx, changed=lambda: _edit_values() != was)
             with _e["last_row"]:
-                boxed_button("Cancel editing", "close", lambda: _toggle_edit(idx))
+                boxed_button("Cancel editing", "close", _cancel_edit)
                 boxed_button("Save identification", "check", lambda: _do_save_edit() and _refresh())
         # The list may be long: the form is above it, perhaps out of sight.
         ui.run_javascript(f"getHtmlElement({edit_slot.id})?.scrollIntoView({{block: 'nearest', behavior: 'smooth'}})")
