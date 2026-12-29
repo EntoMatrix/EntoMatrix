@@ -119,7 +119,7 @@ boundary-warning UI **unchanged** — only the service + the model-read sites re
 Language policy: country + stateProvince in English (`name:en`), the rest local.
 
 **Geocoding: Nominatim only, centre point only (decided 2026-12-24; `app/services/geocoding.py`,
-#40).** A lookup fills country, stateProvince, admin. region, county, municipality and island, and
+#40).** A lookup fills country, stateProvince, county, municipality and island, and
 never touches `locality`, which is the user's own field. (The map's place *search* box uses Photon.)
 
 - **Three requests**, spaced to Nominatim's limit of 1 per second (~3 s in all): `jsonv2` in the
@@ -133,13 +133,33 @@ never touches `locality`, which is the user's own field. (The map's place *searc
   L5, `PT-11` L6; IT also codes its provinces at L6). Its **name is read by that level** from
   `geocodejson`, not from the `jsonv2` entry before the tag: `jsonv2` drops a second entry with the
   same label but keeps its tag, so central Tokyo (35.6586, 139.7454) gave `Minato` / `JP-13`.
-- **Municipality level is per country (measured).** L7 is the municipality in GR and PT, but a
-  grouping of municipalities in DE (VGem), IT (Unione dei Comuni), ES (comarca) and FR
-  (arrondissement), where L8 is the municipality (`_MUNI_LEVELS_L8_FIRST`). Extend that set only
-  after checking a real point.
-- **Known gap:** Nominatim leaves out the German Regierungsbezirk and usually the island (Crete,
-  Elba and Hiddensee gave none). Those fields stay empty and the message says so. Its `/details`
-  endpoint is for debugging, not for programs.
+- **County and municipality levels are per country (`_LEVELS`, 2026-12-29).** What an admin level means
+  differs by country, so there is one line per country, taken from the table at
+  `wiki.openstreetmap.org/wiki/Tag:boundary=administrative` and checked against real points (one to
+  six each). Before, L7 was taken wherever it was not known better, which gave an arrondissement
+  in Belgium (Marche-en-Famenne for La Roche-en-Ardenne), a járás in Hungary and a metropolitan zone
+  in Romania. **A country that is not in the table gets neither field, and the message says so.**
+  Add one only after reading its line in the wiki and checking a few real points, of a city as well.
+  Left out on purpose: Cyprus (L6 is a municipality or a cluster of communities), Russia (not measured).
+  Ireland (the municipal districts are parts of a county council) and Turkey (below the ilçe there are
+  only quarters and villages) have no municipality level; only the town rule below can fill it (Muratpaşa). In Great Britain it is the district (L8), as
+  `New Forest`; the civil parish (L10: Woodley, Truro) is not used.
+- **A town that is its own county or state** (Reading, Augsburg, Vienna) is one area, and appears once,
+  at that level. `jsonv2` labels the area itself: `town: Reading` without a `county`, but
+  `county: Cornwall`. Where the municipality's own level is empty and the area is labelled `city` or
+  `town`, it is the municipality, too; the county stays filled, because it is both. The name alone does
+  not do: `city: Antalya, province: Antalya` and `city: New York, state: New York` are a province and a
+  state (measured). Still empty for that reason: Derby, Leicester, Cardiff, Glasgow (labelled `county`),
+  and points in Bremen where Nominatim leaves out L6.
+- **The state can be the municipality** (Slovenia, Latvia, Montenegro, North Macedonia, Malta: their
+  ISO 3166-2 units are the municipalities). Then both fields name it, each in its language.
+- **Admin. region is not looked up.** Nominatim leaves out the German Regierungsbezirk, and L5 is
+  something else everywhere: okres (CZ), municipality (BG), `East Midlands` (GB).
+- **Known gap:** usually the island (Crete, Elba and Hiddensee gave none). It stays empty and the message
+  says so. Nominatim's `/details` endpoint is for debugging, not for programs.
+- **ortus** (github.com/jobrunner/ortus, looked at 2026-12-29) is no way out: a Go server on an offline
+  file of the same OSM areas (3.1 GiB, not published), which needs the same table of levels per country.
+  Such a file would help the boundary-crossing check below, though.
 - **All looked-up fields are blanked before a lookup**, so the previous point's values cannot
   survive one that fails or finds nothing. A failure says why; a 403/429 is never retried.
 
@@ -202,15 +222,6 @@ picking a *municipality* alternative silently overwrote `stateProvince`), and **
 should carry its ISO 3166-2 code** (containment identifies the state *by* that tag; Photon had
 none, so a state picked from a warning was stored uncoded — and `(name, iso_code)` is the vocab's
 identity).
-
-**Open (do not guess):** `county` / `municipality` have **no ISO tag** below the first-order
-subdivision. `L6`=county and lowest `L7+`=municipality held across DE/GR/KZ, but that is a
-three-country regularity, not a standard — validate it before relying on it. France already
-strains it (`L5 European Collectivity of Alsace` is not a Regierungsbezirk tier). Germany strains
-it too: a **kreisfreie Stadt** is both Kreis and Gemeinde and appears **once**, at L6 — so at
-Augsburg (48.3324519, 10.9251308) `county=Augsburg` and `municipality` is **empty**. Copying county
-→ municipality would be a guess; leave it empty until the tier can be identified from the data
-(e.g. `de:place=city` / `admin_level` + `place` tags), not from its position.
 
 The shared mechanism:
 

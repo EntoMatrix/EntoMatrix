@@ -132,8 +132,9 @@ Schema is in production use (migrations through 0093). Rules that apply everywhe
   duplicates are folded with the merge tool. `events._resolve_geo_fields` is the single owner.
 - **Geocoding:** the centre point only, from **Nominatim only** (`app/services/geocoding.py`,
   `zoom=14`, max. 1 request/s, button-triggered): country, stateProvince (by its `ISO3166-2`
-  tag), admin. region, county, municipality, island. Never `locality`; no Overpass, no Photon,
-  no fallback source: what the service does not give stays empty.
+  tag), county, municipality, island. Never `locality` or admin. region; no Overpass, no Photon,
+  no fallback source: what the service does not give stays empty. County and municipality only by the
+  table of levels per country (`_LEVELS`), never guessed for a country that is not in it.
   Country and stateProvince in English, lower tiers in the local name. There is currently
   **no boundary-crossing check** — deliberately. Read the measured dead ends before touching
   any of this.
@@ -341,5 +342,3 @@ and the GeoPandas habitat enrichment are **not**.
 - Whether TW's internal CRUD API exposes usable `PATCH`/`DELETE` for collection objects.
 - The regeneration/lag behaviour of the `dwc_occurrences` projection after an import.
 - Source, licence and CRS of the Europe-wide habitat layer (EUNIS vs CORINE).
-- `county` / `municipality` tier identification below the ISO subdivision (see
-  `docs/vocabularies_geography.md` → "Open (do not guess)").

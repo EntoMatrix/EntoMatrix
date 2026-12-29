@@ -3,6 +3,17 @@
 What is new for users of EntoMatrix, newest version first. The installers are on the
 [releases page](https://github.com/EntoMatrix/EntoMatrix/releases).
 
+## Not yet released
+
+**Changed**
+
+- **Detect location** knows for 44 countries (Europe and the USA) which level is the county and which the municipality. In other countries it leaves both empty and says so.
+- It no longer fills in admin. region: the service has no Regierungsbezirk, and what came instead was something else in every country. You can still enter it yourself.
+
+**Repaired**
+
+- *Detect location* fills in the municipality of a town that is its own county or state, such as Reading, Augsburg or Vienna. In Belgium, Hungary and Romania it no longer takes a group of municipalities for the municipality.
+
 ## 0.2.1
 
 **Changed**

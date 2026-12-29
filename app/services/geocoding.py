@@ -32,18 +32,60 @@ _RETRY_AFTER_S = 2.0
 _RETRY_STATUS = (500, 502, 503, 504)      # not 429/403: asking again makes a block worse
 
 # The state is the first-order subdivision by its ISO 3166-2 tag, NOT a fixed admin_level:
-# DE-BY sits at L4, GR-M at L5, PT-11 at L6. Below it there is no ISO tag, so the levels are a
-# heuristic (docs, "Open (do not guess)"), left empty rather than guessed when absent.
-_REGION_LEVEL = 5          # Regierungsbezirk / prefecture tier — only if not the state
-_COUNTY_LEVEL = 6
-_MUNI_LEVELS = (7, 8)      # prefer L7 (GR Δήμος, PT município) over L8 (its sub-unit)
-# Where L7 is a GROUPING of municipalities and L8 the municipality itself. Only countries
-# measured (2026-12-24): DE "Bernbeuren (VGem)"/Bernbeuren, IT "Unione Montana dei Comuni del
-# Mugello"/Barberino di Mugello, ES La Jacetania/Jaca, FR arrondissement/commune.
-_MUNI_LEVELS_L8_FIRST = frozenset({"DE", "IT", "ES", "FR"})
+# DE-BY sits at L4, GR-M at L5, PT-11 at L6. Below it there is no ISO tag, and what a level means
+# differs by country: (county levels, municipality levels), the first one present counts. From the
+# table at wiki.openstreetmap.org/wiki/Tag:boundary=administrative, each checked against real points
+# (2026-12-29, docs/vocabularies_geography.md). A country is added only like that; one that is
+# missing here gets neither field, never a guess.
+_LEVELS: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
+    "AD": ((), (7,)),
+    "AL": ((), (7,)),
+    "AT": ((6,), (8,)),
+    "BA": ((5,), (7, 6)),      # općina; a grad is L6
+    "BE": ((6,), (8,)),        # L7 = arrondissement
+    "BG": ((), (5,)),
+    "BY": ((6,), (8,)),
+    "CH": ((6,), (8,)),
+    "CZ": ((5,), (8,)),
+    "DE": ((6,), (8,)),        # L7 = Verwaltungsgemeinschaft
+    "DK": ((), (7,)),
+    "EE": ((), (7,)),
+    "ES": ((6,), (8,)),        # L7 = comarca
+    "FI": ((), (8,)),          # L7 = seutukunta
+    "FR": ((6,), (8,)),        # L7 = arrondissement
+    "GB": ((6,), (8, 7)),      # L7 = districts of Northern Ireland
+    "GE": ((), (6,)),
+    "GR": ((6,), (7,)),
+    "HR": ((), (7,)),
+    "HU": ((), (8,)),          # L7 = járás
+    "IE": ((6,), ()),          # L8 = municipal districts, parts of a county council
+    "IS": ((), (6,)),
+    "IT": ((6,), (8,)),        # L7 = unione di comuni
+    "LI": ((), (8,)),
+    "LT": ((), (5,)),
+    "LU": ((), (8,)),
+    "LV": ((), (5,)),
+    "MD": ((), (8,)),
+    "ME": ((), (6,)),
+    "MK": ((), (7,)),
+    "MT": ((), (8,)),
+    "NL": ((), (8,)),
+    "NO": ((), (7,)),
+    "PL": ((6,), (7,)),
+    "PT": ((), (7,)),          # L8 = freguesia
+    "RO": ((), (8,)),          # L7 = metropolitan zone
+    "RS": ((), (7, 8)),
+    "SE": ((), (7,)),
+    "SI": ((), (8,)),
+    "SK": ((6,), (8, 5)),      # L5 = Bratislava and Košice
+    "TR": ((6,), ()),
+    "UA": ((6,), (7,)),
+    "US": ((6,), (8,)),
+    "XK": ((5,), (6,)),
+}
 
-FIELDS = ("country", "country_code", "state", "state_code", "region", "county",
-          "municipality", "island")
+FIELDS = ("country", "country_code", "state", "state_code", "county", "municipality",
+          "island")
 
 
 class LookupFailed(Exception):
@@ -66,29 +108,54 @@ def _state(address: dict) -> tuple[str, int | None]:
     return code.upper(), level
 
 
+def knows_levels(country_code: str) -> bool:
+    """Whether county and municipality can be told apart in this country."""
+    return country_code in _LEVELS
+
+
+def _is_town(name: str, address: dict, other_labels: tuple[str, ...]) -> bool:
+    """Whether Nominatim labels the area of this name a town, not one of *other_labels*.
+
+    A town that is its own county (Reading, Augsburg) or state (Vienna) is one area, at that
+    level only. The name alone is not enough: ``city: Antalya, province: Antalya`` is a province
+    and the town after which it is named.
+    """
+    return bool(name) and name in (address.get("city"), address.get("town")) \
+        and name not in (address.get(label) for label in other_labels)
+
+
 def resolve_fields(address: dict, english: dict, admin_local: dict) -> dict[str, str]:
     """Map the Nominatim answers onto the collecting-event fields ("" = not given).
 
     *address*: ``jsonv2``, local language. *english*: the ``geocodejson`` properties in
     English. *admin_local*: ``geocodejson``'s names by level, local language.
+    There is no administrative region: Nominatim leaves out the Regierungsbezirk, and L5 is
+    something else in every country.
     """
     code = address.get("country_code", "").upper()
     state_code, state_level = _state(address)
     state = english.get("admin", {}).get(f"level{state_level}", "")
+    county_levels, municipality_levels = _LEVELS.get(code, ((), ()))
 
-    def at(level: int) -> str:
-        # the state itself is never also a sub-tier
-        return "" if level == state_level else admin_local.get(f"level{level}", "")
+    def first(levels: tuple[int, ...]) -> str:
+        return next((n for n in (admin_local.get(f"level{v}") for v in levels) if n), "")
 
-    levels = _MUNI_LEVELS[::-1] if code in _MUNI_LEVELS_L8_FIRST else _MUNI_LEVELS
+    # The state is never also the county, but it can be the municipality (Slovenia, Latvia).
+    county = first(tuple(v for v in county_levels if v != state_level))
+    municipality = first(municipality_levels)
+    if not municipality:
+        state_local = admin_local.get(f"level{state_level}", "")
+        if _is_town(county, address, ("county",)):
+            municipality = county
+        elif _is_town(state_local, address, ("state", "province", "region")):
+            municipality = state_local
     return {
         "country": english.get("country", ""),
         "country_code": code,
         "state": state,
         "state_code": state_code if state else "",      # never a code without its name
-        "region": at(_REGION_LEVEL),
-        "county": at(_COUNTY_LEVEL),
-        "municipality": next((n for n in map(at, levels) if n), ""),
+        "county": county,
+        "municipality": municipality,
         "island": address.get("island", "") or address.get("islet", ""),
     }
 

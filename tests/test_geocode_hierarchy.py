@@ -17,18 +17,68 @@ from tests.server_log import read_log
 REPO = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("iso,l7,l8,expected", [      # all measured 2026-12-24
-    ("it", "Unione Montana dei Comuni del Mugello", "Barberino di Mugello", "Barberino di Mugello"),
-    ("de", "Bernbeuren (VGem)", "Bernbeuren", "Bernbeuren"),
-    ("es", "La Jacetania", "Jaca", "Jaca"),
-    ("fr", "Arrondissement", "Commune", "Commune"),
-    ("pt", "Sintra", "Sintra (Santa Maria e São Miguel)", "Sintra"),
-    ("gr", "Δήμος Ανωγείων", "", "Δήμος Ανωγείων"),
-    ("ch", "", "Zermatt", "Zermatt"),
+def _fields(iso, address, admin):
+    return resolve_fields({"country_code": iso, **address}, {"admin": admin}, admin)
+
+
+@pytest.mark.parametrize("iso,admin,county,municipality", [      # all measured 2026-12-24/29
+    ("it", {6: "Firenze", 7: "Unione Montana dei Comuni del Mugello", 8: "Barberino di Mugello"},
+     "Firenze", "Barberino di Mugello"),
+    ("de", {7: "Bernbeuren (VGem)", 8: "Bernbeuren"}, "", "Bernbeuren"),
+    ("es", {6: "Huesca", 7: "La Jacetania", 8: "Jaca"}, "Huesca", "Jaca"),
+    ("fr", {6: "Drôme", 7: "Die", 8: "Saillans"}, "Drôme", "Saillans"),
+    ("pt", {7: "Sintra", 8: "Sintra (Santa Maria e São Miguel)"}, "", "Sintra"),
+    ("gr", {6: "Ρεθύμνης", 7: "Δήμος Ανωγείων"}, "Ρεθύμνης", "Δήμος Ανωγείων"),
+    ("ch", {8: "Zermatt"}, "", "Zermatt"),
+    ("be", {6: "Luxembourg", 7: "Marche-en-Famenne", 8: "La Roche-en-Ardenne"},
+     "Luxembourg", "La Roche-en-Ardenne"),
+    ("hu", {7: "Kecskeméti járás", 8: "Jakabszállás"}, "", "Jakabszállás"),
+    ("ro", {7: "Zona Metropolitană Cluj", 8: "Săvădisla"}, "", "Săvădisla"),
+    ("cz", {5: "okres Břeclav", 8: "Klentnice"}, "okres Břeclav", "Klentnice"),
+    ("bg", {5: "Казанлък", 8: "Горно Черковище"}, "", "Казанлък"),
+    ("ie", {6: "County Cork", 8: "Municipal District of Macroom"}, "County Cork", ""),
+    ("fi", {7: "Imatran seutukunta", 8: "Ruokolahti"}, "", "Ruokolahti"),
+    ("us", {6: "New York County", 7: "Manhattan"}, "New York County", ""),
 ])
-def test_municipality_is_not_a_grouping_of_municipalities(iso, l7, l8, expected):
-    admin = {k: v for k, v in (("level7", l7), ("level8", l8)) if v}
-    assert resolve_fields({"country_code": iso}, {}, admin)["municipality"] == expected
+def test_county_and_municipality_levels_are_those_of_the_country(iso, admin, county, municipality):
+    f = _fields(iso, {}, {f"level{n}": name for n, name in admin.items()})
+    assert (f["county"], f["municipality"]) == (county, municipality)
+
+
+def test_a_country_without_levels_is_not_guessed():
+    f = _fields("jp", {"ISO3166-2-lvl4": "JP-13"},
+                {"level4": "Tokyo", "level6": "Sub", "level7": "Minato", "level8": "Part"})
+    assert (f["state"], f["county"], f["municipality"]) == ("Tokyo", "", "")
+    assert not geocoding.knows_levels("JP") and geocoding.knows_levels("GB")
+
+
+@pytest.mark.parametrize("iso,address,admin,county,municipality", [      # measured 2026-12-29
+    ("gb", {"town": "Reading", "state": "England", "ISO3166-2-lvl4": "GB-ENG"},
+     {"level6": "Reading", "level4": "England"}, "Reading", "Reading"),
+    ("de", {"city": "Augsburg", "state": "Bayern", "ISO3166-2-lvl4": "DE-BY"},
+     {"level6": "Augsburg", "level4": "Bayern"}, "Augsburg", "Augsburg"),
+    ("at", {"city": "Salzburg", "state": "Salzburg", "ISO3166-2-lvl4": "AT-5"},
+     {"level6": "Salzburg", "level4": "Salzburg"}, "Salzburg", "Salzburg"),
+    ("at", {"city": "Wien", "ISO3166-2-lvl4": "AT-9"}, {"level4": "Wien"}, "", "Wien"),
+    # the area is a county, or a province, that only shares its name with a town in it
+    ("gb", {"city": "Derby", "county": "Derby", "ISO3166-2-lvl4": "GB-ENG"},
+     {"level6": "Derby", "level4": "England"}, "Derby", ""),
+    ("gb", {"town": "Woodley", "county": "Wokingham", "ISO3166-2-lvl4": "GB-ENG"},
+     {"level6": "Wokingham", "level4": "England"}, "Wokingham", ""),
+    ("tr", {"city": "Antalya", "province": "Antalya", "county": "X", "ISO3166-2-lvl4": "TR-07"},
+     {"level4": "Antalya"}, "", ""),
+    ("us", {"city": "New York", "state": "New York", "county": "New York County",
+            "ISO3166-2-lvl4": "US-NY"},
+     {"level6": "New York County", "level4": "New York"}, "New York County", ""),
+])
+def test_a_town_that_is_its_own_county_or_state(iso, address, admin, county, municipality):
+    f = _fields(iso, address, admin)
+    assert (f["county"], f["municipality"]) == (county, municipality)
+
+
+def test_a_first_order_subdivision_can_be_the_municipality():
+    f = _fields("si", {"municipality": "Bovec", "ISO3166-2-lvl8": "SI-006"}, {"level8": "Bovec"})
+    assert (f["state"], f["municipality"]) == ("Bovec", "Bovec")
 
 
 def test_country_and_state_english_the_rest_local():
@@ -48,7 +98,7 @@ def test_state_is_found_by_its_iso_tag_not_its_level():
                         {"admin": {"level5": "Region of Crete",
                                    "level4": "Decentralized Administration"}},
                         {"level5": "Περιφέρεια Κρήτης", "level4": "Αποκεντρωμένη Διοίκηση"})
-    assert (gr["state"], gr["state_code"], gr["region"]) == ("Region of Crete", "GR-M", "")
+    assert (gr["state"], gr["state_code"]) == ("Region of Crete", "GR-M")
     pt = resolve_fields({"ISO3166-2-lvl6": "PT-11", "country_code": "pt"},
                         {"admin": {"level7": "Sintra", "level6": "Lisbon"}},
                         {"level7": "Sintra", "level6": "Lisboa"})
@@ -60,7 +110,7 @@ def test_state_name_is_not_the_entry_before_its_tag():
     jp = {"quarter": "芝公園", "city": "港区", "ISO3166-2-lvl4": "JP-13", "country_code": "jp"}
     f = resolve_fields(jp, {"country": "Japan", "admin": {"level7": "Minato", "level4": "Tokyo"}},
                        {"level7": "港区", "level4": "東京都"})
-    assert (f["state"], f["state_code"], f["municipality"]) == ("Tokyo", "JP-13", "港区")
+    assert (f["state"], f["state_code"], f["municipality"]) == ("Tokyo", "JP-13", "")
     f = resolve_fields(jp, {"country": "Japan"}, {})         # name not given: no code either
     assert (f["state"], f["state_code"]) == ("", "")
 
@@ -126,11 +176,12 @@ import app.ui.collecting_event_form as cef
 url = 'sqlite:///' + sys.argv[2]
 cfg = Config('alembic.ini'); cfg.set_main_option('sqlalchemy.url', url); upgrade(cfg, 'head')
 CRETE = dict(country='Greece', country_code='GR', state='Region of Crete', state_code='GR-M',
-             region='', county='Rethymno', municipality='Anogia', island='Kreta')
+             county='Rethymno', municipality='Anogia', island='Kreta')
 
 async def fake(lat, lon):
     if lat == 1.0: raise cef.geocoding.LookupFailed('HTTP 502')
-    if lat == 3.0: return dict(CRETE, state='', state_code='', region='Mesara')
+    if lat == 3.0: return dict(CRETE, state='', state_code='')
+    if lat == 5.0: return dict(CRETE, country='Japan', country_code='JP', county='', municipality='')
     if lat == 4.0: await asyncio.sleep(1.5)
     return None if lat == 2.0 else CRETE
 cef.geocoding.lookup = fake
@@ -212,7 +263,9 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     look_up("2.0")          # open sea
     expect(page.get_by_text("No administrative area contains")).to_be_visible()
     look_up("3.0")          # a gap in a field that is normally there must be named
-    expect(page.get_by_text("Not supplied: stateProvince.")).to_be_visible()
+    expect(page.get_by_text("Not supplied: stateProvince, admin. region.")).to_be_visible()
+    look_up("5.0")          # a country whose levels are not known: say why these two are empty
+    expect(page.get_by_text("not set up for Japan")).to_be_visible()
 
 
 def test_only_a_replaced_level_clears_the_finer_ones_and_never_the_locality(form_page):

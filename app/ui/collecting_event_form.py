@@ -71,8 +71,8 @@ _CONF_TOOLTIP = ("Withhold this event's collection objects from public export �
                  "leaves out all its collection objects. Local-only flag.")
 
 
-_LOOKUP_TOOLTIP = ("Fill country, stateProvince, admin. region, county, municipality and "
-                   "island from the centre point")
+_LOOKUP_TOOLTIP = ("Fill country, stateProvince, county, municipality and island from the centre "
+                   "point")
 
 
 class _VocabInput:
@@ -326,7 +326,7 @@ def build_collecting_event_form(
             # (Bavaria = DE-BY), so the save must not resolve to a same-named uncoded row.
             country_in.set_value(f.get("country"), f.get("country_code"))
             state_in.set_value(f.get("state"), f.get("state_code"))
-            region_in.value = f.get("region", "")
+            region_in.value = ""        # never supplied; one of the previous point must not stay
             county_in.value = f.get("county", "")
             muni_in.value = f.get("municipality", "")
             island_in.value = f.get("island", "")
@@ -469,13 +469,15 @@ def build_collecting_event_form(
                 ui.notify("No administrative area contains this point (open sea?).",
                           type="warning")
                 return
-            # Name every gap rather than let one pass unseen (region and island are common).
+            # Name every gap rather than let one pass unseen (admin. region always, island often).
             _open = [label for key, label in (
                 ("country", "country"), ("state", "stateProvince"), ("region", "admin. region"),
                 ("county", "county"), ("municipality", "municipality"), ("island", "island"))
-                if not res[key]]
+                if not res.get(key)]
+            _why = ("" if not res["country"] or geocoding.knows_levels(res["country_code"]) else
+                    f" County and municipality are not set up for {res['country']}.")
             ui.notify("Location fields filled from coordinates."
-                      + (f" Not supplied: {', '.join(_open)}." if _open else ""), type="positive")
+                      + (f" Not supplied: {', '.join(_open)}." if _open else "") + _why, type="positive")
             # NO boundary-crossing check (#110 reverted, 2026-07-12). Both implementations were
             # unacceptable and a third design is needed:
             #   * Photon perimeter samples answered a DIFFERENT question (proximity, not
@@ -516,14 +518,11 @@ def build_collecting_event_form(
         state_in, _state_warn, _state_tip, _state_items, _state_ok, _state_sp = _geocode_input(
             "stateProvince", on_change=lambda _=None: _level_changed("state", state_in.value), vocab=state_province_vocab)
         # administrative region (Regierungsbezirk tier) — a controlled vocab too, but no DwC
-        # term. Filled from the enclosing admin_level-5 boundary when Nominatim names one and that
-        # L5 is not itself the ISO state. Resolved name→id in the events service.
+        # term. Entered by hand only (services/geocoding). Resolved name→id in the events service.
         with ui.row().classes("col-span-1 items-center gap-0 w-full filled-wrap"):
             region_in = _VocabInput(build_vocab_field(
                 session_factory, administrative_region_vocab, "admin. region",
                 on_change=_fire_edit, classes="flex-1 min-w-0"))
-            _region_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
-            _add_wand(region_in)
         county_in, _county_warn, _county_tip, _county_items, _county_ok, _county_sp = _geocode_input(
             "county", on_change=lambda _=None: _level_changed("county", county_in.value), vocab=county_vocab)
         muni_in, _muni_warn, _muni_tip, _muni_items, _muni_ok, _muni_sp = _geocode_input(
@@ -540,7 +539,7 @@ def build_collecting_event_form(
             _island_sp = ui.spinner(size="xs").props("color=primary").classes("hidden")
             _add_wand(island_in)
 
-    _geocode_spinners = [_cntry_sp, _state_sp, _region_sp, _county_sp, _muni_sp, _island_sp]
+    _geocode_spinners = [_cntry_sp, _state_sp, _county_sp, _muni_sp, _island_sp]
 
     # ── Date ────────────────────────────────────────────────────────────────
     with date_body:

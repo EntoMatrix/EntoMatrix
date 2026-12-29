@@ -160,7 +160,7 @@ def page(layout: str):
 
 async def _place(lat, lon):
     return {'country': 'Germany', 'country_code': 'DE', 'state': 'Bavaria', 'state_code': 'DE-BY',
-            'region': 'Oberbayern', 'county': 'Garmisch-Partenkirchen',
+            'county': 'Garmisch-Partenkirchen',
             'municipality': 'Mittenwald', 'island': ''}
 from pathlib import Path
 from app.services import media
@@ -601,9 +601,9 @@ def test_looked_up_fields_are_marked_until_changed(open_page):
     page.get_by_label("longitude").fill("11.261")
     page.get_by_role("button", name="Detect location").click()
     expect(page.get_by_label("municipality")).to_have_value("Mittenwald")
-    expect(marks).to_have_count(5)                                   # no island: nothing filled
+    expect(marks).to_have_count(4)                                   # no admin. region or island: not filled
     page.get_by_label("municipality").fill("Krün")
-    expect(marks).to_have_count(4)
+    expect(marks).to_have_count(3)
 
 
 def test_mounting_marks_the_default_person_and_date(open_page):
