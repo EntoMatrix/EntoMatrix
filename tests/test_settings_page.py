@@ -18,7 +18,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.models import CollectionObject, Repository
+from app.services import offline_maps
 from tests.server_log import read_log
+from tests.test_offline_maps import GERMANY, github  # noqa: F401
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = "2026-01-01T00:00:00"
@@ -32,6 +34,8 @@ from sqlalchemy.orm import sessionmaker
 from app import config
 tmp = Path(sys.argv[3])
 config._DATA_DIR, config._CONFIG_PATH = tmp, tmp / 'config.json'
+from app.services import offline_maps
+offline_maps.BASE_URL = (tmp / 'maps_url').read_text() if (tmp / 'maps_url').exists() else 'http://127.0.0.1:9'
 from app.ui import form_section, settings_page, step_keys, theme_tokens
 from app.ui import person_field
 settings_page.launcher.chromium_available = lambda: False
@@ -63,7 +67,8 @@ ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, github):  # noqa: F811
+    (tmp_path / "maps_url").write_text(offline_maps.BASE_URL)
     db_url = f"sqlite:///{tmp_path / 'test.db'}"
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", db_url)
@@ -303,3 +308,34 @@ def test_the_privacy_overview_counts_and_its_choice_is_saved(world):
     expect(page.locator("#log")).to_have_text("saved export_confidential_collector,tw_export_nonconsent")
     saved = json.loads(config.read_text())
     assert (saved["tw_export_nonconsent"], saved["export_confidential_collector"]) == ("consented_only", "name_removed")
+
+
+def test_offline_maps_are_downloaded_updated_and_removed(world, github, tmp_path):  # noqa: F811
+    page, _, config = world
+    files, publish = github
+    europe = page.locator('[data-map="europe.db"]')
+    expect(page.locator(".om-row")).to_have_count(7)
+    expect(europe).to_contain_text("117 MB")
+    europe.get_by_role("button", name="Download").click()
+    expect(europe).to_contain_text("Installed")
+    assert (tmp_path / "maps" / "europe.db").read_bytes() == files["europe.db"]
+    page.get_by_role("button", name="Check for updates").click()
+    expect(page.get_by_text("Your maps are up to date.")).to_be_visible()
+    publish(areas=GERMANY[:2])
+    page.get_by_role("button", name="Check for updates").click()
+    expect(page.get_by_text("1 of your maps has a newer version.")).to_be_visible()
+    europe.get_by_role("button", name="Update").click()
+    expect(europe).to_contain_text("Installed")
+    assert (tmp_path / "maps" / "europe.db").read_bytes() == files["europe.db"]
+    del files["maps.json"]                      # GitHub does not answer as it should: said in the row
+    page.locator('[data-map="asia.db"]').get_by_role("button", name="Download").click()
+    expect(page.locator('[data-map="asia.db"]')).to_contain_text("HTTP 404")
+    europe.get_by_role("button", name="More for Europe").click()
+    page.get_by_text("Remove", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="Remove").click()
+    expect(europe.get_by_role("button", name="Download")).to_be_visible()
+    assert list((tmp_path / "maps").iterdir()) == []
+    page.get_by_role("button", name="Nominatim only").click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#log")).to_have_text("saved location_source")
+    assert json.loads(config.read_text())["location_source"] == "nominatim"

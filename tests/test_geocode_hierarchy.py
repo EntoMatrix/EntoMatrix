@@ -190,6 +190,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 import app.ui.collecting_event_form as cef
+from app.services import geocoding
 
 url = 'sqlite:///' + sys.argv[2]
 cfg = Config('alembic.ini'); cfg.set_main_option('sqlalchemy.url', url); upgrade(cfg, 'head')
@@ -197,12 +198,14 @@ CRETE = dict(country='Greece', country_code='GR', state='Region of Crete', state
              county='Rethymno', municipality='Anogia', island='Kreta')
 
 async def fake(lat, lon):
-    if lat == 1.0: raise cef.geocoding.LookupFailed('HTTP 502')
+    if lat == 1.0: raise geocoding.LookupFailed('HTTP 502')
     if lat == 3.0: return dict(CRETE, state='', state_code='')
     if lat == 5.0: return dict(CRETE, country='Egypt', country_code='EG', county='', municipality='')
     if lat == 4.0: await asyncio.sleep(1.5)
     return None if lat == 2.0 else CRETE
-cef.geocoding.lookup = fake
+from app.services import locate
+locate.geocoding.lookup = fake
+locate.offline_maps.installed = dict        # not the maps of whoever runs the tests
 ng_app.add_static_files('/static', 'app/static')
 from app.services import session_resume
 session_resume.install(ng_app)

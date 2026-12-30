@@ -85,6 +85,10 @@ class AppConfig:
     # Values: "street" | "satellite" | "satellite_labels"
     map_default_layer: str = "street"
 
+    # Where "Detect location" looks (app/services/locate.py): "maps" → the offline maps, and
+    # Nominatim where none of them reaches; "nominatim" → only Nominatim, online.
+    location_source: str = "maps"
+
     # Folder where every printed label-queue PDF is archived (for reprint/audit).
     # Relative paths resolve against the project data/ dir; "" → data/printed_labels.
     printed_pdf_dir: str = ""
@@ -241,6 +245,12 @@ def boundaries_dir() -> Path:
     path = _DATA_DIR / "boundaries"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def maps_dir() -> Path:
+    """The offline maps for "Detect location" (services/offline_maps.py). Not created here: its
+    absence means that none is downloaded."""
+    return _DATA_DIR / "maps"
 
 
 def media_path() -> Path:

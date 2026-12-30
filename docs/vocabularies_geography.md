@@ -118,7 +118,23 @@ in `create`/`update_collecting_event`), so the event form keeps its geocode-inpu
 boundary-warning UI **unchanged** — only the service + the model-read sites resolve by FK.
 Language policy: country + stateProvince in English (`name:en`), the rest local.
 
-**Geocoding: Nominatim only, centre point only (decided 2026-12-24; `app/services/geocoding.py`,
+**Detect location: offline maps first, Nominatim as the fallback (user, 2026-12-31).** `app/services/locate.py` decides
+who answers; Settings → General can switch the maps off (`AppConfig.location_source`).
+
+- **The maps** are SQLite files, one per continent, made by `github.com/EntoMatrix/entomatrix-maps` from Overture and
+  OpenStreetMap and attached to its releases. What is state, county or municipality in each country is decided there
+  (`levels.py`, `docs/countries.md`), not by `_LEVELS` here, which belongs to Nominatim. A wrong area or name is
+  repaired there and published as a new release.
+- `app/services/offline_maps.py` downloads them to `data/maps`, checks the sha256 of `maps.json`, refuses a higher
+  `format` than it knows, and reads them with a copy of the repository's `lookup.py` (change it there first). A failed
+  or cancelled download leaves the present map as it is. A lookup takes 0.1 to 0.5 s.
+- **Nominatim is asked only if no downloaded map covers the point.** An island without a country does not count as
+  covered: its country can be in the file next to it. **A gap in a covered place stays empty**, so that one record
+  never mixes the names of two sources. A map that cannot be read is an error and asks nobody else.
+- The names can differ from Nominatim's, which then makes a second vocabulary row; fold it with the merge tool.
+- Not concerned: the address search on the map (Photon) and the area search for permits (`regions.py`).
+
+**Nominatim: centre point only (decided 2026-12-24; `app/services/geocoding.py`,
 #40).** A lookup fills country, stateProvince, county, municipality and island, and
 never touches `locality`, which is the user's own field. (The map's place *search* box uses Photon.)
 

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
-from app.services import geocoding
+from app.services import locate
 from app.services.coordinates import read_latitude, read_longitude
 from app.services.events import PLACE_FIELDS
 from app.config import get_config
@@ -314,11 +314,11 @@ def build_collecting_event_form(
 
     ui.timer(0.3, _inject_coord_paste_js, once=True)
 
-    async def _reverse_geocode(lat: float, lon: float) -> dict | None:
-        """Fill the administrative fields and island for the centre point (services/geocoding).
+    async def _reverse_geocode(lat: float, lon: float) -> locate.Located | None:
+        """Fill the administrative fields and island for the centre point (services/locate).
 
-        Locality is the user's own field and is never touched. Returns the looked-up fields
-        ({} when no area contains the point), or None when the lookup failed (reported here).
+        Locality is the user's own field and is never touched. Returns what was found,
+        or None when the lookup failed or is outdated (reported here).
         """
         def _write(f: dict) -> None:
             _st["populating"] = True
@@ -345,12 +345,12 @@ def build_collecting_event_form(
             return asked != (_st["filled"], lat_in.value, lon_in.value)
 
         try:
-            fields = await geocoding.lookup(lat, lon)
-        except geocoding.LookupFailed as ex:
+            found = await locate.lookup(lat, lon)
+        except locate.LookupFailed as ex:
             if _outdated():
                 return None
             ui.notify("The location could not be looked up, the fields are left empty. "
-                      f"OpenStreetMap's Nominatim service: {ex}",
+                      f"{ex}",
                       type="negative", multi_line=True, timeout=12000,
                       classes="text-left", close_button="OK")
             return None
@@ -360,8 +360,8 @@ def build_collecting_event_form(
             ui.notify("The coordinates changed during the lookup, so its result was not "
                       "used.", type="info")
             return None
-        _write(fields or {})
-        return fields or {}
+        _write(found.fields or {})
+        return found
 
     def _on_map_change(lat: float, lon: float, unc):
         if not _st["editable"]:
@@ -444,7 +444,7 @@ def build_collecting_event_form(
                 unc = float(uncert_in.value) if uncert_in.value else None
             except ValueError:
                 pass
-            # Usually about 3 s (three requests, one per second), longer with a retry.
+            # Under a second from the offline maps; Nominatim takes about 3 s, longer with a retry.
             # `loading` on a flat button is easy to miss; the label change + disabled state +
             # the per-field spinners are not.
             _st["looking_up"] = True
@@ -456,17 +456,18 @@ def build_collecting_event_form(
             for _ok in _geocode_ok_icons:
                 _ok.classes(add="hidden", remove="lookup-ok-fade")
             try:
-                res = await _reverse_geocode(lat, lon)
+                found = await _reverse_geocode(lat, lon)
             finally:
                 _st["looking_up"] = False
                 _lookup_btn.props(remove="loading")
                 _refresh_lookup_btn()
                 _lookup_btn.set_text("Detect location")
                 _lookup_status.classes(add="hidden")
-            if res is None:
+            if found is None:
                 return
+            res, _note = found.fields, f" {found.note}" if found.note else ""
             if not res:
-                ui.notify("No administrative area contains this point (open sea?).",
+                ui.notify("No administrative area contains this point (open sea?)." + _note,
                           type="warning")
                 return
             # Name every gap rather than let one pass unseen (admin. region always, island often).
@@ -474,10 +475,8 @@ def build_collecting_event_form(
                 ("country", "country"), ("state", "stateProvince"), ("region", "admin. region"),
                 ("county", "county"), ("municipality", "municipality"), ("island", "island"))
                 if not res.get(key)]
-            _why = ("" if not res["country"] or geocoding.knows_levels(res["country_code"]) else
-                    f" County and municipality are not set up for {res['country']}.")
             ui.notify("Location fields filled from coordinates."
-                      + (f" Not supplied: {', '.join(_open)}." if _open else "") + _why, type="positive")
+                      + (f" Not supplied: {', '.join(_open)}." if _open else "") + _note, type="positive")
             # NO boundary-crossing check (#110 reverted, 2026-07-12). Both implementations were
             # unacceptable and a third design is needed:
             #   * Photon perimeter samples answered a DIFFERENT question (proximity, not
@@ -518,7 +517,7 @@ def build_collecting_event_form(
         state_in, _state_warn, _state_tip, _state_items, _state_ok, _state_sp = _geocode_input(
             "stateProvince", on_change=lambda _=None: _level_changed("state", state_in.value), vocab=state_province_vocab)
         # administrative region (Regierungsbezirk tier) — a controlled vocab too, but no DwC
-        # term. Entered by hand only (services/geocoding). Resolved name→id in the events service.
+        # term. Entered by hand only (services/locate). Resolved name→id in the events service.
         with ui.row().classes("col-span-1 items-center gap-0 w-full filled-wrap"):
             region_in = _VocabInput(build_vocab_field(
                 session_factory, administrative_region_vocab, "admin. region",

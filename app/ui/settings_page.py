@@ -1,7 +1,7 @@
 """The Settings page (#181): categories, one Save for all of them. Opened by the gear in the
 header; it is a tab panel without a tab.
 
-Name sources act at once (download, index, remove) and wait for no Save; their panel stays
+Name sources and offline maps act at once (download, remove) and wait for no Save; their panel stays
 alive while another category or tab is shown, so an install keeps running.
 """
 from __future__ import annotations
@@ -29,6 +29,7 @@ from app.ui.launch_choice import build_launch_choice
 from app.ui.live_select import set_options_if_changed
 from app.ui.media_panel import _license_options
 from app.ui.name_sources_settings import build_name_sources, hint
+from app.ui.offline_maps_settings import build_offline_maps
 from app.ui.person_field import build_person_field
 from app.ui.setup_assistant import open_setup_assistant
 
@@ -182,6 +183,12 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     {"street": "Street map", "satellite": "Satellite",
                      "satellite_labels": "Satellite + labels"},
                     label="Default map layer").props("outlined dense")
+        header, body = form_section("Detect location", "auto_fix_high")
+        with body:
+            hint("Fills country, state, county, municipality and island from the coordinates. The offline maps need no "
+                 "internet once downloaded. Nominatim, an online service, is asked where none of your maps reaches.")
+            toggle("location_source", {"maps": "Offline maps, otherwise Nominatim", "nominatim": "Nominatim only"})
+            build_offline_maps(header)
         _, body = form_section("Privacy: what is not exported", "privacy_tip")
         with body:
             # The two steps about persons are a choice (AppConfig); the other marks could not be

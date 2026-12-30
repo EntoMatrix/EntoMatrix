@@ -5,6 +5,10 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 ## Not yet released
 
+**New**
+
+- **Offline maps for *Detect location*:** download them for each continent in Settings → General. Country, state, county, municipality and island then come from your own computer in under a second, without internet. Nominatim, the online service used until now, is asked only where none of your maps reaches, and the message says so. You can also stay with Nominatim only.
+
 **Changed**
 
 - **Documents** of permits, projects and loans can be named. They are listed under *Details* on a loan and in their own card on a permit or project.

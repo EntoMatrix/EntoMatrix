@@ -130,7 +130,10 @@ Schema is in production use (migrations through 0095). Rules that apply everywhe
 - **Geography rows are identified by `(name, iso_code)`**, never by name. Exact match → reuse;
   otherwise create. No existing row is ever mutated to carry a code, and no save is refused;
   duplicates are folded with the merge tool. `events._resolve_geo_fields` is the single owner.
-- **Geocoding:** the centre point only, from **Nominatim only** (`app/services/geocoding.py`,
+- **Detect location:** `locate.py` decides who answers: the **offline maps** (`offline_maps.py`, files of
+  `EntoMatrix/entomatrix-maps`) first; Nominatim only if no downloaded map covers the point, and the message says so
+  (user, 2026-12-31). A gap is never filled from the other source; a damaged map is an error.
+- **Geocoding with Nominatim:** the centre point only (`app/services/geocoding.py`,
   `zoom=14`, max. 1 request/s, button-triggered): country, stateProvince (by its `ISO3166-2`
   tag), county, municipality, island. Never `locality` or admin. region; no Overpass, no Photon,
   no fallback source: what the service does not give stays empty. County and municipality only by the
