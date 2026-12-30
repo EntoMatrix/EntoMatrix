@@ -49,6 +49,7 @@ Search taxon names, import them with synonymy status, authorship and their paren
 
 ## Planned features:
 - Enrich collecting events with a habitat classification, by intersecting the coordinates with a habitat map. More metadata, e.g. plant lists for localities etc etc
+- Better georeferencing: [Ortus](https://github.com/jobrunner/ortus) or a similar approach built into EntoMatrix
 
 # Get started
 ## DISCLAIMER
