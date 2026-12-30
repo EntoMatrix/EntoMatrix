@@ -21,7 +21,7 @@ from app.ui import ready_button
 from app.ui.area_field import build_area_field
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation, not_a_full_date
-from app.ui.document_box import commit_documents, row_button, show_documents
+from app.ui.document_box import commit_documents, entries, row_button, show_documents
 from app.ui.document_box import snapshot as document_snapshot
 from app.ui.dwc_help import explain
 from app.ui.form_section import boxed_button, field_grid, form_section, text_field
@@ -142,8 +142,7 @@ def build_permit_form(session_factory, permit_id: int | None, *, on_saved, on_ca
         people_names = [x.person.full_name for x in p.people] if p else []
         taxa = [(t.kind, t.taxon_id, format_scientific_name(t.taxon) if t.taxon else "", t.maximum)
                 for t in p.taxa] if p else []
-        documents = [{"id": d.id, "name": d.media.original_filename or d.media.relative_path}
-                     for d in p.documents] if p else []
+        documents = entries(p.documents) if p else []
         types = svc.known_types(s)
         # A filter of Explore, now and as it was: both follow a merge or a new name on another page, as the stored one does.
         found_by, found_by_was = ([_follows(json.loads(p.explore_filter)) if p and p.explore_filter else None] for _ in range(2))

@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import html
+from pathlib import Path
 
 from nicegui import ui
 
 from app.services import file_names, media_export
 from app.ui import save_to
-from app.ui.form_section import boxed_button
+from app.ui.form_section import boxed_button, text_field
 
 
 def row_button(icon: str, label: str, on_click):
@@ -41,6 +42,18 @@ def drop_zone(text: str, accept: str, on_file, *, multiple: bool = False,
     return zone
 
 
+def entries(rows) -> list[dict]:
+    """The stored documents of an entry, as its form holds them."""
+    return [{"id": d.id, "name": d.media.original_filename or d.media.relative_path, "title": d.title or ""}
+            for d in rows]
+
+
+def shown(row) -> tuple[str, str, str]:
+    """(what it is called, path in the media store, file name) of a stored document."""
+    name = row.media.original_filename or "document"
+    return row.title or name, row.media.relative_path, name
+
+
 def show_documents(box, documents: list[dict]) -> None:
     box.clear()
 
@@ -51,8 +64,10 @@ def show_documents(box, documents: list[dict]) -> None:
         for doc in documents:
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 ui.icon("description", size="20px").style("color:var(--tp-secondary)")
-                ui.label(doc["name"]).classes("ellipsis min-w-0")
-                ui.space()
+                text_field("name", value=doc.get("title", ""), placeholder=doc["name"]) \
+                    .classes("col") \
+                    .on_value_change(lambda e, d=doc: d.update(title=e.value or ""))
+                ui.label(doc["name"]).classes("ellipsis pm-soft pm-file").tooltip(doc["name"])
                 row_button("close", f"Remove {doc['name']}",
                            lambda _, d=doc: _changed(lambda: documents.remove(d)))
         drop_zone("Drop PDFs or scans here or click", ".pdf,image/*",
@@ -63,26 +78,40 @@ def show_documents(box, documents: list[dict]) -> None:
 def commit_documents(session, documents: list[dict], stored, owner_id: int, svc) -> list:
     """Write the changes with ``svc`` (permits or loans). Returns the files to delete after
     the commit."""
+    rows = {d.id: d for d in stored}
     kept = {d["id"] for d in documents if "id" in d}
-    unlink = [svc.remove_document(session, i) for i in [d.id for d in stored] if i not in kept]
+    unlink = [svc.remove_document(session, i) for i in list(rows) if i not in kept]
+    taken: dict[int, str] = {}              # row id -> file name, of those written here
     for doc in documents:
-        if "data" in doc:
+        row = rows[doc["id"]] if "id" in doc else \
             svc.add_document(session, owner_id, doc["data"], doc["name"])
+        if row.id in taken:
+            raise ValueError(f"“{taken[row.id]}” and “{doc['name']}” are the same file. Remove one of them.")
+        taken[row.id] = doc["name"]
+        row.title = (doc.get("title") or "").strip() or None
+    session.flush()
     return unlink
 
 
 def snapshot(documents: list[dict]) -> tuple:
-    return tuple(d.get("id") or d["name"] for d in documents)
+    return tuple((d.get("id") or d["name"], (d.get("title") or "").strip()) for d in documents)
 
 
-def document_links(docs: list[tuple[str, str]]) -> None:
-    """(name, path in the media store): a link that opens it in the browser, and a button that saves a copy."""
-    for name, path in docs:
+def document_links(docs: list[tuple[str, str, str]]) -> None:
+    """``shown`` of each: a link that opens it in the browser, and a button that saves a copy."""
+    for label, path, name in docs:
         with ui.row().classes("items-center gap-0 no-wrap min-w-0"):
             with ui.link(target=f"/media/{path}", new_tab=True).classes("boxed-btn pm-doc").tooltip(name):
-                ui.icon("description", size="18px")
-                ui.html(html.escape(name), tag="span")
-            row_button("save_alt", f"Save a copy of {name}", lambda _, n=name, p=path: _save_copy(n, p))
+                ui.icon("picture_as_pdf" if path.lower().endswith(".pdf") else "image", size="18px")
+                ui.html(html.escape(label), tag="span")
+            row_button("save_alt", f"Save a copy of {label}",
+                       lambda _, n=copy_name(label, path), p=path: _save_copy(n, p))
+
+
+def copy_name(label: str, path: str) -> str:
+    """The file name of a saved copy: what it is called, with the ending of the file."""
+    ending = Path(path).suffix
+    return label if label.lower().endswith(ending.lower()) else label + ending
 
 
 @save_to.on_page

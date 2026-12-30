@@ -132,5 +132,6 @@ class PermitDocument(Base, TimestampMixin):
     permit_id: Mapped[int] = _permit_fk()
     media_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("media.id", ondelete="RESTRICT"), nullable=False)
+    title: Mapped[Optional[str]] = mapped_column(String)
     media: Mapped["Media"] = relationship("Media")
     __table_args__ = (UniqueConstraint("permit_id", "media_id", name="uq_permit_document"),)

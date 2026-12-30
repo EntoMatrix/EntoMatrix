@@ -14,7 +14,7 @@ from app.ui import dialog_keys, icons
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import attach_date_validation
-from app.ui.document_box import document_links, row_button
+from app.ui.document_box import document_links, row_button, shown
 from app.ui.form_section import boxed_button, form_section, text_field
 from app.ui.loan_field import DIRECTIONS, bar_html, io_html, status_html
 from app.ui.record_search import add_from_explore, build_record_search
@@ -86,8 +86,7 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
     done = v.status == svc.RETURNED
     with session_factory() as s:
         loan = s.get(Loan, v.id)
-        docs = [(d.media.original_filename or "document", d.media.relative_path)
-                for d in loan.documents]
+        docs = [shown(d) for d in loan.documents]
         purpose, remarks = loan.purpose, loan.remarks
         lines = svc.contents(s, v.id)
         repository_id = loan.repository_id
@@ -128,7 +127,6 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                 ui.label(v.name).classes("text-xl font-semibold")
                 ui.html(status_html(v), tag="span")
         ui.space()
-        document_links(docs)
         boxed_button("Edit", "edit", on_edit).classes("shrink-0")
         boxed_button("Export", "save_alt", lambda: on_export(f"loan:{v.id}")) \
             .classes("shrink-0").set_enabled(bool(rows))
@@ -210,6 +208,10 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                             "pm-soft" if value == "not set" else "pm-bad"
                             if label == "Due back" and v.status == svc.OVERDUE else "") \
                             .style("white-space:pre-line")
+                if docs:
+                    ui.label("Documents")
+                    with ui.column().classes("gap-1 min-w-0"):
+                        document_links(docs)
 
     # ── specimens ────────────────────────────────────────────────────────────
     groups = {AWAY: ("Here" if incoming else "Still out", [r for r in rows if not r[2]]),

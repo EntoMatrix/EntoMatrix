@@ -16,7 +16,7 @@ from app.services.taxa import format_scientific_name
 from app.ui import area_field, loan_page
 from app.ui import record_summary as rs
 from app.ui.confirm_dialog import confirm
-from app.ui.document_box import document_links
+from app.ui.document_box import document_links, shown
 from app.ui.form_section import boxed_button, form_section
 from app.ui.loan_field import CSS as LOAN_CSS
 from app.ui.loan_form import build_loan_form
@@ -93,6 +93,8 @@ CSS = """<style>
 .pm-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
 .pm-doc { display: inline-flex; gap: 5px; align-items: center; padding: 4px 9px; max-width: 220px;
           color: var(--tp-secondary) !important; text-decoration: none; font-size: .875rem; }
+.pm-kv .pm-doc, .ce-section .pm-doc { max-width: 100%; }
+.pm-file { max-width: 40%; font-size: .8rem; }
 .pm-doc span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-taxon { display: grid; grid-template-columns: 104px minmax(0, 1fr) 190px 32px; gap: 8px; align-items: center; }
 .pm-form--project .pm-g4 { grid-template-columns: minmax(0, 1fr); }
@@ -343,8 +345,7 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                 p = s.get(Permit, c.id)
                 people = ", ".join(x.person.full_name for x in p.people)
                 names = {t.taxon_id: format_scientific_name(t.taxon) for t in p.taxa if t.taxon}
-                docs = [(d.media.original_filename or "document", d.media.relative_path)
-                        for d in p.documents]
+                docs = [shown(d) for d in p.documents]
                 line = " · ".join(filter(None, [p.type, p.reference_number, p.issued_by]))
                 permit_only = svc.permit_only(p.type, p.reference_number, p.issued_by,
                                               [t.maximum for t in p.taxa])
@@ -365,7 +366,6 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                     if line:
                         ui.label(line).classes("text-sm pm-soft")
                 ui.space()
-                document_links(docs)
                 boxed_button("Edit", "edit", lambda: _open_form(c.id)).classes("shrink-0")
                 ui.button("Export", icon="save_alt", on_click=lambda: on_export(f"permit:{c.id}")) \
                     .tooltip("Its records as a table, or their pictures and files. Not what is still to check.") \
@@ -407,6 +407,10 @@ def build_permits_tab(session_factory, refreshers: dict, *, on_open_specimen, on
                     if v.limits and auto:
                         ui.element("div").style("height:8px")
                         _draw_limits(v)
+                    if docs:
+                        ui.element("div").style("height:8px")
+                        with form_section("Documents", "picture_as_pdf")[1]:
+                            document_links(docs)
                 if v.limits and not auto:
                     with ui.element("div").classes("min-w-0"):
                         _draw_limits(v)

@@ -162,3 +162,9 @@ centred on the specimen, so it is right everywhere.
 ## Decided against
 
 A report of its own (dropped 2026-12-27: an export is always the table of chosen columns), limits per species, a project listing its permits, export to TaxonWorks.
+
+## Documents
+
+A permit, project or loan holds any number of scans, each of which can be named (`title` on
+`permit_document` / `loan_document`, migration 0095; empty: the file name). The page lists them in a
+card (permit, project) or under Details (loan); a saved copy is called like the name.

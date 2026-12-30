@@ -36,8 +36,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         was |= {"contents": tuple(svc.contents(s, loan_id)) if loan else (),
                 "collection": loan.repository.collection_full_name if loan and loan.repository else None,
                 "person": loan.person.full_name if loan and loan.person else None}
-        documents = [{"id": d.id, "name": d.media.original_filename or d.media.relative_path}
-                     for d in loan.documents] if loan else []
+        documents = document_box.entries(loan.documents) if loan else []
         direction: list[str | None] = [loan.direction if loan else None]
         fixed_collection = bool(loan and loan.direction == svc.IN and loan.specimens)
         title = svc.view(s, loan_id).title if loan else ""

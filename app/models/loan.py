@@ -98,5 +98,6 @@ class LoanDocument(Base, TimestampMixin):
         Integer, ForeignKey("loan.id", ondelete="CASCADE"), nullable=False)
     media_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("media.id", ondelete="RESTRICT"), nullable=False)
+    title: Mapped[Optional[str]] = mapped_column(String)
     media: Mapped["Media"] = relationship("Media")
     __table_args__ = (UniqueConstraint("loan_id", "media_id", name="uq_loan_document"),)

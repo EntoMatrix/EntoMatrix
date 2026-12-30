@@ -145,6 +145,28 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     expect(page.get_by_label("title *")).to_be_visible()
 
 
+def test_documents_are_named_and_listed(world):  # noqa: F811
+    page, engine, _ = world
+    page.get_by_role("button", name="New", exact=True).click()
+    page.get_by_role("button", name="Loan", exact=True).click()
+    page.get_by_role("button", name="Incoming", exact=True).click()
+    page.get_by_label("collection *").fill("Coll. Private")
+    page.locator(".pf-item:visible").filter(has_text="Coll. Private").click()
+    page.locator(".loan-form input[type=file]").set_input_files([
+        {"name": "scan1.pdf", "mimeType": "application/pdf", "buffer": b"%PDF one"},
+        {"name": "scan2.pdf", "mimeType": "application/pdf", "buffer": b"%PDF two"}])
+    names = page.get_by_label("name", exact=True)
+    expect(names).to_have_count(2)
+    names.nth(0).fill("Loan form")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".pm-kv .pm-doc")).to_have_text([re.compile("Loan form"), re.compile("scan2.pdf")])
+    page.get_by_role("button", name="Edit", exact=True).click()
+    expect(names.nth(0)).to_have_value("Loan form")
+    names.nth(1).fill("Extension")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".pm-kv .pm-doc")).to_have_text([re.compile("Loan form"), re.compile("Extension")])
+
+
 def test_records_know_the_loan(world):  # noqa: F811
     page, engine, _ = world
     with Session(engine) as s, s.begin():
