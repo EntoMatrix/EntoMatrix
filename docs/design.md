@@ -750,8 +750,6 @@ just before detaching, so a copy never carries outdated values. No "· text" sta
 Switching from one reused event to another unlocks the form before loading: a locked
 dropdown refuses to be emptied and would keep the first event's value.
 
----
-
 **A list typed in line by line** (contents of an incoming loan): a `.ce-line` grid per line (number, text, the
 remove `row_button`), below it a boxed "Add line" and the total at the right. One empty line to start; empty lines are
 left out at Save, a line that cannot be counted is refused.
