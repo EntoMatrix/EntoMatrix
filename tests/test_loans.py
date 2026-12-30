@@ -130,7 +130,7 @@ def test_incoming_needs_a_collection_and_holds_only_its_specimens(session, world
 
 
 def test_the_total_of_a_loan_is_the_sum_of_its_lines(session, world):
-    loan = _in(session, world, contents=[(86, " beetles "), (None, " "), (1.0, "Pachycerus echii")])
+    loan = _in(session, world, contents=[(86, " beetles "), ("", " "), ("1", "Pachycerus echii")])
     assert loans.view(session, loan).expected == 87
     assert loans.contents(session, loan) == [(86, "beetles"), (1, "Pachycerus echii")]
     loans.save_loan(session, loan, LoanInput(IN, repository_id=world[0]["Museum"]))
@@ -141,7 +141,8 @@ def test_the_total_of_a_loan_is_the_sum_of_its_lines(session, world):
 
 @pytest.mark.parametrize("line, why", [
     ((None, "beetles"), "“beetles” has no number"), ((0, ""), "at least 1"), ((-1, "x"), "at least 1"),
-    ((1.5, "x"), "whole number")])
+    ((1.5, "x"), "whole number"),
+    (("4o", ""), "“4o” is not a number"), (("nan", "x"), "not a number")])
 def test_a_line_that_cannot_be_counted_is_refused(session, world, line, why):
     with pytest.raises(ValueError, match=why):
         _in(session, world, contents=[(2, "fine"), line])

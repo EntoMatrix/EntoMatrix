@@ -83,14 +83,15 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
 
     def _contents() -> tuple:
         """The lines as typed, empty ones left out; ``check_lines`` judges them."""
-        typed = ((r["count"].value, r["what"].value or "") for r in f["lines"])
-        return tuple((n, what) for n, what in typed if n is not None or what.strip())
+        typed = ((r["count"].value or "", r["what"].value or "") for r in f["lines"])
+        return tuple((n, what) for n, what in typed if (n or "").strip() or what.strip())
 
     def _add_line(count: int | None = None, what: str | None = None) -> None:
         row: dict = {}
         with f["lines_box"], ui.element("div").classes("ce-grid ce-line") as row["box"]:
-            # No min or precision: Quasar would change what was typed, check_lines refuses it instead.
-            row["count"] = ui.number("number of collection objects", value=count).props("outlined dense")
+            # A text field: a number field gives nothing for what it cannot read, and the line would be dropped.
+            row["count"] = text_field("number of collection objects", value="" if count is None else str(count)) \
+                .props("inputmode=numeric")
             row["what"] = text_field("description, e.g. unidentified beetles", value=what or "")
             row_button("close", "Remove line", lambda: _remove_line(row))
         f["lines"].append(row)

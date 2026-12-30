@@ -81,6 +81,8 @@ def commit_documents(session, documents: list[dict], stored, owner_id: int, svc)
     rows = {d.id: d for d in stored}
     kept = {d["id"] for d in documents if "id" in d}
     unlink = [svc.remove_document(session, i) for i in list(rows) if i not in kept]
+    if gone := [d["name"] for d in documents if "id" in d and d["id"] not in rows]:
+        raise ValueError(f"“{gone[0]}” was removed elsewhere meanwhile. Remove it here too, or open the form again.")
     taken: dict[int, str] = {}              # row id -> file name, of those written here
     for doc in documents:
         row = rows[doc["id"]] if "id" in doc else \
@@ -111,6 +113,7 @@ def document_links(docs: list[tuple[str, str, str]]) -> None:
 def copy_name(label: str, path: str) -> str:
     """The file name of a saved copy: what it is called, with the ending of the file."""
     ending = Path(path).suffix
+    label = label.replace("/", "-").replace("\\", "-")         # else read as folders, and cut off
     return label if label.lower().endswith(ending.lower()) else label + ending
 
 

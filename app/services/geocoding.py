@@ -237,7 +237,7 @@ def resolve_fields(address: dict, english: dict, admin_local: dict) -> dict[str,
     # The state is never also the county, but it can be the municipality (Slovenia, Latvia).
     county = first(tuple(v for v in county_levels if v != state_level))
     state_local = admin_local.get(f"level{state_level}", "")
-    if _is_town(state_local, address, ("state", "province", "region")):
+    if code in _LEVELS and _is_town(state_local, address, ("state", "province", "region")):
         municipality = state_local         # first: the levels below hold its quarters (Yerevan)
     else:
         municipality = first(municipality_levels)

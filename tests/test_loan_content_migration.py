@@ -38,6 +38,19 @@ def test_loans_keep_everything(tmp_path):
         c.execute(text("UPDATE collection_object SET repository_id = 1"))
         before = c.execute(text(_OBJECTS)).all()
 
+    # Stopped on the way (here: a table is in the way at the very end): everything stays as it was.
+    with engine.begin() as c:
+        c.execute(text("CREATE TABLE loan_content (x)"))
+    with pytest.raises(Exception, match="loan_content"):
+        upgrade(cfg, "0094")
+    with engine.begin() as c:
+        assert c.execute(text(_OBJECTS)).all() == before
+        assert c.execute(text("SELECT description FROM loan ORDER BY id")).scalars().all() == [
+            "beetles", "1 box", "2 boxes", None]
+        assert c.execute(text("SELECT COUNT(*) FROM loan_specimen")).scalar() == 1
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0093"
+        c.execute(text("DROP TABLE loan_content"))
+
     upgrade(cfg, "0094")
     with engine.connect() as c:
         assert c.execute(text(_OBJECTS)).all() == before

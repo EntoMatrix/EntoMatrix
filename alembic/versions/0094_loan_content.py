@@ -36,6 +36,9 @@ _CONTENT = """CREATE TABLE loan_content (
 
 def upgrade() -> None:
     bind = op.get_bind()
+    # sqlite3 begins no transaction before DDL: without this, a stop on the way would leave the loans set aside.
+    if not bind.connection.dbapi_connection.in_transaction:
+        op.execute("BEGIN")
     # What the tables have besides their columns (indexes, triggers), as it is now.
     extras = [sql for (sql,) in bind.exec_driver_sql(
         "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL "

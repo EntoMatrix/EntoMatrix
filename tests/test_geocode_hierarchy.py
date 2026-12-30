@@ -89,6 +89,11 @@ def test_a_town_that_is_its_own_county_or_state(iso, address, admin, county, mun
     assert (f["county"], f["municipality"]) == (county, municipality)
 
 
+def test_a_town_that_is_a_state_is_not_guessed_in_a_country_without_levels():
+    f = _fields("eg", {"city": "Luxor", "ISO3166-2-lvl4": "EG-LX"}, {"level4": "Luxor"})
+    assert (f["state"], f["county"], f["municipality"]) == ("Luxor", "", "")
+
+
 def test_a_first_order_subdivision_can_be_the_municipality():
     f = _fields("si", {"municipality": "Bovec", "ISO3166-2-lvl8": "SI-006"}, {"level8": "Bovec"})
     assert (f["state"], f["municipality"]) == ("Bovec", "Bovec")

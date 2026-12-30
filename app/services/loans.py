@@ -6,6 +6,7 @@ Numbers are individuals (``individualCount``), as with permits. Docs: docs/loans
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -69,7 +70,7 @@ class LoanInput:
     purpose: str | None = None
     date_start: str | None = None
     date_due: str | None = None
-    contents: list[tuple[float | None, str | None]] = field(default_factory=list)   # IN: (number, what)
+    contents: list[tuple[float | str | None, str | None]] = field(default_factory=list)   # IN: (number, what)
     remarks: str | None = None
 
 
@@ -175,11 +176,16 @@ def day(value: str | None, what: str) -> str | None:
     raise ValueError(f"{what}: a full date is needed, e.g. 2026-04-01.")
 
 
-def check_lines(entered: list[tuple[float | None, str | None]]) -> list[tuple[int, str | None]]:
+def check_lines(entered: list[tuple[float | str | None, str | None]]) -> list[tuple[int, str | None]]:
     """The lines to store: an empty one is left out, one that cannot be counted is refused."""
     lines = []
     for count, what in entered:
         what = (what or "").strip() or None
+        if isinstance(count, str):             # as typed
+            typed = count.strip()
+            if typed and not re.fullmatch(r"-?\d+(\.\d+)?", typed):
+                raise ValueError(f"Contents: “{typed}” is not a number of collection objects.")
+            count = float(typed) if typed else None
         if count is None:
             if what:
                 raise ValueError(f"Contents: “{what}” has no number of collection objects.")
