@@ -97,7 +97,7 @@ def test_incoming_needs_a_collection_and_holds_only_its_specimens(session, world
         loans.save_loan(session, None, LoanInput(IN, person_id=repo["person"]))
     with pytest.raises(ValueError, match="own collection"):
         loans.save_loan(session, None, LoanInput(IN, repository_id=repo["own"]))
-    loan = _in(session, world, specimen_count=40, description=" 1 box ")
+    loan = _in(session, world, contents=[(39, " 1 box "), (1, "")])
     assert loans.add_specimens(session, loan, [cos[3], cos[4]]) == (
         1, ["LN-5 belongs to Other, not to Museum"])
     v = loans.view(session, loan)
@@ -129,6 +129,24 @@ def test_incoming_needs_a_collection_and_holds_only_its_specimens(session, world
         repositories.delete_repository(session, repo["Museum"])
 
 
+def test_the_total_of_a_loan_is_the_sum_of_its_lines(session, world):
+    loan = _in(session, world, contents=[(86, " beetles "), (None, " "), (1.0, "Pachycerus echii")])
+    assert loans.view(session, loan).expected == 87
+    assert loans.contents(session, loan) == [(86, "beetles"), (1, "Pachycerus echii")]
+    loans.save_loan(session, loan, LoanInput(IN, repository_id=world[0]["Museum"]))
+    assert (loans.view(session, loan).expected, loans.contents(session, loan)) == (None, [])
+    out = _out(session, world, contents=[(3, "box")])
+    assert loans.contents(session, out) == []
+
+
+@pytest.mark.parametrize("line, why", [
+    ((None, "beetles"), "“beetles” has no number"), ((0, ""), "at least 1"), ((-1, "x"), "at least 1"),
+    ((1.5, "x"), "whole number")])
+def test_a_line_that_cannot_be_counted_is_refused(session, world, line, why):
+    with pytest.raises(ValueError, match=why):
+        _in(session, world, contents=[(2, "fine"), line])
+
+
 @pytest.mark.parametrize("data, why", [
     (dict(direction="out"), "To whom"), (dict(direction="x"), "Outgoing or incoming"),
     (dict(direction="out", person=1, date_due="2024"), "due back: a full date"),
@@ -143,7 +161,7 @@ def test_bad_input_is_refused(session, world, data, why):
 @pytest.mark.parametrize("sql", [
     "INSERT INTO loan (direction, created_at, updated_at) VALUES ('out', 'x', 'x')",
     "INSERT INTO loan (direction, person_id, created_at, updated_at) VALUES ('in', :p, 'x', 'x')",
-    "INSERT INTO loan (direction, person_id, specimen_count, created_at, updated_at) VALUES ('out', :p, 3, 'x', 'x')",
+    "INSERT INTO loan_content (loan_id, specimen_count, created_at, updated_at) VALUES (999999, 1, 'x', 'x')",
     "INSERT INTO loan (direction, person_id, date_due, created_at, updated_at) VALUES ('out', :p, '2024', 'x', 'x')"])
 def test_the_database_refuses_it_too(session, world, sql):
     with pytest.raises(IntegrityError), session.begin_nested():

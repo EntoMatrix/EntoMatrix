@@ -104,14 +104,32 @@ def test_an_incoming_loan_needs_a_collection(world):  # noqa: F811
     expect(page.get_by_text("Collection is missing").first).to_be_visible()
     page.get_by_label("collection *").fill("Coll. Private")
     page.locator(".pf-item:visible").filter(has_text="Coll. Private").click()
-    page.get_by_label("number of collection objects").fill("40")
+    count = page.get_by_label("number of collection objects")
+    what = page.get_by_label("description, e.g. unidentified beetles")
+    what.fill("beetles")                                    # without a number: not dropped
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("“beetles” has no number").first).to_be_visible()
+    count.fill("39")
+    page.get_by_role("button", name="Add line").click()
+    count.nth(1).fill("1")
+    what.nth(1).fill("Pachycerus echii")
+    page.get_by_role("button", name="Add line").click()     # stays empty: left out
+    expect(page.locator(".loan-form").get_by_text("40 collection objects", exact=True)).to_be_visible()
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("0 of 40 collection objects digitized, 40 to go")).to_be_visible()
     with Session(engine) as s:
         loan = s.query(Loan).one()
-        assert (loan.direction, loan.repository.collection_full_name, loan.specimen_count) == (
-            "in", "Coll. Private", 40)
+        assert (loan.direction, loan.repository.collection_full_name) == ("in", "Coll. Private")
+        assert loans.contents(s, loan.id) == [(39, "beetles"), (1, "Pachycerus echii")]
         loan_id = loan.id
+    expect(page.get_by_text("Pachycerus echii", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Edit", exact=True).click()
+    expect(count).to_have_count(2)
+    expect(what.nth(1)).to_have_value("Pachycerus echii")
+    page.get_by_role("button", name="Remove line").nth(1).click()
+    expect(count).to_have_count(1)
+    count.fill("40")
+    page.get_by_role("button", name="Save", exact=True).click()
     page.get_by_role("button", name="Digitize this loan").click()
     expect(page.locator("#opened")).to_have_text(f"digitize {loan_id}")
     # Everything can go back undigitized; the page says what is missing.
@@ -143,7 +161,7 @@ def loan(server):  # noqa: F811
     with Session(server[1]) as s, s.begin():
         museum = s.query(Repository).filter_by(collection_full_name="Example Museum").one()
         loan_id = loans.save_loan(s, None, LoanInput(
-            IN, repository_id=museum.id, reference_number="L-7", specimen_count=3)).id
+            IN, repository_id=museum.id, reference_number="L-7", contents=[(3, None)])).id
         repositories.get_or_create_by_name(s, "Another Museum")
     yield loan_id
     with Session(server[1]) as s, s.begin():

@@ -88,7 +88,8 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
         loan = s.get(Loan, v.id)
         docs = [(d.media.original_filename or "document", d.media.relative_path)
                 for d in loan.documents]
-        purpose, description, remarks = loan.purpose, loan.description, loan.remarks
+        purpose, remarks = loan.purpose, loan.remarks
+        lines = svc.contents(s, v.id)
         repository_id = loan.repository_id
         rows = svc.specimens(s, v.id)
 
@@ -188,8 +189,11 @@ def draw_loan(session_factory, v: svc.LoanView, st: dict, *, on_edit, on_changed
                     ui.html(bar_html(v.entered, v.expected)).classes("w-full")
                     if left < 0:
                         ui.label(f"{-left} more than the number entered for this loan.").classes("text-sm pm-warn")
-                if description:
-                    ui.label(description).classes("text-sm pm-soft")
+                if lines:
+                    with ui.element("div").classes("pm-kv mt-2"):
+                        for count, what in lines:
+                            ui.label(f"{count:,}")
+                            ui.label(what or "")
         with ui.element("div").classes("min-w-0"):
             _, body = form_section("Details", "list_alt")
             with body, ui.element("div").classes("pm-kv"):

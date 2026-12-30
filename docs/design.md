@@ -752,6 +752,12 @@ dropdown refuses to be emptied and would keep the first event's value.
 
 ---
 
+**A list typed in line by line** (contents of an incoming loan): a `.ce-line` grid per line (number, text, the
+remove `row_button`), below it a boxed "Add line" and the total at the right. One empty line to start; empty lines are
+left out at Save, a line that cannot be counted is refused.
+
+---
+
 ## 4. Date input widget (date_input.py)
 
 `attach_date_validation(inp, *, allow_interval=False, no_future=False)` — call once on any

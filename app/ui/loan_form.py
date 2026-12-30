@@ -13,7 +13,8 @@ from app.services.persons import USED_AS_CONTACT
 from app.ui import document_box, ready_button
 from app.ui.confirm_dialog import confirm
 from app.ui.date_input import append_today_pin, attach_date_validation, not_a_full_date
-from app.ui.form_section import field_grid, form_section, text_field
+from app.ui.document_box import row_button
+from app.ui.form_section import boxed_button, field_grid, form_section, text_field
 from app.ui.loan_field import DIRECTIONS, io_html
 from app.ui.permit_form import LOAN, big_choice, choice_heading, kind_choice
 from app.ui.person_field import build_person_field
@@ -22,7 +23,7 @@ from app.ui.repository_field import build_repository_field
 
 # Whose use counts for the names offered first.
 _USED = (("loan", "person_id"), *USED_AS_CONTACT)
-_PLAIN = ("reference_number", "purpose", "date_start", "date_due", "description", "remarks")
+_PLAIN = ("reference_number", "purpose", "date_start", "date_due", "remarks")
 
 
 def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel, on_deleted,
@@ -32,7 +33,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
     with session_factory() as s:
         loan = s.get(Loan, loan_id) if loan_id is not None else None
         was = {n: getattr(loan, n, None) or "" for n in _PLAIN}
-        was |= {"specimen_count": loan.specimen_count if loan else None,
+        was |= {"contents": tuple(svc.contents(s, loan_id)) if loan else (),
                 "collection": loan.repository.collection_full_name if loan and loan.repository else None,
                 "person": loan.person.full_name if loan and loan.person else None}
         documents = [{"id": d.id, "name": d.media.original_filename or d.media.relative_path}
@@ -78,12 +79,45 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         if not f:
             return dict(was)
         return {**{n: (f[n].value or "") if n in f else was[n] for n in _PLAIN},
-                "specimen_count": _count() if "specimen_count" in f else was["specimen_count"],
+                "contents": _contents() if "lines" in f else was["contents"],
                 "collection": f["collection"]["get_value"](), "person": f["person"]["get_value"]()}
 
-    def _count() -> int | None:
-        value = f["specimen_count"].value
-        return int(value) if value is not None else None
+    def _contents() -> tuple:
+        """The lines as typed, empty ones left out; ``check_lines`` judges them."""
+        typed = ((r["count"].value, r["what"].value or "") for r in f["lines"])
+        return tuple((n, what) for n, what in typed if n is not None or what.strip())
+
+    def _add_line(count: int | None = None, what: str | None = None) -> None:
+        row: dict = {}
+        with f["lines_box"], ui.element("div").classes("ce-grid ce-line") as row["box"]:
+            # No min or precision: Quasar would change what was typed, check_lines refuses it instead.
+            row["count"] = ui.number("number of collection objects", value=count).props("outlined dense")
+            row["what"] = text_field("description, e.g. unidentified beetles", value=what or "")
+            row_button("close", "Remove line", lambda: _remove_line(row))
+        f["lines"].append(row)
+
+    def _remove_line(row: dict) -> None:
+        f["lines"].remove(row)
+        row["box"].delete()
+        if not f["lines"]:
+            _add_line()
+
+    def _show_total() -> None:
+        try:
+            total = sum(n for n, _ in svc.check_lines(_contents()))
+        except ValueError:
+            f["total"].set_text("")             # said at Save
+            return
+        f["total"].set_text(f"{total:,} collection object{'s' if total != 1 else ''}" if total else "")
+
+    def _bad_line() -> str | None:
+        if direction[0] != svc.IN:
+            return None
+        try:
+            svc.check_lines(_contents())
+        except ValueError as exc:
+            return str(exc)
+        return None
 
     def _pick_direction(value: str) -> None:
         """Only while the loan is new. What both kinds have stays as entered."""
@@ -143,13 +177,16 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             if incoming:
                 header, body = form_section("Contents", "inventory_2")
                 with header:
-                    ui.label("The number shows how much is left to digitize.").classes("text-xs pm-soft")
-                with body, field_grid("ce-g14"):
-                    f["specimen_count"] = ui.number("number of collection objects", value=was["specimen_count"],
-                                                    min=1, precision=0, format="%d") \
-                        .props("outlined dense")
-                    f["description"] = text_field("description, e.g. 1 box, unidentified",
-                                                  value=was["description"])
+                    ui.label("The total shows how much is left to digitize.").classes("text-xs pm-soft")
+                with body:
+                    f["lines"] = []
+                    f["lines_box"] = ui.element("div").classes("ce-grid ce-g1")
+                    for line in was["contents"] or ((None, ""),):
+                        _add_line(*line)
+                    with ui.row().classes("w-full items-center mt-2 no-wrap"):
+                        boxed_button("Add line", "add", lambda: (_add_line(), _check()))
+                        ui.space()
+                        f["total"] = ui.label()
             elif loan_id is None:
                 _, body = form_section("Collection objects", "playlist_add")
                 with body:
@@ -213,8 +250,11 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
     def _check() -> None:
         if not f:
             return
-        missing, bad = _missing(), _bad_date()
-        note(save, "required" if missing or bad else "", missing or (bad[1] if bad else ""), False)
+        missing, bad, line = _missing(), _bad_date(), _bad_line()
+        if "total" in f:
+            _show_total()
+        note(save, "required" if missing or bad or line else "",
+             missing or (bad[1] if bad else line or ""), False)
         outlines(([] if not missing else ["collection"] if direction[0] == svc.IN
                   else ["person", "collection"]) + ([bad[0]] if bad else []), [])
 
@@ -226,6 +266,9 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
         if bad := _bad_date():
             ui.notify(bad[1], type="warning")
             ready_button.focus_field(bad[0])
+            return
+        if line := _bad_line():
+            ui.notify(line, type="warning")
             return
         # Typed but not added yet: never dropped without a word.
         if "number" in f and (f["number"].value or "").strip():
@@ -240,7 +283,7 @@ def build_loan_form(session_factory, loan_id: int | None, *, on_saved, on_cancel
             with session_factory() as s, s.begin():
                 saved = svc.save_loan(s, loan_id, svc.LoanInput(
                     direction=direction[0], repository_id=f["collection"]["commit"](s),
-                    person_id=f["person"]["commit"](s), specimen_count=v["specimen_count"],
+                    person_id=f["person"]["commit"](s), contents=list(v["contents"]),
                     **{n: v[n] for n in _PLAIN}))
                 if lent := _lent():
                     _, problems = svc.add_specimens(s, saved.id, [i for i, _ in lent])

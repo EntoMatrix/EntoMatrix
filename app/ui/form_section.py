@@ -53,6 +53,8 @@ CSS = """<style>
 .ce-g11a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .ce-g14 { grid-template-columns: minmax(92px, 1fr) 4fr; }
 .ce-g241 { grid-template-columns: 2fr 4fr 1fr; }
+/* A line of a list that is typed in: a number, its text and the button that removes it. */
+.ce-line { grid-template-columns: minmax(92px, 1fr) 4fr auto; align-items: center; }
 .ce-name { grid-template-columns: minmax(0, 1fr) 110px; }
 @media (max-width: 900px) {
     .ce-trio { grid-template-columns: minmax(0, 1fr); }

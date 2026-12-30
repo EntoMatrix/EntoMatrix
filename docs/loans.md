@@ -26,6 +26,9 @@ of the tab *Permits/Projects/Loans*, beside permits and projects (`docs/permits.
 - **"Undo return"** takes back the last action (one specimen, or "All returned"); what was marked
   before stays returned. For an incoming loan: the loan and what went back that day.
 - Counts are individuals (`individualCount`), as with permits.
+- **Contents of an incoming loan** are lines (`loan_content`: number, required; description, free
+  text, no taxon link). The total is their sum, never stored; a description without a number is
+  refused. Progress is one bar for the whole loan.
 - Deleting a loan, or taking a specimen out of it, touches no specimen.
 
 ## Digitizing a loan
@@ -35,8 +38,8 @@ incoming loan is open. Choosing a loan brings its collection; locking it locks b
 specimen joins the loan in the same transaction (`specimens.finalize_specimen(loan_id=…)`). Another
 collection lets go of the loan. Locking the collection, or "+1", locks the chosen loan too: otherwise
 the specimens after the first would silently miss it. "Digitize this loan" on the loan's
-page opens Digitize with both locked. The bar compares with the number of specimens entered for the
-loan; without that number only the count is shown.
+page opens Digitize with both locked. The bar compares with the total of the content lines;
+without any line only the count is shown.
 
 ## Elsewhere
 

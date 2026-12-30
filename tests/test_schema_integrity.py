@@ -41,6 +41,7 @@ STRICT_TABLES = sorted({
     "collecting_event_collector",  # 0077
     "permit", "permit_person", "permit_taxon", "permit_specimen", "permit_document",  # 0078
     "loan", "loan_specimen", "loan_document",  # 0080
+    "loan_content",  # 0094
     "taxonomy_compare", "taxonomy_finding",  # 0081
     "identification_kept",  # 0083
     "permit_field_occurrence",  # 0088

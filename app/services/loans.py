@@ -6,13 +6,14 @@ Numbers are individuals (``individualCount``), as with permits. Docs: docs/loans
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.models import CollectionObject, Loan, LoanDocument, LoanSpecimen, Person, Repository
+from app.models import (CollectionObject, Loan, LoanContent, LoanDocument, LoanSpecimen, Person,
+                        Repository)
 from app.models.base import _utcnow
 from app.services import documents
 
@@ -34,7 +35,7 @@ class LoanView:
     date_start: str | None
     date_due: str | None
     returned_on: str | None             # the last day, once everything is back
-    expected: int | None                # IN: how many arrived, as entered
+    expected: int | None                # IN: how many arrived: the sum of its lines
     entered: int                        # specimens in the database (individuals)
     back: int                           # of these, returned
 
@@ -68,8 +69,7 @@ class LoanInput:
     purpose: str | None = None
     date_start: str | None = None
     date_due: str | None = None
-    specimen_count: int | None = None
-    description: str | None = None
+    contents: list[tuple[float | None, str | None]] = field(default_factory=list)   # IN: (number, what)
     remarks: str | None = None
 
 
@@ -99,7 +99,7 @@ def _views(session: Session, loans: list[Loan]) -> list[LoanView]:
             repository_id=loan.repository_id, collection=collection,
             person=person, reference_number=loan.reference_number, status=status,
             date_start=loan.date_start, date_due=loan.date_due, returned_on=returned,
-            expected=loan.specimen_count, entered=sum(n for n, _ in mine),
+            expected=sum(c.specimen_count for c in loan.contents) or None, entered=sum(n for n, _ in mine),
             back=sum(n for n, b in mine if b)))
     return out
 
@@ -131,6 +131,11 @@ def loans_of(session: Session, co_id: int) -> list[tuple[LoanView, str | None]]:
         .filter(LoanSpecimen.collection_object_id == co_id).all()
     found = zip(_views(session, [loan for loan, _ in rows]), (back for _, back in rows))
     return sorted(found, key=lambda x: (x[1] is not None, -x[0].id))
+
+
+def contents(session: Session, loan_id: int) -> list[tuple[int, str | None]]:
+    """(number, what) of each line, in the order entered."""
+    return [(c.specimen_count, c.description) for c in _get(session, loan_id).contents]
 
 
 def specimens(session: Session, loan_id: int) -> list[tuple[int, int, str | None]]:
@@ -170,6 +175,23 @@ def day(value: str | None, what: str) -> str | None:
     raise ValueError(f"{what}: a full date is needed, e.g. 2026-04-01.")
 
 
+def check_lines(entered: list[tuple[float | None, str | None]]) -> list[tuple[int, str | None]]:
+    """The lines to store: an empty one is left out, one that cannot be counted is refused."""
+    lines = []
+    for count, what in entered:
+        what = (what or "").strip() or None
+        if count is None:
+            if what:
+                raise ValueError(f"Contents: “{what}” has no number of collection objects.")
+            continue
+        if count < 1:
+            raise ValueError("Contents: a number of collection objects must be at least 1.")
+        if count != int(count):
+            raise ValueError("Contents: a number of collection objects is a whole number.")
+        lines.append((int(count), what))
+    return lines
+
+
 def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
     """Create or change a loan. Its specimens and documents stay as they are."""
     if data.direction not in (OUT, IN):
@@ -196,8 +218,7 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
                     default=None)
         if first and start > first:
             raise ValueError(f"A return on {first} is recorded, before the loan would begin.")
-    if data.specimen_count is not None and data.specimen_count < 1:
-        raise ValueError("The number of collection objects must be at least 1.")
+    lines = check_lines(data.contents) if incoming else []
     now = _utcnow()
     if loan_id is None:
         loan = Loan(direction=data.direction, created_at=now)
@@ -216,8 +237,8 @@ def save_loan(session: Session, loan_id: int | None, data: LoanInput) -> Loan:
     loan.reference_number = _text(data.reference_number)
     loan.purpose = None if incoming else _text(data.purpose)     # not in the incoming form
     loan.date_start, loan.date_due, loan.remarks = start, due, _text(data.remarks)
-    loan.specimen_count = data.specimen_count if incoming else None
-    loan.description = _text(data.description) if incoming else None
+    loan.contents = [LoanContent(specimen_count=n, description=what, created_at=now, updated_at=now)
+                     for n, what in lines]
     loan.updated_at = now
     session.add(loan)
     session.flush()

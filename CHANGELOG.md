@@ -7,6 +7,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 **Changed**
 
+- **Incoming loans** can list their contents in several lines, such as 86 unidentified beetles and 1 *Pachycerus echii*. The total is added up from the lines. What you had entered for a loan becomes its first line; a description without a number moves to the remarks.
 - **Detect location** knows for 138 countries which level is the county and which the municipality. In other countries it leaves both empty and says so; these are mostly countries from Q to Z outside Europe, which are still to be checked.
 - It no longer fills in admin. region: the service has no Regierungsbezirk, and what came instead was something else in every country. You can still enter it yourself.
 

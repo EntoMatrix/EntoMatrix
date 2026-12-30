@@ -24,7 +24,7 @@ from .export_template import ExportTemplate, FileNameTemplate
 from .field_occurrence import FieldOccurrence
 from .import_dataset import ImportDataset, ImportDatasetRecord
 from .annotation import AnnotationTerm, Annotation
-from .loan import Loan, LoanSpecimen, LoanDocument
+from .loan import Loan, LoanSpecimen, LoanContent, LoanDocument
 from .taxonomy_compare import IdentificationKept, TaxonomyCompare, TaxonomyFinding
 from .permit import Permit, PermitPerson, PermitTaxon, PermitSpecimen, PermitDocument, PermitFieldOccurrence
 
@@ -64,7 +64,7 @@ __all__ = [
     "ImportDataset",
     "ImportDatasetRecord",
     "AnnotationTerm", "Annotation",
-    "Loan", "LoanSpecimen", "LoanDocument", "CatalogNumber", "Namespace",
+    "Loan", "LoanSpecimen", "LoanContent", "LoanDocument", "CatalogNumber", "Namespace",
     "TaxonomyCompare", "TaxonomyFinding", "IdentificationKept",
     "Permit", "PermitPerson", "PermitTaxon", "PermitSpecimen", "PermitFieldOccurrence", "PermitDocument",
 ]

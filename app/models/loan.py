@@ -35,13 +35,12 @@ class Loan(Base, TimestampMixin):
     date_due: Mapped[Optional[str]] = mapped_column(String)
     # Only in: the day everything went back. An outgoing loan's return follows its specimens.
     date_returned: Mapped[Optional[str]] = mapped_column(String)
-    # Only in: how many specimens arrived (individuals), and what they are.
-    specimen_count: Mapped[Optional[int]] = mapped_column(Integer)
-    description: Mapped[Optional[str]] = mapped_column(String)
     remarks: Mapped[Optional[str]] = mapped_column(String)
 
     repository: Mapped[Optional["Repository"]] = relationship("Repository")
     person: Mapped[Optional["Person"]] = relationship("Person")
+    contents: Mapped[List["LoanContent"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="LoanContent.id")
     specimens: Mapped[List["LoanSpecimen"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="LoanSpecimen.id")
     documents: Mapped[List["LoanDocument"]] = relationship(
@@ -52,15 +51,27 @@ class Loan(Base, TimestampMixin):
         _day_check("date_start", "ck_loan_date_start"),
         _day_check("date_due", "ck_loan_date_due"),
         _day_check("date_returned", "ck_loan_date_returned"),
-        CheckConstraint("specimen_count IS NULL OR specimen_count > 0", name="ck_loan_specimen_count"),
         CheckConstraint("repository_id IS NOT NULL OR person_id IS NOT NULL",
                         name="ck_loan_has_partner"),
         CheckConstraint("direction = 'out' OR repository_id IS NOT NULL",
                         name="ck_loan_in_has_collection"),
-        CheckConstraint("direction = 'in' OR (date_returned IS NULL AND specimen_count IS NULL "
-                        "AND description IS NULL)", name="ck_loan_in_only"),
+        CheckConstraint("direction = 'in' OR date_returned IS NULL", name="ck_loan_in_only"),
         CheckConstraint("date_start IS NULL OR date_due IS NULL OR date_start <= date_due",
                         name="ck_loan_dates_in_order"),
+    )
+
+
+class LoanContent(Base, TimestampMixin):
+    """Only in: one line of what arrived, how many (individuals) and what they are."""
+    __tablename__ = "loan_content"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    loan_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("loan.id", ondelete="CASCADE"), nullable=False)
+    specimen_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(String)
+    __table_args__ = (
+        CheckConstraint("specimen_count > 0", name="ck_loan_content_count"),
+        Index("ix_loan_content_loan", "loan_id"),
     )
 
 
