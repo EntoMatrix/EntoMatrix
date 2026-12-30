@@ -166,7 +166,9 @@ from pathlib import Path
 from app.services import media
 media.media_dir = lambda: Path(sys.argv[3])                 # never the real media store
 from app.ui import collecting_event_form
-collecting_event_form.geocoding.lookup = _place
+from app.services import locate
+locate.geocoding.lookup = _place
+locate.offline_maps.installed = dict        # not the maps of whoever runs the tests
 
 ui.run(host='127.0.0.1', port=int(sys.argv[1]), show=False, reload=False)
 """
