@@ -94,6 +94,10 @@ Measured against all 5,351 ISO 3166-2 codes, that refuses 18 mixed letter-digit 
 cannot collapse: its name stays and the label grows rather than losing the locality. With no state,
 the old long-country rule (`format_country`) still applies, so a lone `United Kingdom` prints `GB`.
 
+**A state given without a code** (`events._uncoded_state`) never becomes its namesake in another country, also when the
+country is given by name alone. An import, which says nothing about a code, gets the one state of that name in its own
+country; the form says which row was picked, so an empty code there means the row without one.
+
 **`dwc:countryCode` is not stored (0057).** Once the country row carries `iso_code`, an event
 column holding the same fact is a second source that drifts — nothing tied them, so `country =
 Germany` with `countryCode = FR` saved happily. Same rule, same reason as `dwc:taxonomicStatus`

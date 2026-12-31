@@ -12,6 +12,7 @@ from app.models.habitat import Habitat
 from app.models.geography import Country, StateProvince, County, Island
 from app.models.base import _utcnow
 from app.services.label_text import format_locality_label
+from app.services.same_name import by_name
 
 _FLOAT_ATTRS = frozenset({
     "decimal_latitude",
@@ -67,6 +68,8 @@ def _resolve_geo_fields(session: Session, fields: dict) -> dict:
     # exact match is reused and anything else creates a new row — never a mutation of an
     # existing row, never a refused save. "Limburg" (BE-VLI) and "Limburg" (NL-LI) coexist;
     # a hand-typed uncoded "Limburg" is a third row the user can merge later. Migration 0056.
+    # The form always says which row was picked, "" = the one without a code; an import says nothing.
+    state_picked = "state_province_iso" in fields
     state_iso = (fields.pop("state_province_iso", "") or "").strip().upper()
     # The country's code identifies its vocab row. There is no event column to fall back on:
     # dwc:countryCode was dropped in 0057 because a stored copy drifted from country.iso_code
@@ -95,13 +98,28 @@ def _resolve_geo_fields(session: Session, fields: dict) -> dict:
         if name_key in fields:
             val = (fields.pop(name_key) or "").strip()
             code = codes.get(name_key) or None
-            row = vocabs[name_key].get_or_create(session, val, code=code) if val else None
-            if (name_key == "state_province" and row and not code and country_iso and row.iso_code
-                    and row.iso_code.split("-", 1)[0] != country_iso):
-                # The only state of that name lies in another country (Florida: US, and in Puerto Rico).
-                row = vocabs[name_key].create(session, name=val, code=None)
+            if name_key == "state_province" and val and not code:
+                row = _uncoded_state(session, vocabs[name_key], val, country_iso, state_picked)
+            else:
+                row = vocabs[name_key].get_or_create(session, val, code=code) if val else None
+            if name_key == "country" and row:
+                country_iso = country_iso or row.iso_code or ""     # a country given by its name alone
             fields[id_key] = row.id if row else None
     return fields
+
+
+def _uncoded_state(session: Session, vocab, name: str, country_iso: str, picked: bool):
+    """The row of a state given without a code, never the one of that name in another country (Florida:
+    US-FL, and in Puerto Rico without a code). ``picked``: the row without a code was chosen as such."""
+    if country_iso and not picked:
+        here = [r for r in by_name(session.query(vocab.model), vocab.model.name, name)
+                if (r.iso_code or "").split("-", 1)[0] == country_iso]
+        if len(here) == 1:
+            return here[0]
+    row = vocab.get_or_create(session, name)
+    if country_iso and row.iso_code and row.iso_code.split("-", 1)[0] != country_iso:
+        row = vocab.create(session, name=name, code=None)
+    return row
 
 
 def _country_name_from_iso(iso_code: str) -> str | None:

@@ -281,3 +281,17 @@ def test_a_state_without_a_code_is_not_the_one_of_that_name_abroad(session):
     assert codes("United States", "US")[1] == "US-FL"                  # nothing ambiguous here: reused
     first = codes("Puerto Rico", "PR")
     assert first[:2] == ("PR", None) and codes("Puerto Rico", "PR") == first
+
+
+def test_an_import_finds_the_state_of_its_own_country(session):
+    """No code for the state, as in every import; beside US-FL there is one without a code, made for Puerto Rico."""
+    ev_svc.create_collecting_event(session, country="United States", country_iso="US",
+                                   state_province="Floridatest", state_province_iso="US-FL")
+
+    def state(country, **more):
+        ev = ev_svc.create_collecting_event(session, country=country, state_province="Floridatest", **more)
+        return session.get(StateProvince, ev.state_province_id).iso_code
+    ev_svc.create_collecting_event(session, country="Puerto Rico", country_iso="PR")
+    assert state("Puerto Rico") is None                             # the country by its name alone
+    assert state("United States", country_iso="US") == "US-FL" == state("United States")
+    assert state("United States", country_iso="US", state_province_iso="") is None      # picked so in the form

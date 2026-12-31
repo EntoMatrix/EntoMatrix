@@ -676,7 +676,7 @@ def build_collecting_event_form(
         country_in.set_value(_s(snapshot.get("country")) or None,
                              snapshot.get("country_iso"))
         state_in.set_value(_s(snapshot.get("state_province")) or None,
-                           snapshot.get("state_province_iso"))
+                           snapshot.get("state_province_iso"), uncoded="state_province_iso" in snapshot)
         conf_chk.value = bool(snapshot.get("confidential"))
         text, names = snapshot.get("recorded_by") or None, snapshot.get("collectors")
         # Only while it still says the same as the text, which some callers change.
@@ -700,7 +700,7 @@ def build_collecting_event_form(
                 _event_widgets[name].value = "" if v is None else str(v)
         # With their codes, for the reason given in _load.
         country_in.set_value(place["country"], place["country_iso"])
-        state_in.set_value(place["state_province"], place["state_province_iso"])
+        state_in.set_value(place["state_province"], place["state_province_iso"], uncoded=True)
         if confidential:
             conf_chk.value = True
         _st["populating"] = False

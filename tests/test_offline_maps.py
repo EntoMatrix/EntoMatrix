@@ -166,7 +166,8 @@ def test_a_download_does_not_stop_a_copy_of_the_data_folder(github):
     from app.services import data_folder
     _get()
     (maps.folder() / "asia.db.part").write_bytes(b"x")
-    assert sorted(p.as_posix() for p in data_folder._files(config._DATA_DIR)) == ["maps/europe.db", "maps/europe.db.json"]
+    # The entry first: when an update ends in between, the copy has an old entry, never an old map with a new one.
+    assert [p.as_posix() for p in data_folder._files(config._DATA_DIR)] == ["maps/europe.db.json", "maps/europe.db"]
 
 
 def test_an_update_is_seen_and_replaces(github):

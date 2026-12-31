@@ -229,6 +229,9 @@ def page():
         **form['collect_fields']())))
     ui.button('reuse', on_click=lambda: form['load_place'](
         dict.fromkeys(cef.PLACE_FIELDS) | dict(country='Germany', locality='Uffing')))
+    florida = dict(country='Puerto Rico', country_iso='PR', state_province='Florida', state_province_iso=None)
+    ui.button('place PR', on_click=lambda: form['load_place'](dict.fromkeys(cef.PLACE_FIELDS) | florida))
+    ui.button('event PR', on_click=lambda: form['load'](florida))
     ui.button('coords', on_click=lambda: out.set_text('server has {decimal_latitude} '
               '{decimal_longitude}'.format(**form['collect_fields']())))
 
@@ -475,3 +478,12 @@ def test_the_map_shows_what_the_form_holds_and_nothing_of_before(form_page):
     done()
     south, east = shown.text_content().split(", ")
     assert abs(float(lat.input_value()) - float(south)) < 1e-5 and abs(float(lon.input_value()) - float(east)) < 1e-5
+
+
+@pytest.mark.parametrize("button", ["place PR", "event PR"])
+def test_a_loaded_state_without_a_code_stays_without(form_page, button):
+    """The list knows only the Florida of the US."""
+    form_page.get_by_role("button", name=button).click()
+    expect(form_page.locator(".custom-dropdown-field", has_text="Florida")).to_be_visible()
+    form_page.get_by_role("button", name="codes").click()
+    expect(form_page.get_by_text("codes PR/.", exact=True)).to_be_visible()

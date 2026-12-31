@@ -104,7 +104,9 @@ def _files(src: Path) -> list[Path]:
                                  "folder itself, or enter that folder in the settings.")
         out += [p for n in names if (p := (Path(here) / n).relative_to(src)).as_posix() not in _NOT_COPIED
                 and not (p.parts[0] == "maps" and p.suffix == ".part")]         # an offline map being downloaded
-    return out
+    # A map's entry before the map: a download replaces them the other way round, so an entry in the copy
+    # is never newer than its map (an old map would count as the new one).
+    return sorted(out, key=lambda p: not (p.parts[0] == "maps" and p.suffix == ".json"))
 
 
 def copy_data(src: Path, dst: Path, progress: Callable[[float], None] = lambda part: None) -> None:
