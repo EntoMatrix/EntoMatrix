@@ -345,7 +345,7 @@ def test_a_second_collector_is_added_and_moves_up(page):
     second = box.get_by_label("also recordedBy")
     expect(second).to_be_focused()
     page.keyboard.type("Zoe Last")                          # the same person is refused
-    page.locator(".pf-item--new:visible").click()
+    page.locator(".pf-item--new:visible", has_text="Zoe Last").click()      # not while the list still changes
     expect(page.get_by_text("Zoe Last is already listed.")).to_be_visible()
     page.wait_for_timeout(400)          # a field left by that click empties itself after 0.2 s
     second.fill("Adam First")

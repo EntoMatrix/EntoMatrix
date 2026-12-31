@@ -13,7 +13,11 @@ from app.services.loans import IN, OUT, LoanInput
 from tests.test_digitize_next import _button, _locked, _pick_taxon, open_page, server  # noqa: F401
 from tests.test_permits_tab import world  # noqa: F401
 
-TODAY = date.today().isoformat()
+
+
+def today() -> str:
+    """Asked anew each time: a long run can go past midnight."""
+    return date.today().isoformat()
 
 
 def _reload(page):
@@ -71,7 +75,7 @@ def test_an_outgoing_loan_from_new_to_returned(world):  # noqa: F811
     expect(seg).to_have_text(["Still out 3", "Returned 2", "All 5"])
     page.get_by_role("button", name="All returned").click()
     page.get_by_role("dialog").get_by_role("button", name="All returned").click()
-    expect(item).to_contain_text("returned " + TODAY)
+    expect(item).to_contain_text("returned " + today())
     expect(page.get_by_text("undo that first")).to_be_visible()
     page.get_by_role("button", name="Undo return").click()
     expect(item).to_contain_text("overdue")
@@ -221,7 +225,7 @@ def test_digitizing_the_contents_of_a_loan(open_page, server, loan):  # noqa: F8
     field.click()
     page.locator(".q-menu .q-item").filter(has_text="L-7").click()
     with Session(server[1]) as s, s.begin():
-        loans.return_all(s, loan, TODAY)
+        loans.return_all(s, loan, today())
     expect(page.get_by_text("is no longer open")).to_be_visible()
     expect(field).to_have_count(0)
 

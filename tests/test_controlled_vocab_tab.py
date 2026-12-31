@@ -269,8 +269,10 @@ def test_merging_the_namespaces_of_two_collections_warns_first(world):
     expect(chosen).to_contain_text("House numbers")
     page.wait_for_timeout(900)
     dialog.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Collection added.")).to_be_visible()           # said only once it is saved
     expect(dialog).to_have_count(0)
     with Session(engine) as s:
+        assert "Museum D" in [r.collection_full_name for r in s.query(Repository)]
         a, d = (s.query(Repository).filter_by(collection_full_name=n).one() for n in ("Museum A", "Museum D"))
         assert a.namespace_id == d.namespace_id
 
