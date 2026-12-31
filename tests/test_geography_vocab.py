@@ -268,3 +268,16 @@ def test_merge_label_spells_out_the_uncoded_row(session):
     session.flush()
     assert country_vocab.merge_label(coded) == "Merge-Land (ZZ)"
     assert country_vocab.merge_label(bare) == "Merge-Land (no code)"
+
+
+def test_a_state_without_a_code_is_not_the_one_of_that_name_abroad(session):
+    """Offline maps give Florida in Puerto Rico without a code; the only Florida known is the US one."""
+    ev_svc.create_collecting_event(session, country="United States", country_iso="US",
+                                   state_province="Floridatest", state_province_iso="US-FL")
+    def codes(country, iso):
+        ev = ev_svc.create_collecting_event(session, country=country, country_iso=iso, state_province="Floridatest")
+        return (session.get(Country, ev.country_id).iso_code, session.get(StateProvince, ev.state_province_id).iso_code,
+                ev.state_province_id)
+    assert codes("United States", "US")[1] == "US-FL"                  # nothing ambiguous here: reused
+    first = codes("Puerto Rico", "PR")
+    assert first[:2] == ("PR", None) and codes("Puerto Rico", "PR") == first

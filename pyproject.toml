@@ -6,7 +6,7 @@
 #   uv lock --upgrade-package nicegui        take a newer version of one package, then test
 [project]
 name = "entomatrix"
-version = "0.2.1"
+version = "0.2.2"
 description = "Local database for an entomological specimen collection"
 readme = "readme.md"
 license = "MIT"

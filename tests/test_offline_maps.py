@@ -85,6 +85,7 @@ def github(tmp_path, monkeypatch):
     server.shutdown()
     maps.running.clear()
     maps.failed.clear()
+    maps.latest = {}
 
 
 def _get(name="europe.db"):
@@ -137,12 +138,43 @@ def test_a_failed_update_leaves_the_map_that_is_there(github):
     assert maps.lookup(47.7, 11.1)["municipality"] == "Uffing"
 
 
+def test_a_country_inside_another_takes_nothing_of_it(github):
+    """Western Sahara in the outline of Morocco: the event could not be saved."""
+    github[1](areas=[(1, "MA", "", "المغرب", "Morocco", (-17, 20, 0, 36)), (2, "MA", "MA-11", "x", "Laâyoune", (-15, 26, -10, 28)),
+                     (1, "EH", "", "x", "Western Sahara", (-17, 21, -9, 27.6)), (16, "", "", "Dune", "", (-14, 27, -13, 27.5))])
+    _get()
+    found = maps.lookup(27.15, -13.2)
+    assert (found["country_code"], found["state"], found["state_code"], found["island"]) == ("EH", "", "", "Dune")
+    assert maps.lookup(27.8, -13.2)["state_code"] == "MA-11"
+
+
+def test_a_damaged_map_does_not_stop_the_others(github):
+    _get()
+    entry = json.loads((maps.folder() / "europe.db.json").read_text())
+    for name in ("africa.db", "asia.db"):           # read before and after Europe or not: both ways round
+        (maps.folder() / name).write_bytes(b"x" * 5000)
+        (maps.folder() / f"{name}.json").write_text(json.dumps(entry | {"name": name, "title": name}))
+    (maps.folder() / "russia.db").write_bytes((maps.folder() / "europe.db").read_bytes())
+    (maps.folder() / "russia.db.json").write_text(json.dumps(entry | {"name": "russia.db"}))
+    maps.remove("europe.db")
+    assert maps.lookup(47.7, 11.1)["municipality"] == "Uffing"
+    with pytest.raises(maps.MapError, match="africa.db"):
+        maps.lookup(0, 0)
+
+
+def test_a_download_does_not_stop_a_copy_of_the_data_folder(github):
+    from app.services import data_folder
+    _get()
+    (maps.folder() / "asia.db.part").write_bytes(b"x")
+    assert sorted(p.as_posix() for p in data_folder._files(config._DATA_DIR)) == ["maps/europe.db", "maps/europe.db.json"]
+
+
 def test_an_update_is_seen_and_replaces(github):
     _get()
     github[1](areas=GERMANY[:2])
     assert maps.available()[0].sha256 != maps.installed()["europe.db"].sha256
     _get()
-    assert maps.available()[0].sha256 == maps.installed()["europe.db"].sha256
+    assert maps.latest == maps.installed()          # the download asked for the list, too
     assert maps.lookup(47.7, 11.1)["municipality"] == ""
 
 

@@ -96,6 +96,10 @@ def _resolve_geo_fields(session: Session, fields: dict) -> dict:
             val = (fields.pop(name_key) or "").strip()
             code = codes.get(name_key) or None
             row = vocabs[name_key].get_or_create(session, val, code=code) if val else None
+            if (name_key == "state_province" and row and not code and country_iso and row.iso_code
+                    and row.iso_code.split("-", 1)[0] != country_iso):
+                # The only state of that name lies in another country (Florida: US, and in Puerto Rico).
+                row = vocabs[name_key].create(session, name=val, code=None)
             fields[id_key] = row.id if row else None
     return fields
 

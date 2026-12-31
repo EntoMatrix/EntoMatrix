@@ -253,19 +253,19 @@ def build_vocab_field(
         """ISO code of the picked row (None for uncoded rows / plain vocabs)."""
         return _code[0]
 
-    def set_value(val: str | None, code: str | None = None) -> None:
+    def set_value(val: str | None, code: str | None = None, *, uncoded: bool = False) -> None:
         """Set the field programmatically (geocode fill, record load, push-pin default).
 
         When no *code* is given and the name matches exactly one existing row, that row's
         code is adopted; an ambiguous name (two Limburgs) adopts none rather than guessing
-        which country the user meant.
+        which country the user meant. ``uncoded``: it is known to have none, so none is adopted.
         """
         v = (val or "").strip() or None
         if not v:
             _clear(notify=False)
             return
         c = (code or "").strip().upper() or None
-        if c is None:
+        if c is None and not uncoded:
             matches = {mc for mn, mc in _entries if mn == v}
             c = matches.pop() if len(matches) == 1 else None
         disp = _sel_html(v, c) if v in _known else _add_html(v, c)

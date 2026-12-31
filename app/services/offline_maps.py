@@ -66,6 +66,7 @@ class Download:
 
 running: dict[str, Download] = {}
 failed: dict[str, str] = {}             # name → why its last download failed
+latest: dict[str, MapFile] = {}         # the list of GitHub as last read, empty before
 _lock = threading.Lock()
 
 
@@ -94,7 +95,8 @@ def installed() -> dict[str, MapFile]:
 # ── download ─────────────────────────────────────────────────────────────────
 
 def available() -> list[MapFile]:
-    """The list of the latest release. Raises ``MapError``."""
+    """The list of the latest release, also kept in ``latest``. Raises ``MapError``."""
+    global latest
     try:
         r = httpx.get(f"{BASE_URL}/maps.json", follow_redirects=True, timeout=_TIMEOUT_S, headers=USER_AGENT)
         r.raise_for_status()
@@ -112,6 +114,7 @@ def available() -> list[MapFile]:
         raise MapError("The maps at GitHub need a newer version of EntoMatrix.")
     if bad := [m.name for m in found if not re.fullmatch(r"[a-z0-9-]+\.db", m.name)]:
         raise MapError(f"The list of maps holds an unexpected file name ({bad[0]}).")
+    latest = {m.name: m for m in found}
     return found
 
 
@@ -209,19 +212,21 @@ def lookup(lat: float, lon: float) -> dict[str, str] | None:
     """The fields for this point as ``geocoding.lookup`` gives them, or None when no downloaded map covers it.
 
     An island alone does not count: a file can hold an island whose country is in the file next to it.
-    Raises ``MapError`` for a map that cannot be read.
+    Raises ``MapError`` for a map that cannot be read, unless another one covers the point.
     """
-    found = []
+    problem = None
     for entry in installed().values():
         try:
             with closing(_open(folder() / entry.name)) as db:
                 _check_format(db)
-                if answer := _lookup(db, lat, lon):
-                    found.append(answer)
+                if (answer := _lookup(db, lat, lon)) and answer["country_code"]:
+                    return answer
         except (sqlite3.Error, zlib.error, struct.error, IndexError, ValueError, MapError) as ex:
-            raise MapError(f"The map “{entry.title}” cannot be read ({ex}). Remove it in Settings → General and "
-                           "download it again.") from None
-    return next((r for r in found if r["country_code"]), None)
+            problem = problem or (f"The map “{entry.title}” cannot be read ({ex}). Remove it in Settings → General and "
+                                  "download it again.")
+    if problem:
+        raise MapError(problem)
+    return None
 
 
 # From here on a copy of lookup.py in entomatrix-maps at 539bfed. Change it there first.
@@ -279,6 +284,9 @@ def _lookup(db: sqlite3.Connection, lat: float, lon: float) -> dict[str, str] | 
     if not country and (cc := next((r[1] for r in found if r[1]), "")):     # a coast just outside the country's outline
         country = db.execute(f"select roles, cc, iso, name, name_en from area where cc = ? and roles & {COUNTRY}",
                              (cc,)).fetchone()
+    # Only of that country: Western Sahara also lies in regions of Morocco. (Not yet in entomatrix-maps.)
+    cc = country[1] if country else ""
+    found = [r for r in found if r[1] in (cc, "")]
     state, county, municipality = first(STATE), first(COUNTY), first(MUNICIPALITY)
     # The smallest island there: an islet in the lagoon of an island is the more exact answer.
     island = next((r for r in reversed(found) if r[0] & ISLAND), None)

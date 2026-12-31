@@ -131,6 +131,8 @@ who answers; Settings → General can switch the maps off (`AppConfig.location_s
 - **Nominatim is asked only if no downloaded map covers the point.** An island without a country does not count as
   covered: its country can be in the file next to it. **A gap in a covered place stays empty**, so that one record
   never mixes the names of two sources. A map that cannot be read is an error and asks nobody else.
+- Some states have no ISO 3166-2 code there (Puerto Rico, Hong Kong, Singapore). Such a state never takes the code or the row of
+  its namesake in another country (`vocab_field.set_value(uncoded=True)`, `events._resolve_geo_fields`).
 - The names can differ from Nominatim's, which then makes a second vocabulary row; fold it with the merge tool.
 - Not concerned: the address search on the map (Photon) and the area search for permits (`regions.py`).
 

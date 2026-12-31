@@ -28,7 +28,6 @@ def _mb(size: int) -> str:
 def build_offline_maps(header) -> None:
     """Into the current container; "Check for updates" goes into the section's ``header``."""
     ui.add_head_html(CSS)
-    offered: dict[str, maps.MapFile] = {}       # what GitHub has, once asked
     shown: list = [None]                        # what the rows were drawn from
     progress: dict[str, ui.label] = {}
 
@@ -41,7 +40,7 @@ def build_offline_maps(header) -> None:
     dialogs = ui.element("div")                 # a menu's own place is gone when its item is clicked
 
     def _state() -> tuple:
-        return maps.installed(), set(maps.running), dict(maps.failed), dict(offered)
+        return maps.installed(), set(maps.running), dict(maps.failed), maps.latest
 
     def _tick() -> None:
         if (now := _state()) != shown[0]:
@@ -102,16 +101,14 @@ def build_offline_maps(header) -> None:
         said.set_text("Checking…")
         said.style("color:var(--tp-base-soft)")
         try:
-            latest = {m.name: m for m in await run.io_bound(maps.available)}
+            await run.io_bound(maps.available)
         except maps.MapError as ex:
             said.set_text(f"Could not check: {ex}")
             said.style("color:var(--tp-danger)")
             return
         finally:
             check.enable()
-        offered.clear()
-        offered.update(latest)
-        here = maps.installed()
+        here, latest = maps.installed(), maps.latest
         n = sum(m.sha256 != latest[k].sha256 for k, m in here.items() if k in latest)
         said.set_text(f"{n} of your maps {'has' if n == 1 else 'have'} a newer version." if n else
                       "Your maps are up to date." if here else "No map is downloaded yet.")

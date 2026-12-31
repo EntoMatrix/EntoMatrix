@@ -3,7 +3,7 @@
 What is new for users of EntoMatrix, newest version first. The installers are on the
 [releases page](https://github.com/EntoMatrix/EntoMatrix/releases).
 
-## Not yet released
+## 0.2.2
 
 **New**
 
@@ -13,15 +13,16 @@ What is new for users of EntoMatrix, newest version first. The installers are on
 
 - **Documents** of permits, projects and loans can be named. They are listed under *Details* on a loan and in their own card on a permit or project.
 - **Incoming loans** can list their contents in several lines, such as 86 unidentified beetles and 1 *Pachycerus echii*. The total is added up from the lines. What you had entered for a loan becomes its first line; a description without a number moves to the remarks.
-- **Detect location** knows for 138 countries which level is the county and which the municipality. In other countries it leaves both empty and says so; these are mostly countries from Q to Z outside Europe, which are still to be checked.
-- It no longer fills in admin. region: the service has no Regierungsbezirk, and what came instead was something else in every country. You can still enter it yourself.
+- **Detect location with Nominatim** knows for 138 countries which level is the county and which the municipality. In other countries it leaves both empty and says so; these are mostly countries from Q to Z outside Europe. The offline maps have their own rules for every country.
+- *Detect location* no longer fills in admin. region: Nominatim has no Regierungsbezirk, and what came instead was something else in every country. You can still enter it yourself.
 
 **Repaired**
 
 - **Identifications:** the pencil turns the form for a new identification into the one for editing. Until now a second form opened below the first. A new identification you have started has to be added or cleared first, with the new button *Clear entry*. For a saved identification a warning says that a new one is usually better, because it keeps the history.
   - verbatimIdentification is filled in for editing only if it differs from the name of the taxon.
 - **qualifier and typeStatus** say so when typed text was not taken over because nothing was chosen from the list, as identifiedBy already did.
-- *Detect location* fills in the municipality of a town that is its own county or state, such as Reading, Augsburg or Vienna. In Belgium, Hungary and Romania it no longer takes a group of municipalities for the municipality.
+- Nominatim: *Detect location* fills in the municipality of a town that is its own county or state, such as Reading, Augsburg or Vienna. In Belgium, Hungary and Romania it no longer takes a group of municipalities for the municipality.
+- A stateProvince without an ISO code is no longer saved as the one of the same name in another country.
 
 ## 0.2.1
 

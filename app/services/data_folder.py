@@ -102,7 +102,8 @@ def _files(src: Path) -> list[Path]:
             if (Path(here) / d).is_symlink():
                 raise ValueError(f"{Path(here) / d} is a link to another folder. Replace it by the "
                                  "folder itself, or enter that folder in the settings.")
-        out += [p for n in names if (p := (Path(here) / n).relative_to(src)).as_posix() not in _NOT_COPIED]
+        out += [p for n in names if (p := (Path(here) / n).relative_to(src)).as_posix() not in _NOT_COPIED
+                and not (p.parts[0] == "maps" and p.suffix == ".part")]         # an offline map being downloaded
     return out
 
 

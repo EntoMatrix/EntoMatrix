@@ -201,11 +201,15 @@ async def fake(lat, lon):
     if lat == 1.0: raise geocoding.LookupFailed('HTTP 502')
     if lat == 3.0: return dict(CRETE, state='', state_code='')
     if lat == 5.0: return dict(CRETE, country='Egypt', country_code='EG', county='', municipality='')
+    if lat == 6.0: return dict(CRETE, country='Puerto Rico', country_code='PR', state='Florida', state_code='')
     if lat == 4.0: await asyncio.sleep(1.5)
     return None if lat == 2.0 else CRETE
 from app.services import locate
 locate.geocoding.lookup = fake
 locate.offline_maps.installed = dict        # not the maps of whoever runs the tests
+from app.services.vocabularies import state_province_vocab
+with sessionmaker(create_engine(url))() as s, s.begin():
+    state_province_vocab.get_or_create(s, 'Florida', code='US-FL')
 ng_app.add_static_files('/static', 'app/static')
 from app.services import session_resume
 session_resume.install(ng_app)
@@ -221,6 +225,8 @@ def page():
         out.set_text('|'.join(str(f.get(k) or '-') for k in ('country', 'state_province',
             'administrative_region', 'county', 'municipality', 'island', 'locality')))
     ui.button('show', on_click=show)
+    ui.button('codes', on_click=lambda: out.set_text('codes {country_iso}/{state_province_iso}.'.format(
+        **form['collect_fields']())))
     ui.button('reuse', on_click=lambda: form['load_place'](
         dict.fromkeys(cef.PLACE_FIELDS) | dict(country='Germany', locality='Uffing')))
     ui.button('coords', on_click=lambda: out.set_text('server has {decimal_latitude} '
@@ -287,6 +293,10 @@ def test_lookup_fills_only_the_admin_fields_and_never_the_locality(form_page):
     expect(page.get_by_text("Not supplied: stateProvince, admin. region.")).to_be_visible()
     look_up("5.0")          # a country whose levels are not known: say why these two are empty
     expect(page.get_by_text("not set up for Egypt")).to_be_visible()
+    look_up("6.0")          # a state without a code never takes the one of its namesake in another country
+    expect(page.locator(".custom-dropdown-field", has_text="Florida")).to_be_visible()
+    page.get_by_role("button", name="codes").click()
+    expect(page.get_by_text("codes PR/.", exact=True)).to_be_visible()
 
 
 def test_only_a_replaced_level_clears_the_finer_ones_and_never_the_locality(form_page):

@@ -104,8 +104,8 @@ class _VocabInput:
     def code(self) -> str | None:
         return self._h["get_code"]()
 
-    def set_value(self, name: str | None, code: str | None = None) -> None:
-        self._h["set_value"](name or None, code)
+    def set_value(self, name: str | None, code: str | None = None, *, uncoded: bool = False) -> None:
+        self._h["set_value"](name or None, code, uncoded=uncoded)
 
     def tooltip(self, text: str):
         """Forward to the underlying input. _set_readonly() puts the read-only REASON on every
@@ -325,7 +325,7 @@ def build_collecting_event_form(
             # The ISO codes ride along with the names: the geocoder identified *these* rows
             # (Bavaria = DE-BY), so the save must not resolve to a same-named uncoded row.
             country_in.set_value(f.get("country"), f.get("country_code"))
-            state_in.set_value(f.get("state"), f.get("state_code"))
+            state_in.set_value(f.get("state"), f.get("state_code"), uncoded=not f.get("state_code"))
             region_in.value = ""        # never supplied; one of the previous point must not stay
             county_in.value = f.get("county", "")
             muni_in.value = f.get("municipality", "")
