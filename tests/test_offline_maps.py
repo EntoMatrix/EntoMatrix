@@ -138,13 +138,13 @@ def test_a_failed_update_leaves_the_map_that_is_there(github):
     assert maps.lookup(47.7, 11.1)["municipality"] == "Uffing"
 
 
-def test_a_country_inside_another_takes_nothing_of_it(github):
+def test_a_state_of_the_country_around_it_has_no_code(github):
     """Western Sahara in the outline of Morocco: the event could not be saved."""
     github[1](areas=[(1, "MA", "", "المغرب", "Morocco", (-17, 20, 0, 36)), (2, "MA", "MA-11", "x", "Laâyoune", (-15, 26, -10, 28)),
                      (1, "EH", "", "x", "Western Sahara", (-17, 21, -9, 27.6)), (16, "", "", "Dune", "", (-14, 27, -13, 27.5))])
     _get()
     found = maps.lookup(27.15, -13.2)
-    assert (found["country_code"], found["state"], found["state_code"], found["island"]) == ("EH", "", "", "Dune")
+    assert (found["country_code"], found["state"], found["state_code"], found["island"]) == ("EH", "Laâyoune", "", "Dune")
     assert maps.lookup(27.8, -13.2)["state_code"] == "MA-11"
 
 

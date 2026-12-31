@@ -229,7 +229,7 @@ def lookup(lat: float, lon: float) -> dict[str, str] | None:
     return None
 
 
-# From here on a copy of lookup.py in entomatrix-maps at 539bfed. Change it there first.
+# From here on a copy of lookup.py in entomatrix-maps at 6fb6619. Change it there first.
 
 COUNTRY, STATE, COUNTY, MUNICIPALITY, ISLAND = 1, 2, 4, 8, 16
 
@@ -282,11 +282,7 @@ def _lookup(db: sqlite3.Connection, lat: float, lon: float) -> dict[str, str] | 
     # The smallest country there: Western Sahara lies in the outline of Morocco.
     country = next((r for r in reversed(found) if r[0] & COUNTRY and r[1]), None)
     if not country and (cc := next((r[1] for r in found if r[1]), "")):     # a coast just outside the country's outline
-        country = db.execute(f"select roles, cc, iso, name, name_en from area where cc = ? and roles & {COUNTRY}",
-                             (cc,)).fetchone()
-    # Only of that country: Western Sahara also lies in regions of Morocco. (Not yet in entomatrix-maps.)
-    cc = country[1] if country else ""
-    found = [r for r in found if r[1] in (cc, "")]
+        country = db.execute(f"select roles, cc, iso, name, name_en from area where cc = ? and roles & {COUNTRY}", (cc,)).fetchone()
     state, county, municipality = first(STATE), first(COUNTY), first(MUNICIPALITY)
     # The smallest island there: an islet in the lagoon of an island is the more exact answer.
     island = next((r for r in reversed(found) if r[0] & ISLAND), None)
@@ -294,7 +290,8 @@ def _lookup(db: sqlite3.Connection, lat: float, lon: float) -> dict[str, str] | 
         "country": (country[4] or country[3]) if country else "",
         "country_code": country[1] if country else "",
         "state": (state[4] or state[3]) if state else "",
-        "state_code": state[2] if state else "",
+        # Without a code where the state is that of the country around it (Morocco's in Western Sahara).
+        "state_code": state[2] if state and country and state[1] == country[1] else "",
         "county": county[3] if county else "",
         "municipality": municipality[3] if municipality else (county[5] if county else ""),
         "island": island[3] if island else "",
