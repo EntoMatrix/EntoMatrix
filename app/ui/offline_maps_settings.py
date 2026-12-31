@@ -13,6 +13,9 @@ from app.ui.form_section import boxed_button
 from app.ui.name_sources_settings import hint
 
 CSS = """<style>
+.om-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 6px 0; }
+.om-choice .q-btn-toggle { flex: none; }
+.om-choice .head-warning { flex: 1 1 300px; }
 .om-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1.4fr) 130px 32px; gap: 10px;
           align-items: center; min-height: 40px; }
 .om-row + .om-row { border-top: 1px solid var(--tp-base-muted); }

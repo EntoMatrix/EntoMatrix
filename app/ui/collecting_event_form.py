@@ -38,6 +38,7 @@ from app.services.vocabularies import (
 )
 from app.ui.filled_mark import filled_mark
 from app.ui.form_section import form_section, text_field
+from app.ui.dwc_help import explain
 from app.ui.map_picker import build_map_picker
 from app.services.persons import USED_AS_RECORDED_BY
 from app.models.collecting_event import PEOPLE_SEPARATOR
@@ -375,20 +376,18 @@ def build_collecting_event_form(
 
     with place_header:
         def _open_map():
-            ro = not _st["editable"]
-            try:
-                lat = float(lat_in.value)
-                lon = float(lon_in.value)
-            except (TypeError, ValueError):
-                _map["set_readonly"](ro)
+            """The map always shows what the form holds, never the point of an event before."""
+            _map["set_readonly"](not _st["editable"])
+            if _coords_problem():
+                _map["clear"]()
                 _map["open"]()
                 return
+            lat, lon = float(lat_in.value), float(lon_in.value)
             unc = None
             try:
                 unc = float(uncert_in.value) if uncert_in.value else None
             except ValueError:
                 pass
-            _map["set_readonly"](ro)
             _map["fly_to"](lat, lon, unc)
 
         (
@@ -498,6 +497,10 @@ def build_collecting_event_form(
             ui.button("Detect location", icon="auto_fix_high", on_click=_fill_from_coords)
             .props("flat dense size=sm")
         )
+        explain(_lookup_btn, "Detect location (reverse geocoding)",
+                "Fills country, stateProvince, county, municipality and island from the coordinates: from the offline "
+                "maps you downloaded in Settings → General, otherwise from Nominatim, an online service.",
+                locate.CAUTION)
         for _w in (lat_in, lon_in):
             _w.on_value_change(_refresh_lookup_btn)
         _refresh_lookup_btn()

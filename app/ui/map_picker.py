@@ -571,7 +571,7 @@ def build_map_picker(
                 setTimeout(function() {{ map.invalidateSize(); }}, 120);
             }},
             setPosition: function(lat, lng, u) {{
-                placeAt(L.latLng(lat, lng), u != null ? u : unc);
+                placeAt(L.latLng(lat, lng), u || 0);     // never the radius of the point before
                 tpZoomTo(map, [lat, lng], {DEFAULT_ZOOM}, unc,
                          document.querySelector('#' + uid + 'ov [role="group"]'));
             }},

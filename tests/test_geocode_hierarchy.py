@@ -432,3 +432,46 @@ def test_coordinates_entered_while_disconnected_reach_the_server(form_page):
     page.get_by_role("button", name="coords").evaluate("b => b.click()")
     expect(page.get_by_text("server has ")).to_be_visible()
     expect(page.get_by_text("server has 35.25 24.75", exact=True)).not_to_be_visible()
+
+
+def test_the_map_shows_what_the_form_holds_and_nothing_of_before(form_page):
+    page = form_page
+    lat, lon, radius = (page.get_by_label(n) for n in ("latitude", "longitude", "uncertainty"))
+    shown, marker = page.locator("[id$=coord]"), page.locator(".leaflet-marker-icon")
+
+    def open_map():
+        page.get_by_role("button", name="Map", exact=True).click()
+        expect(page.get_by_role("button", name="Done")).to_be_visible()
+
+    def done():
+        page.get_by_role("button", name="Done").click()
+        expect(page.get_by_role("button", name="Done")).to_be_hidden()
+    lat.fill("47.7")
+    lon.fill("11.1")
+    radius.fill("500")
+    open_map()
+    expect(shown).to_have_text("47.700000, 11.100000")
+    expect(page.locator("[id$=uncinput]")).to_have_value("500")
+    done()
+    radius.fill("")                                 # the radius of before is not kept, either
+    open_map()
+    expect(page.locator("[id$=uncinput]")).to_have_value("")
+    done()
+    for empty in (lambda: (lat.fill(""), lon.fill("")), lambda: lat.fill("95"),
+                  lambda: page.get_by_role("button", name="reuse").click()):
+        lat.fill("47.7")
+        lon.fill("11.1")
+        open_map()
+        expect(marker).not_to_have_count(0)
+        done()
+        empty()
+        open_map()
+        expect(marker).to_have_count(0)
+        expect(shown).to_have_text("Click the map to set a point")
+        done()
+    open_map()                                      # and the other way round
+    page.locator("[id$=map].leaflet-container").click(position={"x": 200, "y": 200})
+    expect(shown).to_contain_text(", ")
+    done()
+    south, east = shown.text_content().split(", ")
+    assert abs(float(lat.input_value()) - float(south)) < 1e-5 and abs(float(lon.input_value()) - float(east)) < 1e-5

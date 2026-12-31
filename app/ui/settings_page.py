@@ -18,13 +18,13 @@ import app.services.repositories as repo_svc
 import app.services.taxonworks as tw_svc
 import app.config as config_file
 from app.config import get_config, reload_config, save_config
-from app.services import file_manager, first_setup, launcher, table_export
+from app.services import file_manager, first_setup, launcher, locate, table_export
 from app.services.persons import (USED_AS_IDENTIFIED_BY, USED_AS_RECORDED_BY,
                                   USED_AS_RIGHTS_HOLDER)
 from app.ui import main_tabs, step_keys
 from app.ui.confirm_dialog import confirm
 from app.ui.data_folder_dialog import open_data_folder_dialog
-from app.ui.form_section import boxed_button, field_grid, form_section, text_field
+from app.ui.form_section import boxed_button, field_grid, form_section, head_warning, text_field
 from app.ui.launch_choice import build_launch_choice
 from app.ui.live_select import set_options_if_changed
 from app.ui.media_panel import _license_options
@@ -183,11 +183,13 @@ def build_settings_page(session_factory, *, refreshers: dict, on_saved: Callable
                     {"street": "Street map", "satellite": "Satellite",
                      "satellite_labels": "Satellite + labels"},
                     label="Default map layer").props("outlined dense")
-        header, body = form_section("Detect location", "auto_fix_high")
+        header, body = form_section("Detect location (reverse geocoding)", "auto_fix_high")
         with body:
             hint("Fills country, state, county, municipality and island from the coordinates. The offline maps need no "
                  "internet once downloaded. Nominatim, an online service, is asked where none of your maps reaches.")
-            toggle("location_source", {"maps": "Offline maps, otherwise Nominatim", "nominatim": "Nominatim only"})
+            with ui.element("div").classes("om-choice"):
+                toggle("location_source", {"maps": "Offline maps, otherwise Nominatim", "nominatim": "Nominatim only"})
+                head_warning(locate.CAUTION)
             build_offline_maps(header)
         _, body = form_section("Privacy: what is not exported", "privacy_tip")
         with body:

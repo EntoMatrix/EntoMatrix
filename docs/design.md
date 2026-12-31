@@ -682,6 +682,9 @@ once it is filled. `verbatimLabel`, Confidential and the caller's buttons share 
 Every field is `outlined dense` (`_text`), 8 px gaps; under 900 px the grids fold to two
 columns. A new event field goes into the section it belongs to, never below the frame.
 
+**The map strictly follows the form, and the form the map:** each opening shows the coordinates and radius the form
+holds; without usable ones it shows no point at all, never that of the event before. Only the view stays where it was.
+
 **Detect location** is greyed out until latitude and longitude are both valid, and its
 tooltip says what is wrong (`_refresh_lookup_btn` owns that state). General rule: a control
 that cannot work yet is disabled *with the reason in its tooltip*, not left to fail on click.

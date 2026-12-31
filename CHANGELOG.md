@@ -22,6 +22,7 @@ What is new for users of EntoMatrix, newest version first. The installers are on
   - verbatimIdentification is filled in for editing only if it differs from the name of the taxon.
 - **qualifier and typeStatus** say so when typed text was not taken over because nothing was chosen from the list, as identifiedBy already did.
 - Nominatim: *Detect location* fills in the municipality of a town that is its own county or state, such as Reading, Augsburg or Vienna. In Belgium, Hungary and Romania it no longer takes a group of municipalities for the municipality.
+- The map in Digitization always shows the coordinates of the form. Until now it could still show the point, or the uncertainty, of the collecting event before when these fields were empty.
 - A stateProvince without an ISO code is no longer saved as the one of the same name in another country.
 
 ## 0.2.1

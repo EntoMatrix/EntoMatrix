@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from app.config import get_config
 from app.services import geocoding, offline_maps
 
+# Shown in Settings and behind the "?" of the button (user, 2026-12-31).
+CAUTION = ("Reverse geocoding is convenient but not necessarily correct. Use it only as a helper, and verify that "
+           "everything is correct before saving a record.")
 MAPS, NOMINATIM = "maps", "nominatim"       # AppConfig.location_source
 
 

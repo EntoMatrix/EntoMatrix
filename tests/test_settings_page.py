@@ -315,6 +315,7 @@ def test_offline_maps_are_downloaded_updated_and_removed(world, github, tmp_path
     files, publish = github
     europe = page.locator('[data-map="europe.db"]')
     expect(page.locator(".om-row")).to_have_count(7)
+    expect(page.locator(".head-warning")).to_contain_text("not necessarily correct")
     expect(europe).to_contain_text("117 MB")
     europe.get_by_role("button", name="Download").click()
     expect(europe).to_contain_text("Installed")
